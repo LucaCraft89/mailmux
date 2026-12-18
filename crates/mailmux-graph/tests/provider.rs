@@ -265,6 +265,8 @@ fn summary(events: &[SyncEvent]) -> Vec<String> {
             SyncEvent::Update(m) => format!("update:{}", m.remote_id),
             SyncEvent::Remove { remote_id } => format!("remove:{remote_id}"),
             SyncEvent::MailboxReset { mailbox } => format!("reset:{mailbox}"),
+            SyncEvent::RescanStart => "rescan-start".to_string(),
+            SyncEvent::RescanEnd => "rescan-end".to_string(),
             SyncEvent::Progress { done, total } => format!(
                 "progress:{done}/{}",
                 total.map(|t| t.to_string()).unwrap_or_default()

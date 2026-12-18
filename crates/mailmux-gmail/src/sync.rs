@@ -274,6 +274,11 @@ impl GmailProvider {
     ) -> Result<GmailCursor, GmailError> {
         let profile = self.api.profile().await?;
         self.refresh_labels(sink, true).await?;
+        if rescan {
+            // Messages deleted while history was unavailable are found by
+            // mark-and-sweep: everything still there is reported again below.
+            emit(sink, SyncEvent::RescanStart).await?;
+        }
         let cur = GmailCursor {
             history_id: profile.history_id,
             import: Some(ImportState {
@@ -330,6 +335,9 @@ impl GmailProvider {
                 },
             )
             .await?;
+            if imp.done && rescan {
+                emit(sink, SyncEvent::RescanEnd).await?;
+            }
             checkpoint(sink, cur).await?;
         }
         Ok(())

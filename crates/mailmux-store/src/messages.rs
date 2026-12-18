@@ -130,7 +130,7 @@ pub async fn ingest(
 
     sqlx::query(
         "INSERT INTO message_copies (user_id, account_id, remote_id, message_id) VALUES ($1,$2,$3,$4)
-         ON CONFLICT (account_id, remote_id) DO UPDATE SET message_id = EXCLUDED.message_id",
+         ON CONFLICT (account_id, remote_id) DO UPDATE SET message_id = EXCLUDED.message_id, seen_in_rescan = true",
     )
     .bind(user.0)
     .bind(account.0)
@@ -208,7 +208,9 @@ pub async fn update_copy(
     flags: &Flags,
     authoritative: bool,
 ) -> Result<Option<MessageId>> {
-    let id: Option<Uuid> = sqlx::query_scalar("SELECT message_id FROM message_copies WHERE account_id = $1 AND remote_id = $2")
+    let id: Option<Uuid> = sqlx::query_scalar(
+        "UPDATE message_copies SET seen_in_rescan = true WHERE account_id = $1 AND remote_id = $2 RETURNING message_id",
+    )
         .bind(account.0)
         .bind(remote_id)
         .fetch_optional(&mut **tx)
@@ -220,6 +222,23 @@ pub async fn update_copy(
     apply_state(tx, user, account, MessageId(id), mailboxes, flags, !authoritative).await?;
     record_change(tx, user, "message", id, "upsert").await?;
     Ok(Some(MessageId(id)))
+}
+
+/// Start of a full re-list: clear the seen mark on every copy of the account.
+pub async fn begin_rescan(tx: &mut Tx, account: AccountId) -> Result<u64> {
+    Ok(sqlx::query("UPDATE message_copies SET seen_in_rescan = false WHERE account_id = $1")
+        .bind(account.0)
+        .execute(&mut **tx)
+        .await?
+        .rows_affected())
+}
+
+/// End of a full re-list: remote ids of copies the provider did not report.
+pub async fn unseen_after_rescan(tx: &mut Tx, account: AccountId) -> Result<Vec<String>> {
+    Ok(sqlx::query_scalar("SELECT remote_id FROM message_copies WHERE account_id = $1 AND NOT seen_in_rescan")
+        .bind(account.0)
+        .fetch_all(&mut **tx)
+        .await?)
 }
 
 /// Result of dropping a provider copy.
@@ -758,6 +777,14 @@ mod tests {
         // Graph move: same immutable id, new folder; the list is authoritative.
         update_copy(&mut tx, u.id, graph.id, "AAMkImmutable", &["Archive".into()], &f, true).await.unwrap();
         assert_eq!(get_message(&mut tx, a.message_id).await.unwrap().mailboxes, vec!["archive:Archive".to_string()]);
+
+        // Mark-and-sweep: only copies reported again survive a re-list.
+        let c = ingest(&mut tx, u.id, graph.id, "AAMkOther", &["Inbox".into()], &f, &sample("other@x", "cc33")).await.unwrap();
+        assert_eq!(begin_rescan(&mut tx, graph.id).await.unwrap(), 2);
+        update_copy(&mut tx, u.id, graph.id, "AAMkImmutable", &["Archive".into()], &f, true).await.unwrap();
+        assert_eq!(unseen_after_rescan(&mut tx, graph.id).await.unwrap(), vec!["AAMkOther".to_string()]);
+        remove_copy(&mut tx, u.id, graph.id, "AAMkOther").await.unwrap();
+        assert!(get_message(&mut tx, c.message_id).await.is_err());
 
         // The same message also arrives through IMAP; then Graph deletes its copy.
         ingest(&mut tx, u.id, imap.id, "INBOX\u{1F}1\u{1F}3", &["INBOX".into()], &f, &sample("both@x", "bb22")).await.unwrap();

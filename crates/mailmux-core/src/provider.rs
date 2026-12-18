@@ -79,6 +79,12 @@ pub enum SyncEvent {
     MailboxReset { mailbox: String },
     /// Progress for the per-account import view.
     Progress { done: u64, total: Option<u64> },
+    /// A full re-list of the account starts (its incremental state was lost).
+    /// Every message still present will be reported again before `RescanEnd`.
+    RescanStart,
+    /// The re-list finished: stored copies not reported since `RescanStart`
+    /// no longer exist at the provider. Both events must be idempotent.
+    RescanEnd,
 }
 
 /// Receives sync events. The sync engine persists the cursor returned by

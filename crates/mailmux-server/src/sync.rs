@@ -581,6 +581,21 @@ impl StoreSink {
                 tracing::info!(%mailbox, copies = n, "mailbox reset (UIDVALIDITY changed); re-matching by Message-ID");
                 self.needs_gc = true;
             }
+            SyncEvent::RescanStart => {
+                let mut tx = self.st.store.user_tx(self.user).await?;
+                let n = messages::begin_rescan(&mut tx, self.account).await?;
+                tx.commit().await?;
+                tracing::info!(copies = n, "full re-list started; unseen copies are removed at the end");
+            }
+            SyncEvent::RescanEnd => {
+                let mut tx = self.st.store.user_tx(self.user).await?;
+                let gone = messages::unseen_after_rescan(&mut tx, self.account).await?;
+                tx.commit().await?;
+                tracing::info!(removed = gone.len(), "full re-list finished");
+                for remote_id in gone {
+                    Box::pin(self.handle(SyncEvent::Remove { remote_id })).await?;
+                }
+            }
             SyncEvent::Progress { done, total } => {
                 let mut tx = self.st.store.user_tx(self.user).await?;
                 let complete = total.is_some_and(|t| done >= t);
