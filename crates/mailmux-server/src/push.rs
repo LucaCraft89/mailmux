@@ -18,8 +18,9 @@ use mailmux_core::UserId;
 use mailmux_store::push::{self, PushSubscription};
 use serde::Serialize;
 use tokio::sync::{mpsc, OnceCell};
-use web_push_native::jwt_simple::algorithms::{ECDSAP256PublicKeyLike, ES256KeyPair};
-use web_push_native::{p256, Auth, WebPushBuilder};
+use p256::ecdsa::signature::Signer;
+use p256::ecdsa::{Signature, SigningKey};
+use web_push_native::{Auth, WebPushBuilder};
 
 use crate::keys::setting_aad;
 use crate::state::AppState;
@@ -50,7 +51,7 @@ enum Cmd {
 #[derive(Clone)]
 pub struct Pusher {
     tx: mpsc::UnboundedSender<Cmd>,
-    vapid: Arc<OnceCell<Arc<ES256KeyPair>>>,
+    vapid: Arc<OnceCell<Arc<SigningKey>>>,
     http: reqwest::Client,
 }
 
@@ -85,16 +86,17 @@ impl Pusher {
     }
 
     /// The server's VAPID key pair, created on first use and stored encrypted.
-    pub async fn vapid(&self, st: &AppState) -> anyhow::Result<Arc<ES256KeyPair>> {
+    /// Stored as the raw 32-byte P-256 scalar.
+    pub async fn vapid(&self, st: &AppState) -> anyhow::Result<Arc<SigningKey>> {
         let kp = self
             .vapid
             .get_or_try_init(|| async {
                 let dek = st.keys.system_dek(&st.store).await?;
-                let fresh = dek.encrypt(&ES256KeyPair::generate().to_bytes(), &setting_aad(VAPID_KEY))?;
+                let fresh = dek.encrypt(&random_scalar()?.to_bytes(), &setting_aad(VAPID_KEY))?;
                 let stored = st.store.put_setting_if_absent(VAPID_KEY, &fresh).await?;
                 let raw = dek.decrypt(&stored, &setting_aad(VAPID_KEY))?;
-                let kp = ES256KeyPair::from_bytes(&raw).map_err(|e| anyhow::anyhow!("bad VAPID key: {e}"))?;
-                Ok::<_, anyhow::Error>(Arc::new(kp))
+                let key = SigningKey::from_slice(&raw).map_err(|e| anyhow::anyhow!("bad VAPID key: {e}"))?;
+                Ok::<_, anyhow::Error>(Arc::new(key))
             })
             .await?;
         Ok(kp.clone())
@@ -104,7 +106,7 @@ impl Pusher {
     /// (`applicationServerKey`): uncompressed P-256 point, base64url.
     pub async fn public_key(&self, st: &AppState) -> anyhow::Result<String> {
         let kp = self.vapid(st).await?;
-        Ok(B64.encode(kp.public_key().public_key().to_bytes_uncompressed()))
+        Ok(public_key_b64(&kp))
     }
 
     /// Deliver `event` to every subscription of `user`. Returns (delivered, failed).
@@ -158,7 +160,7 @@ impl Pusher {
         Ok((ok, failed))
     }
 
-    async fn deliver_one(&self, sub: &PushSubscription, kp: &ES256KeyPair, contact: &str, body: &[u8], urgency: &str) -> Outcome {
+    async fn deliver_one(&self, sub: &PushSubscription, kp: &SigningKey, contact: &str, body: &[u8], urgency: &str) -> Outcome {
         let req = match build_request(sub, kp, contact, body) {
             Ok(r) => r,
             // A subscription whose keys do not parse can never work.
@@ -185,14 +187,47 @@ enum Outcome {
     Failed(String),
 }
 
-fn build_request(sub: &PushSubscription, kp: &ES256KeyPair, contact: &str, body: &[u8]) -> anyhow::Result<http::Request<Vec<u8>>> {
-    let ua_public = p256::PublicKey::from_sec1_bytes(&B64.decode(sub.p256dh.trim_end_matches('='))?)?;
+fn random_scalar() -> anyhow::Result<SigningKey> {
+    // A random 32-byte string is a valid scalar with overwhelming probability.
+    for _ in 0..8 {
+        if let Ok(k) = SigningKey::from_slice(&rand::random::<[u8; 32]>()) {
+            return Ok(k);
+        }
+    }
+    anyhow::bail!("could not generate a VAPID key")
+}
+
+/// Uncompressed public key, base64url (`applicationServerKey`, VAPID `k=`).
+fn public_key_b64(kp: &SigningKey) -> String {
+    B64.encode(kp.verifying_key().to_sec1_point(false).as_bytes())
+}
+
+/// RFC 8292 `Authorization: vapid t=<ES256 JWT>, k=<public key>`.
+fn vapid_header(endpoint: &http::Uri, kp: &SigningKey, contact: &str) -> anyhow::Result<String> {
+    let scheme = endpoint.scheme_str().ok_or_else(|| anyhow::anyhow!("endpoint has no scheme"))?;
+    let authority = endpoint.authority().ok_or_else(|| anyhow::anyhow!("endpoint has no host"))?;
+    // Push services reject tokens valid for more than 24 h.
+    let exp = chrono::Utc::now().timestamp() + 12 * 3600;
+    let header = B64.encode(br#"{"typ":"JWT","alg":"ES256"}"#);
+    let claims = B64.encode(serde_json::to_vec(&serde_json::json!({
+        "aud": format!("{scheme}://{authority}"),
+        "exp": exp,
+        "sub": contact,
+    }))?);
+    let signing_input = format!("{header}.{claims}");
+    let sig: Signature = kp.sign(signing_input.as_bytes());
+    Ok(format!("vapid t={signing_input}.{}, k={}", B64.encode(sig.to_bytes()), public_key_b64(kp)))
+}
+
+fn build_request(sub: &PushSubscription, kp: &SigningKey, contact: &str, body: &[u8]) -> anyhow::Result<http::Request<Vec<u8>>> {
+    let ua_public = web_push_native::p256::PublicKey::from_sec1_bytes(&B64.decode(sub.p256dh.trim_end_matches('='))?)?;
     let auth = Auth::try_from(B64.decode(sub.auth.trim_end_matches('='))?.as_slice())?;
-    let req = WebPushBuilder::new(sub.endpoint.parse()?, ua_public, auth)
+    let endpoint: http::Uri = sub.endpoint.parse()?;
+    let mut req = WebPushBuilder::new(endpoint.clone(), ua_public, auth)
         .with_valid_duration(TTL)
-        .with_vapid(kp, contact)
         .build(body.to_vec())
         .map_err(|e| anyhow::anyhow!("{e}"))?;
+    req.headers_mut().insert(http::header::AUTHORIZATION, vapid_header(&endpoint, kp, contact)?.parse()?);
     Ok(req)
 }
 
@@ -215,7 +250,7 @@ pub fn validate_subscription(endpoint: &str, p256dh: &str, auth: &str) -> Result
         return Err("endpoint is too long".into());
     }
     let key = B64.decode(p256dh.trim_end_matches('=')).map_err(|_| "p256dh is not base64url".to_string())?;
-    p256::PublicKey::from_sec1_bytes(&key).map_err(|_| "p256dh is not a P-256 public key".to_string())?;
+    web_push_native::p256::PublicKey::from_sec1_bytes(&key).map_err(|_| "p256dh is not a P-256 public key".to_string())?;
     let a = B64.decode(auth.trim_end_matches('=')).map_err(|_| "auth is not base64url".to_string())?;
     if a.len() != 16 {
         return Err("auth must be 16 bytes".into());
@@ -280,7 +315,7 @@ mod tests {
 
     #[test]
     fn subscription_validation() {
-        let kp = p256::SecretKey::from_slice(&rand::random::<[u8; 32]>()).unwrap();
+        let kp = web_push_native::p256::SecretKey::from_slice(&rand::random::<[u8; 32]>()).unwrap();
         let pubkey = B64.encode(kp.public_key().to_sec1_bytes());
         let auth = B64.encode([7u8; 16]);
         assert!(validate_subscription("https://push.example/abc", &pubkey, &auth).is_ok());
@@ -292,7 +327,7 @@ mod tests {
 
     #[test]
     fn encrypted_request_has_vapid_and_ece_headers() {
-        let ua = p256::SecretKey::from_slice(&rand::random::<[u8; 32]>()).unwrap();
+        let ua = web_push_native::p256::SecretKey::from_slice(&rand::random::<[u8; 32]>()).unwrap();
         let sub = PushSubscription {
             id: uuid::Uuid::now_v7(),
             user_id: UserId::new(),
@@ -305,11 +340,22 @@ mod tests {
             last_success_at: None,
             failures: 0,
         };
-        let kp = ES256KeyPair::generate();
+        let kp = random_scalar().unwrap();
         let req = build_request(&sub, &kp, "mailto:a@b.c", br#"{"type":"test"}"#).unwrap();
         let h = req.headers();
         assert_eq!(h["content-encoding"], "aes128gcm");
-        assert!(h["authorization"].to_str().unwrap().starts_with("vapid t="));
+        // VAPID: the JWT verifies with the advertised key and names the push origin.
+        let auth = h["authorization"].to_str().unwrap();
+        let rest = auth.strip_prefix("vapid t=").unwrap();
+        let (jwt, k) = rest.split_once(", k=").unwrap();
+        assert_eq!(k, public_key_b64(&kp));
+        let (signed, sig) = jwt.rsplit_once('.').unwrap();
+        let sig = Signature::from_slice(&B64.decode(sig).unwrap()).unwrap();
+        use p256::ecdsa::signature::Verifier;
+        kp.verifying_key().verify(signed.as_bytes(), &sig).unwrap();
+        let claims: serde_json::Value = serde_json::from_slice(&B64.decode(signed.split('.').nth(1).unwrap()).unwrap()).unwrap();
+        assert_eq!(claims["aud"], "https://push.example");
+        assert_eq!(claims["sub"], "mailto:a@b.c");
         assert!(h.contains_key("ttl"));
         // The plaintext never appears in the body.
         assert!(!req.body().windows(4).any(|w| w == b"test"));

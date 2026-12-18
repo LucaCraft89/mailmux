@@ -18,7 +18,8 @@ mailmux-search.workspace = true
 mailmux-imap.workspace = true
 mailmux-gmail.workspace = true
 mailmux-graph.workspace = true
-web-push-native = "0.6"
+web-push-native = { version = "0.6", default-features = false }
+p256 = { version = "0.14", features = ["ecdsa"] }
 http = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 axum = { version = "0.8", features = ["macros"] }
