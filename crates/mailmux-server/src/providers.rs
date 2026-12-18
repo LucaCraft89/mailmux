@@ -6,7 +6,7 @@ use std::sync::Arc;
 use mailmux_core::{MailProvider, ProviderKind};
 
 /// Providers that can be added with a manual config through `POST /accounts`.
-/// Gmail is added only through the OAuth flow.
+/// Gmail and Outlook are added only through the OAuth flow.
 pub fn supported() -> &'static [ProviderKind] {
     &[ProviderKind::Imap]
 }
@@ -20,6 +20,10 @@ pub fn build(kind: ProviderKind, config: &serde_json::Value) -> anyhow::Result<A
         ProviderKind::Gmail => {
             let cfg: mailmux_gmail::GmailConfig = serde_json::from_value(config.clone())?;
             Ok(Arc::new(mailmux_gmail::GmailProvider::new(cfg)?))
+        }
+        ProviderKind::Graph => {
+            let cfg: mailmux_graph::GraphConfig = serde_json::from_value(config.clone())?;
+            Ok(Arc::new(mailmux_graph::GraphProvider::new(cfg)?))
         }
         other => anyhow::bail!("provider {other:?} is not available in this build yet"),
     }

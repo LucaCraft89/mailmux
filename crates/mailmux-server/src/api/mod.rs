@@ -42,10 +42,10 @@ pub fn router(state: AppState) -> Router {
         .route("/messages/{id}/flags", post(mail::update_flags))
         .route("/search", get(mail::search))
         .route("/send", post(send::send))
-        .route("/oauth/google/status", get(oauth::google_status))
-        .route("/oauth/google/start", post(oauth::google_start))
-        .route("/oauth/google/callback", get(oauth::google_callback))
-        .route("/admin/oauth/google", get(oauth::admin_get_google).put(oauth::admin_put_google))
+        .route("/oauth/{idp}/status", get(oauth::status))
+        .route("/oauth/{idp}/start", post(oauth::start))
+        .route("/oauth/{idp}/callback", get(oauth::callback))
+        .route("/admin/oauth/{idp}", get(oauth::admin_get).put(oauth::admin_put))
         .route("/changes", get(mail::changes))
         .route("/events", get(mail::events));
 

@@ -26,18 +26,28 @@ void main() {
     expect(a.lastSyncAt, isNull);
     expect(a.colorValue, 0xFFFF0000);
     // Empty import_progress ({} from a fresh account) and unknown status.
-    final b = Account.fromJson({...accountJson(), 'import_progress': {}, 'status': 'weird', 'color': null});
+    final b = Account.fromJson({
+      ...accountJson(),
+      'import_progress': {},
+      'status': 'weird',
+      'color': null,
+    });
     expect(b.importProgress.done, 0);
     expect(b.status, AccountStatus.unknown);
     expect(b.colorValue, colorForId(accountId));
   });
 
   test('ThreadSummary keeps the raw paging cursor and handles null date', () {
-    final t = ThreadSummary.fromJson(threadJson('t1', 'Hello', unread: 2, date: '2026-12-18T09:00:00.123456Z'));
+    final t = ThreadSummary.fromJson(
+      threadJson('t1', 'Hello', unread: 2, date: '2026-12-18T09:00:00.123456Z'),
+    );
     expect(t.unread, isTrue);
     expect(t.lastDateRaw, '2026-12-18T09:00:00.123456Z');
     expect(t.participants, ['Alice Rossi', 'Bob']);
-    final n = ThreadSummary.fromJson({...threadJson('t2', ''), 'last_date': null});
+    final n = ThreadSummary.fromJson({
+      ...threadJson('t2', ''),
+      'last_date': null,
+    });
     expect(n.lastDate, isNull);
     expect(n.lastDateRaw, isNull);
   });
@@ -65,9 +75,19 @@ void main() {
       'text': 'hello',
       'html': null,
       'attachments': [
-        {'filename': null, 'content_type': 'application/pdf', 'size': 42, 'content_id': null, 'is_inline': false, 'part_index': 3},
+        {
+          'filename': null,
+          'content_type': 'application/pdf',
+          'size': 42,
+          'content_id': null,
+          'is_inline': false,
+          'part_index': 3,
+        },
       ],
-      'list_unsubscribe': {'uris': ['mailto:u@x'], 'one_click': true},
+      'list_unsubscribe': {
+        'uris': ['mailto:u@x'],
+        'one_click': true,
+      },
       'has_calendar': false,
       'remote_content_blocked': true,
     });
@@ -87,7 +107,11 @@ void main() {
       security: Security.tls,
       username: 'u',
       password: 'p',
-      smtp: SmtpSettings(host: 'smtp.x', port: 587, security: Security.starttls),
+      smtp: SmtpSettings(
+        host: 'smtp.x',
+        port: 587,
+        security: Security.starttls,
+      ),
     );
     final j = c.copyWith(pinnedFingerprint: 'ab').toJson();
     expect(j['auth'], {'method': 'password', 'password': 'p'});
@@ -96,18 +120,37 @@ void main() {
   });
 
   test('ServerEvent parses every SSE type', () {
-    expect(ServerEvent.fromJson({'type': 'changed', 'seq_hint': null}), isA<ChangedEvent>());
-    final s = ServerEvent.fromJson({'type': 'account_status', 'account_id': 'a', 'status': 'degraded'}) as AccountStatusEvent;
+    expect(
+      ServerEvent.fromJson({'type': 'changed', 'seq_hint': null}),
+      isA<ChangedEvent>(),
+    );
+    final s = ServerEvent.fromJson({
+      'type': 'account_status',
+      'account_id': 'a',
+      'status': 'degraded',
+    }) as AccountStatusEvent;
     expect(s.status, AccountStatus.degraded);
-    final p = ServerEvent.fromJson({'type': 'import_progress', 'account_id': 'a', 'done': 3, 'total': null})
-        as ImportProgressEvent;
+    final p = ServerEvent.fromJson({
+      'type': 'import_progress',
+      'account_id': 'a',
+      'done': 3,
+      'total': null,
+    }) as ImportProgressEvent;
     expect(p.progress.done, 3);
-    expect(ServerEvent.fromJson({'type': 'server_going_down'}), isA<ServerGoingDownEvent>());
+    expect(
+      ServerEvent.fromJson({'type': 'server_going_down'}),
+      isA<ServerGoingDownEvent>(),
+    );
     expect(ServerEvent.fromJson({'type': 'future_thing'}), isNull);
   });
 
   test('SendRequest omits optional fields', () {
-    const r = SendRequest(accountId: 'a', to: ['x@y.z'], subject: 's', text: 't');
+    const r = SendRequest(
+      accountId: 'a',
+      to: ['x@y.z'],
+      subject: 's',
+      text: 't',
+    );
     expect(r.toJson().containsKey('in_reply_to_message'), isFalse);
     expect(r.toJson().containsKey('html'), isFalse);
   });

@@ -570,20 +570,34 @@ class SendRequest {
   };
 }
 
-class GoogleOAuthAdminConfig {
-  const GoogleOAuthAdminConfig({
+/// Identity providers the server can connect mailboxes through.
+enum OAuthIdp {
+  google('google'),
+  microsoft('microsoft');
+
+  const OAuthIdp(this.slug);
+  final String slug;
+}
+
+class OAuthAdminConfig {
+  const OAuthAdminConfig({
     required this.clientId,
     required this.configured,
     required this.redirectUri,
+    this.tenant,
   });
   final String clientId;
   final bool configured;
   final String redirectUri;
 
-  factory GoogleOAuthAdminConfig.fromJson(Json j) => GoogleOAuthAdminConfig(
+  /// Entra ID tenant (Microsoft only).
+  final String? tenant;
+
+  factory OAuthAdminConfig.fromJson(Json j) => OAuthAdminConfig(
     clientId: jString(j, 'client_id'),
     configured: jBool(j, 'configured'),
     redirectUri: jString(j, 'redirect_uri'),
+    tenant: j['tenant'] as String?,
   );
 }
 

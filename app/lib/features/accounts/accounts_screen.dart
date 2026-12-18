@@ -10,24 +10,27 @@ import '../auth/session_controller.dart';
 import 'accounts_controller.dart';
 import 'add_account_screen.dart';
 
-final googleOAuthConfiguredProvider = FutureProvider.autoDispose<bool>((
-  ref,
-) async {
-  try {
-    return await ref.watch(apiProvider).googleOAuthConfigured();
-  } on ApiException {
-    return false;
-  }
-});
+final oauthConfiguredProvider = FutureProvider.autoDispose
+    .family<bool, OAuthIdp>((ref, idp) async {
+      try {
+        return await ref.watch(apiProvider).oauthConfigured(idp);
+      } on ApiException {
+        return false;
+      }
+    });
 
 class AccountsScreen extends ConsumerWidget {
   const AccountsScreen({super.key});
 
-  Future<void> _addGmail(BuildContext context, WidgetRef ref) async {
+  Future<void> _addOAuth(
+    BuildContext context,
+    WidgetRef ref,
+    OAuthIdp idp,
+  ) async {
     final l = context.l10n;
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final url = await ref.read(apiProvider).startGoogleOAuth();
+      final url = await ref.read(apiProvider).startOAuth(idp);
       final ok = await launchUrl(url, mode: LaunchMode.externalApplication);
       if (!ok) {
         messenger.showSnackBar(SnackBar(content: Text(l.errorUnexpected)));
@@ -35,7 +38,11 @@ class AccountsScreen extends ConsumerWidget {
       }
       messenger.showSnackBar(
         SnackBar(
-          content: Text(l.gmailContinueInBrowser),
+          content: Text(
+            idp == OAuthIdp.google
+                ? l.gmailContinueInBrowser
+                : l.outlookContinueInBrowser,
+          ),
           duration: const Duration(seconds: 8),
         ),
       );
@@ -48,7 +55,10 @@ class AccountsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
     final async = ref.watch(accountsProvider);
-    final google = ref.watch(googleOAuthConfiguredProvider).value ?? false;
+    final google =
+        ref.watch(oauthConfiguredProvider(OAuthIdp.google)).value ?? false;
+    final microsoft =
+        ref.watch(oauthConfiguredProvider(OAuthIdp.microsoft)).value ?? false;
 
     return Scaffold(
       appBar: AppBar(
@@ -95,9 +105,18 @@ class AccountsScreen extends ConsumerWidget {
                     if (google)
                       FilledButton.tonalIcon(
                         key: const Key('accounts.addGmail'),
-                        onPressed: () => _addGmail(context, ref),
+                        onPressed: () =>
+                            _addOAuth(context, ref, OAuthIdp.google),
                         icon: const Icon(Icons.mail_outline),
                         label: Text(l.addGmailAccount),
+                      ),
+                    if (microsoft)
+                      FilledButton.tonalIcon(
+                        key: const Key('accounts.addOutlook'),
+                        onPressed: () =>
+                            _addOAuth(context, ref, OAuthIdp.microsoft),
+                        icon: const Icon(Icons.business_center_outlined),
+                        label: Text(l.addOutlookAccount),
                       ),
                   ],
                 ),

@@ -18,6 +18,7 @@ mailmux-search = { path = "crates/mailmux-search" }
 mailmux-store = { path = "crates/mailmux-store" }
 mailmux-imap = { path = "crates/mailmux-imap" }
 mailmux-gmail = { path = "crates/mailmux-gmail" }
+mailmux-graph = { path = "crates/mailmux-graph" }
 
 anyhow = "1"
 thiserror = "2"

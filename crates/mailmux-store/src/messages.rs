@@ -206,7 +206,7 @@ pub async fn update_copy(
     remote_id: &str,
     mailboxes: &[String],
     flags: &Flags,
-    multi_label: bool,
+    authoritative: bool,
 ) -> Result<Option<MessageId>> {
     let id: Option<Uuid> = sqlx::query_scalar("SELECT message_id FROM message_copies WHERE account_id = $1 AND remote_id = $2")
         .bind(account.0)
@@ -214,9 +214,10 @@ pub async fn update_copy(
         .fetch_optional(&mut **tx)
         .await?;
     let Some(id) = id else { return Ok(None) };
-    // For multi-label providers the copy's mailbox list is authoritative; for
-    // folder providers each copy only speaks for its own folder.
-    apply_state(tx, user, account, MessageId(id), mailboxes, flags, !multi_label).await?;
+    // `authoritative`: the copy's mailbox list is the full truth for this
+    // account (Gmail labels; Graph, whose ids survive moves). Otherwise (IMAP,
+    // one copy per folder) each copy only speaks for its own folder.
+    apply_state(tx, user, account, MessageId(id), mailboxes, flags, !authoritative).await?;
     record_change(tx, user, "message", id, "upsert").await?;
     Ok(Some(MessageId(id)))
 }
@@ -251,6 +252,17 @@ pub async fn remove_copy(tx: &mut Tx, user: UserId, account: AccountId, remote_i
         .execute(&mut **tx)
         .await?;
     }
+    // No copy left in this account: none of its mailboxes hold the message any
+    // more (matters when another account still has a copy of it).
+    sqlx::query(
+        "DELETE FROM message_mailboxes mm USING mailboxes mb
+         WHERE mm.message_id = $1 AND mb.id = mm.mailbox_id AND mb.account_id = $2
+           AND NOT EXISTS (SELECT 1 FROM message_copies c WHERE c.message_id = $1 AND c.account_id = $2)",
+    )
+    .bind(id)
+    .bind(account.0)
+    .execute(&mut **tx)
+    .await?;
     delete_if_orphan(tx, user, id).await
 }
 
@@ -723,6 +735,37 @@ mod tests {
             date: Some(Utc::now()),
             ..Default::default()
         }
+    }
+
+    #[tokio::test]
+    #[ignore = "needs postgres"]
+    async fn authoritative_moves_and_cross_account_removal() {
+        let store = testutil::store().await;
+        let email = format!("g{}@example.com", Uuid::new_v4());
+        let u = store
+            .create_user(NewUser { id: UserId::new(), email: &email, display_name: "G", password_hash: None, role: Role::User, wrapped_dek: b"k" })
+            .await
+            .unwrap();
+        let mut tx = store.user_tx(u.id).await.unwrap();
+        let mb = |id: &str, role| RemoteMailbox { remote_id: id.into(), name: id.into(), role, delimiter: None, selectable: true };
+        let graph = accounts::create_account(&mut tx, u.id, ProviderKind::Graph, "me@outlook.example", "", b"c").await.unwrap();
+        accounts::sync_mailboxes(&mut tx, u.id, graph.id, &[mb("Inbox", MailboxRole::Inbox), mb("Archive", MailboxRole::Archive)]).await.unwrap();
+        let imap = accounts::create_account(&mut tx, u.id, ProviderKind::Imap, "me@imap.example", "", b"c").await.unwrap();
+        accounts::sync_mailboxes(&mut tx, u.id, imap.id, &[mb("INBOX", MailboxRole::Inbox)]).await.unwrap();
+
+        let f = Flags::default();
+        let a = ingest(&mut tx, u.id, graph.id, "AAMkImmutable", &["Inbox".into()], &f, &sample("both@x", "bb22")).await.unwrap();
+        // Graph move: same immutable id, new folder; the list is authoritative.
+        update_copy(&mut tx, u.id, graph.id, "AAMkImmutable", &["Archive".into()], &f, true).await.unwrap();
+        assert_eq!(get_message(&mut tx, a.message_id).await.unwrap().mailboxes, vec!["archive:Archive".to_string()]);
+
+        // The same message also arrives through IMAP; then Graph deletes its copy.
+        ingest(&mut tx, u.id, imap.id, "INBOX\u{1F}1\u{1F}3", &["INBOX".into()], &f, &sample("both@x", "bb22")).await.unwrap();
+        let out = remove_copy(&mut tx, u.id, graph.id, "AAMkImmutable").await.unwrap();
+        assert!(out.deleted.is_none());
+        // Only the IMAP folder membership is left, not Graph's stale Archive.
+        assert_eq!(get_message(&mut tx, a.message_id).await.unwrap().mailboxes, vec!["inbox:INBOX".to_string()]);
+        tx.rollback().await.unwrap();
     }
 
     #[tokio::test]

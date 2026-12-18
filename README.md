@@ -22,6 +22,7 @@ so you need no MX record, no PTR record and no open SMTP port.
 | `mailmux-store` | PostgreSQL schema (row-level security), blob store |
 | `mailmux-imap` | Generic IMAP/SMTP provider |
 | `mailmux-gmail` | Gmail API provider and Google OAuth helpers (setup: [docs/GMAIL.md](docs/GMAIL.md)) |
+| `mailmux-graph` | Microsoft Graph provider for Outlook.com and Microsoft 365, with Entra ID OAuth helpers (setup: [docs/OUTLOOK.md](docs/OUTLOOK.md)) |
 | `mailmux-server` | HTTP API, auth, sync engine (`mailmux` binary); serves the web app |
 | `app/` | Flutter client for Android, Windows and web ([app/README.md](app/README.md)) |
 

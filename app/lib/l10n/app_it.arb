@@ -173,5 +173,13 @@
   "updateCredentials": "Aggiorna credenziali",
   "usernameLabel": "Nome utente",
   "users": "Utenti",
-  "verifyButton": "Verifica"
+  "verifyButton": "Verifica",
+  "addOutlookAccount": "Aggiungi account Outlook",
+  "outlookContinueInBrowser": "Continua nel browser. L'account comparirà qui dopo la conferma di Microsoft.",
+  "microsoftConfigured": "Accesso Microsoft configurato",
+  "microsoftNotConfigured": "Accesso Microsoft non configurato",
+  "microsoftOAuth": "Microsoft OAuth",
+  "microsoftRedirectHelp": "Registra un'app nell'interfaccia di amministrazione di Microsoft Entra (Registrazioni app), aggiungi una piattaforma \"Web\" con questo URI di reindirizzamento, crea un client secret e concedi le autorizzazioni delegate Mail.ReadWrite, Mail.Send, User.Read e offline_access:",
+  "tenant": "Tenant",
+  "tenantHelp": "common (account aziendali, scolastici e personali), organizations, consumers, oppure ID o dominio del tenant"
 }

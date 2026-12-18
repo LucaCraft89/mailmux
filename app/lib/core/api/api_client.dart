@@ -248,35 +248,44 @@ class MailmuxApi {
   Future<void> syncAccount(String id) =>
       _json('POST', '/accounts/${Uri.encodeComponent(id)}/sync');
 
-  /// False when the server has no Google client configured, or predates the
-  /// endpoint (404).
-  Future<bool> googleOAuthConfigured() async {
+  /// False when the server has no client configured for [idp], or predates
+  /// the endpoint (404).
+  Future<bool> oauthConfigured(OAuthIdp idp) async {
     try {
-      return jBool(await _obj('GET', '/oauth/google/status'), 'configured');
+      return jBool(
+        await _obj('GET', '/oauth/${idp.slug}/status'),
+        'configured',
+      );
     } on NotFoundException {
       return false;
     }
   }
 
-  Future<Uri> startGoogleOAuth({String? redirectAfter}) async {
+  Future<Uri> startOAuth(OAuthIdp idp, {String? redirectAfter}) async {
     final j = await _obj(
       'POST',
-      '/oauth/google/start',
+      '/oauth/${idp.slug}/start',
       body: {'redirect_after': ?redirectAfter},
     );
     return Uri.parse(jString(j, 'auth_url'));
   }
 
-  Future<GoogleOAuthAdminConfig> adminGoogleOAuth() async =>
-      GoogleOAuthAdminConfig.fromJson(await _obj('GET', '/admin/oauth/google'));
+  Future<OAuthAdminConfig> adminOAuth(OAuthIdp idp) async =>
+      OAuthAdminConfig.fromJson(await _obj('GET', '/admin/oauth/${idp.slug}'));
 
-  Future<void> adminSetGoogleOAuth({
+  Future<void> adminSetOAuth(
+    OAuthIdp idp, {
     required String clientId,
     required String clientSecret,
+    String? tenant,
   }) => _json(
     'PUT',
-    '/admin/oauth/google',
-    body: {'client_id': clientId, 'client_secret': clientSecret},
+    '/admin/oauth/${idp.slug}',
+    body: {
+      'client_id': clientId,
+      'client_secret': clientSecret,
+      'tenant': ?tenant,
+    },
   );
 
   // ---- Mail ----

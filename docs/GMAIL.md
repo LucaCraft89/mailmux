@@ -47,3 +47,12 @@ take hours because of Gmail API quotas; the progress is shown per account.
 - Labels are real Gmail labels: changes made in Mailmux show up in Gmail and vice versa.
 - Sending goes through the Gmail API, so Gmail keeps the Sent copy.
 - Workspace accounts work if the Workspace admin allows third-party apps (best effort).
+
+## Import speed and quota
+
+Gmail counts API "quota units" per user per minute, and each downloaded
+message costs 5. Mailmux paces itself and slows down automatically when
+Google answers with a quota error, so a large first import never stalls; it
+just takes longer. If it is slower than you would like, check **APIs &
+Services → Gmail API → Quotas** for your project: the "per minute per user"
+limit there is what sets the pace.

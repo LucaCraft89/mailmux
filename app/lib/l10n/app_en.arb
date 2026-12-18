@@ -256,5 +256,13 @@
   "updateCredentials": "Update credentials",
   "usernameLabel": "Username",
   "users": "Users",
-  "verifyButton": "Verify"
+  "verifyButton": "Verify",
+  "addOutlookAccount": "Add Outlook account",
+  "outlookContinueInBrowser": "Continue in the browser. The account appears here once Microsoft confirms.",
+  "microsoftConfigured": "Microsoft sign-in is configured",
+  "microsoftNotConfigured": "Microsoft sign-in is not configured",
+  "microsoftOAuth": "Microsoft OAuth",
+  "microsoftRedirectHelp": "Register an app in the Microsoft Entra admin center (App registrations), add a \"Web\" platform with this redirect URI, create a client secret, and grant the Mail.ReadWrite, Mail.Send, User.Read and offline_access delegated permissions:",
+  "tenant": "Tenant",
+  "tenantHelp": "common (work, school and personal accounts), organizations, consumers, or your tenant ID or domain"
 }

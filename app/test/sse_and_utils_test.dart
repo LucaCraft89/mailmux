@@ -40,14 +40,25 @@ void main() {
 
   test('relative dates', () {
     final now = DateTime(2026, 12, 18, 15);
-    expect(formatRelativeDate(DateTime(2026, 12, 18, 9, 5), locale: 'en', now: now), '09:05');
-    expect(formatRelativeDate(DateTime(2026, 3, 2), locale: 'en', now: now), 'Mar 2');
-    expect(formatRelativeDate(DateTime(2025, 3, 2), locale: 'en', now: now), '3/2/2025');
+    expect(
+      formatRelativeDate(DateTime(2026, 12, 18, 9, 5), locale: 'en', now: now),
+      '09:05',
+    );
+    expect(
+      formatRelativeDate(DateTime(2026, 3, 2), locale: 'en', now: now),
+      'Mar 2',
+    );
+    expect(
+      formatRelativeDate(DateTime(2025, 3, 2), locale: 'en', now: now),
+      '3/2/2025',
+    );
     expect(formatRelativeDate(null, locale: 'en'), '');
   });
 
   test('highlight spans', () {
-    final spans = highlightSpans('Quarterly REPORT draft', ['report'], const TextStyle(fontWeight: FontWeight.bold));
+    final spans = highlightSpans('Quarterly REPORT draft', [
+      'report',
+    ], const TextStyle(fontWeight: FontWeight.bold));
     expect(spans.map((s) => s.text), ['Quarterly ', 'REPORT', ' draft']);
     expect(spans[1].style?.fontWeight, FontWeight.bold);
   });
@@ -58,19 +69,28 @@ void main() {
   });
 
   group('ComposeDraft.reply', () {
-    MessageRow row({String from = 'alice@x.org', List<String> to = const ['me@example.com', 'bob@x.org'], List<String> cc = const ['carol@x.org']}) =>
-        MessageRow.fromJson({
-          'id': 'm1',
-          'account_id': 'acc',
-          'subject': 'Plans',
-          'from_addr': from,
-          'from_name': 'Alice',
-          'to_addrs': to,
-          'cc_addrs': cc,
-        });
+    MessageRow row({
+      String from = 'alice@x.org',
+      List<String> to = const ['me@example.com', 'bob@x.org'],
+      List<String> cc = const ['carol@x.org'],
+    }) => MessageRow.fromJson({
+      'id': 'm1',
+      'account_id': 'acc',
+      'subject': 'Plans',
+      'from_addr': from,
+      'from_name': 'Alice',
+      'to_addrs': to,
+      'cc_addrs': cc,
+    });
 
     test('reply goes to the sender only', () {
-      final d = ComposeDraft.reply(msg: row(), bodyText: 'hi\nthere', all: false, ownAddresses: {'me@example.com'}, attribution: 'On X, Alice wrote:');
+      final d = ComposeDraft.reply(
+        msg: row(),
+        bodyText: 'hi\nthere',
+        all: false,
+        ownAddresses: {'me@example.com'},
+        attribution: 'On X, Alice wrote:',
+      );
       expect(d.to, ['alice@x.org']);
       expect(d.cc, isEmpty);
       expect(d.subject, 'Re: Plans');
@@ -80,7 +100,13 @@ void main() {
     });
 
     test('reply-all excludes own addresses', () {
-      final d = ComposeDraft.reply(msg: row(), bodyText: '', all: true, ownAddresses: {'ME@example.com'}, attribution: '');
+      final d = ComposeDraft.reply(
+        msg: row(),
+        bodyText: '',
+        all: true,
+        ownAddresses: {'ME@example.com'},
+        attribution: '',
+      );
       expect(d.to, ['alice@x.org']);
       expect(d.cc, ['bob@x.org', 'carol@x.org']);
     });
@@ -92,7 +118,11 @@ void main() {
   });
 
   test('ThemeSettings round-trips JSON', () {
-    const s = ThemeSettings(seedColor: 0xFF00897B, themeMode: ThemeMode.dark, density: AppDensity.compact);
+    const s = ThemeSettings(
+      seedColor: 0xFF00897B,
+      themeMode: ThemeMode.dark,
+      density: AppDensity.compact,
+    );
     final back = ThemeSettings.fromJson(s.toJson());
     expect(back, s);
     expect(s.toJson()['seed_color'], '#00897b');

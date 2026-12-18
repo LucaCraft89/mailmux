@@ -41,11 +41,15 @@ Times are RFC 3339 UTC strings. Ids are UUID strings.
 | DELETE | `/accounts/{id}` | | `{"ok":true}` |
 | PUT | `/accounts/{id}/config` | `ImapConfig` (re-authentication) | `{"ok":true}` |
 | POST | `/accounts/{id}/sync` | | `{"ok":true}` |
-| GET | `/oauth/google/status` | | `{"configured": bool}` (admin has set up a Google OAuth client) |
-| POST | `/oauth/google/start` | `{"redirect_after"?: string}` | `{"auth_url"}`: open it in a browser |
-| GET | `/oauth/google/callback` | (Google redirects here) | HTML page "account added, you can close this window" |
-| GET | `/admin/oauth/google` | (admin) | `{"client_id","configured","redirect_uri"}` |
-| PUT | `/admin/oauth/google` | (admin) `{"client_id","client_secret"}` | `{"ok":true}` |
+| GET | `/oauth/{idp}/status` | | `{"configured": bool}` (admin has set up that OAuth client) |
+| POST | `/oauth/{idp}/start` | `{"redirect_after"?: string}` | `{"auth_url"}`: open it in a browser |
+| GET | `/oauth/{idp}/callback` | (the provider redirects here) | HTML page "account added, you can close this window" |
+| GET | `/admin/oauth/{idp}` | (admin) | `{"client_id","configured","redirect_uri","tenant"?}` |
+| PUT | `/admin/oauth/{idp}` | (admin) `{"client_id","client_secret","tenant"?}` | `{"ok":true}` |
+
+`{idp}` is `google` (adds a `gmail` account) or `microsoft` (adds a `graph` account,
+Outlook.com or Microsoft 365). `tenant` is Microsoft only: `common` (default),
+`organizations`, `consumers`, a tenant id or a verified domain.
 
 `Account = {"id","user_id","provider":"imap"|"gmail"|...,"email","display_name","status":"active"|"needs_reauth"|"degraded"|"disabled","status_detail","import_done","import_progress":{"done","total"},"last_sync_at","color"}`
 

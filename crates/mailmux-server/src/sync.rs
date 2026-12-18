@@ -168,6 +168,17 @@ pub async fn provider_for(st: &AppState, acc: &Account) -> anyhow::Result<Arc<dy
     let dek = st.keys.dek(&st.store, acc.user_id).await?;
     let cfg = dek.decrypt(&acc.config_enc, &account_aad(acc.user_id))?;
     let mut cfg: serde_json::Value = serde_json::from_slice(&cfg)?;
+    if matches!(acc.provider, mailmux_core::ProviderKind::Gmail | mailmux_core::ProviderKind::Graph) {
+        // Only user-level fields come from the stored config. Endpoints and
+        // tuning stay at their built-in defaults, so the admin's client secret
+        // can only ever be sent to Google or Microsoft.
+        let keep = |k: &str| cfg.get(k).cloned().unwrap_or(serde_json::Value::Null);
+        let mut clean = serde_json::json!({ "email": keep("email"), "refresh_token": keep("refresh_token") });
+        if let Some(v) = cfg.get("include_spam_trash").filter(|v| v.is_boolean()) {
+            clean["include_spam_trash"] = v.clone();
+        }
+        cfg = clean;
+    }
     if acc.provider == mailmux_core::ProviderKind::Gmail {
         // OAuth client credentials live in admin settings, not in each account,
         // so rotating the client secret does not break existing accounts.
@@ -178,7 +189,53 @@ pub async fn provider_for(st: &AppState, acc: &Account) -> anyhow::Result<Arc<dy
         cfg["client_id"] = client.client_id.into();
         cfg["client_secret"] = client.client_secret.into();
     }
+    if acc.provider == mailmux_core::ProviderKind::Graph {
+        let client = crate::api::oauth::oauth_client(st, crate::api::oauth::Idp::Microsoft)
+            .await
+            .map_err(|e| anyhow::anyhow!("{e}"))?
+            .ok_or_else(|| anyhow::anyhow!("Microsoft OAuth client is not configured"))?;
+        cfg["client_id"] = client.client_id.into();
+        cfg["client_secret"] = client.client_secret.into();
+        cfg["tenant"] = client.tenant.unwrap_or_else(|| "common".into()).into();
+        let graph: mailmux_graph::GraphConfig = serde_json::from_value(cfg)?;
+        // Microsoft rotates refresh tokens: store each new one, in order, or the
+        // account stops working once the original is revoked.
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+        tokio::spawn(persist_refresh_tokens(st.clone(), acc.clone(), rx));
+        let provider = mailmux_graph::GraphProvider::new(graph)?.with_refresh_token_callback(move |t| {
+            let _ = tx.send(t.to_string());
+        });
+        return Ok(Arc::new(provider));
+    }
     crate::providers::build(acc.provider, &cfg)
+}
+
+/// Write rotated refresh tokens into the encrypted account config. Ends when
+/// the provider (holding the sender) is dropped.
+async fn persist_refresh_tokens(st: AppState, acc: Account, mut rx: tokio::sync::mpsc::UnboundedReceiver<String>) {
+    while let Some(mut token) = rx.recv().await {
+        // Only the newest matters if several arrived meanwhile.
+        while let Ok(t) = rx.try_recv() {
+            token = t;
+        }
+        let r: anyhow::Result<()> = async {
+            let dek = st.keys.dek(&st.store, acc.user_id).await?;
+            let mut tx = st.store.user_tx(acc.user_id).await?;
+            let current = accounts::get_account(&mut tx, acc.id).await?;
+            let plain = dek.decrypt(&current.config_enc, &account_aad(acc.user_id))?;
+            let mut cfg: serde_json::Value = serde_json::from_slice(&plain)?;
+            cfg["refresh_token"] = token.into();
+            let enc = dek.encrypt(&serde_json::to_vec(&cfg)?, &account_aad(acc.user_id))?;
+            accounts::update_account_config(&mut tx, acc.id, &enc).await?;
+            tx.commit().await?;
+            Ok(())
+        }
+        .await;
+        match r {
+            Ok(()) => tracing::debug!(account = %acc.id, "stored rotated refresh token"),
+            Err(e) => tracing::error!(error = ?e, account = %acc.id, "could not store rotated refresh token"),
+        }
+    }
 }
 
 fn backoff(failures: u32) -> Duration {
@@ -235,7 +292,8 @@ async fn worker(
             st: st.clone(),
             user: acc.user_id,
             account: acc.id,
-            multi_label: provider.capabilities().multi_label,
+            // Gmail (labels) and Graph (immutable ids) report a copy's full mailbox list.
+            authoritative: provider.capabilities().multi_label || provider.kind() == mailmux_core::ProviderKind::Graph,
             provider: provider.clone(),
             dek: dek.clone(),
             engine,
@@ -376,7 +434,7 @@ struct StoreSink {
     st: AppState,
     user: UserId,
     account: AccountId,
-    multi_label: bool,
+    authoritative: bool,
     provider: Arc<dyn MailProvider>,
     dek: Arc<DataKey>,
     engine: Arc<Mutex<mailmux_threading::Engine>>,
@@ -399,7 +457,7 @@ impl StoreSink {
     async fn upsert(&mut self, message: mailmux_core::RemoteMessageRef, raw: Option<Bytes>) -> anyhow::Result<()> {
         let mut tx = self.st.store.user_tx(self.user).await?;
         if raw.is_none() && messages::copy_exists(&mut tx, self.account, &message.remote_id).await? {
-            messages::update_copy(&mut tx, self.user, self.account, &message.remote_id, &message.mailboxes, &message.flags, self.multi_label)
+            messages::update_copy(&mut tx, self.user, self.account, &message.remote_id, &message.mailboxes, &message.flags, self.authoritative)
                 .await?;
             tx.commit().await?;
             return Ok(());
@@ -488,7 +546,7 @@ impl StoreSink {
             SyncEvent::Upsert { message, raw } => self.upsert(message, raw).await?,
             SyncEvent::Update(m) => {
                 let mut tx = self.st.store.user_tx(self.user).await?;
-                messages::update_copy(&mut tx, self.user, self.account, &m.remote_id, &m.mailboxes, &m.flags, self.multi_label)
+                messages::update_copy(&mut tx, self.user, self.account, &m.remote_id, &m.mailboxes, &m.flags, self.authoritative)
                     .await?;
                 tx.commit().await?;
             }

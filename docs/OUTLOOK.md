@@ -1,0 +1,55 @@
+# Connecting Outlook and Microsoft 365
+
+Mailmux talks to Outlook.com and Microsoft 365 mailboxes through Microsoft
+Graph, with your **own** app registration in Microsoft Entra ID. Nothing is
+shared with the Mailmux project, and every server admin registers their own app.
+
+## 1. Prerequisites
+
+`MAILMUX_PUBLIC_URL` is set to the address users open in their browser, e.g.
+`https://mail.example.org`. Microsoft redirects back to
+`<public url>/api/v1/oauth/microsoft/callback`. It must be HTTPS, except for
+`http://localhost`, and only needs to be reachable from the user's browser.
+
+## 2. Register the app (once per server)
+
+1. Open <https://entra.microsoft.com/> → **Applications → App registrations → New registration**.
+2. **Supported account types**: pick who may connect mailboxes.
+   - Any work, school or personal account → tenant `common` in Mailmux.
+   - Personal accounts only (Outlook.com, Hotmail) → `consumers`.
+   - Your organisation only → your tenant ID or domain.
+3. **Redirect URI**: platform **Web** (not "Single-page application", which
+   limits refresh tokens to 24 hours), with the URI shown in Mailmux
+   **Admin → Microsoft OAuth**.
+4. **Certificates & secrets → New client secret**. Copy the secret's
+   **Value** (not its ID). Note its expiry: when it expires, every Outlook
+   account stops syncing until you paste a new one.
+5. **API permissions → Add → Microsoft Graph → Delegated**: `Mail.ReadWrite`,
+   `Mail.Send`, `User.Read`, `offline_access` (plus `openid`, `email`).
+   In an organisation an admin may need to grant consent.
+6. In Mailmux, **Admin → Microsoft OAuth**: paste the **Application (client) ID**,
+   the secret and the tenant.
+
+Users then add accounts from **Accounts → Add Outlook account**.
+
+## How it syncs
+
+- Each folder is synced with Graph delta queries, so after the first import only
+  changes are fetched. A message's id stays the same when it moves between folders.
+- Junk and Deleted Items are skipped unless the account sets `include_spam_trash`.
+- Microsoft issues a new refresh token on most refreshes; Mailmux stores each
+  one, encrypted, as it arrives.
+- Sending goes through Graph (`sendMail`), which keeps a copy in Sent Items.
+  Graph limits a sent message to about 4 MB including attachments.
+
+## Troubleshooting
+
+- **`invalid_client`**: the client secret is wrong or expired. Create a new one
+  and save it in Admin.
+- **`invalid_grant`** on an account: the user changed their password, revoked
+  access, or did not use the account for 90 days. Reconnect it from Accounts.
+- **`MailboxNotEnabledForRESTAPI`**: the mailbox is on-premises Exchange or
+  otherwise not reachable through Graph; add it as an IMAP account instead.
+
+Mailmux's Graph support is tested against a mock server, not yet against a live
+Microsoft tenant. Please report anything that behaves differently.

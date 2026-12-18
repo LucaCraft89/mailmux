@@ -10,9 +10,10 @@ import '../auth/session_controller.dart';
 final adminUsersProvider = FutureProvider.autoDispose<List<Me>>(
   (ref) => ref.watch(apiProvider).adminUsers(),
 );
-final adminGoogleProvider = FutureProvider.autoDispose<GoogleOAuthAdminConfig>(
-  (ref) => ref.watch(apiProvider).adminGoogleOAuth(),
-);
+final adminOAuthProvider = FutureProvider.autoDispose
+    .family<OAuthAdminConfig, OAuthIdp>(
+      (ref, idp) => ref.watch(apiProvider).adminOAuth(idp),
+    );
 
 class AdminScreen extends ConsumerWidget {
   const AdminScreen({super.key});
@@ -21,7 +22,7 @@ class AdminScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
     return DefaultTabController(
-      length: 2,
+      length: 3,
       child: Scaffold(
         appBar: AppBar(
           title: Text(l.admin),
@@ -29,10 +30,17 @@ class AdminScreen extends ConsumerWidget {
             tabs: [
               Tab(text: l.users),
               Tab(text: l.googleOAuth),
+              Tab(text: l.microsoftOAuth),
             ],
           ),
         ),
-        body: const TabBarView(children: [_UsersTab(), _GoogleTab()]),
+        body: const TabBarView(
+          children: [
+            _UsersTab(),
+            _OAuthTab(OAuthIdp.google),
+            _OAuthTab(OAuthIdp.microsoft),
+          ],
+        ),
       ),
     );
   }
@@ -193,16 +201,20 @@ class _CreateUserDialogState extends ConsumerState<_CreateUserDialog> {
   }
 }
 
-class _GoogleTab extends ConsumerStatefulWidget {
-  const _GoogleTab();
+/// Admin settings of one OAuth identity provider (Google or Microsoft).
+class _OAuthTab extends ConsumerStatefulWidget {
+  const _OAuthTab(this.idp);
+  final OAuthIdp idp;
 
   @override
-  ConsumerState<_GoogleTab> createState() => _GoogleTabState();
+  ConsumerState<_OAuthTab> createState() => _OAuthTabState();
 }
 
-class _GoogleTabState extends ConsumerState<_GoogleTab> {
+class _OAuthTabState extends ConsumerState<_OAuthTab> {
   final _clientId = TextEditingController();
   final _secret = TextEditingController();
+  final _tenant = TextEditingController();
+  bool get _ms => widget.idp == OAuthIdp.microsoft;
   bool _loaded = false;
   bool _busy = false;
 
@@ -210,6 +222,7 @@ class _GoogleTabState extends ConsumerState<_GoogleTab> {
   void dispose() {
     _clientId.dispose();
     _secret.dispose();
+    _tenant.dispose();
     super.dispose();
   }
 
@@ -219,12 +232,14 @@ class _GoogleTabState extends ConsumerState<_GoogleTab> {
     try {
       await ref
           .read(apiProvider)
-          .adminSetGoogleOAuth(
+          .adminSetOAuth(
+            widget.idp,
             clientId: _clientId.text.trim(),
             clientSecret: _secret.text.trim(),
+            tenant: _ms ? _tenant.text.trim() : null,
           );
       _secret.clear();
-      ref.invalidate(adminGoogleProvider);
+      ref.invalidate(adminOAuthProvider(widget.idp));
       if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(l.saved)));
@@ -242,7 +257,7 @@ class _GoogleTabState extends ConsumerState<_GoogleTab> {
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
-    final async = ref.watch(adminGoogleProvider);
+    final async = ref.watch(adminOAuthProvider(widget.idp));
     return async.when(
       loading: () => const Center(child: LoadingIndicator()),
       error: (e, _) => Center(
@@ -255,6 +270,7 @@ class _GoogleTabState extends ConsumerState<_GoogleTab> {
         if (!_loaded) {
           _loaded = true;
           _clientId.text = cfg.clientId;
+          _tenant.text = cfg.tenant ?? 'common';
         }
         return Center(
           child: ConstrainedBox(
@@ -271,12 +287,15 @@ class _GoogleTabState extends ConsumerState<_GoogleTab> {
                         ? Theme.of(context).colorScheme.primary
                         : null,
                   ),
-                  title: Text(
-                    cfg.configured ? l.googleConfigured : l.googleNotConfigured,
-                  ),
+                  title: Text(switch ((_ms, cfg.configured)) {
+                    (false, true) => l.googleConfigured,
+                    (false, false) => l.googleNotConfigured,
+                    (true, true) => l.microsoftConfigured,
+                    (true, false) => l.microsoftNotConfigured,
+                  }),
                 ),
                 const SizedBox(height: 8),
-                Text(l.googleRedirectHelp),
+                Text(_ms ? l.microsoftRedirectHelp : l.googleRedirectHelp),
                 const SizedBox(height: 8),
                 Card.filled(
                   child: ListTile(
@@ -285,7 +304,7 @@ class _GoogleTabState extends ConsumerState<_GoogleTab> {
                       cfg.redirectUri.isEmpty
                           ? l.redirectUriMissing
                           : cfg.redirectUri,
-                      key: const Key('admin.redirectUri'),
+                      key: Key('admin.redirectUri.${widget.idp.slug}'),
                       style: const TextStyle(fontFamily: 'monospace'),
                     ),
                     trailing: cfg.redirectUri.isEmpty
@@ -304,6 +323,16 @@ class _GoogleTabState extends ConsumerState<_GoogleTab> {
                   controller: _clientId,
                   decoration: InputDecoration(labelText: l.clientId),
                 ),
+                if (_ms) ...[
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _tenant,
+                    decoration: InputDecoration(
+                      labelText: l.tenant,
+                      helperText: l.tenantHelp,
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 12),
                 TextField(
                   controller: _secret,

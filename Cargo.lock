@@ -1463,6 +1463,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "mailmux-graph"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "bytes",
+ "futures",
+ "mailmux-core",
+ "rand 0.8.8",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "url",
+ "wiremock",
+]
+
+[[package]]
 name = "mailmux-imap"
 version = "0.1.0"
 dependencies = [
@@ -1524,6 +1545,7 @@ dependencies = [
  "mailmux-core",
  "mailmux-crypto",
  "mailmux-gmail",
+ "mailmux-graph",
  "mailmux-imap",
  "mailmux-mime",
  "mailmux-search",

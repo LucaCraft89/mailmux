@@ -77,6 +77,12 @@ pub async fn update_config(
     let id = AccountId(id);
     let mut tx = st.store.user_tx(user.id).await?;
     let acc = accounts::get_account(&mut tx, id).await?;
+    // OAuth accounts are re-authenticated through their sign-in flow. Letting a
+    // user write their config would let them point token_url/api_base at their
+    // own server and receive the admin's OAuth client secret on refresh.
+    if !crate::providers::supported().contains(&acc.provider) {
+        return Err(ApiError::BadRequest("this account is reconnected through its sign-in flow, not by editing its config".into()));
+    }
     let provider = crate::providers::build(acc.provider, &config).map_err(|e| ApiError::BadRequest(e.to_string()))?;
     provider.check().await.map_err(|e| ApiError::Upstream(e.to_string()))?;
     let dek = st.keys.dek(&st.store, user.id).await?;
