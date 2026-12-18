@@ -31,6 +31,8 @@ fn config(server: &MockServer) -> GmailConfig {
     c.token_url = format!("{}/token", server.uri());
     c.batch_size = 2;
     c.max_concurrency = 4;
+    c.quota_units_per_sec = 0;
+    c.rate_limit_retries = 0;
     c
 }
 
@@ -243,6 +245,28 @@ async fn invalid_grant_is_auth_with_testing_hint() {
         msg.contains("invalid_grant") && msg.contains("7 days") && msg.contains("Testing"),
         "{msg}"
     );
+}
+
+#[tokio::test]
+async fn rate_limit_is_retried_in_place() {
+    let server = MockServer::start().await;
+    mount_token(&server).await;
+    Mock::given(method("GET"))
+        .and(path(format!("{B}/labels")))
+        .respond_with(ResponseTemplate::new(429).insert_header("Retry-After", "0"))
+        .up_to_n_times(2)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(format!("{B}/labels")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"labels": []})))
+        .mount(&server)
+        .await;
+    let mut c = config(&server);
+    c.rate_limit_retries = 3;
+    c.quota_units_per_sec = 200;
+    let p = GmailProvider::new(c).unwrap();
+    p.list_mailboxes().await.unwrap();
 }
 
 #[tokio::test]

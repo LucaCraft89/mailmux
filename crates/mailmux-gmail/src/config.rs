@@ -34,6 +34,14 @@ pub struct GmailConfig {
     /// Page size for `messages.list` and `history.list` (Gmail caps it at 500).
     #[serde(default = "default_batch_size")]
     pub batch_size: u32,
+    /// Client-side pacing in Gmail quota units per second (Google allows 250
+    /// per user; `messages.get` costs 5). 0 disables pacing.
+    #[serde(default = "default_quota_units_per_sec")]
+    pub quota_units_per_sec: u32,
+    /// How many times a rate-limited request is retried in place, with
+    /// backoff, before the error reaches the sync engine.
+    #[serde(default = "default_rate_limit_retries")]
+    pub rate_limit_retries: u32,
 }
 
 fn default_api_base() -> String {
@@ -47,6 +55,12 @@ fn default_max_concurrency() -> usize {
 }
 fn default_batch_size() -> u32 {
     100
+}
+fn default_quota_units_per_sec() -> u32 {
+    200
+}
+fn default_rate_limit_retries() -> u32 {
+    5
 }
 
 impl GmailConfig {
@@ -67,6 +81,8 @@ impl GmailConfig {
             token_url: default_token_url(),
             max_concurrency: default_max_concurrency(),
             batch_size: default_batch_size(),
+            quota_units_per_sec: default_quota_units_per_sec(),
+            rate_limit_retries: default_rate_limit_retries(),
         }
     }
 

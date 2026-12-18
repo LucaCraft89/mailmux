@@ -39,7 +39,6 @@ enum Command {
 #[derive(Debug)]
 enum WorkerCmd {
     SyncNow,
-    Action(RemoteAction),
 }
 
 /// Cheap handle the API uses to talk to the sync manager.
@@ -63,6 +62,14 @@ impl SyncHandle {
     }
 }
 
+struct WorkerHandle {
+    cmds: mpsc::UnboundedSender<WorkerCmd>,
+    /// Actions get their own queue and task, so a long import does not hold
+    /// back a user's star or move until it finishes.
+    actions: mpsc::UnboundedSender<RemoteAction>,
+    task: tokio::task::JoinHandle<()>,
+}
+
 pub struct SyncManager {
     rx: mpsc::UnboundedReceiver<Command>,
 }
@@ -75,15 +82,14 @@ pub fn channel() -> (SyncHandle, SyncManager) {
 impl SyncManager {
     pub async fn run(mut self, st: AppState, mut shutdown: watch::Receiver<bool>) {
         let threader = Threader::default();
-        let mut workers: HashMap<AccountId, (mpsc::UnboundedSender<WorkerCmd>, tokio::task::JoinHandle<()>)> =
-            HashMap::new();
+        let mut workers: HashMap<AccountId, WorkerHandle> = HashMap::new();
         let _ = st.sync.tx.send(Command::Reload);
         loop {
             let cmd = tokio::select! {
                 c = self.rx.recv() => match c { Some(c) => c, None => break },
                 _ = shutdown.changed() => break,
             };
-            workers.retain(|_, (_, h)| !h.is_finished());
+            workers.retain(|_, w| !w.task.is_finished());
             match cmd {
                 Command::Reload => match load_accounts(&st).await {
                     Ok(list) => {
@@ -92,36 +98,37 @@ impl SyncManager {
                                 continue;
                             }
                             let (wtx, wrx) = mpsc::unbounded_channel();
-                            let h = tokio::spawn(worker(st.clone(), threader.clone(), acc.clone(), wrx, shutdown.clone()));
-                            workers.insert(acc.id, (wtx, h));
+                            let (atx, arx) = mpsc::unbounded_channel();
+                            let task = tokio::spawn(worker(st.clone(), threader.clone(), acc.clone(), wrx, arx, shutdown.clone()));
+                            workers.insert(acc.id, WorkerHandle { cmds: wtx, actions: atx, task });
                         }
                     }
                     Err(e) => tracing::error!(error = ?e, "could not load accounts for sync"),
                 },
                 Command::SyncNow(id) => {
-                    if let Some((w, _)) = workers.get(&id) {
-                        let _ = w.send(WorkerCmd::SyncNow);
+                    if let Some(w) = workers.get(&id) {
+                        let _ = w.cmds.send(WorkerCmd::SyncNow);
                     } else {
                         let _ = st.sync.tx.send(Command::Reload);
                     }
                 }
                 Command::Action { user, account, action } => match workers.get(&account) {
-                    Some((w, _)) => {
-                        let _ = w.send(WorkerCmd::Action(action));
+                    Some(w) => {
+                        let _ = w.actions.send(action);
                     }
                     None => tracing::warn!(%user, %account, "action dropped: account has no running worker"),
                 },
                 Command::Stop(id) => {
-                    if let Some((_, h)) = workers.remove(&id) {
-                        h.abort();
+                    if let Some(w) = workers.remove(&id) {
+                        w.task.abort();
                     }
                     threader.invalidate_all().await;
                 }
             }
         }
         // Give workers a moment to finish their current checkpoint.
-        for (_, (_, h)) in workers {
-            let _ = tokio::time::timeout(Duration::from_secs(10), h).await;
+        for (_, w) in workers {
+            let _ = tokio::time::timeout(Duration::from_secs(10), w.task).await;
         }
     }
 }
@@ -185,6 +192,7 @@ async fn worker(
     threader: Threader,
     acc: Account,
     mut cmds: mpsc::UnboundedReceiver<WorkerCmd>,
+    actions: mpsc::UnboundedReceiver<RemoteAction>,
     mut shutdown: watch::Receiver<bool>,
 ) {
     let span = tracing::info_span!("sync", account = %acc.id, provider = ?acc.provider);
@@ -204,6 +212,8 @@ async fn worker(
             return;
         }
     };
+    // Ends when the manager drops the sender, i.e. when this worker goes away.
+    let _actions = AbortOnDrop(tokio::spawn(action_loop(st.clone(), acc.clone(), provider.clone(), actions)));
     let mut cursor = acc.sync_cursor.clone();
     let mut failures: u32 = 0;
     let poll = Duration::from_secs(st.config.poll_interval_secs.max(10));
@@ -231,6 +241,7 @@ async fn worker(
             engine,
             needs_gc: false,
             new_messages: 0,
+            last_cursor: None,
         };
         let res = provider.sync(cursor.clone(), &mut sink).await;
         match res {
@@ -262,13 +273,20 @@ async fn worker(
                 return;
             }
             Err(e) => {
+                // Resume from the last checkpoint, not from where this attempt started:
+                // otherwise a failure late in an import re-fetches everything before it.
+                if let Some(c) = sink.last_cursor.take() {
+                    cursor = Some(c);
+                }
                 failures += 1;
                 let wait = match &e {
                     ProviderError::RateLimited { retry_after: Some(d) } => (*d).max(backoff(failures)),
                     _ => backoff(failures),
                 };
                 tracing::warn!(error = %e, failures, wait_secs = wait.as_secs(), "sync failed, backing off");
-                if failures >= 3 {
+                // Rate limits are expected during a big import: only flag them if they persist.
+                let threshold = if matches!(e, ProviderError::RateLimited { .. }) { 8 } else { 3 };
+                if failures >= threshold {
                     set_status(&st, &acc, AccountStatus::Degraded, Some(&e.to_string())).await;
                 }
                 if !e.is_retryable() && failures >= 5 {
@@ -290,7 +308,6 @@ async fn worker(
             }
             cmd = cmds.recv() => match cmd {
                 Some(WorkerCmd::SyncNow) => {}
-                Some(WorkerCmd::Action(a)) => run_action(&st, &acc, provider.as_ref(), a, &mut cmds).await,
                 None => return,
             },
             _ = shutdown.changed() => return,
@@ -298,24 +315,32 @@ async fn worker(
     }
 }
 
-/// Apply a queued action (and any others already waiting) at the provider.
-/// The local state was already updated; the next sync reconciles either way.
-async fn run_action(
-    st: &AppState,
-    acc: &Account,
-    provider: &dyn MailProvider,
-    first: RemoteAction,
-    cmds: &mut mpsc::UnboundedReceiver<WorkerCmd>,
-) {
-    let mut queue = vec![first];
-    while let Ok(WorkerCmd::Action(a)) = cmds.try_recv() {
-        queue.push(a);
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
     }
-    for a in queue {
+}
+
+/// Apply queued actions at the provider, in order, concurrently with sync.
+/// The local state was already updated; the next sync reconciles either way.
+async fn action_loop(
+    st: AppState,
+    acc: Account,
+    provider: Arc<dyn MailProvider>,
+    mut actions: mpsc::UnboundedReceiver<RemoteAction>,
+) {
+    let st = &st;
+    let acc = &acc;
+    while let Some(a) = actions.recv().await {
         let mut attempt = 0;
         loop {
             match provider.apply(&a).await {
-                Ok(()) => break,
+                Ok(()) => {
+                    tracing::debug!(account = %acc.id, action = ?a, "provider action applied");
+                    break;
+                }
                 Err(e) if e.is_retryable() && attempt < 3 => {
                     attempt += 1;
                     tokio::time::sleep(backoff(attempt)).await;
@@ -350,6 +375,8 @@ struct StoreSink {
     engine: Arc<Mutex<mailmux_threading::Engine>>,
     needs_gc: bool,
     new_messages: u64,
+    /// Last cursor successfully saved during this sync call.
+    last_cursor: Option<SyncCursor>,
 }
 
 fn store_err(e: impl std::fmt::Display) -> ProviderError {
@@ -506,6 +533,7 @@ impl SyncSink for StoreSink {
         }
         .await;
         r.map_err(store_err)?;
+        self.last_cursor = Some(cursor.clone());
         if self.new_messages > 0 {
             self.st.notify(self.user, Event::Changed { seq_hint: None });
         }

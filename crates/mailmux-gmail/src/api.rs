@@ -19,6 +19,10 @@ pub(crate) const RAW_TIMEOUT: Duration = Duration::from_secs(120);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Refresh the access token this long before Google says it expires.
 const EXPIRY_MARGIN: Duration = Duration::from_secs(60);
+/// Longest rate-limit wait handled inside a request; longer ones go to the sync engine.
+const MAX_INLINE_WAIT: Duration = Duration::from_secs(32);
+/// Pacing never drops below this many quota units per second.
+const MIN_RATE: f64 = 5.0;
 
 pub(crate) fn http_client() -> Result<Client, GmailError> {
     Client::builder()
@@ -84,14 +88,36 @@ pub(crate) struct Api {
     cfg: GmailConfig,
     /// Held across a refresh, so concurrent callers wait for one exchange (single flight).
     token: Mutex<Option<CachedToken>>,
+    /// Earliest instant the next request may start (quota pacing).
+    next_slot: Mutex<Instant>,
+    /// Current pacing rate in units/second: halved on every rate limit and
+    /// raised slowly on success, up to the configured ceiling (AIMD), because
+    /// the real per-minute quota of a Google project is not discoverable.
+    rate: std::sync::Mutex<f64>,
+}
+
+/// Approximate Gmail quota cost of a call, per Google's published table.
+fn quota_cost(method: &Method, path: &str) -> u32 {
+    let p = path.split('?').next().unwrap_or(path);
+    match (method.as_str(), p) {
+        (_, "profile") | (_, "labels") => 1,
+        ("GET", "history") => 2,
+        ("POST", "messages/send") => 100,
+        ("POST", "messages/batchModify") => 50,
+        ("GET", _) if p.starts_with("labels/") => 1,
+        _ => 5,
+    }
 }
 
 impl Api {
     pub(crate) fn new(cfg: GmailConfig) -> Result<Self, GmailError> {
+        let rate = f64::from(cfg.quota_units_per_sec);
         Ok(Api {
             http: http_client()?,
             cfg,
             token: Mutex::new(None),
+            next_slot: Mutex::new(Instant::now()),
+            rate: std::sync::Mutex::new(rate),
         })
     }
 
@@ -147,17 +173,51 @@ impl Api {
         )
     }
 
-    /// Execute a request built by `build`, refreshing the token and retrying once on 401.
+    fn adjust_rate(&self, limited: bool) {
+        let ceiling = f64::from(self.cfg.quota_units_per_sec);
+        if ceiling == 0.0 {
+            return;
+        }
+        let mut r = self.rate.lock().expect("rate lock");
+        let new = if limited { (*r / 2.0).max(MIN_RATE) } else { (*r + 0.5).min(ceiling) };
+        if limited && new < *r {
+            tracing::info!(units_per_sec = new, "Gmail quota hit; slowing down");
+        }
+        *r = new;
+    }
+
+    /// Wait until `cost` quota units may be spent, reserving them.
+    async fn pace(&self, cost: u32) {
+        if self.cfg.quota_units_per_sec == 0 {
+            return;
+        }
+        let rate = *self.rate.lock().expect("rate lock");
+        let start = {
+            let mut next = self.next_slot.lock().await;
+            let now = Instant::now();
+            let start = (*next).max(now);
+            *next = start + Duration::from_secs_f64(f64::from(cost) / rate);
+            start
+        };
+        tokio::time::sleep_until(start.into()).await;
+    }
+
+    /// Execute a request built by `build`: paced by quota cost, refreshing the
+    /// token and retrying once on 401, and retrying rate limits with backoff.
     pub(crate) async fn execute(
         &self,
+        cost: u32,
         build: impl Fn(&Client) -> RequestBuilder,
     ) -> Result<reqwest::Response, GmailError> {
         let mut retried = false;
+        let mut limited = 0u32;
         loop {
+            self.pace(cost).await;
             let token = self.access_token().await?;
             let resp = build(&self.http).bearer_auth(&token).send().await?;
             let status = resp.status();
             if status.is_success() {
+                self.adjust_rate(false);
                 return Ok(resp);
             }
             if status == reqwest::StatusCode::UNAUTHORIZED && !retried {
@@ -168,7 +228,26 @@ impl Api {
             }
             let headers = resp.headers().clone();
             let body = resp.text().await.unwrap_or_default();
-            return Err(classify_api(status, &headers, &body));
+            match classify_api(status, &headers, &body) {
+                GmailError::RateLimited(after)
+                    if limited < self.cfg.rate_limit_retries
+                        && after.is_none_or(|d| d <= MAX_INLINE_WAIT) =>
+                {
+                    let backoff = Duration::from_secs(1 << limited.min(5)).min(MAX_INLINE_WAIT);
+                    let jitter = Duration::from_millis(rand::random::<u64>() % 500);
+                    let wait = after.unwrap_or(backoff) + jitter;
+                    limited += 1;
+                    self.adjust_rate(true);
+                    tracing::debug!(attempt = limited, wait_ms = wait.as_millis() as u64, status = status.as_u16(), body = %body.chars().take(300).collect::<String>(), "Gmail rate limit; retrying");
+                    // Push everyone else back too: the quota is per user, not per request.
+                    {
+                        let mut next = self.next_slot.lock().await;
+                        *next = (*next).max(Instant::now() + wait);
+                    }
+                    continue;
+                }
+                e => return Err(e),
+            }
         }
     }
 
@@ -182,7 +261,7 @@ impl Api {
     ) -> Result<T, GmailError> {
         let url = self.url(path);
         let resp = self
-            .execute(|c| {
+            .execute(quota_cost(&method, path), |c| {
                 let mut rb = c
                     .request(method.clone(), &url)
                     .query(query)

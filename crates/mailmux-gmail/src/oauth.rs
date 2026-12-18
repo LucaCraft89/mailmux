@@ -82,7 +82,6 @@ pub fn authorization_url(
             ("scope", SCOPES),
             ("access_type", "offline"),
             ("prompt", "consent"),
-            ("include_granted_scopes", "true"),
             ("state", state),
             ("code_challenge", pkce_challenge),
             ("code_challenge_method", "S256"),
@@ -275,7 +274,7 @@ mod tests {
         );
         assert_eq!(q["access_type"], "offline");
         assert_eq!(q["prompt"], "consent");
-        assert_eq!(q["include_granted_scopes"], "true");
+        assert!(!q.contains_key("include_granted_scopes"));
         assert_eq!(q["state"], "st&x");
         assert_eq!(q["code_challenge"], "chal");
         assert_eq!(q["code_challenge_method"], "S256");
