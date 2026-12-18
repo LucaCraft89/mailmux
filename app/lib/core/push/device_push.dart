@@ -1,0 +1,76 @@
+import '../api/api_client.dart';
+import 'device_push_io.dart'
+    if (dart.library.js_interop) 'device_push_web.dart'
+    as impl;
+
+/// Why turning notifications on failed.
+enum PushFailure {
+  /// This platform or browser cannot receive push.
+  unsupported,
+
+  /// The user (or browser policy) blocked notifications.
+  permissionDenied,
+
+  /// Android: no UnifiedPush distributor app is installed.
+  noDistributor,
+
+  /// The distributor never answered with an endpoint.
+  timeout,
+
+  /// Anything else; see [PushSetupException.detail].
+  failed,
+}
+
+class PushSetupException implements Exception {
+  const PushSetupException(this.reason, [this.detail]);
+  final PushFailure reason;
+  final String? detail;
+
+  @override
+  String toString() => 'PushSetupException($reason, $detail)';
+}
+
+/// Push notifications for this device:
+/// * web: a service worker (`web/push_sw.js`) plus the Push API;
+/// * Android: UnifiedPush (a distributor app delivers Web Push messages);
+/// * elsewhere: unsupported (the app updates live while it is open).
+abstract class DevicePush {
+  /// Whether this device can receive push at all.
+  bool get isSupported;
+
+  /// Whether this device is currently subscribed.
+  Future<bool> isEnabled();
+
+  /// Asks for permission, subscribes and registers with the server.
+  /// Throws [PushSetupException] (or an `ApiException`).
+  Future<void> enable(MailmuxApi api);
+
+  /// Unsubscribes locally and tells the server.
+  Future<void> disable(MailmuxApi api);
+
+  factory DevicePush.platform() => impl.createDevicePush();
+}
+
+/// Used where push is not available.
+class UnsupportedDevicePush implements DevicePush {
+  const UnsupportedDevicePush();
+
+  @override
+  bool get isSupported => false;
+
+  @override
+  Future<bool> isEnabled() async => false;
+
+  @override
+  Future<void> enable(MailmuxApi api) async =>
+      throw const PushSetupException(PushFailure.unsupported);
+
+  @override
+  Future<void> disable(MailmuxApi api) async {}
+}
+
+/// Called from `main` before `runApp`. Returns true when the process was
+/// started only to handle a push in the background (Android), in which case
+/// no UI should be started.
+Future<bool> initPushBeforeRunApp(List<String> args) =>
+    impl.initPushBeforeRunApp(args);

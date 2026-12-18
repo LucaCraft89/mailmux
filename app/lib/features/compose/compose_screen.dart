@@ -1,9 +1,14 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/api/api_client.dart';
 import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
+import '../../core/util/emails.dart';
 import '../../l10n/l10n.dart';
 import '../accounts/accounts_controller.dart';
 import '../auth/session_controller.dart';
@@ -22,10 +27,20 @@ Future<void> openComposer(
   );
 }
 
+enum _SaveStatus { none, saving, saved, failed }
+
 /// Plain-text composer (Markdown/WYSIWYG comes later).
+///
+/// Autosaves to Mailmux drafts: [autosaveDelay] after the last edit and when
+/// the composer closes. The first save creates the draft, later ones update
+/// it with the last revision seen. If another device saved meanwhile (409),
+/// autosave stops and a banner offers to load that version or to continue
+/// as a new draft; nothing is overwritten.
 class ComposeScreen extends ConsumerStatefulWidget {
   const ComposeScreen({super.key, this.draft = const ComposeDraft()});
   final ComposeDraft draft;
+
+  static const autosaveDelay = Duration(seconds: 2);
 
   @override
   ConsumerState<ComposeScreen> createState() => _ComposeScreenState();
@@ -46,12 +61,53 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
   bool _sending = false;
   String? _error;
 
+  // ---- Draft autosave ----
+  late MailmuxApi _api;
+  late String? _draftId = widget.draft.draftId;
+  late int? _revision = widget.draft.revision;
+
+  /// Content (without the account) as last saved, or as opened.
+  late String _savedSnapshot;
+  late String? _savedAccountId = widget.draft.accountId;
+
+  /// The user picked another From account since the last save.
+  bool _accountDirty = false;
+  Timer? _timer;
+  Future<void> _chain = Future.value();
+  _SaveStatus _status = _SaveStatus.none;
+  ApiException? _saveError;
+
+  /// Another device saved this draft since we loaded it.
+  bool _conflict = false;
+
+  /// The server has no `/drafts` (older version): stop trying.
+  bool _draftsUnsupported = false;
+
+  /// Sent or discarded: never save again.
+  bool _finished = false;
+
+  /// Bumped when a newer draft replaces the fields, to reset the From menu.
+  int _loadGeneration = 0;
+
+  List<TextEditingController> get _texts => [
+    _subject,
+    _body,
+    _to.text,
+    _cc.text,
+    _bcc.text,
+  ];
+
   @override
   void initState() {
     super.initState();
     _accountId = widget.draft.accountId;
+    _savedSnapshot = _snapshot(_content());
     for (final c in [_to, _cc, _bcc]) {
       c.addListener(_changed);
+      c.addListener(_onEdit);
+    }
+    for (final c in _texts) {
+      c.addListener(_onEdit);
     }
   }
 
@@ -59,12 +115,204 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
 
   @override
   void dispose() {
+    _timer?.cancel();
+    // Leaving the composer: save what is not saved yet (fire and forget).
+    if (!_finished && !_conflict && _hasUnsavedChanges) {
+      unawaited(_save(_content()));
+    }
     for (final c in [_to, _cc, _bcc]) {
       c.dispose();
     }
     _subject.dispose();
     _body.dispose();
     super.dispose();
+  }
+
+  List<String> _recipients(RecipientController c) => [
+    ...c.items,
+    for (final a in splitAddresses(c.text.text))
+      if (!c.items.contains(a)) a,
+  ];
+
+  DraftSave _content() => DraftSave(
+    accountId: _accountId,
+    to: _recipients(_to),
+    cc: _recipients(_cc),
+    bcc: _recipients(_bcc),
+    subject: _subject.text,
+    text: _body.text,
+    inReplyToMessage: widget.draft.inReplyToMessage,
+  );
+
+  /// Compared to decide whether there is anything to save. The account is
+  /// tracked separately: it is filled in automatically on open.
+  static String _snapshot(DraftSave d) =>
+      jsonEncode(d.toJson()..remove('account_id'));
+
+  bool get _hasUnsavedChanges =>
+      !_draftsUnsupported &&
+      (_accountDirty || _snapshot(_content()) != _savedSnapshot);
+
+  void _onEdit() {
+    if (_finished || _conflict || !_hasUnsavedChanges) return;
+    _timer?.cancel();
+    _timer = Timer(ComposeScreen.autosaveDelay, () => unawaited(_save()));
+  }
+
+  void _setStatus(_SaveStatus s) {
+    if (mounted) {
+      setState(() => _status = s);
+    } else {
+      _status = s;
+    }
+  }
+
+  /// Queues a save; saves never overlap, so each uses the latest revision.
+  Future<void> _save([DraftSave? content]) {
+    _timer?.cancel();
+    return _chain = _chain.then((_) => _saveNow(content));
+  }
+
+  Future<void> _saveNow(DraftSave? fixed) async {
+    if (_finished || _conflict || _draftsUnsupported) return;
+    final content = fixed ?? _content();
+    final snap = _snapshot(content);
+    if (snap == _savedSnapshot && content.accountId == _savedAccountId) return;
+    _setStatus(_SaveStatus.saving);
+    try {
+      final id = _draftId;
+      final Draft d;
+      if (id == null) {
+        d = await _api.createDraft(content);
+      } else {
+        try {
+          d = await _api.updateDraft(id, _revision ?? 0, content);
+        } on NotFoundException {
+          // Deleted elsewhere (sent or discarded): keep the text as a new one.
+          _draftId = null;
+          _revision = null;
+          await _saveNow(content);
+          return;
+        }
+      }
+      // Record the id even when discarding meanwhile, so it can be deleted.
+      _draftId = d.id;
+      _revision = d.revision;
+      if (_finished) return;
+      _savedSnapshot = snap;
+      _savedAccountId = content.accountId;
+      if (content.accountId == _accountId) _accountDirty = false;
+      _saveError = null;
+      _setStatus(_SaveStatus.saved);
+    } on ConflictException {
+      _timer?.cancel();
+      _conflict = true;
+      _setStatus(_SaveStatus.none);
+    } on NotFoundException catch (e) {
+      // POST /drafts itself is missing: the server predates drafts.
+      _draftsUnsupported = true;
+      _saveError = e;
+      _setStatus(_SaveStatus.none);
+    } on ApiException catch (e) {
+      _saveError = e;
+      _setStatus(_SaveStatus.failed);
+    }
+  }
+
+  /// Conflict banner: replace the fields with the other device's version.
+  Future<void> _loadNewer() async {
+    final id = _draftId;
+    if (id == null) return _keepAsNew();
+    final Draft d;
+    try {
+      d = await _api.getDraft(id);
+    } on NotFoundException {
+      return _keepAsNew();
+    } on ApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(describeError(context.l10n, e))));
+      }
+      return;
+    }
+    if (!mounted) return;
+    // _conflict is still true here, so these edits do not trigger saves.
+    _to.setItems(d.to);
+    _cc.setItems(d.cc);
+    _bcc.setItems(d.bcc);
+    _subject.text = d.subject;
+    _body.text = d.text;
+    setState(() {
+      if (d.accountId != null) _accountId = d.accountId;
+      if (d.cc.isNotEmpty || d.bcc.isNotEmpty) _showCc = true;
+      _revision = d.revision;
+      _savedSnapshot = _snapshot(_content());
+      _savedAccountId = d.accountId;
+      _accountDirty = false;
+      _conflict = false;
+      _status = _SaveStatus.saved;
+      _loadGeneration++;
+    });
+  }
+
+  /// Conflict banner: leave the other version alone and save ours as new.
+  Future<void> _keepAsNew() {
+    setState(() {
+      _draftId = null;
+      _revision = null;
+      _conflict = false;
+      _savedSnapshot = '';
+    });
+    return _save();
+  }
+
+  Future<void> _discard() async {
+    final l = context.l10n;
+    final hadDraft = _draftId != null;
+    if (hadDraft || _hasUnsavedChanges) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: Text(l.discardDraft),
+          content: Text(l.discardDraftConfirm),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: Text(l.cancel),
+            ),
+            FilledButton(
+              key: const Key('compose.discard.confirm'),
+              onPressed: () => Navigator.pop(c, true),
+              child: Text(l.discard),
+            ),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
+    _timer?.cancel();
+    _finished = true;
+    await _chain; // a save in flight may still create the draft
+    final id = _draftId;
+    // After a conflict the draft is someone else's newer version: keep it.
+    if (id != null && !_conflict) {
+      try {
+        await _api.deleteDraft(id);
+      } on NotFoundException {
+        // Already gone.
+      } on ApiException catch (e) {
+        _finished = false;
+        if (mounted) setState(() => _error = describeError(l, e));
+        return;
+      }
+    }
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    Navigator.of(context).pop();
+    if (id != null) {
+      messenger.showSnackBar(SnackBar(content: Text(l.draftDiscarded)));
+    }
   }
 
   bool get _valid =>
@@ -86,19 +334,29 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
     });
     final l = context.l10n;
     try {
-      await ref
-          .read(apiProvider)
-          .send(
-            SendRequest(
-              accountId: _accountId!,
-              to: _to.addresses,
-              cc: _cc.addresses,
-              bcc: _bcc.addresses,
-              subject: _subject.text.trim(),
-              text: _body.text,
-              inReplyToMessage: widget.draft.inReplyToMessage,
-            ),
-          );
+      _timer?.cancel();
+      await _chain; // let a save in flight finish (it may create the draft)
+      if (_draftId != null && !_conflict) {
+        // Final save, then send the draft as saved.
+        await _save();
+        if (_conflict) return; // the banner explains; nothing was sent
+        final err = _saveError;
+        if (_status == _SaveStatus.failed && err != null) throw err;
+        await _api.sendDraft(_draftId!);
+      } else {
+        await _api.send(
+          SendRequest(
+            accountId: _accountId!,
+            to: _to.addresses,
+            cc: _cc.addresses,
+            bcc: _bcc.addresses,
+            subject: _subject.text.trim(),
+            text: _body.text,
+            inReplyToMessage: widget.draft.inReplyToMessage,
+          ),
+        );
+      }
+      _finished = true;
       if (!mounted) return;
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(l.messageSent)));
@@ -115,6 +373,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
+    _api = ref.watch(apiProvider);
     final accounts = ref.watch(accountsProvider).value ?? const <Account>[];
     if (_accountId == null && accounts.isNotEmpty) {
       _accountId = accounts.first.id;
@@ -137,6 +396,29 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
             widget.draft.inReplyToMessage != null ? l.reply : l.compose,
           ),
           actions: [
+            if (_status != _SaveStatus.none)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Text(
+                  switch (_status) {
+                    _SaveStatus.saving => l.draftSaving,
+                    _SaveStatus.failed => l.draftSaveFailed,
+                    _ => l.draftSaved,
+                  },
+                  key: const Key('compose.saveStatus'),
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                    color: _status == _SaveStatus.failed
+                        ? Theme.of(context).colorScheme.error
+                        : Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            IconButton(
+              key: const Key('compose.discard'),
+              tooltip: l.discardDraft,
+              onPressed: _sending ? null : _discard,
+              icon: const Icon(Icons.delete_outline),
+            ),
             Padding(
               padding: const EdgeInsets.only(right: 12),
               child: FilledButton.icon(
@@ -159,6 +441,27 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
+                if (_conflict) ...[
+                  MaterialBanner(
+                    key: const Key('compose.conflict'),
+                    padding: const EdgeInsets.all(12),
+                    leading: const Icon(Icons.sync_problem_outlined),
+                    content: Text(l.draftConflict),
+                    actions: [
+                      TextButton(
+                        key: const Key('compose.conflict.load'),
+                        onPressed: _loadNewer,
+                        child: Text(l.draftLoadNewer),
+                      ),
+                      TextButton(
+                        key: const Key('compose.conflict.keep'),
+                        onPressed: _keepAsNew,
+                        child: Text(l.draftKeepAsNew),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 if (accounts.isEmpty)
                   Text(
                     l.composeNoAccounts,
@@ -167,22 +470,30 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
                     ),
                   )
                 else
-                  DropdownButtonFormField<String>(
-                    key: const Key('compose.from'),
-                    initialValue: _accountId,
-                    decoration: InputDecoration(labelText: l.fromLabel),
-                    items: [
-                      for (final a in accounts)
-                        DropdownMenuItem(
-                          value: a.id,
-                          child: Text(
-                            a.displayName.isEmpty
-                                ? a.email
-                                : '${a.displayName} <${a.email}>',
+                  // A newer draft may change the account: rebuild the menu.
+                  KeyedSubtree(
+                    key: ValueKey(_loadGeneration),
+                    child: DropdownButtonFormField<String>(
+                      key: const Key('compose.from'),
+                      initialValue: _accountId,
+                      decoration: InputDecoration(labelText: l.fromLabel),
+                      items: [
+                        for (final a in accounts)
+                          DropdownMenuItem(
+                            value: a.id,
+                            child: Text(
+                              a.displayName.isEmpty
+                                  ? a.email
+                                  : '${a.displayName} <${a.email}>',
+                            ),
                           ),
-                        ),
-                    ],
-                    onChanged: (v) => setState(() => _accountId = v),
+                      ],
+                      onChanged: (v) {
+                        setState(() => _accountId = v);
+                        _accountDirty = true;
+                        _onEdit();
+                      },
+                    ),
                   ),
                 const SizedBox(height: 12),
                 RecipientField(

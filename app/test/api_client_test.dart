@@ -196,4 +196,169 @@ void main() {
       'https://mail.example.com/api/v1/events?access_token=tok',
     );
   });
+
+  group('drafts', () {
+    test('list, get and delete use the documented paths', () async {
+      final a = api((req) {
+        if (req.method == 'DELETE') return jsonResponse({'ok': true});
+        if (req.url.path == '/api/v1/drafts') {
+          return jsonResponse([draftJson('d1', subject: 'Hi')]);
+        }
+        return jsonResponse(draftJson('d1', revision: 4));
+      });
+      final list = await a.listDrafts(limit: 20);
+      expect(list.single.subject, 'Hi');
+      expect(reqs.last.url.queryParameters['limit'], '20');
+      expect((await a.getDraft('d1')).revision, 4);
+      expect(reqs.last.url.path, '/api/v1/drafts/d1');
+      await a.deleteDraft('d1');
+      expect(reqs.last.method, 'DELETE');
+      expect(reqs.last.url.path, '/api/v1/drafts/d1');
+    });
+
+    test('create posts DraftSave without revision', () async {
+      final a = api((_) => jsonResponse(draftJson('d1')));
+      final d = await a.createDraft(
+        const DraftSave(
+          accountId: accountId,
+          to: ['bob@example.org'],
+          subject: 'S',
+          text: 'T',
+          inReplyToMessage: 'm1',
+        ),
+      );
+      expect(d.id, 'd1');
+      expect(reqs.single.method, 'POST');
+      expect(reqs.single.url.path, '/api/v1/drafts');
+      final b = jsonDecode(reqs.single.body) as Map<String, dynamic>;
+      expect(b.containsKey('revision'), isFalse);
+      expect(b['account_id'], accountId);
+      expect(b['to'], ['bob@example.org']);
+      expect(b['in_reply_to_message'], 'm1');
+    });
+
+    test('update puts the revision it started from', () async {
+      final a = api((_) => jsonResponse(draftJson('d1', revision: 3)));
+      final d = await a.updateDraft('d1', 2, const DraftSave(text: 'x'));
+      expect(d.revision, 3);
+      expect(reqs.single.method, 'PUT');
+      expect(reqs.single.url.path, '/api/v1/drafts/d1');
+      final b = jsonDecode(reqs.single.body) as Map<String, dynamic>;
+      expect(b['revision'], 2);
+      expect(b['text'], 'x');
+    });
+
+    test('409 on update is a ConflictException', () async {
+      final a = api(
+        (_) => jsonResponse({'error': 'draft is at revision 5'}, 409),
+      );
+      expect(
+        a.updateDraft('d1', 2, const DraftSave()),
+        throwsA(
+          isA<ConflictException>().having(
+            (e) => e.message,
+            'message',
+            'draft is at revision 5',
+          ),
+        ),
+      );
+    });
+
+    test('send posts to /drafts/{id}/send', () async {
+      final a = api((_) => jsonResponse({'ok': true}));
+      await a.sendDraft('d1');
+      expect(reqs.single.method, 'POST');
+      expect(reqs.single.url.path, '/api/v1/drafts/d1/send');
+    });
+  });
+
+  group('push', () {
+    test('vapid key and test result', () async {
+      final a = api(
+        (req) => req.url.path.endsWith('vapid-key')
+            ? jsonResponse({'public_key': 'BPub'})
+            : jsonResponse({'delivered': 2, 'failed': 1}),
+      );
+      expect(await a.pushVapidKey(), 'BPub');
+      final r = await a.testPush();
+      expect(reqs.last.method, 'POST');
+      expect(reqs.last.url.path, '/api/v1/push/test');
+      expect((r.delivered, r.failed), (2, 1));
+    });
+
+    test('subscribe posts kind, endpoint, keys and device name', () async {
+      final a = api(
+        (_) => jsonResponse({
+          'id': 's1',
+          'kind': 'webpush',
+          'device_name': 'Chrome on Windows',
+          'created_at': '2026-12-18T09:00:00Z',
+          'last_success_at': null,
+          'failures': 0,
+        }),
+      );
+      final d = await a.subscribePush(
+        const PushSubscriptionRequest(
+          kind: PushKind.webpush,
+          endpoint: 'https://push.example.com/abc',
+          p256dh: 'BKey',
+          auth: 'secret',
+          deviceName: 'Chrome on Windows',
+        ),
+      );
+      expect(d.id, 's1');
+      expect(d.kind, PushKind.webpush);
+      expect(reqs.single.method, 'POST');
+      expect(reqs.single.url.path, '/api/v1/push/subscriptions');
+      expect(jsonDecode(reqs.single.body), {
+        'kind': 'webpush',
+        'endpoint': 'https://push.example.com/abc',
+        'keys': {'p256dh': 'BKey', 'auth': 'secret'},
+        'device_name': 'Chrome on Windows',
+      });
+    });
+
+    test('unifiedpush kind is sent as such', () {
+      expect(
+        const PushSubscriptionRequest(
+          kind: PushKind.unifiedpush,
+          endpoint: 'https://ntfy.example.com/up1',
+          p256dh: 'k',
+          auth: 'a',
+          deviceName: 'Mailmux on Android',
+        ).toJson()['kind'],
+        'unifiedpush',
+      );
+    });
+
+    test('list, delete and unsubscribe', () async {
+      final a = api((req) {
+        if (req.method == 'GET') {
+          return jsonResponse([
+            {
+              'id': 's1',
+              'kind': 'unifiedpush',
+              'device_name': 'Pixel',
+              'created_at': '2026-12-18T09:00:00Z',
+              'last_success_at': '2026-12-18T10:00:00Z',
+              'failures': 2,
+            },
+          ]);
+        }
+        return jsonResponse({'ok': true});
+      });
+      final list = await a.pushSubscriptions();
+      expect(list.single.kind, PushKind.unifiedpush);
+      expect(list.single.failures, 2);
+      expect(list.single.lastSuccessAt, DateTime.utc(2026, 12, 18, 10));
+      await a.deletePushSubscription('s1');
+      expect(reqs.last.method, 'DELETE');
+      expect(reqs.last.url.path, '/api/v1/push/subscriptions/s1');
+      await a.unsubscribePush('https://push.example.com/abc');
+      expect(reqs.last.url.path, '/api/v1/push/unsubscribe');
+      expect(jsonDecode(reqs.last.body), {
+        'endpoint': 'https://push.example.com/abc',
+      });
+    });
+  });
 }

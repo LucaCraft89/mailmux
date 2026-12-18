@@ -264,5 +264,62 @@
   "microsoftOAuth": "Microsoft OAuth",
   "microsoftRedirectHelp": "Register an app in the Microsoft Entra admin center (App registrations), add a \"Web\" platform with this redirect URI, create a client secret, and grant the Mail.ReadWrite, Mail.Send, User.Read and offline_access delegated permissions:",
   "tenant": "Tenant",
-  "tenantHelp": "common (work, school and personal accounts), organizations, consumers, or your tenant ID or domain"
+  "tenantHelp": "common (work, school and personal accounts), organizations, consumers, or your tenant ID or domain",
+  "draftSaving": "Saving…",
+  "draftSaved": "Saved",
+  "draftSaveFailed": "Not saved",
+  "draftConflict": "This draft was changed on another device",
+  "draftLoadNewer": "Load newer version",
+  "draftKeepAsNew": "Keep editing as a new draft",
+  "discardDraft": "Discard draft",
+  "discardDraftConfirm": "Delete this draft? This cannot be undone.",
+  "discard": "Discard",
+  "draftDiscarded": "Draft discarded",
+  "mailmuxDrafts": "Mailmux drafts",
+  "providerDrafts": "From your accounts",
+  "noRecipients": "(no recipients)",
+  "notifications": "Notifications",
+  "pushThisDevice": "Notifications on this device",
+  "pushThisDeviceHint": "Get a notice when new mail arrives, even while Mailmux is closed. Notifications never show the sender or the subject.",
+  "pushUnavailable": "Not available on this device. Mailmux updates live while it is open.",
+  "pushPermissionDenied": "Notifications are blocked. Allow them in the browser or system settings, then try again.",
+  "pushNoDistributor": "Install a UnifiedPush distributor app (for example ntfy) to receive notifications.",
+  "pushTimeout": "The push service did not answer. Try again.",
+  "pushServerUnsupported": "This server does not support push notifications.",
+  "pushSetupFailed": "Could not turn on notifications.",
+  "pushSendTest": "Send test notification",
+  "pushTestResult": "Test sent: {delivered} delivered, {failed} failed",
+  "@pushTestResult": {
+    "placeholders": {
+      "delivered": {
+        "type": "int"
+      },
+      "failed": {
+        "type": "int"
+      }
+    }
+  },
+  "pushDevices": "Devices that receive notifications",
+  "pushNoDevices": "No devices receive notifications yet.",
+  "pushLastDelivered": "Last delivered {date}",
+  "@pushLastDelivered": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "pushNeverDelivered": "Nothing delivered yet",
+  "pushNewMessages": "{count, plural, =1{1 new message} other{{count} new messages}}",
+  "@pushNewMessages": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pushNeedsReauth": "An account needs to be reconnected",
+  "pushTestBody": "Notifications are working",
+  "pushChannelName": "New mail",
+  "pushChannelDescription": "Notices about new mail, without its content"
 }

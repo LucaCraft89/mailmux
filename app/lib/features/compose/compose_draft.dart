@@ -11,7 +11,22 @@ class ComposeDraft {
     this.subject = '',
     this.body = '',
     this.inReplyToMessage,
+    this.draftId,
+    this.revision,
   });
+
+  /// Reopens a saved Mailmux draft.
+  factory ComposeDraft.fromDraft(Draft d) => ComposeDraft(
+    accountId: d.accountId,
+    to: d.to,
+    cc: d.cc,
+    bcc: d.bcc,
+    subject: d.subject,
+    body: d.text,
+    inReplyToMessage: d.inReplyToMessage,
+    draftId: d.id,
+    revision: d.revision,
+  );
 
   final String? accountId;
   final List<String> to;
@@ -20,6 +35,10 @@ class ComposeDraft {
   final String subject;
   final String body;
   final String? inReplyToMessage;
+
+  /// Set when editing a saved Mailmux draft, with the revision it was at.
+  final String? draftId;
+  final int? revision;
 
   /// `Re:` once, case-insensitively (also recognises Italian `R:`).
   static String replySubject(String s) {

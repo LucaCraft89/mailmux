@@ -7,6 +7,7 @@ import '../../core/util/dates.dart';
 import '../../core/util/highlight.dart';
 import '../../l10n/l10n.dart';
 import '../accounts/accounts_controller.dart';
+import 'drafts_section.dart';
 import 'mail_controllers.dart';
 import 'mail_view.dart';
 
@@ -65,10 +66,30 @@ class _ThreadListState extends ConsumerState<ThreadList> {
     final s = ref.watch(threadListProvider(widget.view));
     final ctrl = ref.read(threadListProvider(widget.view).notifier);
 
-    if (s.loading && s.items.isEmpty) {
+    // Drafts folder: Mailmux drafts first, then the providers' drafts.
+    final v = widget.view;
+    final drafts = !v.isSearch && v.folder == Folder.drafts
+        ? [
+            for (final d
+                in ref.watch(mailmuxDraftsProvider).value ?? const <Draft>[])
+              if (v.accountId == null || d.accountId == v.accountId) d,
+          ]
+        : const <Draft>[];
+    final header = <Widget>[
+      if (drafts.isNotEmpty) ...[
+        DraftsHeading(l.mailmuxDrafts),
+        for (final d in drafts) MailmuxDraftTile(key: ValueKey(d.id), draft: d),
+        if (s.items.isNotEmpty) ...[
+          const Divider(height: 16),
+          DraftsHeading(l.providerDrafts),
+        ],
+      ],
+    ];
+
+    if (s.loading && s.items.isEmpty && header.isEmpty) {
       return const Center(child: LoadingIndicator());
     }
-    if (s.error != null && s.items.isEmpty) {
+    if (s.error != null && s.items.isEmpty && header.isEmpty) {
       return _Message(
         icon: Icons.cloud_off,
         text: describeError(l, s.error!),
@@ -80,8 +101,16 @@ class _ThreadListState extends ConsumerState<ThreadList> {
     }
 
     return RefreshIndicator(
-      onRefresh: ctrl.refresh,
-      child: s.items.isEmpty
+      onRefresh: () async {
+        if (header.isNotEmpty) ref.invalidate(mailmuxDraftsProvider);
+        await ctrl.refresh();
+      },
+      child: s.items.isEmpty && header.isNotEmpty
+          ? ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              children: header,
+            )
+          : s.items.isEmpty
           ? ListView(
               physics: const AlwaysScrollableScrollPhysics(),
               children: [
@@ -97,8 +126,13 @@ class _ThreadListState extends ConsumerState<ThreadList> {
           : ListView.builder(
               controller: _scroll,
               physics: const AlwaysScrollableScrollPhysics(),
-              itemCount: s.items.length + (s.hasMore || s.loadingMore ? 1 : 0),
-              itemBuilder: (context, i) {
+              itemCount:
+                  header.length +
+                  s.items.length +
+                  (s.hasMore || s.loadingMore ? 1 : 0),
+              itemBuilder: (context, index) {
+                if (index < header.length) return header[index];
+                final i = index - header.length;
                 if (i >= s.items.length) {
                   WidgetsBinding.instance.addPostFrameCallback((_) {
                     if (mounted) ctrl.loadMore();

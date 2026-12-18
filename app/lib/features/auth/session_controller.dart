@@ -188,6 +188,17 @@ class SessionController extends Notifier<SessionState> {
   }
 
   Future<void> logout() async {
+    // Stop this device's notifications for the account being signed out of.
+    try {
+      final push = ref.read(devicePushProvider);
+      if (push.isSupported && await push.isEnabled()) {
+        await push
+            .disable(ref.read(apiProvider))
+            .timeout(const Duration(seconds: 5));
+      }
+    } catch (_) {
+      // Best effort: the server drops subscriptions that stop working.
+    }
     try {
       await ref.read(apiProvider).logout();
     } on ApiException {

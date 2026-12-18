@@ -9,6 +9,7 @@ import '../../core/util/dates.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import '../theme/theme_controller.dart';
+import 'push_settings.dart';
 import '../theme/theme_settings.dart';
 
 final sessionsProvider = FutureProvider.autoDispose<List<SessionInfo>>(
@@ -45,6 +46,10 @@ class SettingsScreen extends ConsumerWidget {
                   subtitle: Text(user.email),
                 ),
               _Section(title: l.appearance, child: const ThemeSettingsPanel()),
+              _Section(
+                title: l.notifications,
+                child: const NotificationsPanel(),
+              ),
               _Section(title: l.security, child: const _TotpPanel()),
               _Section(title: l.sessions, child: const _SessionsPanel()),
               const SizedBox(height: 16),

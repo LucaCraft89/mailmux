@@ -154,4 +154,43 @@ void main() {
     expect(r.toJson().containsKey('in_reply_to_message'), isFalse);
     expect(r.toJson().containsKey('html'), isFalse);
   });
+
+  test('Draft round-trips JSON and tolerates nulls', () {
+    final j = draftJson(
+      'd1',
+      revision: 7,
+      to: ['a@x.org'],
+      subject: 'S',
+      text: 'T',
+      inReplyTo: 'm1',
+    );
+    final d = Draft.fromJson(j);
+    expect(d.id, 'd1');
+    expect(d.revision, 7);
+    expect(d.accountId, accountId);
+    expect(d.to, ['a@x.org']);
+    expect(d.inReplyToMessage, 'm1');
+    expect(d.html, isNull);
+    expect(d.updatedAt, DateTime.utc(2026, 12, 18, 9, 30));
+    final back = d.toJson();
+    expect(back['id'], 'd1');
+    expect(back['revision'], 7);
+    expect(back['to'], ['a@x.org']);
+    expect(back['in_reply_to_message'], 'm1');
+    expect(Draft.fromJson(back).updatedAt, d.updatedAt);
+
+    final empty = Draft.fromJson({'id': 'd2', 'account_id': null});
+    expect(empty.accountId, isNull);
+    expect(empty.revision, 0);
+    expect(empty.to, isEmpty);
+    expect(empty.subject, '');
+  });
+
+  test('DraftSave includes revision only when given', () {
+    const s = DraftSave(accountId: 'a', subject: 'S');
+    expect(s.toJson().containsKey('revision'), isFalse);
+    expect(s.toJson(revision: 3)['revision'], 3);
+    expect(s.toJson()['account_id'], 'a');
+    expect(s.toJson()['cc'], isEmpty);
+  });
 }

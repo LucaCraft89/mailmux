@@ -362,6 +362,62 @@ class MailmuxApi {
   Future<void> send(SendRequest req) =>
       _json('POST', '/send', body: req.toJson());
 
+  // ---- Drafts ----
+
+  String _draftPath(String id) => '/drafts/${Uri.encodeComponent(id)}';
+
+  /// Mailmux drafts, newest first.
+  Future<List<Draft>> listDrafts({int? limit}) async => (await _list(
+    '/drafts',
+    query: {'limit': limit?.toString()},
+  )).map(Draft.fromJson).toList();
+
+  Future<Draft> getDraft(String id) async =>
+      Draft.fromJson(await _obj('GET', _draftPath(id)));
+
+  Future<Draft> createDraft(DraftSave draft) async =>
+      Draft.fromJson(await _obj('POST', '/drafts', body: draft.toJson()));
+
+  /// Saves over [revision] (the one this edit started from). Throws
+  /// [ConflictException] when another device saved the draft since.
+  Future<Draft> updateDraft(String id, int revision, DraftSave draft) async =>
+      Draft.fromJson(
+        await _obj(
+          'PUT',
+          _draftPath(id),
+          body: draft.toJson(revision: revision),
+        ),
+      );
+
+  Future<void> deleteDraft(String id) => _json('DELETE', _draftPath(id));
+
+  /// Sends the draft as saved; the server deletes it after a successful send.
+  Future<void> sendDraft(String id) => _json('POST', '${_draftPath(id)}/send');
+
+  // ---- Push ----
+
+  /// base64url VAPID public key (`applicationServerKey`).
+  Future<String> pushVapidKey() async =>
+      jString(await _obj('GET', '/push/vapid-key'), 'public_key');
+
+  Future<List<PushDevice>> pushSubscriptions() async =>
+      (await _list('/push/subscriptions')).map(PushDevice.fromJson).toList();
+
+  Future<PushDevice> subscribePush(PushSubscriptionRequest req) async =>
+      PushDevice.fromJson(
+        await _obj('POST', '/push/subscriptions', body: req.toJson()),
+      );
+
+  Future<void> deletePushSubscription(String id) =>
+      _json('DELETE', '/push/subscriptions/${Uri.encodeComponent(id)}');
+
+  /// Removes this device's subscription when only its endpoint is known.
+  Future<void> unsubscribePush(String endpoint) =>
+      _json('POST', '/push/unsubscribe', body: {'endpoint': endpoint});
+
+  Future<PushTestResult> testPush() async =>
+      PushTestResult.fromJson(await _obj('POST', '/push/test'));
+
   /// `GET /readyz` lives outside `/api/v1`.
   Future<bool> ready() async {
     try {

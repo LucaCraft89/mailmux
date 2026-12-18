@@ -214,3 +214,16 @@ final messageBodyProvider = FutureProvider.autoDispose
     .family<MessageBody, String>((ref, id) {
       return ref.watch(apiProvider).message(id);
     });
+
+/// Mailmux drafts (`GET /drafts`), newest first. Refetched on live `changed`
+/// events like the thread list; empty on servers that predate drafts.
+final mailmuxDraftsProvider = FutureProvider.autoDispose<List<Draft>>((
+  ref,
+) async {
+  ref.watch(liveEventsProvider.select((s) => s.revision));
+  try {
+    return await ref.watch(apiProvider).listDrafts();
+  } on NotFoundException {
+    return const [];
+  }
+});

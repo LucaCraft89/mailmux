@@ -30,6 +30,15 @@ class RecipientController extends ChangeNotifier {
     return true;
   }
 
+  /// Replaces all chips and the typed text (e.g. loading a newer draft).
+  void setItems(List<String> items) {
+    _items
+      ..clear()
+      ..addAll(items);
+    text.clear();
+    notifyListeners();
+  }
+
   void remove(String item) {
     _items.remove(item);
     notifyListeners();

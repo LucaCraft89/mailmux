@@ -1,0 +1,200 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/api/api_error.dart';
+import '../../core/api/models.dart';
+import '../../core/providers.dart';
+import '../../core/push/device_push.dart';
+import '../../core/util/dates.dart';
+import '../../l10n/l10n.dart';
+import '../auth/session_controller.dart';
+
+/// Whether this device is subscribed (browser or UnifiedPush state).
+final pushEnabledProvider = FutureProvider.autoDispose<bool>(
+  (ref) => ref.watch(devicePushProvider).isEnabled(),
+);
+
+/// All of this user's devices that receive notifications.
+final pushDevicesProvider = FutureProvider.autoDispose<List<PushDevice>>(
+  (ref) => ref.watch(apiProvider).pushSubscriptions(),
+);
+
+String describePushFailure(AppLocalizations l, PushSetupException e) =>
+    switch (e.reason) {
+      PushFailure.unsupported =>
+        e.detail == 'server' ? l.pushServerUnsupported : l.pushUnavailable,
+      PushFailure.permissionDenied => l.pushPermissionDenied,
+      PushFailure.noDistributor => l.pushNoDistributor,
+      PushFailure.timeout => l.pushTimeout,
+      PushFailure.failed => l.pushSetupFailed,
+    };
+
+/// Settings: "Notifications on this device", a test button and the list of
+/// registered devices.
+class NotificationsPanel extends ConsumerStatefulWidget {
+  const NotificationsPanel({super.key});
+
+  @override
+  ConsumerState<NotificationsPanel> createState() => _NotificationsPanelState();
+}
+
+class _NotificationsPanelState extends ConsumerState<NotificationsPanel> {
+  bool _busy = false;
+  bool _testing = false;
+
+  void _snack(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  Future<void> _toggle(bool on) async {
+    final l = context.l10n;
+    final push = ref.read(devicePushProvider);
+    final api = ref.read(apiProvider);
+    setState(() => _busy = true);
+    try {
+      if (on) {
+        await push.enable(api);
+      } else {
+        await push.disable(api);
+      }
+    } on PushSetupException catch (e) {
+      _snack(describePushFailure(l, e));
+    } on ApiException catch (e) {
+      _snack(
+        e is NotFoundException ? l.pushServerUnsupported : describeError(l, e),
+      );
+    } catch (_) {
+      _snack(l.pushSetupFailed);
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+        ref.invalidate(pushEnabledProvider);
+        ref.invalidate(pushDevicesProvider);
+      }
+    }
+  }
+
+  Future<void> _test() async {
+    final l = context.l10n;
+    setState(() => _testing = true);
+    try {
+      final r = await ref.read(apiProvider).testPush();
+      _snack(l.pushTestResult(r.delivered, r.failed));
+      ref.invalidate(pushDevicesProvider);
+    } on ApiException catch (e) {
+      _snack(
+        e is NotFoundException ? l.pushServerUnsupported : describeError(l, e),
+      );
+    } finally {
+      if (mounted) setState(() => _testing = false);
+    }
+  }
+
+  Future<void> _remove(PushDevice d) async {
+    final l = context.l10n;
+    try {
+      await ref.read(apiProvider).deletePushSubscription(d.id);
+    } on NotFoundException {
+      // Already gone.
+    } on ApiException catch (e) {
+      _snack(describeError(l, e));
+    }
+    ref.invalidate(pushDevicesProvider);
+    ref.invalidate(pushEnabledProvider);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    final t = Theme.of(context);
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    final push = ref.watch(devicePushProvider);
+    final enabled = ref.watch(pushEnabledProvider);
+    final devices = ref.watch(pushDevicesProvider);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (push.isSupported)
+          SwitchListTile(
+            key: const Key('push.toggle'),
+            contentPadding: EdgeInsets.zero,
+            title: Text(l.pushThisDevice),
+            subtitle: Text(l.pushThisDeviceHint),
+            value: enabled.value ?? false,
+            onChanged: _busy || enabled.isLoading ? null : _toggle,
+          )
+        else
+          ListTile(
+            key: const Key('push.unavailable'),
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.notifications_off_outlined),
+            title: Text(l.pushThisDevice),
+            subtitle: Text(l.pushUnavailable),
+          ),
+        const SizedBox(height: 8),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: FilledButton.tonalIcon(
+            key: const Key('push.test'),
+            onPressed: _testing ? null : _test,
+            icon: const Icon(Icons.notifications_active_outlined),
+            label: Text(l.pushSendTest),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Text(l.pushDevices, style: t.textTheme.labelLarge),
+        devices.when(
+          loading: () => const Padding(
+            padding: EdgeInsets.all(12),
+            child: Center(child: CircularProgressIndicator()),
+          ),
+          error: (e, _) => Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              e is NotFoundException
+                  ? l.pushServerUnsupported
+                  : describeError(l, e),
+            ),
+          ),
+          data: (list) => list.isEmpty
+              ? Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(l.pushNoDevices, style: t.textTheme.bodySmall),
+                )
+              : Column(
+                  children: [
+                    for (final d in list)
+                      ListTile(
+                        key: Key('push.device.${d.id}'),
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(
+                          d.kind == PushKind.unifiedpush
+                              ? Icons.phone_android
+                              : Icons.web,
+                        ),
+                        title: Text(d.deviceName.isEmpty ? '—' : d.deviceName),
+                        subtitle: Text(
+                          d.lastSuccessAt == null
+                              ? l.pushNeverDelivered
+                              : l.pushLastDelivered(
+                                  formatFullDate(
+                                    d.lastSuccessAt,
+                                    locale: locale,
+                                  ),
+                                ),
+                        ),
+                        trailing: TextButton(
+                          key: Key('push.remove.${d.id}'),
+                          onPressed: () => _remove(d),
+                          child: Text(l.remove),
+                        ),
+                      ),
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+}

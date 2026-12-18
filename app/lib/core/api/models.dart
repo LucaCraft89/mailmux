@@ -640,3 +640,182 @@ class ImportProgressEvent extends ServerEvent {
 class ServerGoingDownEvent extends ServerEvent {
   const ServerGoingDownEvent();
 }
+
+/// A draft kept by Mailmux (`/drafts`), synced across its clients.
+class Draft {
+  const Draft({
+    required this.id,
+    this.accountId,
+    required this.revision,
+    this.createdAt,
+    this.updatedAt,
+    this.to = const [],
+    this.cc = const [],
+    this.bcc = const [],
+    this.subject = '',
+    this.text = '',
+    this.html,
+    this.inReplyToMessage,
+  });
+
+  final String id;
+  final String? accountId;
+
+  /// Bumped by the server on every save; sent back with the next update.
+  final int revision;
+  final DateTime? createdAt;
+  final DateTime? updatedAt;
+  final List<String> to;
+  final List<String> cc;
+  final List<String> bcc;
+  final String subject;
+  final String text;
+  final String? html;
+  final String? inReplyToMessage;
+
+  factory Draft.fromJson(Json j) => Draft(
+    id: jString(j, 'id'),
+    accountId: jStringOrNull(j, 'account_id'),
+    revision: jInt(j, 'revision'),
+    createdAt: jDate(j, 'created_at'),
+    updatedAt: jDate(j, 'updated_at'),
+    to: jStringList(j, 'to'),
+    cc: jStringList(j, 'cc'),
+    bcc: jStringList(j, 'bcc'),
+    subject: jString(j, 'subject'),
+    text: jString(j, 'text'),
+    html: jStringOrNull(j, 'html'),
+    inReplyToMessage: jStringOrNull(j, 'in_reply_to_message'),
+  );
+
+  Json toJson() => {
+    'id': id,
+    'account_id': accountId,
+    'revision': revision,
+    'created_at': createdAt?.toIso8601String(),
+    'updated_at': updatedAt?.toIso8601String(),
+    'to': to,
+    'cc': cc,
+    'bcc': bcc,
+    'subject': subject,
+    'text': text,
+    'html': html,
+    'in_reply_to_message': inReplyToMessage,
+  };
+}
+
+/// Body of `POST /drafts` and `PUT /drafts/{id}` (`DraftSave`).
+class DraftSave {
+  const DraftSave({
+    this.accountId,
+    this.to = const [],
+    this.cc = const [],
+    this.bcc = const [],
+    this.subject = '',
+    this.text = '',
+    this.html,
+    this.inReplyToMessage,
+  });
+
+  final String? accountId;
+  final List<String> to;
+  final List<String> cc;
+  final List<String> bcc;
+  final String subject;
+  final String text;
+  final String? html;
+  final String? inReplyToMessage;
+
+  /// [revision] is the one this edit started from (updates only).
+  Json toJson({int? revision}) => {
+    'account_id': accountId,
+    'revision': ?revision,
+    'to': to,
+    'cc': cc,
+    'bcc': bcc,
+    'subject': subject,
+    'text': text,
+    'html': html,
+    'in_reply_to_message': inReplyToMessage,
+  };
+}
+
+/// `kind` of a push subscription.
+enum PushKind {
+  webpush,
+  unifiedpush;
+
+  static PushKind? parse(String s) => switch (s) {
+    'webpush' => PushKind.webpush,
+    'unifiedpush' => PushKind.unifiedpush,
+    _ => null,
+  };
+}
+
+/// Body of `POST /push/subscriptions`: the browser's
+/// `PushSubscription.toJSON()` shape plus `kind` and a device name.
+class PushSubscriptionRequest {
+  const PushSubscriptionRequest({
+    required this.kind,
+    required this.endpoint,
+    required this.p256dh,
+    required this.auth,
+    required this.deviceName,
+  });
+
+  final PushKind kind;
+  final String endpoint;
+
+  /// base64url P-256 public key and auth secret (RFC 8291).
+  final String p256dh;
+  final String auth;
+  final String deviceName;
+
+  Json toJson() => {
+    'kind': kind.name,
+    'endpoint': endpoint,
+    'keys': {'p256dh': p256dh, 'auth': auth},
+    'device_name': deviceName,
+  };
+}
+
+/// A registered push device (`GET /push/subscriptions`). The endpoint is a
+/// capability URL and is never returned.
+class PushDevice {
+  const PushDevice({
+    required this.id,
+    required this.kind,
+    required this.deviceName,
+    this.createdAt,
+    this.lastSuccessAt,
+    this.failures = 0,
+  });
+
+  final String id;
+  final PushKind? kind;
+  final String deviceName;
+  final DateTime? createdAt;
+  final DateTime? lastSuccessAt;
+  final int failures;
+
+  factory PushDevice.fromJson(Json j) => PushDevice(
+    id: jString(j, 'id'),
+    kind: PushKind.parse(jString(j, 'kind')),
+    deviceName: jString(j, 'device_name'),
+    createdAt: jDate(j, 'created_at'),
+    lastSuccessAt: jDate(j, 'last_success_at'),
+    failures: jInt(j, 'failures'),
+  );
+}
+
+/// Result of `POST /push/test`.
+class PushTestResult {
+  const PushTestResult({required this.delivered, required this.failed});
+  final int delivered;
+  final int failed;
+
+  factory PushTestResult.fromJson(Json j) => PushTestResult(
+    delivered: jInt(j, 'delivered'),
+    failed: jInt(j, 'failed'),
+  );
+}

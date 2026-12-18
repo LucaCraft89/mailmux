@@ -2,11 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:mailmux/app.dart';
+import 'package:mailmux/core/api/api_client.dart';
 import 'package:mailmux/core/providers.dart';
+import 'package:mailmux/core/push/device_push.dart';
 import 'package:mailmux/core/sse/sse_client.dart';
 import 'package:mailmux/core/storage/credential_store.dart';
 import 'package:mailmux/features/theme/theme_controller.dart';
@@ -90,6 +93,8 @@ Future<void> pumpApp(
   List<http.Request>? requests,
   Map<String, String>? stored,
   Size size = const Size(1400, 900),
+  List<Override> overrides = const [],
+  SilentSse? sse,
 }) async {
   SharedPreferences.setMockInitialValues({});
   final prefs = await SharedPreferences.getInstance();
@@ -107,8 +112,9 @@ Future<void> pumpApp(
         credentialStoreProvider.overrideWithValue(
           MemoryCredentialStore(stored),
         ),
-        sseClientProvider.overrideWithValue(SilentSse()),
+        sseClientProvider.overrideWithValue(sse ?? SilentSse()),
         htmlRenderingEnabledProvider.overrideWithValue(false),
+        ...overrides,
       ],
       child: const MailmuxApp(),
     ),
@@ -128,3 +134,59 @@ Finder textContaining(String s) => find.byWidgetPredicate((w) {
   if (w is RichText) return w.text.toPlainText().contains(s);
   return false;
 });
+
+Map<String, dynamic> draftJson(
+  String id, {
+  int revision = 1,
+  List<String> to = const [],
+  String subject = '',
+  String text = '',
+  String? account = accountId,
+  String? inReplyTo,
+}) => {
+  'id': id,
+  'account_id': account,
+  'revision': revision,
+  'created_at': '2026-12-18T09:00:00Z',
+  'updated_at': '2026-12-18T09:30:00Z',
+  'to': to,
+  'cc': <String>[],
+  'bcc': <String>[],
+  'subject': subject,
+  'text': text,
+  'html': null,
+  'in_reply_to_message': inReplyTo,
+};
+
+/// Records enable/disable calls instead of touching a browser or device.
+class FakeDevicePush implements DevicePush {
+  FakeDevicePush({
+    this.isSupported = true,
+    this.enabled = false,
+    this.failWith,
+  });
+
+  @override
+  final bool isSupported;
+  bool enabled;
+  PushSetupException? failWith;
+  int enableCalls = 0;
+  int disableCalls = 0;
+
+  @override
+  Future<bool> isEnabled() async => enabled;
+
+  @override
+  Future<void> enable(MailmuxApi api) async {
+    enableCalls++;
+    final f = failWith;
+    if (f != null) throw f;
+    enabled = true;
+  }
+
+  @override
+  Future<void> disable(MailmuxApi api) async {
+    disableCalls++;
+    enabled = false;
+  }
+}
