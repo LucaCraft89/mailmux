@@ -2,7 +2,7 @@
 
 The full product plan lives in `docs/PLAN.md` . This file tracks phases and gates.
 
-## Phase 1: Server foundation (in progress)
+## Phase 1: Server foundation (in progress: crates built; end-to-end IMAP sync verified)
 - Cargo workspace, provider trait (`mailmux-core`)
 - Key custody and envelope encryption (`mailmux-crypto`)
 - MIME parsing (`mailmux-mime`), cross-account threading engine (`mailmux-threading`)
@@ -10,6 +10,7 @@ The full product plan lives in `docs/PLAN.md` . This file tracks phases and gate
 - PostgreSQL schema, migrations, encrypted content-addressed blob store (`mailmux-store`)
 - Generic IMAP/SMTP provider, tested against GreenMail and Dovecot (`mailmux-imap`)
 - HTTP API server: auth, accounts, sync engine, threads, search (`mailmux-server`)
+- Remaining: SMTP send endpoint + drafts, `UntrustedCertificate` error variant in core, throughput measurement on target hardware, Docker image build check
 - **Gate:** an IMAP account imports, syncs incrementally, survives restart and UIDVALIDITY change; search works; throughput measured on target hardware.
 
 ## Phase 2: Tier 1 providers + clients → public beta

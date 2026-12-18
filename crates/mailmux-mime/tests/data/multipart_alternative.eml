@@ -1,0 +1,30 @@
+Return-Path: <alice@example.com>
+Authentication-Results: mx.google.com;
+       dkim=pass header.i=@example.com;
+       spf=pass smtp.mailfrom=alice@example.com
+Message-ID: <alt-1@example.com>
+Date: Tue, 15 Dec 2026 10:30:00 +0100
+From: "Alice Example" <alice@example.com>
+To: Bob <bob@example.org>, carol@example.net
+Cc: Dave <dave@example.com>
+Subject: Re: Project kickoff
+In-Reply-To: <root-1@example.org>
+References: <root-0@example.org>
+ <root-1@example.org>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="b1"
+
+--b1
+Content-Type: text/plain; charset=utf-8
+
+Hi Bob,
+
+Sounds good, see you Thursday.
+
+> earlier quoted text
+--b1
+Content-Type: text/html; charset=utf-8
+
+<html><body><p>Hi Bob,</p><p>Sounds good, see you <b>Thursday</b>.</p></body></html>
+--b1--
+

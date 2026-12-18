@@ -54,7 +54,7 @@ pub struct SyncCursor(pub serde_json::Value);
 /// A message as the provider identifies it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RemoteMessageRef {
-    /// Provider-stable id. IMAP: `"{mailbox}\u{0}{uidvalidity}\u{0}{uid}"`; Gmail/Graph: message id.
+    /// Provider-stable id. IMAP: `"{mailbox}\u{1F}{uidvalidity}\u{1F}{uid}"`; Gmail/Graph: message id.
     pub remote_id: String,
     /// Mailboxes (remote ids) the message is a member of.
     pub mailboxes: Vec<String>,

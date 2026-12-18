@@ -1,0 +1,19 @@
+[package]
+name = "mailmux-crypto"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Key custody, envelope encryption, password hashing and TOTP for Mailmux"
+
+[dependencies]
+thiserror.workspace = true
+zeroize.workspace = true
+rand.workspace = true
+sha2.workspace = true
+hex.workspace = true
+base64.workspace = true
+chacha20poly1305 = "0.10"
+argon2 = { version = "0.5", features = ["std"] }
+subtle = "2.6"
+data-encoding = "2.6"
+totp-rs = { version = "5.7", features = ["otpauth"] }

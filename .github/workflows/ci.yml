@@ -1,0 +1,38 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s
+    env:
+      MAILMUX_TEST_DATABASE_URL: postgres://mailmux:mailmux@localhost/mailmux
+      DATABASE_URL: postgres://mailmux:mailmux@localhost/mailmux
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with: { components: clippy, rustfmt }
+      - uses: Swatinem/rust-cache@v2
+      - name: Prepare database
+        run: |
+          PGPASSWORD=postgres psql -h localhost -U postgres -c "CREATE ROLE mailmux LOGIN PASSWORD 'mailmux'" -c "CREATE DATABASE mailmux OWNER mailmux"
+          PGPASSWORD=postgres psql -h localhost -U postgres -d mailmux -c "CREATE EXTENSION vector" -c "CREATE EXTENSION unaccent" -c "CREATE EXTENSION pg_trgm"
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+      - name: Database tests
+        run: cargo test --workspace --exclude mailmux-imap -- --ignored
+      - name: IMAP integration tests (GreenMail, Dovecot)
+        run: |
+          bash crates/mailmux-imap/tests/servers.sh start
+          cargo test -p mailmux-imap -- --ignored
+          bash crates/mailmux-imap/tests/servers.sh stop
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2

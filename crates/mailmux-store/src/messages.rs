@@ -1,0 +1,724 @@
+//! Message ingest, provider-copy tracking, threads and the change feed.
+
+use chrono::{DateTime, Utc};
+use mailmux_core::{AccountId, BlobHash, Flags, MessageId, ThreadId, UserId};
+use serde::Serialize;
+use sqlx::Row;
+use uuid::Uuid;
+
+use crate::{Result, StoreError, Tx};
+
+/// Parsed fields of a message ready to store. Built by the server from
+/// `mailmux-mime` output so the store stays independent of the parser.
+#[derive(Debug, Clone, Default)]
+pub struct NewMessage {
+    pub blob_hash: String,
+    pub size: i64,
+    pub message_id_hdr: Option<String>,
+    pub in_reply_to: Vec<String>,
+    pub references: Vec<String>,
+    pub subject: String,
+    pub normalized_subject: String,
+    pub from_addr: String,
+    pub from_name: String,
+    pub to_addrs: Vec<String>,
+    pub cc_addrs: Vec<String>,
+    pub bcc_addrs: Vec<String>,
+    pub date: Option<DateTime<Utc>>,
+    pub snippet: String,
+    pub body_text: String,
+    pub has_attachments: bool,
+    pub attachment_names: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct IngestOutcome {
+    pub message_id: MessageId,
+    /// False when the message already existed (same Message-ID or same raw bytes)
+    /// and only a new provider copy was recorded.
+    pub created: bool,
+}
+
+async fn record_change(tx: &mut Tx, user: UserId, entity: &str, id: Uuid, op: &str) -> Result<()> {
+    sqlx::query("INSERT INTO changes (user_id, entity, entity_id, op) VALUES ($1,$2,$3,$4)")
+        .bind(user.0)
+        .bind(entity)
+        .bind(id)
+        .bind(op)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+/// Is a provider copy already known? Lets the sync engine skip fetching/parsing.
+pub async fn copy_exists(tx: &mut Tx, account: AccountId, remote_id: &str) -> Result<bool> {
+    Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM message_copies WHERE account_id = $1 AND remote_id = $2)")
+        .bind(account.0)
+        .bind(remote_id)
+        .fetch_one(&mut **tx)
+        .await?)
+}
+
+/// Store a message (or attach a new provider copy to an existing one) and set
+/// its flags and mailbox memberships for this account.
+pub async fn ingest(
+    tx: &mut Tx,
+    user: UserId,
+    account: AccountId,
+    remote_id: &str,
+    mailboxes: &[String],
+    flags: &Flags,
+    msg: &NewMessage,
+) -> Result<IngestOutcome> {
+    sqlx::query("INSERT INTO blobs (user_id, hash, size) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING")
+        .bind(user.0)
+        .bind(&msg.blob_hash)
+        .bind(msg.size)
+        .execute(&mut **tx)
+        .await?;
+
+    let existing: Option<Uuid> = match &msg.message_id_hdr {
+        Some(mid) => sqlx::query_scalar("SELECT id FROM messages WHERE message_id_hdr = $1")
+            .bind(mid)
+            .fetch_optional(&mut **tx)
+            .await?,
+        None => sqlx::query_scalar("SELECT id FROM messages WHERE message_id_hdr IS NULL AND blob_hash = $1 LIMIT 1")
+            .bind(&msg.blob_hash)
+            .fetch_optional(&mut **tx)
+            .await?,
+    };
+
+    let (id, created) = match existing {
+        Some(id) => (id, false),
+        None => {
+            let id = MessageId::new().0;
+            sqlx::query(
+                "INSERT INTO messages (id, user_id, account_id, blob_hash, message_id_hdr, in_reply_to, references_hdr,
+                    subject, normalized_subject, from_addr, from_name, to_addrs, cc_addrs, bcc_addrs, date, size,
+                    snippet, has_attachments, attachment_names, search_tsv)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,lower($10),$11,$12,$13,$14,$15,$16,$17,$18,$19,
+                    setweight(to_tsvector('simple', unaccent(coalesce($8,''))), 'A') ||
+                    setweight(to_tsvector('simple', unaccent($11 || ' ' || $10)), 'B') ||
+                    setweight(to_tsvector('simple', unaccent(array_to_string($19, ' '))), 'C') ||
+                    setweight(to_tsvector('simple', unaccent(left($20, 200000))), 'D'))",
+            )
+            .bind(id)
+            .bind(user.0)
+            .bind(account.0)
+            .bind(&msg.blob_hash)
+            .bind(&msg.message_id_hdr)
+            .bind(&msg.in_reply_to)
+            .bind(&msg.references)
+            .bind(&msg.subject)
+            .bind(&msg.normalized_subject)
+            .bind(&msg.from_addr)
+            .bind(&msg.from_name)
+            .bind(lower_all(&msg.to_addrs))
+            .bind(lower_all(&msg.cc_addrs))
+            .bind(lower_all(&msg.bcc_addrs))
+            .bind(msg.date)
+            .bind(msg.size)
+            .bind(&msg.snippet)
+            .bind(msg.has_attachments)
+            .bind(&msg.attachment_names)
+            .bind(&msg.body_text)
+            .execute(&mut **tx)
+            .await?;
+            (id, true)
+        }
+    };
+
+    sqlx::query(
+        "INSERT INTO message_copies (user_id, account_id, remote_id, message_id) VALUES ($1,$2,$3,$4)
+         ON CONFLICT (account_id, remote_id) DO UPDATE SET message_id = EXCLUDED.message_id",
+    )
+    .bind(user.0)
+    .bind(account.0)
+    .bind(remote_id)
+    .bind(id)
+    .execute(&mut **tx)
+    .await?;
+
+    apply_state(tx, user, account, MessageId(id), mailboxes, flags, !created).await?;
+    record_change(tx, user, "message", id, "upsert").await?;
+    Ok(IngestOutcome { message_id: MessageId(id), created })
+}
+
+fn lower_all(v: &[String]) -> Vec<String> {
+    v.iter().map(|s| s.to_lowercase()).collect()
+}
+
+/// Set flags and replace this account's mailbox memberships for a message.
+/// `additive` keeps memberships from other copies in the same account
+/// (IMAP: one copy per folder).
+async fn apply_state(
+    tx: &mut Tx,
+    user: UserId,
+    account: AccountId,
+    id: MessageId,
+    mailboxes: &[String],
+    flags: &Flags,
+    additive: bool,
+) -> Result<()> {
+    sqlx::query(
+        "UPDATE messages SET is_seen = $2, is_flagged = $3, is_answered = $4, is_draft = $5, keywords = $6
+         WHERE id = $1",
+    )
+    .bind(id.0)
+    .bind(flags.seen)
+    .bind(flags.flagged)
+    .bind(flags.answered)
+    .bind(flags.draft)
+    .bind(&flags.keywords)
+    .execute(&mut **tx)
+    .await?;
+
+    if !additive {
+        sqlx::query(
+            "DELETE FROM message_mailboxes mm USING mailboxes mb
+             WHERE mm.message_id = $1 AND mb.id = mm.mailbox_id AND mb.account_id = $2 AND NOT (mb.remote_id = ANY($3))",
+        )
+        .bind(id.0)
+        .bind(account.0)
+        .bind(mailboxes)
+        .execute(&mut **tx)
+        .await?;
+    }
+    sqlx::query(
+        "INSERT INTO message_mailboxes (user_id, message_id, mailbox_id)
+         SELECT $1, $2, mb.id FROM mailboxes mb WHERE mb.account_id = $3 AND mb.remote_id = ANY($4)
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(user.0)
+    .bind(id.0)
+    .bind(account.0)
+    .bind(mailboxes)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Flags or labels changed at the provider for a known copy.
+pub async fn update_copy(
+    tx: &mut Tx,
+    user: UserId,
+    account: AccountId,
+    remote_id: &str,
+    mailboxes: &[String],
+    flags: &Flags,
+    multi_label: bool,
+) -> Result<Option<MessageId>> {
+    let id: Option<Uuid> = sqlx::query_scalar("SELECT message_id FROM message_copies WHERE account_id = $1 AND remote_id = $2")
+        .bind(account.0)
+        .bind(remote_id)
+        .fetch_optional(&mut **tx)
+        .await?;
+    let Some(id) = id else { return Ok(None) };
+    // For multi-label providers the copy's mailbox list is authoritative; for
+    // folder providers each copy only speaks for its own folder.
+    apply_state(tx, user, account, MessageId(id), mailboxes, flags, !multi_label).await?;
+    record_change(tx, user, "message", id, "upsert").await?;
+    Ok(Some(MessageId(id)))
+}
+
+/// Result of dropping a provider copy.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RemoveOutcome {
+    /// Set when the last copy went and the message itself was deleted.
+    pub deleted: Option<MessageId>,
+    /// Thread that needs a refresh.
+    pub thread: Option<ThreadId>,
+}
+
+/// A provider copy disappeared. Deletes the message when no copy remains.
+pub async fn remove_copy(tx: &mut Tx, user: UserId, account: AccountId, remote_id: &str) -> Result<RemoveOutcome> {
+    let id: Option<Uuid> =
+        sqlx::query_scalar("DELETE FROM message_copies WHERE account_id = $1 AND remote_id = $2 RETURNING message_id")
+            .bind(account.0)
+            .bind(remote_id)
+            .fetch_optional(&mut **tx)
+            .await?;
+    let Some(id) = id else { return Ok(RemoveOutcome::default()) };
+    // Drop the membership of the folder this copy lived in (IMAP remote ids start with the folder path).
+    if let Some((folder, _)) = remote_id.split_once('\u{1F}') {
+        sqlx::query(
+            "DELETE FROM message_mailboxes mm USING mailboxes mb
+             WHERE mm.message_id = $1 AND mb.id = mm.mailbox_id AND mb.account_id = $2 AND mb.remote_id = $3",
+        )
+        .bind(id)
+        .bind(account.0)
+        .bind(folder)
+        .execute(&mut **tx)
+        .await?;
+    }
+    delete_if_orphan(tx, user, id).await
+}
+
+async fn delete_if_orphan(tx: &mut Tx, user: UserId, id: Uuid) -> Result<RemoveOutcome> {
+    let remaining: i64 = sqlx::query_scalar("SELECT count(*) FROM message_copies WHERE message_id = $1")
+        .bind(id)
+        .fetch_one(&mut **tx)
+        .await?;
+    let thread: Option<Uuid> = sqlx::query_scalar("SELECT thread_id FROM messages WHERE id = $1")
+        .bind(id)
+        .fetch_optional(&mut **tx)
+        .await?
+        .flatten();
+    let mut out = RemoveOutcome { deleted: None, thread: thread.map(ThreadId) };
+    if remaining == 0 {
+        sqlx::query("DELETE FROM messages WHERE id = $1").bind(id).execute(&mut **tx).await?;
+        record_change(tx, user, "message", id, "delete").await?;
+        out.deleted = Some(MessageId(id));
+    } else {
+        record_change(tx, user, "message", id, "upsert").await?;
+    }
+    Ok(out)
+}
+
+/// IMAP UIDVALIDITY changed: forget the folder's copies but keep the
+/// messages, so the re-sync matches them back by Message-ID and their
+/// labels and threads survive. Call [`gc_orphans`] once the re-sync finishes.
+pub async fn reset_mailbox(tx: &mut Tx, account: AccountId, mailbox_remote_id: &str) -> Result<u64> {
+    let prefix = format!("{mailbox_remote_id}\u{1F}");
+    let r = sqlx::query("DELETE FROM message_copies WHERE account_id = $1 AND starts_with(remote_id, $2)")
+        .bind(account.0)
+        .bind(prefix)
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query(
+        "DELETE FROM message_mailboxes mm USING mailboxes mb
+         WHERE mb.id = mm.mailbox_id AND mb.account_id = $1 AND mb.remote_id = $2",
+    )
+    .bind(account.0)
+    .bind(mailbox_remote_id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(r.rows_affected())
+}
+
+/// Delete messages of an account that no provider copy refers to any more.
+pub async fn gc_orphans(tx: &mut Tx, user: UserId, account: AccountId) -> Result<Vec<RemoveOutcome>> {
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT m.id FROM messages m WHERE m.account_id = $1
+         AND NOT EXISTS (SELECT 1 FROM message_copies c WHERE c.message_id = m.id)",
+    )
+    .bind(account.0)
+    .fetch_all(&mut **tx)
+    .await?;
+    let mut out = Vec::new();
+    for id in ids {
+        out.push(delete_if_orphan(tx, user, id).await?);
+    }
+    Ok(out)
+}
+
+// ---------------------------------------------------------------- threads
+
+/// Fields the threading engine needs, for rebuilding its in-memory state.
+#[derive(Debug, Clone)]
+pub struct ThreadingRow {
+    pub id: MessageId,
+    pub account_id: AccountId,
+    pub thread_id: Option<ThreadId>,
+    pub message_id_hdr: Option<String>,
+    pub in_reply_to: Vec<String>,
+    pub references: Vec<String>,
+    pub normalized_subject: String,
+    pub participants: Vec<String>,
+    pub date: Option<DateTime<Utc>>,
+}
+
+pub async fn threading_rows(tx: &mut Tx) -> Result<Vec<ThreadingRow>> {
+    let rows = sqlx::query(
+        "SELECT id, account_id, thread_id, message_id_hdr, in_reply_to, references_hdr, normalized_subject,
+                array_prepend(from_addr, to_addrs || cc_addrs) AS participants, date
+         FROM messages ORDER BY date NULLS FIRST",
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| ThreadingRow {
+            id: MessageId(r.get("id")),
+            account_id: AccountId(r.get("account_id")),
+            thread_id: r.get::<Option<Uuid>, _>("thread_id").map(ThreadId),
+            message_id_hdr: r.get("message_id_hdr"),
+            in_reply_to: r.get("in_reply_to"),
+            references: r.get("references_hdr"),
+            normalized_subject: r.get("normalized_subject"),
+            participants: r.get("participants"),
+            date: r.get("date"),
+        })
+        .collect())
+}
+
+/// Assign a message to a thread, creating the thread row if needed.
+pub async fn assign_thread(tx: &mut Tx, user: UserId, message: MessageId, thread: ThreadId) -> Result<()> {
+    sqlx::query("INSERT INTO threads (id, user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING")
+        .bind(thread.0)
+        .bind(user.0)
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query("UPDATE messages SET thread_id = $2 WHERE id = $1")
+        .bind(message.0)
+        .bind(thread.0)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+/// Move every message of `from` into `into` and delete `from`.
+pub async fn merge_threads(tx: &mut Tx, user: UserId, from: ThreadId, into: ThreadId) -> Result<()> {
+    sqlx::query("INSERT INTO threads (id, user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING")
+        .bind(into.0)
+        .bind(user.0)
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query("UPDATE messages SET thread_id = $2 WHERE thread_id = $1")
+        .bind(from.0)
+        .bind(into.0)
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query("DELETE FROM threads WHERE id = $1").bind(from.0).execute(&mut **tx).await?;
+    record_change(tx, user, "thread", from.0, "delete").await?;
+    Ok(())
+}
+
+/// Recompute a thread's subject and date; delete it when empty.
+pub async fn refresh_thread(tx: &mut Tx, user: UserId, thread: ThreadId) -> Result<()> {
+    let r = sqlx::query(
+        "UPDATE threads t SET
+            last_date = s.last_date,
+            subject = s.subject
+         FROM (SELECT max(date) AS last_date,
+                      (array_agg(subject ORDER BY date NULLS LAST))[1] AS subject
+               FROM messages WHERE thread_id = $1) s
+         WHERE t.id = $1 AND s.last_date IS NOT NULL",
+    )
+    .bind(thread.0)
+    .execute(&mut **tx)
+    .await?;
+    if r.rows_affected() == 0 {
+        let n: i64 = sqlx::query_scalar("SELECT count(*) FROM messages WHERE thread_id = $1")
+            .bind(thread.0)
+            .fetch_one(&mut **tx)
+            .await?;
+        if n == 0 {
+            sqlx::query("DELETE FROM threads WHERE id = $1").bind(thread.0).execute(&mut **tx).await?;
+            record_change(tx, user, "thread", thread.0, "delete").await?;
+            return Ok(());
+        }
+    }
+    record_change(tx, user, "thread", thread.0, "upsert").await?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------- queries
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ThreadSummary {
+    pub id: ThreadId,
+    pub subject: String,
+    pub last_date: Option<DateTime<Utc>>,
+    pub snippet: String,
+    pub participants: Vec<String>,
+    pub message_count: i64,
+    pub unread_count: i64,
+    pub flagged: bool,
+    pub has_attachments: bool,
+    pub account_ids: Vec<Uuid>,
+}
+
+/// Filter for thread listing. `where_sql` comes from mailmux-search and must use
+/// placeholders starting at `$3` (`$1` = mailbox role, `$2` = before cursor).
+#[derive(Debug, Default)]
+pub struct ThreadQuery<'a> {
+    pub role: Option<&'a str>,
+    pub account: Option<AccountId>,
+    pub before: Option<DateTime<Utc>>,
+    pub limit: i64,
+}
+
+pub async fn list_threads(tx: &mut Tx, q: &ThreadQuery<'_>) -> Result<Vec<ThreadSummary>> {
+    let rows = sqlx::query(
+        "SELECT t.id, t.subject, t.last_date,
+                (array_agg(m.snippet ORDER BY m.date DESC NULLS LAST))[1] AS snippet,
+                array_agg(DISTINCT coalesce(nullif(m.from_name, ''), m.from_addr)) AS participants,
+                count(*) AS message_count,
+                count(*) FILTER (WHERE NOT m.is_seen) AS unread_count,
+                bool_or(m.is_flagged) AS flagged,
+                bool_or(m.has_attachments) AS has_attachments,
+                array_agg(DISTINCT m.account_id) AS account_ids
+         FROM threads t JOIN messages m ON m.thread_id = t.id
+         WHERE ($2::timestamptz IS NULL OR t.last_date < $2)
+           AND ($3::uuid IS NULL OR m.account_id = $3)
+         GROUP BY t.id
+         HAVING $1::text IS NULL OR bool_or(EXISTS (
+             SELECT 1 FROM message_mailboxes mm JOIN mailboxes mb ON mb.id = mm.mailbox_id
+             WHERE mm.message_id = m.id AND mb.role = $1))
+         ORDER BY t.last_date DESC NULLS LAST
+         LIMIT $4",
+    )
+    .bind(q.role)
+    .bind(q.before)
+    .bind(q.account.map(|a| a.0))
+    .bind(q.limit.clamp(1, 200))
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(rows.iter().map(row_to_summary).collect())
+}
+
+fn row_to_summary(r: &sqlx::postgres::PgRow) -> ThreadSummary {
+    ThreadSummary {
+        id: ThreadId(r.get("id")),
+        subject: r.get("subject"),
+        last_date: r.get("last_date"),
+        snippet: r.get::<Option<String>, _>("snippet").unwrap_or_default(),
+        participants: r.get("participants"),
+        message_count: r.get("message_count"),
+        unread_count: r.get("unread_count"),
+        flagged: r.get("flagged"),
+        has_attachments: r.get("has_attachments"),
+        account_ids: r.get("account_ids"),
+    }
+}
+
+/// Search messages with a WHERE fragment from mailmux-search. The fragment's
+/// placeholders must start at `$2` (`$1` is the limit).
+pub async fn search_threads(
+    tx: &mut Tx,
+    where_sql: &str,
+    bind: impl FnOnce(
+        sqlx::query::Query<'_, sqlx::Postgres, sqlx::postgres::PgArguments>,
+    ) -> sqlx::query::Query<'_, sqlx::Postgres, sqlx::postgres::PgArguments>,
+    limit: i64,
+) -> Result<Vec<ThreadSummary>> {
+    let sql = format!(
+        "WITH hits AS (SELECT DISTINCT m.thread_id FROM messages m WHERE ({where_sql}) AND m.thread_id IS NOT NULL)
+         SELECT t.id, t.subject, t.last_date,
+                (array_agg(m.snippet ORDER BY m.date DESC NULLS LAST))[1] AS snippet,
+                array_agg(DISTINCT coalesce(nullif(m.from_name, ''), m.from_addr)) AS participants,
+                count(*) AS message_count,
+                count(*) FILTER (WHERE NOT m.is_seen) AS unread_count,
+                bool_or(m.is_flagged) AS flagged,
+                bool_or(m.has_attachments) AS has_attachments,
+                array_agg(DISTINCT m.account_id) AS account_ids
+         FROM hits JOIN threads t ON t.id = hits.thread_id JOIN messages m ON m.thread_id = t.id
+         GROUP BY t.id ORDER BY t.last_date DESC NULLS LAST LIMIT $1"
+    );
+    let q = sqlx::query(&sql).bind(limit.clamp(1, 200));
+    let rows = bind(q).fetch_all(&mut **tx).await?;
+    Ok(rows.iter().map(row_to_summary).collect())
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct MessageRow {
+    pub id: MessageId,
+    pub account_id: AccountId,
+    pub thread_id: Option<ThreadId>,
+    #[serde(skip)]
+    pub blob_hash: BlobHash,
+    pub message_id_hdr: Option<String>,
+    pub subject: String,
+    pub from_addr: String,
+    pub from_name: String,
+    pub to_addrs: Vec<String>,
+    pub cc_addrs: Vec<String>,
+    pub date: Option<DateTime<Utc>>,
+    pub snippet: String,
+    pub has_attachments: bool,
+    pub attachment_names: Vec<String>,
+    pub is_seen: bool,
+    pub is_flagged: bool,
+    pub is_answered: bool,
+    pub is_draft: bool,
+    pub mailboxes: Vec<String>,
+}
+
+const MESSAGE_COLS: &str = "m.id, m.account_id, m.thread_id, m.blob_hash, m.message_id_hdr, m.subject, m.from_addr,
+    m.from_name, m.to_addrs, m.cc_addrs, m.date, m.snippet, m.has_attachments, m.attachment_names, m.is_seen,
+    m.is_flagged, m.is_answered, m.is_draft,
+    coalesce((SELECT array_agg(mb.role || ':' || mb.name) FROM message_mailboxes mm JOIN mailboxes mb ON mb.id = mm.mailbox_id
+              WHERE mm.message_id = m.id), '{}') AS mailboxes";
+
+fn row_to_message(r: &sqlx::postgres::PgRow) -> MessageRow {
+    MessageRow {
+        id: MessageId(r.get("id")),
+        account_id: AccountId(r.get("account_id")),
+        thread_id: r.get::<Option<Uuid>, _>("thread_id").map(ThreadId),
+        blob_hash: BlobHash(r.get("blob_hash")),
+        message_id_hdr: r.get("message_id_hdr"),
+        subject: r.get("subject"),
+        from_addr: r.get("from_addr"),
+        from_name: r.get("from_name"),
+        to_addrs: r.get("to_addrs"),
+        cc_addrs: r.get("cc_addrs"),
+        date: r.get("date"),
+        snippet: r.get("snippet"),
+        has_attachments: r.get("has_attachments"),
+        attachment_names: r.get("attachment_names"),
+        is_seen: r.get("is_seen"),
+        is_flagged: r.get("is_flagged"),
+        is_answered: r.get("is_answered"),
+        is_draft: r.get("is_draft"),
+        mailboxes: r.get("mailboxes"),
+    }
+}
+
+pub async fn thread_messages(tx: &mut Tx, thread: ThreadId) -> Result<Vec<MessageRow>> {
+    let rows = sqlx::query(&format!(
+        "SELECT {MESSAGE_COLS} FROM messages m WHERE m.thread_id = $1 ORDER BY m.date NULLS FIRST"
+    ))
+    .bind(thread.0)
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(rows.iter().map(row_to_message).collect())
+}
+
+pub async fn get_message(tx: &mut Tx, id: MessageId) -> Result<MessageRow> {
+    let row = sqlx::query(&format!("SELECT {MESSAGE_COLS} FROM messages m WHERE m.id = $1"))
+        .bind(id.0)
+        .fetch_optional(&mut **tx)
+        .await?;
+    row.as_ref().map(row_to_message).ok_or(StoreError::NotFound)
+}
+
+/// Provider copies of a message, for pushing actions back.
+pub async fn message_copies(tx: &mut Tx, id: MessageId) -> Result<Vec<(AccountId, String)>> {
+    let rows = sqlx::query("SELECT account_id, remote_id FROM message_copies WHERE message_id = $1")
+        .bind(id.0)
+        .fetch_all(&mut **tx)
+        .await?;
+    Ok(rows.iter().map(|r| (AccountId(r.get("account_id")), r.get("remote_id"))).collect())
+}
+
+pub async fn set_local_flags(tx: &mut Tx, user: UserId, id: MessageId, seen: Option<bool>, flagged: Option<bool>) -> Result<()> {
+    sqlx::query("UPDATE messages SET is_seen = coalesce($2, is_seen), is_flagged = coalesce($3, is_flagged) WHERE id = $1")
+        .bind(id.0)
+        .bind(seen)
+        .bind(flagged)
+        .execute(&mut **tx)
+        .await?;
+    record_change(tx, user, "message", id.0, "upsert").await?;
+    Ok(())
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Change {
+    pub seq: i64,
+    pub entity: String,
+    pub entity_id: Uuid,
+    pub op: String,
+}
+
+/// Client catch-up: changes after `since`, oldest first.
+pub async fn changes_since(tx: &mut Tx, since: i64, limit: i64) -> Result<Vec<Change>> {
+    let rows = sqlx::query("SELECT seq, entity, entity_id, op FROM changes WHERE seq > $1 ORDER BY seq LIMIT $2")
+        .bind(since)
+        .bind(limit.clamp(1, 5000))
+        .fetch_all(&mut **tx)
+        .await?;
+    Ok(rows
+        .iter()
+        .map(|r| Change { seq: r.get("seq"), entity: r.get("entity"), entity_id: r.get("entity_id"), op: r.get("op") })
+        .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{accounts, testutil, users::{NewUser, Role}};
+    use mailmux_core::{MailboxRole, ProviderKind, RemoteMailbox};
+
+    fn sample(mid: &str, hash: &str) -> NewMessage {
+        NewMessage {
+            blob_hash: hash.into(),
+            size: 10,
+            message_id_hdr: Some(mid.into()),
+            subject: "Fattura di prova".into(),
+            normalized_subject: "fattura di prova".into(),
+            from_addr: "Mario@Example.com".into(),
+            from_name: "Mario Rossi".into(),
+            to_addrs: vec!["me@example.com".into()],
+            snippet: "ciao".into(),
+            body_text: "città perché".into(),
+            ..Default::default()
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "needs postgres"]
+    async fn ingest_dedupe_rls_and_reset() {
+        let store = testutil::store().await;
+        let email = format!("t{}@example.com", Uuid::new_v4());
+        let u = store
+            .create_user(NewUser { id: UserId::new(), email: &email, display_name: "T", password_hash: None, role: Role::User, wrapped_dek: b"k" })
+            .await
+            .unwrap();
+        let other = store
+            .create_user(NewUser {
+                id: UserId::new(),
+                email: &format!("o{}@example.com", Uuid::new_v4()),
+                display_name: "O",
+                password_hash: None,
+                role: Role::User,
+                wrapped_dek: b"k",
+            })
+            .await
+            .unwrap();
+
+        let mut tx = store.user_tx(u.id).await.unwrap();
+        let acc = accounts::create_account(&mut tx, u.id, ProviderKind::Imap, "me@example.com", "Me", b"cfg").await.unwrap();
+        let mbs = vec![
+            RemoteMailbox { remote_id: "INBOX".into(), name: "INBOX".into(), role: MailboxRole::Inbox, delimiter: Some("/".into()), selectable: true },
+            RemoteMailbox { remote_id: "Work".into(), name: "Work".into(), role: MailboxRole::Custom, delimiter: Some("/".into()), selectable: true },
+        ];
+        accounts::sync_mailboxes(&mut tx, u.id, acc.id, &mbs).await.unwrap();
+
+        let flags = Flags::default();
+        let a = ingest(&mut tx, u.id, acc.id, "INBOX\u{1F}1\u{1F}5", &["INBOX".into()], &flags, &sample("x@y", "aa11")).await.unwrap();
+        assert!(a.created);
+        // Same message in another folder: one row, two memberships.
+        let b = ingest(&mut tx, u.id, acc.id, "Work\u{1F}1\u{1F}9", &["Work".into()], &flags, &sample("x@y", "aa11")).await.unwrap();
+        assert!(!b.created);
+        assert_eq!(a.message_id, b.message_id);
+        let m = get_message(&mut tx, a.message_id).await.unwrap();
+        assert_eq!(m.mailboxes.len(), 2);
+        assert_eq!(m.from_addr, "mario@example.com");
+
+        // Accent-folded full-text search works.
+        let n: i64 = sqlx::query_scalar("SELECT count(*) FROM messages WHERE search_tsv @@ websearch_to_tsquery('simple', unaccent('citta'))")
+            .fetch_one(&mut *tx).await.unwrap();
+        assert_eq!(n, 1);
+
+        // UIDVALIDITY reset on INBOX keeps the message (Work copy remains).
+        reset_mailbox(&mut tx, acc.id, "INBOX").await.unwrap();
+        assert!(gc_orphans(&mut tx, u.id, acc.id).await.unwrap().is_empty());
+        assert_eq!(get_message(&mut tx, a.message_id).await.unwrap().mailboxes, vec!["custom:Work".to_string()]);
+
+        let t = ThreadId::new();
+        assign_thread(&mut tx, u.id, a.message_id, t).await.unwrap();
+        refresh_thread(&mut tx, u.id, t).await.unwrap();
+        let threads = list_threads(&mut tx, &ThreadQuery { limit: 10, ..Default::default() }).await.unwrap();
+        assert_eq!(threads.len(), 1);
+        tx.commit().await.unwrap();
+
+        // RLS: another user sees nothing.
+        let mut tx = store.user_tx(other.id).await.unwrap();
+        assert!(accounts::list_accounts(&mut tx).await.unwrap().is_empty());
+        assert!(get_message(&mut tx, a.message_id).await.is_err());
+        tx.rollback().await.unwrap();
+
+        // RLS: no user context at all sees nothing.
+        let mut tx = store.tx().await.unwrap();
+        let n: i64 = sqlx::query_scalar("SELECT count(*) FROM messages").fetch_one(&mut *tx).await.unwrap();
+        assert_eq!(n, 0);
+        tx.rollback().await.unwrap();
+
+        // Removing the last copy deletes the message.
+        let mut tx = store.user_tx(u.id).await.unwrap();
+        remove_copy(&mut tx, u.id, acc.id, "Work\u{1F}1\u{1F}9").await.unwrap();
+        assert!(get_message(&mut tx, a.message_id).await.is_err());
+        tx.commit().await.unwrap();
+    }
+}

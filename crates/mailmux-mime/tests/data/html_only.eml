@@ -1,0 +1,16 @@
+Message-ID: <news-42@news.example.com>
+Date: Fri, 18 Dec 2026 07:00:00 +0000
+From: Example News <news@news.example.com>
+To: user@example.org
+Subject: [Example Weekly] Your digest
+List-Id: Example Weekly <weekly.news.example.com>
+List-Unsubscribe: <mailto:unsub@news.example.com?subject=unsubscribe>,
+ <https://news.example.com/unsub?u=123>
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+Precedence: Bulk
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<html><head><style>body { color: red; }</style></head><body><h1>Top stories</h1=
+><p>Rust&nbsp;2026 &amp; more news.</p><script>alert(1)</script></body></html>

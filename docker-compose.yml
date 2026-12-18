@@ -1,0 +1,45 @@
+# Minimal deployment. Put your reverse proxy (Caddy, Traefik, NPMplus,
+# Cloudflare Tunnel) in front of port 8080 and list it in MAILMUX_TRUSTED_PROXIES.
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: mailmux
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg_superuser_password
+    secrets: [pg_superuser_password]
+    volumes:
+      - db:/var/lib/postgresql/data
+      - ./deploy/postgres-init.sql:/docker-entrypoint-initdb.d/10-mailmux.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 5s
+
+  mailmux:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    read_only: true
+    environment:
+      MAILMUX_DATABASE_URL: postgres://mailmux:change-me@db/mailmux
+      MAILMUX_MASTER_KEY_FILE: /run/secrets/mailmux_master_key
+      MAILMUX_TRUSTED_PROXIES: ""
+    secrets: [mailmux_master_key]
+    volumes:
+      - data:/var/lib/mailmux
+    ports:
+      - "8080:8080"
+
+secrets:
+  pg_superuser_password:
+    file: ./secrets/pg_superuser_password
+  # Generate with: docker compose run --rm mailmux gen-key > secrets/mailmux_master_key
+  # Store the printed recovery key OUTSIDE this machine. Losing it means re-authenticating every account.
+  mailmux_master_key:
+    file: ./secrets/mailmux_master_key
+
+volumes:
+  db:
+  data:

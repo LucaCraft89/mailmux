@@ -1,0 +1,176 @@
+//! Query AST produced by [`crate::parse`].
+
+use chrono::NaiveDate;
+
+/// A parsed search query. An empty query is `Node::And(vec![])` (matches everything).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Node {
+    /// All children must match. Empty = match everything.
+    And(Vec<Node>),
+    /// At least one child must match. Empty = match nothing.
+    Or(Vec<Node>),
+    /// Child must not match.
+    Not(Box<Node>),
+    /// A single search criterion.
+    Term(Term),
+}
+
+impl Node {
+    /// The empty query (matches everything).
+    pub fn empty() -> Self {
+        Node::And(Vec::new())
+    }
+
+    /// True for a query with no criteria at all.
+    pub fn is_empty(&self) -> bool {
+        matches!(self, Node::And(v) if v.is_empty())
+    }
+
+    /// Flatten nested And/Or, unwrap single-child groups and remove double negation.
+    pub fn normalize(self) -> Node {
+        match self {
+            Node::Term(t) => Node::Term(t),
+            Node::Not(inner) => match inner.normalize() {
+                Node::Not(x) => *x,
+                other => Node::Not(Box::new(other)),
+            },
+            Node::And(children) => flatten(children, true),
+            Node::Or(children) => flatten(children, false),
+        }
+    }
+}
+
+fn flatten(children: Vec<Node>, is_and: bool) -> Node {
+    let mut out = Vec::with_capacity(children.len());
+    for c in children {
+        match (c.normalize(), is_and) {
+            (Node::And(v), true) => out.extend(v),
+            (Node::Or(v), false) if !v.is_empty() => out.extend(v),
+            (n, _) => out.push(n),
+        }
+    }
+    if out.len() == 1 {
+        return out.pop().expect("len checked");
+    }
+    if is_and {
+        Node::And(out)
+    } else {
+        Node::Or(out)
+    }
+}
+
+/// A single search criterion.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Term {
+    /// Bare word (full-text).
+    Text(String),
+    /// Quoted phrase (full-text, word order matters).
+    Phrase(String),
+    From(String),
+    To(String),
+    Cc(String),
+    Bcc(String),
+    Subject(String),
+    Filename(String),
+    Label(String),
+    Account(String),
+    HasAttachment,
+    In(Mailbox),
+    Is(Flag),
+    /// `before:` — strictly before the start of this day.
+    Before(NaiveDate),
+    /// `after:` — on or after the start of this day.
+    After(NaiveDate),
+    OlderThan(RelativeAge),
+    NewerThan(RelativeAge),
+    /// Size in bytes, strictly larger.
+    Larger(u64),
+    /// Size in bytes, strictly smaller.
+    Smaller(u64),
+}
+
+/// Target of `in:`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Mailbox {
+    Inbox,
+    Sent,
+    Drafts,
+    Trash,
+    Spam,
+    Archive,
+    /// No location restriction (includes trash and spam).
+    Anywhere,
+    /// A user folder, matched by role or case-insensitive name.
+    Named(String),
+}
+
+impl Mailbox {
+    /// Canonical role string as stored in `mailboxes.role`, `None` for Anywhere.
+    pub fn role(&self) -> Option<&str> {
+        Some(match self {
+            Mailbox::Inbox => "inbox",
+            Mailbox::Sent => "sent",
+            Mailbox::Drafts => "drafts",
+            Mailbox::Trash => "trash",
+            Mailbox::Spam => "spam",
+            Mailbox::Archive => "archive",
+            Mailbox::Anywhere => return None,
+            Mailbox::Named(n) => n.as_str(),
+        })
+    }
+}
+
+/// Target of `is:`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Flag {
+    Unread,
+    Read,
+    Starred,
+    Important,
+    Muted,
+    Snoozed,
+}
+
+/// `older_than:` / `newer_than:` amount.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RelativeAge {
+    pub amount: u32,
+    pub unit: AgeUnit,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AgeUnit {
+    Day,
+    Week,
+    Month,
+    Year,
+}
+
+/// Positive (non-negated) free-text words and phrases, deduplicated, for highlighting.
+pub fn highlight_terms(node: &Node) -> Vec<String> {
+    fn walk(n: &Node, negated: bool, out: &mut Vec<String>) {
+        match n {
+            Node::And(v) | Node::Or(v) => v.iter().for_each(|c| walk(c, negated, out)),
+            Node::Not(c) => walk(c, !negated, out),
+            Node::Term(Term::Text(s) | Term::Phrase(s)) if !negated => {
+                if !out.iter().any(|o| o == s) {
+                    out.push(s.clone());
+                }
+            }
+            Node::Term(_) => {}
+        }
+    }
+    let mut out = Vec::new();
+    walk(node, false, &mut out);
+    out
+}
+
+/// True if the query constrains location with `in:` (anywhere included), so callers
+/// can decide whether to apply their default "exclude trash and spam" scope.
+pub fn has_location_filter(node: &Node) -> bool {
+    match node {
+        Node::And(v) | Node::Or(v) => v.iter().any(has_location_filter),
+        Node::Not(c) => has_location_filter(c),
+        Node::Term(t) => matches!(t, Term::In(_)),
+    }
+}

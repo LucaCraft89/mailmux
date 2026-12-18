@@ -1,0 +1,40 @@
+Message-ID: <mixed-1@example.com>
+Date: Wed, 16 Dec 2026 08:00:00 -0500
+From: Reports <reports@example.com>
+Sender: bounce@mailer.example.com
+Reply-To: support@example.com
+To: team@example.org
+Subject: Quarterly report
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="outer"
+
+--outer
+Content-Type: multipart/related; boundary="rel"
+
+--rel
+Content-Type: multipart/alternative; boundary="alt"
+
+--alt
+Content-Type: text/plain; charset=us-ascii
+
+Please find the report attached.
+--alt
+Content-Type: text/html; charset=us-ascii
+
+<p>Please find the report attached.</p><img src="cid:logo123@example.com">
+--alt--
+--rel
+Content-Type: image/png
+Content-Transfer-Encoding: base64
+Content-ID: <logo123@example.com>
+Content-Disposition: inline; filename="logo.png"
+
+iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==
+--rel--
+--outer
+Content-Type: application/pdf; name="report-q4.pdf"
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="report-q4.pdf"
+
+JVBERi0xLjQKJcOkw7zDtsOfCjEgMCBvYmoKPDwvVHlwZS9DYXRhbG9nPj4KZW5kb2JqCg==
+--outer--

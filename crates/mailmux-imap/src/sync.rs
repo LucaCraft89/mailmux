@@ -1,0 +1,468 @@
+//! The IMAP sync state machine: first-run import (newest first, resumable) and
+//! incremental sync (new UIDs, flag changes, deletions, UIDVALIDITY resets).
+
+use std::collections::BTreeMap;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use mailmux_core::{Flags, MailboxRole, RemoteMailbox, RemoteMessageRef, SyncCursor, SyncEvent, SyncSink};
+use serde::{Deserialize, Serialize};
+
+use crate::client::{FetchItem, ImapSession, ListItem};
+use crate::config::ImapConfig;
+use crate::error::ImapError;
+use crate::roles::{detect_role, display_name};
+use crate::uidset::{seq_set, UidSet};
+
+/// Separator inside IMAP remote ids: `"{mailbox}\u{1F}{uidvalidity}\u{1F}{uid}"`.
+pub const REMOTE_ID_SEP: char = '\u{1F}';
+
+pub fn make_remote_id(mailbox: &str, uidvalidity: u32, uid: u32) -> String {
+    format!("{mailbox}{REMOTE_ID_SEP}{uidvalidity}{REMOTE_ID_SEP}{uid}")
+}
+
+/// Split a remote id into `(mailbox, uidvalidity, uid)`.
+pub fn parse_remote_id(id: &str) -> Result<(String, u32, u32), ImapError> {
+    let mut it = id.rsplitn(3, REMOTE_ID_SEP);
+    let uid = it.next().and_then(|u| u.parse().ok());
+    let validity = it.next().and_then(|v| v.parse().ok());
+    let mailbox = it.next();
+    match (mailbox, validity, uid) {
+        (Some(m), Some(v), Some(u)) if !m.is_empty() => Ok((m.to_string(), v, u)),
+        _ => Err(ImapError::Invalid(format!("not an IMAP remote id: {id:?}"))),
+    }
+}
+
+const CURSOR_VERSION: u32 = 1;
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub(crate) struct CursorState {
+    #[serde(default)]
+    pub v: u32,
+    #[serde(default)]
+    pub folders: BTreeMap<String, FolderState>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct FolderState {
+    pub uidvalidity: u32,
+    /// Highest UID covered (UIDNEXT-1 snapshot at first sight, then max fetched).
+    pub highest_uid: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub highestmodseq: Option<u64>,
+    /// First-run import still pending for UIDs below this value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub import_floor: Option<u32>,
+    /// UIDs we have reported and not removed (range-compressed).
+    #[serde(default)]
+    pub known: UidSet,
+    /// Unix time of the last full flag re-read (servers without CONDSTORE).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_flag_scan: Option<u64>,
+}
+
+impl CursorState {
+    pub fn from_cursor(c: Option<&SyncCursor>) -> Result<Self, ImapError> {
+        match c {
+            None => Ok(CursorState { v: CURSOR_VERSION, ..Default::default() }),
+            Some(c) if c.0.is_null() => Ok(CursorState { v: CURSOR_VERSION, ..Default::default() }),
+            Some(c) => serde_json::from_value(c.0.clone()).map_err(|e| ImapError::Invalid(format!("corrupt IMAP sync cursor: {e}"))),
+        }
+    }
+    pub fn to_cursor(&self) -> SyncCursor {
+        SyncCursor(serde_json::to_value(self).unwrap_or_default())
+    }
+}
+
+pub(crate) fn to_flags(raw: &[String]) -> Flags {
+    let mut f = Flags::default();
+    for s in raw {
+        match s.to_ascii_lowercase().as_str() {
+            "\\seen" => f.seen = true,
+            "\\flagged" => f.flagged = true,
+            "\\answered" => f.answered = true,
+            "\\draft" => f.draft = true,
+            other if other.starts_with('\\') => {}
+            _ => f.keywords.push(s.clone()),
+        }
+    }
+    f
+}
+
+/// `(\Seen \Flagged $Label)` for STORE FLAGS.
+pub(crate) fn flags_to_imap(f: &Flags) -> Result<String, ImapError> {
+    let mut parts: Vec<String> = Vec::new();
+    if f.seen {
+        parts.push("\\Seen".into());
+    }
+    if f.flagged {
+        parts.push("\\Flagged".into());
+    }
+    if f.answered {
+        parts.push("\\Answered".into());
+    }
+    if f.draft {
+        parts.push("\\Draft".into());
+    }
+    for k in &f.keywords {
+        let ok = !k.is_empty()
+            && !k.starts_with('\\')
+            && k.bytes().all(|b| b > 0x20 && b < 0x7f && !b"(){%*\"\\]".contains(&b));
+        if !ok {
+            return Err(ImapError::Invalid(format!("keyword {k:?} is not a valid IMAP atom")));
+        }
+        parts.push(k.clone());
+    }
+    Ok(format!("({})", parts.join(" ")))
+}
+
+pub(crate) fn to_remote_mailboxes(list: &[ListItem]) -> Vec<RemoteMailbox> {
+    list.iter()
+        .map(|l| RemoteMailbox {
+            remote_id: l.name.clone(),
+            name: display_name(&l.name, l.delimiter.as_deref()),
+            role: detect_role(&l.name, l.delimiter.as_deref(), &l.attrs),
+            delimiter: l.delimiter.clone(),
+            selectable: !l.attrs.iter().any(|a| a == "\\noselect" || a == "\\nonexistent"),
+        })
+        .collect()
+}
+
+fn role_rank(r: MailboxRole) -> u8 {
+    match r {
+        MailboxRole::Inbox => 0,
+        MailboxRole::Sent => 1,
+        MailboxRole::Drafts => 2,
+        MailboxRole::Archive => 3,
+        MailboxRole::Custom => 4,
+        MailboxRole::Starred | MailboxRole::Important => 5,
+        MailboxRole::All => 6,
+        MailboxRole::Spam => 7,
+        MailboxRole::Trash => 8,
+    }
+}
+
+/// Folders to sync, in import order.
+pub(crate) fn sync_targets(cfg: &ImapConfig, boxes: &[RemoteMailbox]) -> Vec<String> {
+    let mut t: Vec<&RemoteMailbox> = boxes
+        .iter()
+        .filter(|b| b.selectable)
+        .filter(|b| cfg.folder_selected(&b.remote_id))
+        .filter(|b| cfg.include_spam_trash || !matches!(b.role, MailboxRole::Spam | MailboxRole::Trash))
+        .collect();
+    t.sort_by(|a, b| role_rank(a.role).cmp(&role_rank(b.role)).then_with(|| a.remote_id.cmp(&b.remote_id)));
+    t.into_iter().map(|b| b.remote_id.clone()).collect()
+}
+
+fn now_secs() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+const BODY_ITEMS: &str = "(UID FLAGS BODY.PEEK[])";
+const FLAG_ITEMS: &str = "(UID FLAGS)";
+const FLAG_SCAN_CHUNK: usize = 1000;
+
+pub(crate) struct SyncRun<'a> {
+    pub cfg: &'a ImapConfig,
+    pub conn: &'a mut ImapSession,
+    pub sink: &'a mut dyn SyncSink,
+    pub state: CursorState,
+    done: u64,
+    total: Option<u64>,
+}
+
+impl<'a> SyncRun<'a> {
+    pub fn new(cfg: &'a ImapConfig, conn: &'a mut ImapSession, sink: &'a mut dyn SyncSink, state: CursorState) -> Self {
+        SyncRun { cfg, conn, sink, state, done: 0, total: None }
+    }
+
+    async fn emit(&mut self, ev: SyncEvent) -> Result<(), ImapError> {
+        self.sink.event(ev).await.map_err(ImapError::Sink)
+    }
+
+    async fn checkpoint(&mut self) -> Result<(), ImapError> {
+        self.state.v = CURSOR_VERSION;
+        let c = self.state.to_cursor();
+        self.sink.checkpoint(&c).await.map_err(ImapError::Sink)
+    }
+
+    fn msg_ref(mailbox: &str, uidvalidity: u32, item: &FetchItem) -> RemoteMessageRef {
+        RemoteMessageRef {
+            remote_id: make_remote_id(mailbox, uidvalidity, item.uid),
+            mailboxes: vec![mailbox.to_string()],
+            flags: to_flags(&item.flags),
+            thread_hint: None,
+        }
+    }
+
+    pub async fn run(&mut self) -> Result<(), ImapError> {
+        let list = self.conn.list().await?;
+        let boxes = to_remote_mailboxes(&list);
+        self.emit(SyncEvent::Mailboxes(boxes.clone())).await?;
+        let targets = sync_targets(self.cfg, &boxes);
+
+        // Folders that disappeared (deleted remotely or now filtered out).
+        let gone: Vec<String> = self.state.folders.keys().filter(|k| !targets.contains(k)).cloned().collect();
+        for name in &gone {
+            if let Some(fs) = self.state.folders.remove(name) {
+                for uid in fs.known.iter() {
+                    self.emit(SyncEvent::Remove { remote_id: make_remote_id(name, fs.uidvalidity, uid) }).await?;
+                }
+            }
+        }
+        if !gone.is_empty() {
+            self.checkpoint().await?;
+        }
+
+        // Size the import for the progress view.
+        let mut total = 0u64;
+        let mut importing = false;
+        for t in &targets {
+            let pending = match self.state.folders.get(t) {
+                None => Some(0),
+                Some(fs) if fs.import_floor.is_some() => Some(fs.known.len()),
+                _ => None,
+            };
+            if let Some(already) = pending {
+                importing = true;
+                let st = self.conn.status(t).await?;
+                total += u64::from(st.messages.unwrap_or(0)).saturating_sub(already);
+            }
+        }
+        if importing {
+            self.total = Some(total);
+            self.emit(SyncEvent::Progress { done: 0, total: self.total }).await?;
+        }
+
+        for t in &targets {
+            self.sync_folder(t).await?;
+        }
+        if importing {
+            self.emit(SyncEvent::Progress { done: self.done, total: self.total }).await?;
+        }
+        self.checkpoint().await
+    }
+
+    async fn sync_folder(&mut self, name: &str) -> Result<(), ImapError> {
+        let prev = self.state.folders.get(name).cloned();
+        let qparam = prev
+            .as_ref()
+            .filter(|_| self.conn.qresync_enabled())
+            .and_then(|p| p.highestmodseq.map(|m| (p.uidvalidity, m)));
+        let sel = self.conn.select(name, true, qparam).await?;
+
+        let mut fs = match prev {
+            Some(p) if p.uidvalidity == sel.uidvalidity => p,
+            other => {
+                if other.is_some() {
+                    tracing::info!(mailbox = name, "UIDVALIDITY changed; re-syncing folder");
+                    self.emit(SyncEvent::MailboxReset { mailbox: name.to_string() }).await?;
+                    *self.total.get_or_insert(0) += u64::from(sel.exists);
+                }
+                let top = match sel.uidnext {
+                    Some(n) if n > 0 => n - 1,
+                    _ => self.conn.uid_search("ALL").await?.last().copied().unwrap_or(0),
+                };
+                let fs = FolderState {
+                    uidvalidity: sel.uidvalidity,
+                    highest_uid: top,
+                    highestmodseq: sel.highestmodseq,
+                    import_floor: (top > 0).then_some(top + 1),
+                    known: UidSet::default(),
+                    last_flag_scan: Some(now_secs()),
+                };
+                self.state.folders.insert(name.to_string(), fs);
+                self.checkpoint().await?;
+                return self.import_backlog(name).await;
+            }
+        };
+
+        let uidvalidity = fs.uidvalidity;
+        let old_top = fs.highest_uid;
+        let qresync_used = qparam.is_some();
+
+        if qresync_used {
+            let vanished = fs.known.intersect(&UidSet::from_inclusive(&sel.vanished));
+            for uid in vanished.iter() {
+                self.emit(SyncEvent::Remove { remote_id: make_remote_id(name, uidvalidity, uid) }).await?;
+            }
+            fs.known = fs.known.difference(&vanished);
+            for item in &sel.changed {
+                if fs.known.contains(item.uid) {
+                    self.emit(SyncEvent::Update(Self::msg_ref(name, uidvalidity, item))).await?;
+                }
+            }
+        }
+
+        // New messages, oldest first so highest_uid can advance per batch.
+        let new: Vec<u32> = self
+            .conn
+            .uid_search(&format!("UID {}:*", old_top + 1))
+            .await?
+            .into_iter()
+            .filter(|u| *u > old_top)
+            .collect();
+        for chunk in new.chunks(self.cfg.batch_size.max(1) as usize) {
+            let (mut items, _) = self.conn.uid_fetch(&seq_set(chunk), BODY_ITEMS, None).await?;
+            items.sort_by_key(|i| i.uid);
+            for item in items.iter_mut() {
+                let raw = item.body.take();
+                self.emit(SyncEvent::Upsert { message: Self::msg_ref(name, uidvalidity, item), raw }).await?;
+            }
+            fs.known.insert_all(items.iter().map(|i| i.uid));
+            fs.highest_uid = fs.highest_uid.max(chunk.iter().copied().max().unwrap_or(0));
+            self.state.folders.insert(name.to_string(), fs.clone());
+            self.checkpoint().await?;
+        }
+
+        if !qresync_used && !fs.known.is_empty() && old_top > 0 {
+            // Flag changes.
+            match (self.conn.capabilities().condstore(), fs.highestmodseq) {
+                (true, Some(m)) => {
+                    let (items, _) = self
+                        .conn
+                        .uid_fetch(&format!("1:{old_top}"), FLAG_ITEMS, Some(&format!("CHANGEDSINCE {m}")))
+                        .await?;
+                    for item in &items {
+                        if fs.known.contains(item.uid) {
+                            self.emit(SyncEvent::Update(Self::msg_ref(name, uidvalidity, item))).await?;
+                        }
+                    }
+                }
+                _ => {
+                    let due = fs
+                        .last_flag_scan
+                        .is_none_or(|t| now_secs().saturating_sub(t) >= self.cfg.flag_rescan_interval_secs);
+                    if due {
+                        let known: Vec<u32> = fs.known.iter().filter(|u| *u <= old_top).collect();
+                        for chunk in known.chunks(FLAG_SCAN_CHUNK) {
+                            let (items, _) = self.conn.uid_fetch(&seq_set(chunk), FLAG_ITEMS, None).await?;
+                            for item in &items {
+                                self.emit(SyncEvent::Update(Self::msg_ref(name, uidvalidity, item))).await?;
+                            }
+                        }
+                        fs.last_flag_scan = Some(now_secs());
+                    }
+                }
+            }
+            // Deletions: diff of known UIDs against the server's current set.
+            let current = UidSet::from_uids(self.conn.uid_search(&format!("UID 1:{old_top}")).await?);
+            let below = UidSet::from_inclusive(&[1..=old_top]);
+            let removed = fs.known.intersect(&below).difference(&current);
+            for uid in removed.iter() {
+                self.emit(SyncEvent::Remove { remote_id: make_remote_id(name, uidvalidity, uid) }).await?;
+            }
+            fs.known = fs.known.difference(&removed);
+        }
+
+        if self.conn.capabilities().condstore() {
+            fs.highestmodseq = sel.highestmodseq.or(fs.highestmodseq);
+        }
+        self.state.folders.insert(name.to_string(), fs);
+        self.checkpoint().await?;
+        self.import_backlog(name).await
+    }
+
+    /// Continue (or start) the newest-first import below `import_floor`.
+    async fn import_backlog(&mut self, name: &str) -> Result<(), ImapError> {
+        let Some(mut fs) = self.state.folders.get(name).cloned() else { return Ok(()) };
+        let Some(floor) = fs.import_floor else { return Ok(()) };
+        if floor > 1 {
+            let mut uids: Vec<u32> = self
+                .conn
+                .uid_search(&format!("UID 1:{}", floor - 1))
+                .await?
+                .into_iter()
+                .filter(|u| *u < floor)
+                .collect();
+            uids.reverse();
+            for chunk in uids.chunks(self.cfg.batch_size.max(1) as usize) {
+                let (mut items, _) = self.conn.uid_fetch(&seq_set(chunk), BODY_ITEMS, None).await?;
+                items.sort_by_key(|i| std::cmp::Reverse(i.uid));
+                for item in items.iter_mut() {
+                    let raw = item.body.take();
+                    self.emit(SyncEvent::Upsert { message: Self::msg_ref(name, fs.uidvalidity, item), raw }).await?;
+                }
+                fs.known.insert_all(items.iter().map(|i| i.uid));
+                fs.import_floor = chunk.iter().copied().min();
+                self.done += chunk.len() as u64;
+                self.state.folders.insert(name.to_string(), fs.clone());
+                self.emit(SyncEvent::Progress { done: self.done, total: self.total }).await?;
+                self.checkpoint().await?;
+            }
+        }
+        fs.import_floor = None;
+        self.state.folders.insert(name.to_string(), fs);
+        self.checkpoint().await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn remote_ids() {
+        let id = make_remote_id("Archive/2020", 42, 7);
+        assert_eq!(id, "Archive/2020\u{1F}42\u{1F}7");
+        assert_eq!(parse_remote_id(&id).unwrap(), ("Archive/2020".into(), 42, 7));
+        assert!(parse_remote_id("nope").is_err());
+        assert!(parse_remote_id("\u{1F}1\u{1F}2").is_err());
+    }
+
+    #[test]
+    fn flag_mapping() {
+        let f = to_flags(&["\\Seen".into(), "\\Recent".into(), "$Forwarded".into(), "\\Deleted".into()]);
+        assert!(f.seen && !f.flagged);
+        assert_eq!(f.keywords, vec!["$Forwarded".to_string()]);
+        let s = flags_to_imap(&Flags { seen: true, flagged: true, keywords: vec!["$Work".into()], ..Default::default() }).unwrap();
+        assert_eq!(s, "(\\Seen \\Flagged $Work)");
+        assert!(flags_to_imap(&Flags { keywords: vec!["bad word".into()], ..Default::default() }).is_err());
+        assert_eq!(flags_to_imap(&Flags::default()).unwrap(), "()");
+    }
+
+    #[test]
+    fn cursor_roundtrip() {
+        let mut st = CursorState::from_cursor(None).unwrap();
+        st.folders.insert(
+            "INBOX".into(),
+            FolderState {
+                uidvalidity: 1,
+                highest_uid: 10,
+                highestmodseq: Some(5),
+                import_floor: None,
+                known: UidSet::from_uids(vec![1, 2, 3, 9]),
+                last_flag_scan: None,
+            },
+        );
+        let c = st.to_cursor();
+        assert_eq!(c.0["folders"]["INBOX"]["known"], "1:3,9");
+        let back = CursorState::from_cursor(Some(&c)).unwrap();
+        assert_eq!(back.folders["INBOX"].highestmodseq, Some(5));
+        assert!(CursorState::from_cursor(Some(&SyncCursor(serde_json::json!({"folders": 3})))).is_err());
+    }
+
+    #[test]
+    fn targets_filtering() {
+        let mk = |n: &str, role| RemoteMailbox { remote_id: n.into(), name: n.into(), role, delimiter: Some("/".into()), selectable: true };
+        let boxes = vec![
+            mk("Trash", MailboxRole::Trash),
+            mk("Work", MailboxRole::Custom),
+            mk("INBOX", MailboxRole::Inbox),
+            mk("Junk", MailboxRole::Spam),
+            mk("Sent", MailboxRole::Sent),
+            RemoteMailbox { selectable: false, ..mk("Parent", MailboxRole::Custom) },
+        ];
+        let mut cfg = crate::ImapConfig::new(
+            "h",
+            1,
+            crate::Security::Tls,
+            "u",
+            crate::ImapAuth::Password { password: "p".into() },
+            crate::SmtpConfig { host: "h".into(), port: 1, security: crate::Security::Tls, username: None, pinned_fingerprint: None },
+        );
+        assert_eq!(sync_targets(&cfg, &boxes), vec!["INBOX", "Sent", "Work"]);
+        cfg.include_spam_trash = true;
+        cfg.exclude_folders = vec!["Wo*".into()];
+        assert_eq!(sync_targets(&cfg, &boxes), vec!["INBOX", "Sent", "Junk", "Trash"]);
+    }
+}

@@ -1,0 +1,433 @@
+//! MIME parsing for Mailmux.
+//!
+//! A thin, defensive wrapper around [`mail_parser`]. [`parse`] turns raw
+//! RFC 5322 bytes into an owned, serialisable [`ParsedMessage`] and never
+//! panics or fails hard: hostile or malformed input yields a best-effort
+//! result with whatever fields could be recovered.
+
+mod subject;
+
+use chrono::{DateTime, TimeZone, Utc};
+use mail_parser::{
+    Address, HeaderName, HeaderValue, Message, MessageParser, MessagePart, MimeHeaders, PartType,
+};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+pub use subject::normalize_subject;
+
+/// Maximum snippet length in characters.
+pub const SNIPPET_LEN: usize = 200;
+
+/// A mailbox: display name plus address.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct EmailAddress {
+    pub name: Option<String>,
+    /// The address as written (trimmed). May be empty for malformed input
+    /// that only carried a display name.
+    pub address: String,
+}
+
+/// One attachment (or inline resource) of a message.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Attachment {
+    pub filename: Option<String>,
+    /// Lowercased `type/subtype`, e.g. `application/pdf`.
+    pub content_type: String,
+    /// Decoded size in bytes.
+    pub size: usize,
+    /// Content-ID without angle brackets.
+    pub content_id: Option<String>,
+    pub is_inline: bool,
+    /// Index of the part in the parsed MIME tree; pass to
+    /// [`extract_part`] to get the decoded bytes later.
+    pub part_index: u32,
+}
+
+/// `List-Unsubscribe` data (RFC 2369 / RFC 8058).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct ListUnsubscribe {
+    /// URIs in header order (`mailto:` and `https:`), without angle brackets.
+    pub uris: Vec<String>,
+    /// True when `List-Unsubscribe-Post: List-Unsubscribe=One-Click` is present.
+    pub one_click: bool,
+}
+
+/// Owned, provider-independent view of a parsed message.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct ParsedMessage {
+    /// Message-ID without angle brackets.
+    pub message_id: Option<String>,
+    pub in_reply_to: Vec<String>,
+    pub references: Vec<String>,
+    pub subject: Option<String>,
+    /// Subject with reply/forward prefixes and `[list]` tags removed.
+    pub normalized_subject: String,
+    pub from: Option<EmailAddress>,
+    pub sender: Option<EmailAddress>,
+    pub reply_to: Vec<EmailAddress>,
+    pub to: Vec<EmailAddress>,
+    pub cc: Vec<EmailAddress>,
+    pub bcc: Vec<EmailAddress>,
+    pub date: Option<DateTime<Utc>>,
+    /// Plain text body; derived from HTML when the message has no text part.
+    pub text_body: String,
+    /// Raw (unsanitised) HTML body, if the message has an HTML part.
+    pub html_body: Option<String>,
+    pub snippet: String,
+    pub attachments: Vec<Attachment>,
+    pub list_unsubscribe: Option<ListUnsubscribe>,
+    /// The list identifier (inside the angle brackets of `List-Id`).
+    pub list_id: Option<String>,
+    /// Lowercased `Precedence` header (`bulk`, `list`, `junk`, ...).
+    pub precedence: Option<String>,
+    /// Raw, unfolded `Authentication-Results` header values.
+    pub authentication_results: Vec<String>,
+    /// True when a `text/calendar` (or `application/ics`) part is present.
+    pub has_calendar: bool,
+    /// Size of the raw message in bytes.
+    pub size: usize,
+}
+
+impl ParsedMessage {
+    /// Lowercased addresses of From, Sender, Reply-To, To, Cc and Bcc.
+    pub fn participants(&self) -> BTreeSet<String> {
+        self.from
+            .iter()
+            .chain(self.sender.iter())
+            .chain(self.reply_to.iter())
+            .chain(self.to.iter())
+            .chain(self.cc.iter())
+            .chain(self.bcc.iter())
+            .map(|a| a.address.trim().to_lowercase())
+            .filter(|a| !a.is_empty())
+            .collect()
+    }
+}
+
+/// Parse a raw RFC 5322 message. Never panics; on unparseable input the
+/// result holds best-effort fields (at least `size` and a text body).
+pub fn parse(raw: &[u8]) -> ParsedMessage {
+    match std::panic::catch_unwind(|| parse_inner(raw)) {
+        Ok(p) => p,
+        Err(_) => fallback(raw),
+    }
+}
+
+/// Decoded bytes of the MIME part at `part_index` (see
+/// [`Attachment::part_index`]). Returns `None` if the index is out of range,
+/// the message cannot be parsed, or the part is a multipart container.
+pub fn extract_part(raw: &[u8], part_index: u32) -> Option<Vec<u8>> {
+    std::panic::catch_unwind(|| {
+        let msg = MessageParser::default().parse(raw)?;
+        let part = msg.parts.get(part_index as usize)?;
+        match &part.body {
+            PartType::Text(t) | PartType::Html(t) => Some(t.as_bytes().to_vec()),
+            PartType::Binary(b) | PartType::InlineBinary(b) => Some(b.to_vec()),
+            PartType::Message(m) => Some(m.raw_message().to_vec()),
+            PartType::Multipart(_) => None,
+        }
+    })
+    .ok()
+    .flatten()
+}
+
+fn fallback(raw: &[u8]) -> ParsedMessage {
+    let text: String = String::from_utf8_lossy(raw).chars().take(1 << 20).collect();
+    ParsedMessage {
+        snippet: make_snippet(&text),
+        text_body: text,
+        size: raw.len(),
+        ..Default::default()
+    }
+}
+
+fn parse_inner(raw: &[u8]) -> ParsedMessage {
+    let Some(msg) = MessageParser::default().parse(raw) else {
+        return fallback(raw);
+    };
+
+    let subject = msg.subject().map(|s| s.trim().to_string());
+    let normalized_subject = subject.as_deref().map(normalize_subject).unwrap_or_default();
+
+    let (text_body, html_body) = bodies(&msg);
+    let snippet = make_snippet(&text_body);
+
+    let mut list_unsubscribe = raw_header(&msg, "List-Unsubscribe").map(|v| ListUnsubscribe {
+        uris: angle_items(&v),
+        one_click: false,
+    });
+    if let Some(lu) = list_unsubscribe.as_mut() {
+        lu.one_click = raw_headers(&msg, "List-Unsubscribe-Post")
+            .iter()
+            .any(|v| v.to_ascii_lowercase().replace(' ', "").contains("list-unsubscribe=one-click"));
+    }
+
+    let list_id = raw_header(&msg, "List-Id").and_then(|v| {
+        angle_items(&v)
+            .into_iter()
+            .next()
+            .or_else(|| Some(v.trim().to_string()))
+            .filter(|s| !s.is_empty())
+    });
+
+    ParsedMessage {
+        message_id: msg.message_id().and_then(normalize_message_id).or_else(|| {
+            raw_header(&msg, "Message-ID")
+                .and_then(|v| ids_from_raw(&v).into_iter().next())
+        }),
+        in_reply_to: id_list(&msg, HeaderName::InReplyTo, "In-Reply-To"),
+        references: id_list(&msg, HeaderName::References, "References"),
+        subject,
+        normalized_subject,
+        from: first_addr(msg.from()),
+        sender: first_addr(msg.sender()),
+        reply_to: addr_list(msg.reply_to()),
+        to: msg.all_to().flat_map(|a| addr_list(Some(a))).collect(),
+        cc: msg.all_cc().flat_map(|a| addr_list(Some(a))).collect(),
+        bcc: msg.all_bcc().flat_map(|a| addr_list(Some(a))).collect(),
+        date: msg.date().and_then(|d| {
+            if !d.is_valid() {
+                return None;
+            }
+            Utc.timestamp_opt(d.to_timestamp(), 0).single()
+        }),
+        text_body,
+        html_body,
+        snippet,
+        attachments: attachments(&msg),
+        list_unsubscribe,
+        list_id,
+        precedence: raw_header(&msg, "Precedence")
+            .map(|v| v.trim().to_ascii_lowercase())
+            .filter(|v| !v.is_empty()),
+        authentication_results: raw_headers(&msg, "Authentication-Results"),
+        has_calendar: msg.parts.iter().any(is_calendar),
+        size: raw.len(),
+    }
+}
+
+fn bodies(msg: &Message<'_>) -> (String, Option<String>) {
+    let mut texts = Vec::new();
+    let mut htmls = Vec::new();
+    for &id in &msg.text_body {
+        match msg.parts.get(id as usize).map(|p| &p.body) {
+            Some(PartType::Text(t)) => texts.push(t.to_string()),
+            Some(PartType::Html(h)) => texts.push(mail_parser::decoders::html::html_to_text(h)),
+            _ => {}
+        }
+    }
+    for &id in &msg.html_body {
+        if let Some(PartType::Html(h)) = msg.parts.get(id as usize).map(|p| &p.body) {
+            htmls.push(h.to_string());
+        }
+    }
+    let text = texts.join("\n").trim().to_string();
+    let text = if text.is_empty() && !htmls.is_empty() {
+        mail_parser::decoders::html::html_to_text(&htmls.join("\n"))
+            .trim()
+            .to_string()
+    } else {
+        text
+    };
+    let html = if htmls.is_empty() { None } else { Some(htmls.join("\n")) };
+    (text, html)
+}
+
+fn attachments(msg: &Message<'_>) -> Vec<Attachment> {
+    msg.attachments
+        .iter()
+        .filter_map(|&id| {
+            let part = msg.parts.get(id as usize)?;
+            let size = match &part.body {
+                PartType::Text(t) | PartType::Html(t) => t.len(),
+                PartType::Binary(b) | PartType::InlineBinary(b) => b.len(),
+                PartType::Message(m) => m.raw_message().len(),
+                PartType::Multipart(_) => 0,
+            };
+            let content_type = content_type_of(part);
+            let is_inline = matches!(part.body, PartType::InlineBinary(_))
+                || part.content_disposition().is_some_and(|cd| cd.is_inline());
+            let filename = part.attachment_name().map(str::to_string).or_else(|| {
+                if let PartType::Message(m) = &part.body {
+                    m.subject().map(|s| format!("{s}.eml"))
+                } else {
+                    None
+                }
+            });
+            Some(Attachment {
+                filename,
+                content_type,
+                size,
+                content_id: part.content_id().and_then(normalize_message_id),
+                is_inline,
+                part_index: id,
+            })
+        })
+        .collect()
+}
+
+fn content_type_of(part: &MessagePart<'_>) -> String {
+    match part.content_type() {
+        Some(ct) => match &ct.c_subtype {
+            Some(st) => format!("{}/{}", ct.c_type, st).to_ascii_lowercase(),
+            None => ct.c_type.to_ascii_lowercase(),
+        },
+        None => match &part.body {
+            PartType::Text(_) => "text/plain".into(),
+            PartType::Html(_) => "text/html".into(),
+            PartType::Message(_) => "message/rfc822".into(),
+            _ => "application/octet-stream".into(),
+        },
+    }
+}
+
+fn is_calendar(part: &MessagePart<'_>) -> bool {
+    part.is_content_type("text", "calendar") || part.is_content_type("application", "ics")
+}
+
+fn convert_addr(a: &mail_parser::Addr<'_>) -> Option<EmailAddress> {
+    let name = a
+        .name()
+        .map(|n| n.trim().trim_matches('"').trim().to_string())
+        .filter(|n| !n.is_empty());
+    let address = a.address().map(|s| s.trim().to_string()).unwrap_or_default();
+    if name.is_none() && address.is_empty() {
+        return None;
+    }
+    Some(EmailAddress { name, address })
+}
+
+fn addr_list(a: Option<&Address<'_>>) -> Vec<EmailAddress> {
+    a.map(|a| a.iter().filter_map(convert_addr).collect()).unwrap_or_default()
+}
+
+fn first_addr(a: Option<&Address<'_>>) -> Option<EmailAddress> {
+    addr_list(a).into_iter().next()
+}
+
+/// Strip angle brackets and whitespace from a Message-ID / Content-ID.
+pub fn normalize_message_id(id: &str) -> Option<String> {
+    let s: String = id
+        .trim()
+        .trim_start_matches('<')
+        .trim_end_matches('>')
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    if s.is_empty() {
+        None
+    } else {
+        Some(s)
+    }
+}
+
+fn id_list(msg: &Message<'_>, name: HeaderName<'static>, raw_name: &str) -> Vec<String> {
+    let parsed: Vec<String> = match msg.header(name) {
+        Some(HeaderValue::Text(t)) => normalize_message_id(t).into_iter().collect(),
+        Some(HeaderValue::TextList(l)) => l.iter().filter_map(|t| normalize_message_id(t)).collect(),
+        _ => Vec::new(),
+    };
+    let ids = if parsed.is_empty() {
+        raw_headers(msg, raw_name)
+            .iter()
+            .flat_map(|v| ids_from_raw(v))
+            .collect()
+    } else {
+        parsed
+    };
+    dedup_keep_order(ids)
+}
+
+/// Best-effort extraction of `<...>` ids from a raw header; falls back to
+/// whitespace-separated tokens containing `@`.
+fn ids_from_raw(v: &str) -> Vec<String> {
+    let items = angle_items(v);
+    if !items.is_empty() {
+        return items.iter().filter_map(|s| normalize_message_id(s)).collect();
+    }
+    v.split(|c: char| c.is_whitespace() || c == ',')
+        .filter(|t| t.contains('@'))
+        .filter_map(normalize_message_id)
+        .collect()
+}
+
+fn dedup_keep_order(v: Vec<String>) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    v.into_iter().filter(|s| seen.insert(s.clone())).collect()
+}
+
+/// Items between `<` and `>`, trimmed and non-empty.
+fn angle_items(v: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = v;
+    while let Some(start) = rest.find('<') {
+        let after = &rest[start + 1..];
+        let Some(end) = after.find('>') else { break };
+        let item: String = after[..end].chars().filter(|c| !c.is_whitespace()).collect();
+        if !item.is_empty() {
+            out.push(item);
+        }
+        rest = &after[end + 1..];
+    }
+    out
+}
+
+fn unfold(v: &str) -> String {
+    v.split(['\r', '\n'])
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn raw_headers(msg: &Message<'_>, name: &str) -> Vec<String> {
+    msg.headers_raw()
+        .filter(|(n, _)| n.trim().eq_ignore_ascii_case(name))
+        .map(|(_, v)| unfold(v))
+        .filter(|v| !v.is_empty())
+        .collect()
+}
+
+fn raw_header(msg: &Message<'_>, name: &str) -> Option<String> {
+    raw_headers(msg, name).into_iter().next()
+}
+
+fn make_snippet(text: &str) -> String {
+    let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if collapsed.chars().count() <= SNIPPET_LEN {
+        collapsed
+    } else {
+        let mut s: String = collapsed.chars().take(SNIPPET_LEN).collect();
+        s.truncate(s.trim_end().len());
+        s.push('…');
+        s
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn message_id_normalisation() {
+        assert_eq!(normalize_message_id(" <a@b> ").as_deref(), Some("a@b"));
+        assert_eq!(normalize_message_id("<>"), None);
+    }
+
+    #[test]
+    fn angle_items_works() {
+        assert_eq!(
+            angle_items("<mailto:x@y>, <https://u/1>"),
+            vec!["mailto:x@y".to_string(), "https://u/1".to_string()]
+        );
+        assert!(angle_items("<unterminated").is_empty());
+    }
+
+    #[test]
+    fn snippet_truncates() {
+        let s = make_snippet(&"word ".repeat(100));
+        assert!(s.chars().count() <= SNIPPET_LEN + 1);
+        assert!(s.ends_with('…'));
+    }
+}

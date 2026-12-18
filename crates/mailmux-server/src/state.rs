@@ -1,0 +1,54 @@
+use std::sync::Arc;
+
+use mailmux_core::UserId;
+use mailmux_store::{BlobStore, Store};
+use serde::Serialize;
+use tokio::sync::broadcast;
+
+use crate::config::Config;
+use crate::keys::Keys;
+use crate::ratelimit::RateLimiter;
+use crate::sync::SyncHandle;
+
+/// Live notification pushed to connected clients over SSE. Content-free by
+/// design: clients fetch details through the API (same rule as push).
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Event {
+    Changed { seq_hint: Option<i64> },
+    AccountStatus { account_id: uuid::Uuid, status: String },
+    ImportProgress { account_id: uuid::Uuid, done: u64, total: Option<u64> },
+    ServerGoingDown,
+}
+
+#[derive(Debug, Clone)]
+pub struct UserEvent {
+    pub user: UserId,
+    pub event: Event,
+}
+
+#[derive(Clone)]
+pub struct AppState(pub Arc<Inner>);
+
+pub struct Inner {
+    pub config: Config,
+    pub store: Store,
+    pub blobs: Arc<dyn BlobStore>,
+    pub keys: Keys,
+    pub events: broadcast::Sender<UserEvent>,
+    pub login_limiter: RateLimiter,
+    pub sync: SyncHandle,
+}
+
+impl std::ops::Deref for AppState {
+    type Target = Inner;
+    fn deref(&self) -> &Inner {
+        &self.0
+    }
+}
+
+impl Inner {
+    pub fn notify(&self, user: UserId, event: Event) {
+        let _ = self.events.send(UserEvent { user, event });
+    }
+}

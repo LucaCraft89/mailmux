@@ -1,0 +1,109 @@
+//! PostgreSQL persistence and blob storage for Mailmux.
+//!
+//! All per-user access goes through [`Store::user_tx`], which scopes the
+//! transaction to one user via row-level security. The store never sees
+//! plaintext credentials or raw mail: callers encrypt before handing bytes over.
+
+pub mod accounts;
+pub mod audit;
+pub mod blob;
+pub mod messages;
+pub mod sessions;
+pub mod users;
+
+use mailmux_core::UserId;
+use sqlx::postgres::{PgPool, PgPoolOptions};
+use sqlx::{Postgres, Transaction};
+
+pub use blob::{BlobStore, FsBlobStore};
+
+pub type Tx = Transaction<'static, Postgres>;
+
+#[derive(Debug, thiserror::Error)]
+pub enum StoreError {
+    #[error("database error: {0}")]
+    Db(#[from] sqlx::Error),
+    #[error("migration error: {0}")]
+    Migrate(#[from] sqlx::migrate::MigrateError),
+    #[error("blob storage error: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("not found")]
+    NotFound,
+    #[error("conflict: {0}")]
+    Conflict(String),
+}
+
+pub type Result<T> = std::result::Result<T, StoreError>;
+
+#[derive(Clone)]
+pub struct Store {
+    pool: PgPool,
+}
+
+impl Store {
+    pub async fn connect(url: &str, max_connections: u32) -> Result<Self> {
+        let pool = PgPoolOptions::new().max_connections(max_connections).connect(url).await?;
+        Ok(Self { pool })
+    }
+
+    pub fn from_pool(pool: PgPool) -> Self {
+        Self { pool }
+    }
+
+    pub fn pool(&self) -> &PgPool {
+        &self.pool
+    }
+
+    /// Apply pending migrations. Refuses to run as a superuser, because
+    /// superusers bypass row-level security and isolation would silently vanish.
+    pub async fn migrate(&self) -> Result<()> {
+        let is_super: bool = sqlx::query_scalar("SELECT rolsuper FROM pg_roles WHERE rolname = current_user")
+            .fetch_one(&self.pool)
+            .await?;
+        if is_super {
+            return Err(StoreError::Conflict(
+                "database role is a superuser; row-level security would be bypassed. Use a non-superuser role".into(),
+            ));
+        }
+        sqlx::migrate!("./migrations").run(&self.pool).await?;
+        Ok(())
+    }
+
+    /// Begin a transaction scoped to one user by row-level security.
+    pub async fn user_tx(&self, user: UserId) -> Result<Tx> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SELECT set_config('mailmux.user_id', $1, true)")
+            .bind(user.0.to_string())
+            .execute(&mut *tx)
+            .await?;
+        Ok(tx)
+    }
+
+    /// Begin a cross-user transaction for background jobs (sync scheduler).
+    /// Never call from a request handler.
+    pub async fn system_tx(&self) -> Result<Tx> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SELECT set_config('mailmux.system', 'on', true)").execute(&mut *tx).await?;
+        Ok(tx)
+    }
+
+    /// Transaction for tables without RLS (users, sessions, audit log).
+    pub async fn tx(&self) -> Result<Tx> {
+        Ok(self.pool.begin().await?)
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod testutil {
+    use super::*;
+
+    /// Connects to `MAILMUX_TEST_DATABASE_URL` (default local dev DB) and
+    /// migrates. Tests using it are `#[ignore]` so `cargo test` stays offline.
+    pub async fn store() -> Store {
+        let url = std::env::var("MAILMUX_TEST_DATABASE_URL")
+            .unwrap_or_else(|_| "postgres://mailmux:mailmux@localhost/mailmux".into());
+        let s = Store::connect(&url, 5).await.expect("connect");
+        s.migrate().await.expect("migrate");
+        s
+    }
+}

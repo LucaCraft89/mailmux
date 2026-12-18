@@ -1,0 +1,248 @@
+//! Mail endpoints: mailboxes, threads, messages, search, change feed, live events.
+
+use std::convert::Infallible;
+
+use axum::extract::{Path, Query, State};
+use axum::http::header;
+use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
+use axum::response::IntoResponse;
+use axum::Json;
+use chrono::{DateTime, Utc};
+use futures::Stream;
+use mailmux_core::{AccountId, Flags, MessageId, RemoteAction, ThreadId};
+use mailmux_store::messages::{self, ThreadQuery, ThreadSummary};
+use mailmux_store::accounts;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use tokio_stream::wrappers::BroadcastStream;
+use tokio_stream::StreamExt;
+use uuid::Uuid;
+
+use crate::api::auth::AuthUser;
+use crate::error::{ApiError, ApiResult};
+use crate::keys::blob_aad;
+use crate::state::AppState;
+
+pub async fn list_mailboxes(State(st): State<AppState>, user: AuthUser) -> ApiResult<Json<Vec<accounts::Mailbox>>> {
+    let mut tx = st.store.user_tx(user.id).await?;
+    let list = accounts::list_mailboxes(&mut tx, None).await?;
+    tx.commit().await?;
+    Ok(Json(list))
+}
+
+#[derive(Deserialize)]
+pub struct ThreadListParams {
+    /// Mailbox role (`inbox`, `sent`, ...). Omit for all mail.
+    role: Option<String>,
+    account: Option<Uuid>,
+    before: Option<DateTime<Utc>>,
+    limit: Option<i64>,
+}
+
+pub async fn list_threads(
+    State(st): State<AppState>,
+    user: AuthUser,
+    Query(p): Query<ThreadListParams>,
+) -> ApiResult<Json<Vec<ThreadSummary>>> {
+    let mut tx = st.store.user_tx(user.id).await?;
+    let list = messages::list_threads(
+        &mut tx,
+        &ThreadQuery {
+            role: p.role.as_deref(),
+            account: p.account.map(AccountId),
+            before: p.before,
+            limit: p.limit.unwrap_or(50),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Json(list))
+}
+
+pub async fn get_thread(
+    State(st): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Vec<messages::MessageRow>>> {
+    let mut tx = st.store.user_tx(user.id).await?;
+    let msgs = messages::thread_messages(&mut tx, ThreadId(id)).await?;
+    tx.commit().await?;
+    if msgs.is_empty() {
+        return Err(ApiError::NotFound);
+    }
+    Ok(Json(msgs))
+}
+
+async fn load_raw(st: &AppState, user: &AuthUser, id: MessageId) -> ApiResult<(messages::MessageRow, Vec<u8>)> {
+    let mut tx = st.store.user_tx(user.id).await?;
+    let row = messages::get_message(&mut tx, id).await?;
+    tx.commit().await?;
+    let ct = st.blobs.get(user.id, &row.blob_hash).await?;
+    let dek = st.keys.dek(&st.store, user.id).await?;
+    let raw = dek.decrypt(&ct, &blob_aad(user.id, &row.blob_hash)).map_err(anyhow::Error::from)?;
+    Ok((row, raw))
+}
+
+#[derive(Serialize)]
+pub struct MessageBody {
+    #[serde(flatten)]
+    meta: messages::MessageRow,
+    text: String,
+    /// Sanitised HTML: scripts, event handlers, forms and remote resources removed.
+    /// Clients still render it in a sandboxed view.
+    html: Option<String>,
+    attachments: Vec<mailmux_mime::Attachment>,
+    list_unsubscribe: Option<mailmux_mime::ListUnsubscribe>,
+    has_calendar: bool,
+    remote_content_blocked: bool,
+}
+
+pub async fn get_message(State(st): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> ApiResult<Json<MessageBody>> {
+    let (row, raw) = load_raw(&st, &user, MessageId(id)).await?;
+    let parsed = tokio::task::spawn_blocking(move || mailmux_mime::parse(&raw)).await.map_err(anyhow::Error::from)?;
+    let (html, blocked) = match parsed.html_body.as_deref() {
+        Some(h) => {
+            let (clean, blocked) = crate::sanitize::sanitize_html(h);
+            (Some(clean), blocked)
+        }
+        None => (None, false),
+    };
+    Ok(Json(MessageBody {
+        meta: row,
+        text: parsed.text_body,
+        html,
+        attachments: parsed.attachments,
+        list_unsubscribe: parsed.list_unsubscribe,
+        has_calendar: parsed.has_calendar,
+        remote_content_blocked: blocked,
+    }))
+}
+
+pub async fn get_raw(State(st): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> ApiResult<impl IntoResponse> {
+    let (_, raw) = load_raw(&st, &user, MessageId(id)).await?;
+    Ok(([(header::CONTENT_TYPE, "message/rfc822")], raw))
+}
+
+pub async fn get_attachment(
+    State(st): State<AppState>,
+    user: AuthUser,
+    Path((id, part)): Path<(Uuid, u32)>,
+) -> ApiResult<impl IntoResponse> {
+    let (_, raw) = load_raw(&st, &user, MessageId(id)).await?;
+    let parsed = mailmux_mime::parse(&raw);
+    let att = parsed.attachments.into_iter().find(|a| a.part_index == part).ok_or(ApiError::NotFound)?;
+    let bytes = mailmux_mime::extract_part(&raw, part).ok_or(ApiError::NotFound)?;
+    let filename = att.filename.unwrap_or_else(|| "attachment".into()).replace(['"', '\r', '\n', '\\'], "_");
+    Ok((
+        [
+            // Always download, never render inline: attachment HTML/SVG must not run in our origin.
+            (header::CONTENT_TYPE, "application/octet-stream".to_string()),
+            (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{filename}\"")),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
+        ],
+        bytes,
+    ))
+}
+
+#[derive(Deserialize)]
+pub struct FlagUpdate {
+    seen: Option<bool>,
+    flagged: Option<bool>,
+}
+
+/// Update flags locally at once, then push to every provider copy in the background.
+pub async fn update_flags(
+    State(st): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+    Json(req): Json<FlagUpdate>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let id = MessageId(id);
+    let mut tx = st.store.user_tx(user.id).await?;
+    messages::set_local_flags(&mut tx, user.id, id, req.seen, req.flagged).await?;
+    let row = messages::get_message(&mut tx, id).await?;
+    let copies = messages::message_copies(&mut tx, id).await?;
+    tx.commit().await?;
+    let flags = Flags { seen: row.is_seen, flagged: row.is_flagged, answered: row.is_answered, draft: row.is_draft, keywords: vec![] };
+    for (account, remote_id) in copies {
+        st.sync.enqueue_action(user.id, account, RemoteAction::SetFlags { remote_id, flags: flags.clone() });
+    }
+    st.notify(user.id, crate::state::Event::Changed { seq_hint: None });
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+pub struct SearchParams {
+    q: String,
+    limit: Option<i64>,
+}
+
+#[derive(Serialize)]
+pub struct SearchResponse {
+    threads: Vec<ThreadSummary>,
+    highlight: Vec<String>,
+}
+
+pub async fn search(State(st): State<AppState>, user: AuthUser, Query(p): Query<SearchParams>) -> ApiResult<Json<SearchResponse>> {
+    let node = mailmux_search::parse(&p.q).map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    let filter = mailmux_search::build_where(&node, 2);
+    // Like Gmail, trash and spam are excluded unless the query names a location.
+    let mut where_sql = filter.sql.clone();
+    if !mailmux_search::has_location_filter(&node) {
+        where_sql.push_str(
+            " AND NOT EXISTS (SELECT 1 FROM message_mailboxes mmx JOIN mailboxes mbx ON mbx.id = mmx.mailbox_id
+               WHERE mmx.message_id = m.id AND mbx.role IN ('trash', 'spam'))",
+        );
+    }
+    let params = filter.params.clone();
+    let mut tx = st.store.user_tx(user.id).await?;
+    let threads = messages::search_threads(
+        &mut tx,
+        &where_sql,
+        move |mut q| {
+            for p in params {
+                q = match p {
+                    mailmux_search::SqlParam::Text(s) => q.bind(s),
+                    mailmux_search::SqlParam::Int4(i) => q.bind(i),
+                    mailmux_search::SqlParam::Int8(i) => q.bind(i),
+                    mailmux_search::SqlParam::Date(d) => q.bind(d),
+                };
+            }
+            q
+        },
+        p.limit.unwrap_or(50),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Json(SearchResponse { threads, highlight: mailmux_search::highlight_terms(&node) }))
+}
+
+#[derive(Deserialize)]
+pub struct ChangesParams {
+    since: i64,
+    limit: Option<i64>,
+}
+
+/// Catch-up for clients that were offline: everything after their cursor.
+pub async fn changes(
+    State(st): State<AppState>,
+    user: AuthUser,
+    Query(p): Query<ChangesParams>,
+) -> ApiResult<Json<Vec<messages::Change>>> {
+    let mut tx = st.store.user_tx(user.id).await?;
+    let c = messages::changes_since(&mut tx, p.since, p.limit.unwrap_or(1000)).await?;
+    tx.commit().await?;
+    Ok(Json(c))
+}
+
+/// Server-sent events: content-free change notifications for this user.
+pub async fn events(State(st): State<AppState>, user: AuthUser) -> Sse<impl Stream<Item = Result<SseEvent, Infallible>>> {
+    let uid = user.id;
+    let stream = BroadcastStream::new(st.events.subscribe()).filter_map(move |ev| match ev {
+        Ok(e) if e.user == uid => Some(Ok(SseEvent::default().json_data(&e.event).unwrap_or_default())),
+        // Lagged receivers get a generic "changed" so the client re-syncs via /changes.
+        Err(_) => Some(Ok(SseEvent::default().data(r#"{"type":"changed","seq_hint":null}"#))),
+        _ => None,
+    });
+    Sse::new(stream).keep_alive(KeepAlive::default())
+}

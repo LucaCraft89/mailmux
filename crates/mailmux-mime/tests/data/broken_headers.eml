@@ -1,0 +1,13 @@
+From alice@example.com Mon Jan  1 00:00:00 2026
+Message-ID: <broken-1@example.com
+From: "Unterminated <alice@example.com
+To: ,,, <>, bob@example.org,
+Date: Someday, 99 Foo 20XX 25:61:61 +9999
+Subject: =?utf-8?Q?broken_=E2=8?= encoded word
+References: <a@x> garbage <b@x
+Content-Type: multipart/mixed; boundary=
+This line is not a header at all
+X-Weird:: value
+
+Body text after broken headers.
+--

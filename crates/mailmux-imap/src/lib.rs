@@ -1,0 +1,305 @@
+//! Generic IMAP + SMTP provider for Mailmux.
+//!
+//! [`ImapProvider`] implements [`mailmux_core::MailProvider`]:
+//! - mailbox listing with RFC 6154 SPECIAL-USE roles and name heuristics;
+//! - first-run import newest first in batches, checkpointed and resumable;
+//! - incremental sync via CONDSTORE/QRESYNC where offered, UID diffing otherwise;
+//! - IMAP IDLE for push; SMTP submission through `lettre` plus an APPEND to Sent;
+//! - rustls with trust-on-first-use certificate pinning.
+//!
+//! The IMAP library (`async-imap`) is confined to the internal `client` module.
+
+mod client;
+pub mod config;
+pub mod error;
+mod roles;
+mod smtp;
+mod sync;
+pub mod tls;
+mod uidset;
+
+use std::time::{Duration, Instant};
+
+use async_trait::async_trait;
+use bytes::Bytes;
+use mailmux_core::{
+    Capabilities, Envelope, MailProvider, MailboxRole, ProviderError, ProviderKind, RemoteAction, RemoteMailbox,
+    SyncCursor, SyncSink,
+};
+use tokio::sync::{Mutex, MutexGuard};
+
+pub use client::{Caps, ImapSession};
+pub use config::{ImapAuth, ImapConfig, Security, SmtpConfig};
+pub use error::{untrusted_certificate_fingerprint, ImapError};
+pub use sync::{make_remote_id, parse_remote_id, REMOTE_ID_SEP};
+
+use sync::{flags_to_imap, to_remote_mailboxes, CursorState, SyncRun};
+
+/// Reused connections idle longer than this are NOOP-checked before use (servers
+/// may drop them, or answer the next command with BYE, e.g. after the selected
+/// mailbox was deleted elsewhere).
+const STALE_AFTER: Duration = Duration::from_millis(500);
+/// Re-issue IDLE well before the 29-minute server timeout (RFC 2177).
+const IDLE_REISSUE: Duration = Duration::from_secs(25 * 60);
+
+/// A generic IMAP + SMTP account.
+pub struct ImapProvider {
+    cfg: ImapConfig,
+    conn: Mutex<Option<ImapSession>>,
+    idle_conn: Mutex<Option<ImapSession>>,
+    caps: std::sync::Mutex<Option<Caps>>,
+}
+
+impl std::fmt::Debug for ImapProvider {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ImapProvider").field("host", &self.cfg.host).field("user", &self.cfg.username).finish()
+    }
+}
+
+/// Drop the cached connection when an error leaves it in an unknown state.
+fn settle<T>(slot: &mut Option<ImapSession>, r: Result<T, ImapError>) -> Result<T, ProviderError> {
+    if let Err(e) = &r {
+        if e.breaks_connection() {
+            *slot = None;
+        }
+    }
+    r.map_err(ProviderError::from)
+}
+
+impl ImapProvider {
+    pub fn new(cfg: ImapConfig) -> Self {
+        ImapProvider {
+            cfg,
+            conn: Mutex::new(None),
+            idle_conn: Mutex::new(None),
+            caps: std::sync::Mutex::new(None),
+        }
+    }
+
+    pub fn config(&self) -> &ImapConfig {
+        &self.cfg
+    }
+
+    async fn open(&self) -> Result<ImapSession, ImapError> {
+        let s = ImapSession::connect(&self.cfg).await?;
+        if let Ok(mut c) = self.caps.lock() {
+            *c = Some(s.capabilities().clone());
+        }
+        Ok(s)
+    }
+
+    async fn ready<'a>(
+        &self,
+        slot: &'a Mutex<Option<ImapSession>>,
+    ) -> Result<MutexGuard<'a, Option<ImapSession>>, ProviderError> {
+        let mut g = slot.lock().await;
+        if let Some(s) = g.as_mut() {
+            if s.last_used.elapsed() > STALE_AFTER && s.command("NOOP").await.is_err() {
+                *g = None;
+            }
+        }
+        if g.is_none() {
+            *g = Some(self.open().await?);
+        }
+        Ok(g)
+    }
+
+    /// Like [`MailProvider::check`] but keeps the detailed error, e.g.
+    /// [`ImapError::UntrustedCertificate`] with the fingerprint to show the user.
+    pub async fn check_detailed(&self) -> Result<(), ImapError> {
+        let mut s = self.open().await?;
+        s.list().await?;
+        s.logout().await;
+        smtp::check(&self.cfg).await
+    }
+
+    async fn find_role(conn: &mut ImapSession, role: MailboxRole) -> Result<Option<String>, ImapError> {
+        let boxes = to_remote_mailboxes(&conn.list().await?);
+        Ok(boxes.into_iter().find(|b| b.role == role && b.selectable).map(|b| b.remote_id))
+    }
+
+    /// Select the message's mailbox read-write and verify UIDVALIDITY.
+    async fn locate(conn: &mut ImapSession, remote_id: &str, read_only: bool) -> Result<(String, u32), ImapError> {
+        let (mailbox, validity, uid) = parse_remote_id(remote_id)?;
+        let current = conn.ensure_selected(&mailbox, read_only).await?;
+        if current != validity {
+            return Err(ImapError::NotFound(format!("{mailbox}: UIDVALIDITY changed, message reference is stale")));
+        }
+        Ok((mailbox, uid))
+    }
+
+    async fn expunge_one(conn: &mut ImapSession, uid: u32) -> Result<(), ImapError> {
+        conn.uid_store(&uid.to_string(), "+FLAGS.SILENT (\\Deleted)").await?;
+        conn.expunge_uids(&uid.to_string()).await
+    }
+
+    async fn move_one(conn: &mut ImapSession, uid: u32, to: &str) -> Result<(), ImapError> {
+        if conn.capabilities().move_ext() {
+            conn.uid_move(&uid.to_string(), to).await
+        } else {
+            conn.uid_copy(&uid.to_string(), to).await?;
+            Self::expunge_one(conn, uid).await
+        }
+    }
+
+    async fn apply_inner(conn: &mut ImapSession, action: &RemoteAction) -> Result<(), ImapError> {
+        match action {
+            RemoteAction::SetFlags { remote_id, flags } => {
+                let (_, uid) = Self::locate(conn, remote_id, false).await?;
+                conn.uid_store(&uid.to_string(), &format!("FLAGS.SILENT {}", flags_to_imap(flags)?)).await
+            }
+            RemoteAction::Move { remote_id, to_mailbox } => {
+                let (mailbox, uid) = Self::locate(conn, remote_id, false).await?;
+                if &mailbox == to_mailbox {
+                    return Ok(());
+                }
+                Self::move_one(conn, uid, to_mailbox).await
+            }
+            RemoteAction::AddLabel { remote_id, mailbox: label } => {
+                let (mailbox, uid) = Self::locate(conn, remote_id, false).await?;
+                if &mailbox == label {
+                    return Ok(());
+                }
+                conn.uid_copy(&uid.to_string(), label).await
+            }
+            RemoteAction::RemoveLabel { remote_id, mailbox: label } => {
+                let (mailbox, _, _) = parse_remote_id(remote_id)?;
+                if &mailbox != label {
+                    return Err(ImapError::Unsupported(
+                        "plain IMAP can only remove a message from the mailbox its reference points to",
+                    ));
+                }
+                let (_, uid) = Self::locate(conn, remote_id, false).await?;
+                Self::expunge_one(conn, uid).await
+            }
+            RemoteAction::Delete { remote_id } => {
+                let trash = Self::find_role(conn, MailboxRole::Trash).await?;
+                let (mailbox, uid) = Self::locate(conn, remote_id, false).await?;
+                match trash {
+                    Some(t) if t != mailbox => Self::move_one(conn, uid, &t).await,
+                    _ => Self::expunge_one(conn, uid).await,
+                }
+            }
+        }
+    }
+}
+
+#[async_trait]
+impl MailProvider for ImapProvider {
+    fn kind(&self) -> ProviderKind {
+        ProviderKind::Imap
+    }
+
+    fn capabilities(&self) -> Capabilities {
+        let push = self.caps.lock().ok().and_then(|c| c.as_ref().map(|c| c.idle())).unwrap_or(true);
+        Capabilities {
+            multi_label: false,
+            native_scheduled_send: false,
+            folders: true,
+            // Either the server files it, or `send` APPENDs a copy to Sent.
+            saves_sent_copy: true,
+            push,
+        }
+    }
+
+    async fn check(&self) -> Result<(), ProviderError> {
+        self.check_detailed().await.map_err(ProviderError::from)
+    }
+
+    async fn list_mailboxes(&self) -> Result<Vec<RemoteMailbox>, ProviderError> {
+        let mut g = self.ready(&self.conn).await?;
+        let conn = g.as_mut().expect("connected");
+        let r = conn.list().await.map(|l| to_remote_mailboxes(&l));
+        settle(&mut g, r)
+    }
+
+    async fn sync(&self, cursor: Option<SyncCursor>, sink: &mut dyn SyncSink) -> Result<SyncCursor, ProviderError> {
+        let state = CursorState::from_cursor(cursor.as_ref())?;
+        let mut g = self.ready(&self.conn).await?;
+        let conn = g.as_mut().expect("connected");
+        let mut run = SyncRun::new(&self.cfg, conn, sink, state);
+        let r = run.run().await.map(|_| run.state.to_cursor());
+        settle(&mut g, r)
+    }
+
+    async fn wait_for_change(&self, cursor: &SyncCursor, timeout: Duration) -> Result<(), ProviderError> {
+        let deadline = Instant::now() + timeout;
+        let mut g = self.ready(&self.idle_conn).await?;
+        let conn = g.as_mut().expect("connected");
+        if !conn.capabilities().idle() {
+            drop(g);
+            tokio::time::sleep(timeout).await;
+            return Ok(());
+        }
+        let state = CursorState::from_cursor(Some(cursor)).unwrap_or_default();
+        let r = async {
+            let sel = conn.select("INBOX", true, None).await?;
+            if let Some(fs) = state.folders.get("INBOX") {
+                let moved_on = fs.uidvalidity != sel.uidvalidity
+                    || sel.uidnext.is_some_and(|n| n > fs.highest_uid + 1)
+                    || matches!((sel.highestmodseq, fs.highestmodseq), (Some(a), Some(b)) if a > b);
+                if moved_on {
+                    return Ok(());
+                }
+            }
+            loop {
+                let remain = deadline.saturating_duration_since(Instant::now());
+                if remain.is_zero() {
+                    return Ok(());
+                }
+                if conn.idle(remain.min(IDLE_REISSUE)).await? {
+                    return Ok(());
+                }
+            }
+        }
+        .await;
+        settle(&mut g, r)
+    }
+
+    async fn fetch_raw(&self, remote_id: &str) -> Result<Bytes, ProviderError> {
+        let mut g = self.ready(&self.conn).await?;
+        let conn = g.as_mut().expect("connected");
+        let r = async {
+            let (mailbox, uid) = Self::locate(conn, remote_id, true).await?;
+            let (items, _) = conn.uid_fetch(&uid.to_string(), "(UID BODY.PEEK[])", None).await?;
+            items
+                .into_iter()
+                .find(|i| i.uid == uid)
+                .and_then(|i| i.body)
+                .ok_or_else(|| ImapError::NotFound(format!("{mailbox} UID {uid}")))
+        }
+        .await;
+        settle(&mut g, r)
+    }
+
+    async fn apply(&self, action: &RemoteAction) -> Result<(), ProviderError> {
+        let mut g = self.ready(&self.conn).await?;
+        let conn = g.as_mut().expect("connected");
+        let r = Self::apply_inner(conn, action).await;
+        settle(&mut g, r)
+    }
+
+    async fn send(&self, envelope: &Envelope, raw: &[u8]) -> Result<(), ProviderError> {
+        smtp::send(&self.cfg, envelope, raw).await?;
+        if self.cfg.smtp_saves_sent {
+            return Ok(());
+        }
+        let mut g = self.ready(&self.conn).await?;
+        let conn = g.as_mut().expect("connected");
+        let r = async {
+            match Self::find_role(conn, MailboxRole::Sent).await? {
+                Some(sent) => conn.append(&sent, Some("(\\Seen)"), raw).await,
+                None => {
+                    tracing::warn!(host = %self.cfg.host, "no Sent folder found; sent copy not stored");
+                    Ok(())
+                }
+            }
+        }
+        .await;
+        // The message is already submitted; a failed APPEND must not trigger a resend.
+        if let Err(e) = settle(&mut g, r) {
+            tracing::warn!(error = %e, "message sent but saving the Sent copy failed");
+        }
+        Ok(())
+    }
+}

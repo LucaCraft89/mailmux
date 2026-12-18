@@ -1,0 +1,6 @@
+From: noreply@example.com
+To: user@example.org
+Subject: No id here
+Date: Fri, 18 Dec 2026 09:00:00 +0000
+
+Plain body without a Message-ID.

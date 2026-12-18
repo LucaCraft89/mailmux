@@ -1,0 +1,69 @@
+use std::net::SocketAddr;
+use std::path::PathBuf;
+
+use serde::Deserialize;
+
+/// Server configuration. Loaded from an optional TOML file
+/// (`MAILMUX_CONFIG`, default `/etc/mailmux/mailmux.toml`) and overridden by
+/// `MAILMUX_*` environment variables. Everything provider- or OAuth-related is
+/// set in the web UI, not here: this file only holds what the server needs to start.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    pub listen: SocketAddr,
+    pub database_url: String,
+    pub data_dir: PathBuf,
+    /// Public URL as seen by clients (for OAuth redirects and links).
+    pub public_url: Option<String>,
+    /// Reverse proxies whose X-Forwarded-For header is trusted. Empty = trust none.
+    pub trusted_proxies: Vec<String>,
+    pub session_days: i64,
+    /// Seconds between polls for providers without push.
+    pub poll_interval_secs: u64,
+    pub db_max_connections: u32,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            listen: "0.0.0.0:8080".parse().unwrap(),
+            database_url: "postgres://mailmux:mailmux@localhost/mailmux".into(),
+            data_dir: PathBuf::from("/var/lib/mailmux"),
+            public_url: None,
+            trusted_proxies: Vec::new(),
+            session_days: 90,
+            poll_interval_secs: 60,
+            db_max_connections: 20,
+        }
+    }
+}
+
+impl Config {
+    pub fn load() -> anyhow::Result<Self> {
+        let path = std::env::var("MAILMUX_CONFIG").unwrap_or_else(|_| "/etc/mailmux/mailmux.toml".into());
+        let mut cfg: Config = match std::fs::read_to_string(&path) {
+            Ok(s) => toml::from_str(&s)?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Config::default(),
+            Err(e) => return Err(e.into()),
+        };
+        if let Ok(v) = std::env::var("MAILMUX_LISTEN") {
+            cfg.listen = v.parse()?;
+        }
+        if let Ok(v) = std::env::var("MAILMUX_DATABASE_URL") {
+            cfg.database_url = v;
+        }
+        if let Ok(v) = std::env::var("MAILMUX_DATA_DIR") {
+            cfg.data_dir = v.into();
+        }
+        if let Ok(v) = std::env::var("MAILMUX_PUBLIC_URL") {
+            cfg.public_url = Some(v);
+        }
+        if let Ok(v) = std::env::var("MAILMUX_TRUSTED_PROXIES") {
+            cfg.trusted_proxies = v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+        }
+        if let Ok(v) = std::env::var("MAILMUX_POLL_INTERVAL_SECS") {
+            cfg.poll_interval_secs = v.parse()?;
+        }
+        Ok(cfg)
+    }
+}

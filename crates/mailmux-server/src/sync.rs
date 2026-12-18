@@ -1,0 +1,494 @@
+//! Sync engine: one worker task per account.
+//!
+//! Each worker runs `provider.sync()` from the saved cursor, writes every
+//! event into the store (encrypting raw mail with the user's data key and
+//! threading new messages), waits for a change signal (IMAP IDLE or a poll
+//! interval), and repeats. Errors follow the fault matrix: auth failures flip
+//! the account to `needs_reauth` and stop the worker; throttling and
+//! transient errors back off exponentially with jitter.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use async_trait::async_trait;
+use bytes::Bytes;
+use mailmux_core::{
+    AccountId, MailProvider, ProviderError, RemoteAction, SyncCursor, SyncEvent, SyncSink, UserId,
+};
+use mailmux_crypto::DataKey;
+use mailmux_store::accounts::{self, Account, AccountStatus};
+use mailmux_store::blob::hash_raw;
+use mailmux_store::messages::{self, NewMessage};
+use rand::Rng;
+use tokio::sync::{mpsc, watch, Mutex};
+
+use crate::keys::{account_aad, blob_aad};
+use crate::state::{AppState, Event};
+use crate::threads::{self, Threader};
+
+#[derive(Debug)]
+enum Command {
+    /// (Re)start workers for all syncable accounts, or for one user's accounts.
+    Reload,
+    SyncNow(AccountId),
+    Action { user: UserId, account: AccountId, action: RemoteAction },
+    Stop(AccountId),
+}
+
+#[derive(Debug)]
+enum WorkerCmd {
+    SyncNow,
+    Action(RemoteAction),
+}
+
+/// Cheap handle the API uses to talk to the sync manager.
+#[derive(Clone)]
+pub struct SyncHandle {
+    tx: mpsc::UnboundedSender<Command>,
+}
+
+impl SyncHandle {
+    pub fn reload(&self) {
+        let _ = self.tx.send(Command::Reload);
+    }
+    pub fn sync_now(&self, account: AccountId) {
+        let _ = self.tx.send(Command::SyncNow(account));
+    }
+    pub fn stop(&self, account: AccountId) {
+        let _ = self.tx.send(Command::Stop(account));
+    }
+    pub fn enqueue_action(&self, user: UserId, account: AccountId, action: RemoteAction) {
+        let _ = self.tx.send(Command::Action { user, account, action });
+    }
+}
+
+pub struct SyncManager {
+    rx: mpsc::UnboundedReceiver<Command>,
+}
+
+pub fn channel() -> (SyncHandle, SyncManager) {
+    let (tx, rx) = mpsc::unbounded_channel();
+    (SyncHandle { tx }, SyncManager { rx })
+}
+
+impl SyncManager {
+    pub async fn run(mut self, st: AppState, mut shutdown: watch::Receiver<bool>) {
+        let threader = Threader::default();
+        let mut workers: HashMap<AccountId, (mpsc::UnboundedSender<WorkerCmd>, tokio::task::JoinHandle<()>)> =
+            HashMap::new();
+        let _ = st.sync.tx.send(Command::Reload);
+        loop {
+            let cmd = tokio::select! {
+                c = self.rx.recv() => match c { Some(c) => c, None => break },
+                _ = shutdown.changed() => break,
+            };
+            workers.retain(|_, (_, h)| !h.is_finished());
+            match cmd {
+                Command::Reload => match load_accounts(&st).await {
+                    Ok(list) => {
+                        for acc in list {
+                            if workers.contains_key(&acc.id) {
+                                continue;
+                            }
+                            let (wtx, wrx) = mpsc::unbounded_channel();
+                            let h = tokio::spawn(worker(st.clone(), threader.clone(), acc.clone(), wrx, shutdown.clone()));
+                            workers.insert(acc.id, (wtx, h));
+                        }
+                    }
+                    Err(e) => tracing::error!(error = ?e, "could not load accounts for sync"),
+                },
+                Command::SyncNow(id) => {
+                    if let Some((w, _)) = workers.get(&id) {
+                        let _ = w.send(WorkerCmd::SyncNow);
+                    } else {
+                        let _ = st.sync.tx.send(Command::Reload);
+                    }
+                }
+                Command::Action { user, account, action } => match workers.get(&account) {
+                    Some((w, _)) => {
+                        let _ = w.send(WorkerCmd::Action(action));
+                    }
+                    None => tracing::warn!(%user, %account, "action dropped: account has no running worker"),
+                },
+                Command::Stop(id) => {
+                    if let Some((_, h)) = workers.remove(&id) {
+                        h.abort();
+                    }
+                    threader.invalidate_all().await;
+                }
+            }
+        }
+        // Give workers a moment to finish their current checkpoint.
+        for (_, (_, h)) in workers {
+            let _ = tokio::time::timeout(Duration::from_secs(10), h).await;
+        }
+    }
+}
+
+impl Threader {
+    pub async fn invalidate_all(&self) {
+        // Engines reload lazily; dropping them all is cheap and always correct.
+        for user in self.users().await {
+            self.invalidate(user).await;
+        }
+    }
+}
+
+async fn load_accounts(st: &AppState) -> anyhow::Result<Vec<Account>> {
+    let mut tx = st.store.system_tx().await?;
+    let list = accounts::syncable_accounts(&mut tx).await?;
+    tx.commit().await?;
+    Ok(list)
+}
+
+async fn set_status(st: &AppState, acc: &Account, status: AccountStatus, detail: Option<&str>) {
+    let r: anyhow::Result<()> = async {
+        let mut tx = st.store.user_tx(acc.user_id).await?;
+        accounts::set_status(&mut tx, acc.id, status, detail).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+    .await;
+    if let Err(e) = r {
+        tracing::error!(error = ?e, account = %acc.id, "could not save account status");
+    }
+    st.notify(acc.user_id, Event::AccountStatus { account_id: acc.id.0, status: status.as_str().into() });
+}
+
+/// Decrypt the stored account config and build the provider.
+pub async fn provider_for(st: &AppState, acc: &Account) -> anyhow::Result<Arc<dyn MailProvider>> {
+    let dek = st.keys.dek(&st.store, acc.user_id).await?;
+    let cfg = dek.decrypt(&acc.config_enc, &account_aad(acc.user_id))?;
+    let cfg: serde_json::Value = serde_json::from_slice(&cfg)?;
+    crate::providers::build(acc.provider, &cfg)
+}
+
+fn backoff(failures: u32) -> Duration {
+    let base = 5u64.saturating_mul(1 << failures.min(8)).min(30 * 60);
+    let jitter = rand::thread_rng().gen_range(0..=base / 4 + 1);
+    Duration::from_secs(base + jitter)
+}
+
+async fn worker(
+    st: AppState,
+    threader: Threader,
+    acc: Account,
+    mut cmds: mpsc::UnboundedReceiver<WorkerCmd>,
+    mut shutdown: watch::Receiver<bool>,
+) {
+    let span = tracing::info_span!("sync", account = %acc.id, provider = ?acc.provider);
+    let _g = span.enter();
+    let provider = match provider_for(&st, &acc).await {
+        Ok(p) => p,
+        Err(e) => {
+            tracing::error!(error = ?e, "cannot build provider");
+            set_status(&st, &acc, AccountStatus::Degraded, Some(&format!("configuration error: {e}"))).await;
+            return;
+        }
+    };
+    let dek = match st.keys.dek(&st.store, acc.user_id).await {
+        Ok(k) => k,
+        Err(e) => {
+            tracing::error!(error = ?e, "cannot unwrap user key");
+            return;
+        }
+    };
+    let mut cursor = acc.sync_cursor.clone();
+    let mut failures: u32 = 0;
+    let poll = Duration::from_secs(st.config.poll_interval_secs.max(10));
+
+    loop {
+        if *shutdown.borrow() {
+            return;
+        }
+        let engine = match threader.engine(&st.store, acc.user_id).await {
+            Ok(e) => e,
+            Err(e) => {
+                tracing::error!(error = ?e, "cannot load threading engine");
+                tokio::time::sleep(backoff(failures)).await;
+                failures += 1;
+                continue;
+            }
+        };
+        let mut sink = StoreSink {
+            st: st.clone(),
+            user: acc.user_id,
+            account: acc.id,
+            multi_label: provider.capabilities().multi_label,
+            provider: provider.clone(),
+            dek: dek.clone(),
+            engine,
+            needs_gc: false,
+            new_messages: 0,
+        };
+        let res = provider.sync(cursor.clone(), &mut sink).await;
+        match res {
+            Ok(c) => {
+                if let Err(e) = sink.checkpoint(&c).await {
+                    tracing::error!(error = ?e, "final checkpoint failed");
+                }
+                if sink.needs_gc {
+                    if let Err(e) = sink.gc().await {
+                        tracing::error!(error = ?e, "orphan cleanup failed");
+                    }
+                }
+                cursor = Some(c);
+                if failures > 0 || acc.status != AccountStatus::Active {
+                    set_status(&st, &acc, AccountStatus::Active, None).await;
+                }
+                failures = 0;
+                if sink.new_messages > 0 {
+                    st.notify(acc.user_id, Event::Changed { seq_hint: None });
+                }
+            }
+            Err(ProviderError::Auth(msg)) => {
+                tracing::warn!(%msg, "authentication failed; account needs re-authentication");
+                set_status(&st, &acc, AccountStatus::NeedsReauth, Some(&msg)).await;
+                let _ = st
+                    .store
+                    .audit(Some(acc.user_id), "system", "account.needs_reauth", serde_json::json!({ "account": acc.id }), None)
+                    .await;
+                return;
+            }
+            Err(e) => {
+                failures += 1;
+                let wait = match &e {
+                    ProviderError::RateLimited { retry_after: Some(d) } => (*d).max(backoff(failures)),
+                    _ => backoff(failures),
+                };
+                tracing::warn!(error = %e, failures, wait_secs = wait.as_secs(), "sync failed, backing off");
+                if failures >= 3 {
+                    set_status(&st, &acc, AccountStatus::Degraded, Some(&e.to_string())).await;
+                }
+                if !e.is_retryable() && failures >= 5 {
+                    return;
+                }
+                tokio::select! {
+                    _ = tokio::time::sleep(wait) => {}
+                    _ = shutdown.changed() => return,
+                }
+                continue;
+            }
+        }
+
+        // Wait for a change signal, a command or shutdown.
+        let c = cursor.clone().unwrap_or_default();
+        tokio::select! {
+            r = provider.wait_for_change(&c, poll) => {
+                if let Err(e) = r { tracing::debug!(error = %e, "wait_for_change ended with error"); }
+            }
+            cmd = cmds.recv() => match cmd {
+                Some(WorkerCmd::SyncNow) => {}
+                Some(WorkerCmd::Action(a)) => run_action(&st, &acc, provider.as_ref(), a, &mut cmds).await,
+                None => return,
+            },
+            _ = shutdown.changed() => return,
+        }
+    }
+}
+
+/// Apply a queued action (and any others already waiting) at the provider.
+/// The local state was already updated; the next sync reconciles either way.
+async fn run_action(
+    st: &AppState,
+    acc: &Account,
+    provider: &dyn MailProvider,
+    first: RemoteAction,
+    cmds: &mut mpsc::UnboundedReceiver<WorkerCmd>,
+) {
+    let mut queue = vec![first];
+    while let Ok(WorkerCmd::Action(a)) = cmds.try_recv() {
+        queue.push(a);
+    }
+    for a in queue {
+        let mut attempt = 0;
+        loop {
+            match provider.apply(&a).await {
+                Ok(()) => break,
+                Err(e) if e.is_retryable() && attempt < 3 => {
+                    attempt += 1;
+                    tokio::time::sleep(backoff(attempt)).await;
+                }
+                Err(e) => {
+                    tracing::warn!(error = %e, action = ?a, "provider action failed");
+                    let _ = st
+                        .store
+                        .audit(
+                            Some(acc.user_id),
+                            "system",
+                            "provider.action_failed",
+                            serde_json::json!({ "account": acc.id, "error": e.to_string() }),
+                            None,
+                        )
+                        .await;
+                    break;
+                }
+            }
+        }
+    }
+}
+
+/// Writes provider events into the store.
+struct StoreSink {
+    st: AppState,
+    user: UserId,
+    account: AccountId,
+    multi_label: bool,
+    provider: Arc<dyn MailProvider>,
+    dek: Arc<DataKey>,
+    engine: Arc<Mutex<mailmux_threading::Engine>>,
+    needs_gc: bool,
+    new_messages: u64,
+}
+
+fn store_err(e: impl std::fmt::Display) -> ProviderError {
+    // Local storage problems are retryable from the provider's point of view:
+    // nothing was checkpointed, so the batch is fetched again.
+    ProviderError::Transient(format!("local storage: {e}"))
+}
+
+impl StoreSink {
+    async fn upsert(&mut self, message: mailmux_core::RemoteMessageRef, raw: Option<Bytes>) -> anyhow::Result<()> {
+        let mut tx = self.st.store.user_tx(self.user).await?;
+        if raw.is_none() && messages::copy_exists(&mut tx, self.account, &message.remote_id).await? {
+            messages::update_copy(&mut tx, self.user, self.account, &message.remote_id, &message.mailboxes, &message.flags, self.multi_label)
+                .await?;
+            tx.commit().await?;
+            return Ok(());
+        }
+        let raw = match raw {
+            Some(r) => r,
+            None => self.provider.fetch_raw(&message.remote_id).await?,
+        };
+        let raw2 = raw.clone();
+        let parsed = tokio::task::spawn_blocking(move || mailmux_mime::parse(&raw2)).await?;
+        let hash = hash_raw(&raw);
+        let ct = self.dek.encrypt(&raw, &blob_aad(self.user, &hash))?;
+        self.st.blobs.put(self.user, &hash, Bytes::from(ct)).await?;
+
+        let addr = |a: &mailmux_mime::EmailAddress| a.address.clone();
+        let subject = parsed.subject.clone().unwrap_or_default();
+        let new = NewMessage {
+            blob_hash: hash.0.clone(),
+            size: raw.len() as i64,
+            message_id_hdr: parsed.message_id.clone(),
+            in_reply_to: parsed.in_reply_to.clone(),
+            references: parsed.references.clone(),
+            subject: subject.clone(),
+            normalized_subject: parsed.normalized_subject.clone(),
+            from_addr: parsed.from.as_ref().map(addr).unwrap_or_default(),
+            from_name: parsed.from.as_ref().and_then(|a| a.name.clone()).unwrap_or_default(),
+            to_addrs: parsed.to.iter().map(addr).collect(),
+            cc_addrs: parsed.cc.iter().map(addr).collect(),
+            bcc_addrs: parsed.bcc.iter().map(addr).collect(),
+            date: parsed.date,
+            snippet: parsed.snippet.clone(),
+            body_text: parsed.text_body.clone(),
+            has_attachments: parsed.attachments.iter().any(|a| !a.is_inline),
+            attachment_names: parsed.attachments.iter().filter_map(|a| a.filename.clone()).collect(),
+        };
+        let out = messages::ingest(&mut tx, self.user, self.account, &message.remote_id, &message.mailboxes, &message.flags, &new)
+            .await?;
+        if out.created {
+            let mut input = mailmux_threading::MessageInput::new(out.message_id, self.account);
+            input.message_id = parsed.message_id.clone();
+            input.in_reply_to = parsed.in_reply_to.clone();
+            input.references = parsed.references.clone();
+            input.normalized_subject = parsed.normalized_subject.clone();
+            input.subject_is_reply = !subject.trim().eq_ignore_ascii_case(parsed.normalized_subject.trim());
+            input.participants = parsed.participants();
+            input.date = parsed.date;
+            input.provider_thread = message.thread_hint.clone();
+            threads::thread_new_message(&mut tx, &self.engine, self.user, input).await?;
+            self.new_messages += 1;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn gc(&mut self) -> anyhow::Result<()> {
+        let mut tx = self.st.store.user_tx(self.user).await?;
+        for o in messages::gc_orphans(&mut tx, self.user, self.account).await? {
+            if let Some(id) = o.deleted {
+                threads::unthread_message(&mut tx, &self.engine, self.user, id).await?;
+            }
+            if let Some(t) = o.thread {
+                messages::refresh_thread(&mut tx, self.user, t).await?;
+            }
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn handle(&mut self, event: SyncEvent) -> anyhow::Result<()> {
+        match event {
+            SyncEvent::Mailboxes(list) => {
+                let mut tx = self.st.store.user_tx(self.user).await?;
+                accounts::sync_mailboxes(&mut tx, self.user, self.account, &list).await?;
+                tx.commit().await?;
+            }
+            SyncEvent::Upsert { message, raw } => self.upsert(message, raw).await?,
+            SyncEvent::Update(m) => {
+                let mut tx = self.st.store.user_tx(self.user).await?;
+                messages::update_copy(&mut tx, self.user, self.account, &m.remote_id, &m.mailboxes, &m.flags, self.multi_label)
+                    .await?;
+                tx.commit().await?;
+            }
+            SyncEvent::Remove { remote_id } => {
+                let mut tx = self.st.store.user_tx(self.user).await?;
+                let o = messages::remove_copy(&mut tx, self.user, self.account, &remote_id).await?;
+                if let Some(id) = o.deleted {
+                    threads::unthread_message(&mut tx, &self.engine, self.user, id).await?;
+                }
+                if let Some(t) = o.thread {
+                    messages::refresh_thread(&mut tx, self.user, t).await?;
+                }
+                tx.commit().await?;
+            }
+            SyncEvent::MailboxReset { mailbox } => {
+                let mut tx = self.st.store.user_tx(self.user).await?;
+                let n = messages::reset_mailbox(&mut tx, self.account, &mailbox).await?;
+                tx.commit().await?;
+                tracing::info!(%mailbox, copies = n, "mailbox reset (UIDVALIDITY changed); re-matching by Message-ID");
+                self.needs_gc = true;
+            }
+            SyncEvent::Progress { done, total } => {
+                let mut tx = self.st.store.user_tx(self.user).await?;
+                let complete = total.is_some_and(|t| done >= t);
+                accounts::set_import_progress(&mut tx, self.account, serde_json::json!({ "done": done, "total": total }), complete)
+                    .await?;
+                tx.commit().await?;
+                self.st.notify(self.user, Event::ImportProgress { account_id: self.account.0, done, total });
+            }
+        }
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl SyncSink for StoreSink {
+    async fn event(&mut self, event: SyncEvent) -> Result<(), ProviderError> {
+        // Provider errors raised while handling (e.g. fetch_raw) keep their kind,
+        // so an auth failure still flips the account to needs_reauth.
+        self.handle(event).await.map_err(|e| match e.downcast::<ProviderError>() {
+            Ok(pe) => pe,
+            Err(e) => store_err(e),
+        })
+    }
+
+    async fn checkpoint(&mut self, cursor: &SyncCursor) -> Result<(), ProviderError> {
+        let r: anyhow::Result<()> = async {
+            let mut tx = self.st.store.user_tx(self.user).await?;
+            accounts::save_cursor(&mut tx, self.account, cursor).await?;
+            tx.commit().await?;
+            Ok(())
+        }
+        .await;
+        r.map_err(store_err)?;
+        if self.new_messages > 0 {
+            self.st.notify(self.user, Event::Changed { seq_hint: None });
+        }
+        Ok(())
+    }
+}
