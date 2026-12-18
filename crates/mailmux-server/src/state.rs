@@ -38,6 +38,7 @@ pub struct Inner {
     pub events: broadcast::Sender<UserEvent>,
     pub login_limiter: RateLimiter,
     pub sync: SyncHandle,
+    pub push: crate::push::Pusher,
 }
 
 impl std::ops::Deref for AppState {

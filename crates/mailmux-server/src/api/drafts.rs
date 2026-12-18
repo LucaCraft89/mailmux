@@ -1,0 +1,172 @@
+//! Drafts kept by Mailmux, encrypted with the user's data key and synced
+//! across their clients through the change feed. Saves carry the revision the
+//! client edited; a save based on an older revision gets 409 and the current
+//! draft, so two devices never silently overwrite each other.
+
+use axum::extract::{Path, Query, State};
+use axum::Json;
+use chrono::{DateTime, Utc};
+use mailmux_core::AccountId;
+use mailmux_store::{accounts, drafts};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use uuid::Uuid;
+
+use crate::api::auth::AuthUser;
+use crate::api::send::{send_mail, SendRequest};
+use crate::error::{ApiError, ApiResult};
+use crate::keys::draft_aad;
+use crate::state::{AppState, Event};
+
+/// Body of a draft (what gets encrypted).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct DraftContent {
+    #[serde(default)]
+    pub to: Vec<String>,
+    #[serde(default)]
+    pub cc: Vec<String>,
+    #[serde(default)]
+    pub bcc: Vec<String>,
+    #[serde(default)]
+    pub subject: String,
+    #[serde(default)]
+    pub text: String,
+    pub html: Option<String>,
+    pub in_reply_to_message: Option<Uuid>,
+}
+
+#[derive(Serialize)]
+pub struct Draft {
+    id: Uuid,
+    account_id: Option<Uuid>,
+    revision: i64,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+    #[serde(flatten)]
+    content: DraftContent,
+}
+
+#[derive(Deserialize)]
+pub struct SaveRequest {
+    account_id: Option<Uuid>,
+    /// Required on update: the revision this edit started from.
+    revision: Option<i64>,
+    #[serde(flatten)]
+    content: DraftContent,
+}
+
+const MAX_DRAFT_BYTES: usize = 5 << 20;
+
+async fn open(st: &AppState, user: &AuthUser, row: drafts::DraftRow) -> ApiResult<Draft> {
+    let dek = st.keys.dek(&st.store, user.id).await?;
+    let plain = dek.decrypt(&row.content_enc, &draft_aad(user.id, row.id)).map_err(anyhow::Error::from)?;
+    let content: DraftContent = serde_json::from_slice(&plain).map_err(anyhow::Error::from)?;
+    Ok(Draft {
+        id: row.id,
+        account_id: row.account_id.map(|a| a.0),
+        revision: row.revision,
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+        content,
+    })
+}
+
+async fn seal(st: &AppState, user: &AuthUser, id: Uuid, c: &DraftContent) -> ApiResult<Vec<u8>> {
+    let plain = serde_json::to_vec(c).map_err(anyhow::Error::from)?;
+    if plain.len() > MAX_DRAFT_BYTES {
+        return Err(ApiError::BadRequest("draft is too large".into()));
+    }
+    let dek = st.keys.dek(&st.store, user.id).await?;
+    Ok(dek.encrypt(&plain, &draft_aad(user.id, id)).map_err(anyhow::Error::from)?)
+}
+
+#[derive(Deserialize)]
+pub struct ListParams {
+    limit: Option<i64>,
+}
+
+pub async fn list(State(st): State<AppState>, user: AuthUser, Query(p): Query<ListParams>) -> ApiResult<Json<Vec<Draft>>> {
+    let mut tx = st.store.user_tx(user.id).await?;
+    let rows = drafts::list(&mut tx, p.limit.unwrap_or(100)).await?;
+    tx.commit().await?;
+    let mut out = Vec::with_capacity(rows.len());
+    for r in rows {
+        out.push(open(&st, &user, r).await?);
+    }
+    Ok(Json(out))
+}
+
+pub async fn get(State(st): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> ApiResult<Json<Draft>> {
+    let mut tx = st.store.user_tx(user.id).await?;
+    let row = drafts::get(&mut tx, id).await?;
+    tx.commit().await?;
+    Ok(Json(open(&st, &user, row).await?))
+}
+
+pub async fn create(State(st): State<AppState>, user: AuthUser, Json(req): Json<SaveRequest>) -> ApiResult<Json<Draft>> {
+    let id = Uuid::now_v7();
+    let enc = seal(&st, &user, id, &req.content).await?;
+    let mut tx = st.store.user_tx(user.id).await?;
+    if let Some(a) = req.account_id {
+        accounts::get_account(&mut tx, AccountId(a)).await?; // must be the caller's
+    }
+    let row = drafts::create(&mut tx, user.id, id, req.account_id.map(AccountId), &enc).await?;
+    tx.commit().await?;
+    st.notify(user.id, Event::Changed { seq_hint: None });
+    Ok(Json(open(&st, &user, row).await?))
+}
+
+pub async fn update(
+    State(st): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+    Json(req): Json<SaveRequest>,
+) -> ApiResult<Json<Draft>> {
+    let revision = req.revision.ok_or_else(|| ApiError::BadRequest("revision is required".into()))?;
+    let enc = seal(&st, &user, id, &req.content).await?;
+    let mut tx = st.store.user_tx(user.id).await?;
+    if let Some(a) = req.account_id {
+        accounts::get_account(&mut tx, AccountId(a)).await?;
+    }
+    let row = drafts::update(&mut tx, user.id, id, revision, req.account_id.map(AccountId), &enc).await?;
+    tx.commit().await?;
+    st.notify(user.id, Event::Changed { seq_hint: None });
+    Ok(Json(open(&st, &user, row).await?))
+}
+
+pub async fn delete(State(st): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> ApiResult<Json<serde_json::Value>> {
+    let mut tx = st.store.user_tx(user.id).await?;
+    let gone = drafts::delete(&mut tx, user.id, id).await?;
+    tx.commit().await?;
+    if !gone {
+        return Err(ApiError::NotFound);
+    }
+    st.notify(user.id, Event::Changed { seq_hint: None });
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// Send a draft as saved, then delete it. The draft stays if sending fails.
+pub async fn send(State(st): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> ApiResult<Json<serde_json::Value>> {
+    let mut tx = st.store.user_tx(user.id).await?;
+    let row = drafts::get(&mut tx, id).await?;
+    tx.commit().await?;
+    let d = open(&st, &user, row).await?;
+    let account_id = d.account_id.ok_or_else(|| ApiError::BadRequest("choose the account to send from".into()))?;
+    let c = d.content;
+    let req = SendRequest {
+        account_id,
+        to: c.to,
+        cc: c.cc,
+        bcc: c.bcc,
+        subject: c.subject,
+        text: c.text,
+        html: c.html,
+        in_reply_to_message: c.in_reply_to_message,
+    };
+    send_mail(&st, user.id, &req).await?;
+    let mut tx = st.store.user_tx(user.id).await?;
+    drafts::delete(&mut tx, user.id, id).await?;
+    tx.commit().await?;
+    st.notify(user.id, Event::Changed { seq_hint: None });
+    Ok(Json(json!({ "ok": true })))
+}

@@ -5,6 +5,7 @@ mod config;
 mod error;
 mod keys;
 mod providers;
+mod push;
 mod ratelimit;
 mod sanitize;
 mod state;
@@ -70,6 +71,7 @@ async fn serve() -> anyhow::Result<()> {
     let blobs = Arc::new(FsBlobStore::new(cfg.data_dir.join("blobs")));
     let (events, _) = broadcast::channel(1024);
     let (sync_handle, sync_manager) = sync::channel();
+    let (pusher, push_worker) = push::channel();
     let state = AppState(Arc::new(Inner {
         config: cfg.clone(),
         store,
@@ -78,10 +80,12 @@ async fn serve() -> anyhow::Result<()> {
         events,
         login_limiter: RateLimiter::new(10, Duration::from_secs(15 * 60)),
         sync: sync_handle,
+        push: pusher,
     }));
 
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let sync_task = tokio::spawn(sync_manager.run(state.clone(), shutdown_rx.clone()));
+    tokio::spawn(push_worker.run(state.clone(), shutdown_rx.clone()));
 
     let app = api::router(state.clone());
     let listener = tokio::net::TcpListener::bind(cfg.listen).await?;

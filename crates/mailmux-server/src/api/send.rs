@@ -17,19 +17,19 @@ use crate::state::AppState;
 
 #[derive(Deserialize)]
 pub struct SendRequest {
-    account_id: Uuid,
+    pub(crate) account_id: Uuid,
     #[serde(default)]
-    to: Vec<String>,
+    pub(crate) to: Vec<String>,
     #[serde(default)]
-    cc: Vec<String>,
+    pub(crate) cc: Vec<String>,
     #[serde(default)]
-    bcc: Vec<String>,
+    pub(crate) bcc: Vec<String>,
     #[serde(default)]
-    subject: String,
+    pub(crate) subject: String,
     #[serde(default)]
-    text: String,
-    html: Option<String>,
-    in_reply_to_message: Option<Uuid>,
+    pub(crate) text: String,
+    pub(crate) html: Option<String>,
+    pub(crate) in_reply_to_message: Option<Uuid>,
 }
 
 fn valid_addr(a: &str) -> bool {
@@ -80,6 +80,12 @@ pub(crate) fn build_message(
 }
 
 pub async fn send(State(st): State<AppState>, user: AuthUser, Json(req): Json<SendRequest>) -> ApiResult<Json<serde_json::Value>> {
+    send_mail(&st, user.id, &req).await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// Validate, build and send a message through the account's provider.
+pub(crate) async fn send_mail(st: &AppState, user_id: mailmux_core::UserId, req: &SendRequest) -> ApiResult<()> {
     let rcpts: Vec<String> = req.to.iter().chain(&req.cc).chain(&req.bcc).map(|a| a.trim().to_string()).collect();
     if rcpts.is_empty() {
         return Err(ApiError::BadRequest("no recipients".into()));
@@ -91,7 +97,7 @@ pub async fn send(State(st): State<AppState>, user: AuthUser, Json(req): Json<Se
         return Err(ApiError::BadRequest("too many recipients".into()));
     }
 
-    let mut tx = st.store.user_tx(user.id).await?;
+    let mut tx = st.store.user_tx(user_id).await?;
     let acc = accounts::get_account(&mut tx, AccountId(req.account_id)).await?;
     let reply = match req.in_reply_to_message {
         Some(id) => {
@@ -107,16 +113,16 @@ pub async fn send(State(st): State<AppState>, user: AuthUser, Json(req): Json<Se
     tx.commit().await?;
 
     let raw = build_message(&acc.display_name, &acc.email, &req.to, &req.cc, &req.subject, &req.text, req.html.as_deref(), reply);
-    let provider = crate::sync::provider_for(&st, &acc).await?;
+    let provider = crate::sync::provider_for(st, &acc).await?;
     provider
         .send(&Envelope { from: acc.email.clone(), to: rcpts.clone() }, &raw)
         .await
         .map_err(|e| ApiError::Upstream(e.to_string()))?;
     st.store
-        .audit(Some(user.id), "user", "mail.sent", json!({ "account": acc.id, "recipients": rcpts.len() }), None)
+        .audit(Some(user_id), "user", "mail.sent", json!({ "account": acc.id, "recipients": rcpts.len() }), None)
         .await?;
     st.sync.sync_now(acc.id);
-    Ok(Json(json!({ "ok": true })))
+    Ok(())
 }
 
 #[cfg(test)]

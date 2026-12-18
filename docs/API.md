@@ -71,6 +71,18 @@ Typical: IMAP 993 `tls`, SMTP 465 `tls` or 587 `starttls`.
 | POST | `/messages/{id}/flags` | `{"seen"?: bool, "flagged"?: bool}` | `{"ok":true}` |
 | GET | `/search` | `q` (Gmail syntax: `from:`, `to:`, `subject:`, `has:attachment`, `filename:`, `label:`, `in:`, `is:unread`, `before:`, `after:`, `larger:`, `account:`, `"phrases"`, `OR`, `-`), `limit`, `before` + `before_id` (keyset cursor: `last_date` and `id` of the last thread shown, as for `/threads`) | `{"threads":[ThreadSummary],"highlight":[string]}` |
 | POST | `/send` | `SendRequest` | `{"ok":true}` |
+| GET | `/drafts` | `limit` | `[Draft]`, newest first |
+| POST | `/drafts` | `DraftSave` | `Draft` |
+| GET | `/drafts/{id}` | | `Draft` |
+| PUT | `/drafts/{id}` | `DraftSave` with `revision` (the one you edited) | `Draft`; 409 if another device saved since |
+| DELETE | `/drafts/{id}` | | `{"ok":true}` |
+| POST | `/drafts/{id}/send` | | `{"ok":true}`; the draft is deleted after a successful send |
+| GET | `/push/vapid-key` | | `{"public_key"}`: base64url, for `pushManager.subscribe({applicationServerKey})` |
+| GET | `/push/subscriptions` | | `[{"id","kind","device_name","created_at","last_success_at","failures"}]` |
+| POST | `/push/subscriptions` | `{"kind":"webpush"\|"unifiedpush","endpoint","keys":{"p256dh","auth"},"device_name"}` | subscription |
+| DELETE | `/push/subscriptions/{id}` | | `{"ok":true}` |
+| POST | `/push/unsubscribe` | `{"endpoint"}` | `{"ok":true}` |
+| POST | `/push/test` | | `{"delivered","failed"}` |
 | GET | `/changes` | `since` (seq), `limit` | `[{"seq","entity","entity_id","op"}]` |
 | GET | `/events` | SSE | events below |
 
@@ -94,3 +106,19 @@ Each `data:` line is JSON with a `type`:
 
 ## Health
 `GET /healthz` → `ok`; `GET /readyz` → `{"database":"ok"}` or 503.
+
+## Drafts
+
+`Draft = {"id","account_id"|null,"revision","created_at","updated_at","to":[],"cc":[],"bcc":[],"subject","text","html"|null,"in_reply_to_message"|null}`.
+`DraftSave` is the same without `id` and timestamps (`revision` only on update). Content is
+encrypted with the user's key. Drafts are kept by Mailmux and synced across its clients;
+they are not yet copied to the provider's Drafts folder.
+
+## Push
+
+Web Push (RFC 8030, RFC 8291 `aes128gcm`, RFC 8292 VAPID), for browsers and for
+UnifiedPush distributors on Android. Payloads are content-free wake-ups:
+`{"type":"new_mail","count"}` (coalesced over a few seconds; only for mail that arrives
+after an account's first import), `{"type":"account_needs_reauth","account_id"}`,
+`{"type":"test"}`. Endpoints must be https (http only for localhost). A subscription the
+push service reports gone (404/410) is removed; one that fails 10 times in a row is dropped.

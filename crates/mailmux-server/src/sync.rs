@@ -273,6 +273,7 @@ async fn worker(
     let _actions = AbortOnDrop(tokio::spawn(action_loop(st.clone(), acc.clone(), provider.clone(), actions)));
     let mut cursor = acc.sync_cursor.clone();
     let mut failures: u32 = 0;
+    let mut imported = acc.import_done;
     let poll = Duration::from_secs(st.config.poll_interval_secs.max(10));
 
     loop {
@@ -299,6 +300,7 @@ async fn worker(
             engine,
             needs_gc: false,
             new_messages: 0,
+            new_unread: 0,
             last_cursor: None,
             recover: (failures > 0 || acc.status != AccountStatus::Active).then(|| acc.clone()),
         };
@@ -319,6 +321,11 @@ async fn worker(
                 }
                 acc.status = AccountStatus::Active;
                 failures = 0;
+                // Push only for mail that arrives after the first import.
+                if imported {
+                    st.push.new_mail(acc.user_id, sink.new_unread);
+                }
+                imported = true;
                 if sink.new_messages > 0 {
                     st.notify(acc.user_id, Event::Changed { seq_hint: None });
                 }
@@ -326,6 +333,7 @@ async fn worker(
             Err(ProviderError::Auth(msg)) => {
                 tracing::warn!(%msg, "authentication failed; account needs re-authentication");
                 set_status(&st, &acc, AccountStatus::NeedsReauth, Some(&msg)).await;
+                st.push.send(acc.user_id, crate::push::PushEvent::AccountNeedsReauth { account_id: acc.id.0 });
                 let _ = st
                     .store
                     .audit(Some(acc.user_id), "system", "account.needs_reauth", serde_json::json!({ "account": acc.id }), None)
@@ -440,6 +448,8 @@ struct StoreSink {
     engine: Arc<Mutex<mailmux_threading::Engine>>,
     needs_gc: bool,
     new_messages: u64,
+    /// New messages that arrived unread: what a push notification counts.
+    new_unread: u64,
     /// Last cursor successfully saved during this sync call.
     last_cursor: Option<SyncCursor>,
     /// Set when the account is flagged degraded/erroring: the first successful
@@ -517,6 +527,9 @@ impl StoreSink {
             input.provider_thread = message.thread_hint.clone();
             threads::thread_new_message(&mut tx, &self.engine, self.user, input).await?;
             self.new_messages += 1;
+            if !message.flags.seen {
+                self.new_unread += 1;
+            }
         }
         tx.commit().await?;
         Ok(())

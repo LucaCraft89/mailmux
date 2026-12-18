@@ -1,7 +1,9 @@
 pub mod accounts;
 pub mod auth;
+pub mod drafts;
 pub mod mail;
 pub mod oauth;
+pub mod push;
 pub mod send;
 
 use axum::extract::State;
@@ -42,6 +44,14 @@ pub fn router(state: AppState) -> Router {
         .route("/messages/{id}/flags", post(mail::update_flags))
         .route("/search", get(mail::search))
         .route("/send", post(send::send))
+        .route("/drafts", get(drafts::list).post(drafts::create))
+        .route("/drafts/{id}", get(drafts::get).put(drafts::update).delete(drafts::delete))
+        .route("/drafts/{id}/send", post(drafts::send))
+        .route("/push/vapid-key", get(push::vapid_key))
+        .route("/push/subscriptions", get(push::list).post(push::subscribe))
+        .route("/push/subscriptions/{id}", axum::routing::delete(push::delete))
+        .route("/push/unsubscribe", post(push::unsubscribe))
+        .route("/push/test", post(push::test))
         .route("/oauth/{idp}/status", get(oauth::status))
         .route("/oauth/{idp}/start", post(oauth::start))
         .route("/oauth/{idp}/callback", get(oauth::callback))

@@ -39,7 +39,7 @@ pub struct IngestOutcome {
     pub created: bool,
 }
 
-async fn record_change(tx: &mut Tx, user: UserId, entity: &str, id: Uuid, op: &str) -> Result<()> {
+pub(crate) async fn record_change(tx: &mut Tx, user: UserId, entity: &str, id: Uuid, op: &str) -> Result<()> {
     sqlx::query("INSERT INTO changes (user_id, entity, entity_id, op) VALUES ($1,$2,$3,$4)")
         .bind(user.0)
         .bind(entity)
