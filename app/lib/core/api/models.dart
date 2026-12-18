@@ -1,0 +1,628 @@
+// Models mirroring docs/API.md exactly. Field names follow the server's JSON.
+import 'json.dart';
+
+enum UserRole { admin, user }
+
+class Me {
+  const Me({
+    required this.id,
+    required this.email,
+    required this.displayName,
+    required this.role,
+    required this.totpEnabled,
+  });
+
+  final String id;
+  final String email;
+  final String displayName;
+  final UserRole role;
+  final bool totpEnabled;
+
+  bool get isAdmin => role == UserRole.admin;
+
+  factory Me.fromJson(Json j) => Me(
+    id: jString(j, 'id'),
+    email: jString(j, 'email'),
+    displayName: jString(j, 'display_name'),
+    role: jString(j, 'role') == 'admin' ? UserRole.admin : UserRole.user,
+    totpEnabled: jBool(j, 'totp_enabled'),
+  );
+
+  Json toJson() => {
+    'id': id,
+    'email': email,
+    'display_name': displayName,
+    'role': role.name,
+    'totp_enabled': totpEnabled,
+  };
+}
+
+class LoginResult {
+  const LoginResult({
+    required this.token,
+    required this.expiresAt,
+    required this.user,
+  });
+  final String token;
+  final DateTime? expiresAt;
+  final Me user;
+
+  factory LoginResult.fromJson(Json j) => LoginResult(
+    token: jString(j, 'token'),
+    expiresAt: jDate(j, 'expires_at'),
+    user: Me.fromJson(jMap(j, 'user')),
+  );
+}
+
+class SessionInfo {
+  const SessionInfo({
+    required this.id,
+    required this.deviceName,
+    required this.createdAt,
+    required this.lastSeen,
+    required this.current,
+  });
+  final String id;
+  final String deviceName;
+  final DateTime? createdAt;
+  final DateTime? lastSeen;
+  final bool current;
+
+  factory SessionInfo.fromJson(Json j) => SessionInfo(
+    id: jString(j, 'id'),
+    deviceName: jString(j, 'device_name'),
+    createdAt: jDate(j, 'created_at'),
+    lastSeen: jDate(j, 'last_seen'),
+    current: jBool(j, 'current'),
+  );
+}
+
+class TotpEnrollment {
+  const TotpEnrollment({required this.secret, required this.otpauthUri});
+  final String secret;
+  final String otpauthUri;
+
+  factory TotpEnrollment.fromJson(Json j) => TotpEnrollment(
+    secret: jString(j, 'secret'),
+    otpauthUri: jString(j, 'otpauth_uri'),
+  );
+}
+
+enum AccountStatus { active, needsReauth, degraded, disabled, unknown }
+
+AccountStatus parseAccountStatus(String s) => switch (s) {
+  'active' => AccountStatus.active,
+  'needs_reauth' => AccountStatus.needsReauth,
+  'degraded' => AccountStatus.degraded,
+  'disabled' => AccountStatus.disabled,
+  _ => AccountStatus.unknown,
+};
+
+class ImportProgress {
+  const ImportProgress({required this.done, this.total});
+  final int done;
+  final int? total;
+
+  /// 0..1 when the total is known, otherwise null (indeterminate).
+  double? get fraction {
+    final t = total;
+    if (t == null || t <= 0) return null;
+    return (done / t).clamp(0.0, 1.0);
+  }
+
+  factory ImportProgress.fromJson(Json j) =>
+      ImportProgress(done: jInt(j, 'done'), total: jIntOrNull(j, 'total'));
+}
+
+class Account {
+  const Account({
+    required this.id,
+    required this.userId,
+    required this.provider,
+    required this.email,
+    required this.displayName,
+    required this.status,
+    required this.statusDetail,
+    required this.importDone,
+    required this.importProgress,
+    required this.lastSyncAt,
+    required this.color,
+  });
+
+  final String id;
+  final String userId;
+  final String provider;
+  final String email;
+  final String displayName;
+  final AccountStatus status;
+  final String? statusDetail;
+  final bool importDone;
+  final ImportProgress importProgress;
+  final DateTime? lastSyncAt;
+
+  /// Server colour (e.g. `#3366ff`) or null; see [colorValue].
+  final String? color;
+
+  String get label => displayName.isNotEmpty ? displayName : email;
+
+  /// ARGB colour for the account dot: the server value when it parses,
+  /// otherwise a stable colour derived from the id.
+  int get colorValue {
+    final c = color;
+    if (c != null) {
+      final hex = c.replaceFirst('#', '');
+      final v = int.tryParse(hex, radix: 16);
+      if (v != null && hex.length == 6) return 0xFF000000 | v;
+      if (v != null && hex.length == 8) return v;
+    }
+    return colorForId(id);
+  }
+
+  Account copyWith({
+    AccountStatus? status,
+    ImportProgress? importProgress,
+    bool? importDone,
+  }) => Account(
+    id: id,
+    userId: userId,
+    provider: provider,
+    email: email,
+    displayName: displayName,
+    status: status ?? this.status,
+    statusDetail: statusDetail,
+    importDone: importDone ?? this.importDone,
+    importProgress: importProgress ?? this.importProgress,
+    lastSyncAt: lastSyncAt,
+    color: color,
+  );
+
+  factory Account.fromJson(Json j) => Account(
+    id: jString(j, 'id'),
+    userId: jString(j, 'user_id'),
+    provider: jString(j, 'provider', 'imap'),
+    email: jString(j, 'email'),
+    displayName: jString(j, 'display_name'),
+    status: parseAccountStatus(jString(j, 'status')),
+    statusDetail: jStringOrNull(j, 'status_detail'),
+    importDone: jBool(j, 'import_done'),
+    importProgress: ImportProgress.fromJson(jMap(j, 'import_progress')),
+    lastSyncAt: jDate(j, 'last_sync_at'),
+    color: jStringOrNull(j, 'color'),
+  );
+}
+
+const _palette = <int>[
+  0xFF1E88E5, 0xFFE53935, 0xFF43A047, 0xFFFB8C00, 0xFF8E24AA, //
+  0xFF00ACC1, 0xFFD81B60, 0xFF6D4C41, 0xFF3949AB, 0xFF7CB342,
+];
+
+int colorForId(String id) {
+  var h = 0;
+  for (final c in id.codeUnits) {
+    h = (h * 31 + c) & 0x7fffffff;
+  }
+  return _palette[h % _palette.length];
+}
+
+enum Security { tls, starttls, plain }
+
+class SmtpSettings {
+  const SmtpSettings({
+    required this.host,
+    required this.port,
+    required this.security,
+    this.pinnedFingerprint,
+  });
+  final String host;
+  final int port;
+  final Security security;
+  final String? pinnedFingerprint;
+
+  SmtpSettings copyWith({String? pinnedFingerprint}) => SmtpSettings(
+    host: host,
+    port: port,
+    security: security,
+    pinnedFingerprint: pinnedFingerprint ?? this.pinnedFingerprint,
+  );
+
+  Json toJson() => {
+    'host': host,
+    'port': port,
+    'security': security.name,
+    if (pinnedFingerprint != null) 'pinned_fingerprint': pinnedFingerprint,
+  };
+}
+
+/// `ImapConfig` from docs/API.md. Only ever sent, never received (the server
+/// does not return credentials).
+class ImapConfig {
+  const ImapConfig({
+    required this.host,
+    required this.port,
+    required this.security,
+    required this.username,
+    required this.password,
+    required this.smtp,
+    this.pinnedFingerprint,
+  });
+  final String host;
+  final int port;
+  final Security security;
+  final String username;
+  final String password;
+  final SmtpSettings smtp;
+  final String? pinnedFingerprint;
+
+  ImapConfig copyWith({String? pinnedFingerprint, SmtpSettings? smtp}) =>
+      ImapConfig(
+        host: host,
+        port: port,
+        security: security,
+        username: username,
+        password: password,
+        smtp: smtp ?? this.smtp,
+        pinnedFingerprint: pinnedFingerprint ?? this.pinnedFingerprint,
+      );
+
+  Json toJson() => {
+    'host': host,
+    'port': port,
+    'security': security.name,
+    'username': username,
+    'auth': {'method': 'password', 'password': password},
+    'smtp': smtp.toJson(),
+    if (pinnedFingerprint != null) 'pinned_fingerprint': pinnedFingerprint,
+  };
+}
+
+class Mailbox {
+  const Mailbox({
+    required this.id,
+    required this.accountId,
+    required this.remoteId,
+    required this.name,
+    required this.role,
+    required this.selectable,
+  });
+  final String id;
+  final String accountId;
+  final String remoteId;
+  final String name;
+  final String role;
+  final bool selectable;
+
+  factory Mailbox.fromJson(Json j) => Mailbox(
+    id: jString(j, 'id'),
+    accountId: jString(j, 'account_id'),
+    remoteId: jString(j, 'remote_id'),
+    name: jString(j, 'name'),
+    role: jString(j, 'role'),
+    selectable: jBool(j, 'selectable', true),
+  );
+}
+
+class ThreadSummary {
+  const ThreadSummary({
+    required this.id,
+    required this.subject,
+    required this.lastDate,
+    required this.snippet,
+    required this.participants,
+    required this.messageCount,
+    required this.unreadCount,
+    required this.flagged,
+    required this.hasAttachments,
+    required this.accountIds,
+    this.lastDateRaw,
+  });
+
+  final String id;
+  final String subject;
+  final DateTime? lastDate;
+
+  /// `last_date` exactly as the server sent it. Used as the `before` paging
+  /// cursor so no precision is lost (web DateTime has only milliseconds).
+  final String? lastDateRaw;
+  final String snippet;
+  final List<String> participants;
+  final int messageCount;
+  final int unreadCount;
+  final bool flagged;
+  final bool hasAttachments;
+  final List<String> accountIds;
+
+  bool get unread => unreadCount > 0;
+
+  ThreadSummary copyWith({bool? flagged, int? unreadCount}) => ThreadSummary(
+    id: id,
+    subject: subject,
+    lastDate: lastDate,
+    snippet: snippet,
+    participants: participants,
+    messageCount: messageCount,
+    unreadCount: unreadCount ?? this.unreadCount,
+    flagged: flagged ?? this.flagged,
+    hasAttachments: hasAttachments,
+    accountIds: accountIds,
+    lastDateRaw: lastDateRaw,
+  );
+
+  factory ThreadSummary.fromJson(Json j) => ThreadSummary(
+    id: jString(j, 'id'),
+    subject: jString(j, 'subject'),
+    lastDate: jDate(j, 'last_date'),
+    snippet: jString(j, 'snippet'),
+    participants: jStringList(j, 'participants'),
+    messageCount: jInt(j, 'message_count', 1),
+    unreadCount: jInt(j, 'unread_count'),
+    flagged: jBool(j, 'flagged'),
+    hasAttachments: jBool(j, 'has_attachments'),
+    accountIds: jStringList(j, 'account_ids'),
+    lastDateRaw: jStringOrNull(j, 'last_date'),
+  );
+}
+
+class MessageRow {
+  const MessageRow({
+    required this.id,
+    required this.accountId,
+    required this.threadId,
+    required this.messageIdHdr,
+    required this.subject,
+    required this.fromAddr,
+    required this.fromName,
+    required this.toAddrs,
+    required this.ccAddrs,
+    required this.date,
+    required this.snippet,
+    required this.hasAttachments,
+    required this.attachmentNames,
+    required this.isSeen,
+    required this.isFlagged,
+    required this.isAnswered,
+    required this.isDraft,
+    required this.mailboxes,
+  });
+
+  final String id;
+  final String accountId;
+  final String? threadId;
+  final String? messageIdHdr;
+  final String subject;
+  final String fromAddr;
+  final String fromName;
+  final List<String> toAddrs;
+  final List<String> ccAddrs;
+  final DateTime? date;
+  final String snippet;
+  final bool hasAttachments;
+  final List<String> attachmentNames;
+  final bool isSeen;
+  final bool isFlagged;
+  final bool isAnswered;
+  final bool isDraft;
+
+  /// `role:name` strings, e.g. `inbox:INBOX`.
+  final List<String> mailboxes;
+
+  String get fromLabel => fromName.isNotEmpty ? fromName : fromAddr;
+
+  MessageRow copyWith({bool? isSeen, bool? isFlagged}) => MessageRow(
+    id: id,
+    accountId: accountId,
+    threadId: threadId,
+    messageIdHdr: messageIdHdr,
+    subject: subject,
+    fromAddr: fromAddr,
+    fromName: fromName,
+    toAddrs: toAddrs,
+    ccAddrs: ccAddrs,
+    date: date,
+    snippet: snippet,
+    hasAttachments: hasAttachments,
+    attachmentNames: attachmentNames,
+    isSeen: isSeen ?? this.isSeen,
+    isFlagged: isFlagged ?? this.isFlagged,
+    isAnswered: isAnswered,
+    isDraft: isDraft,
+    mailboxes: mailboxes,
+  );
+
+  factory MessageRow.fromJson(Json j) => MessageRow(
+    id: jString(j, 'id'),
+    accountId: jString(j, 'account_id'),
+    threadId: jStringOrNull(j, 'thread_id'),
+    messageIdHdr: jStringOrNull(j, 'message_id_hdr'),
+    subject: jString(j, 'subject'),
+    fromAddr: jString(j, 'from_addr'),
+    fromName: jString(j, 'from_name'),
+    toAddrs: jStringList(j, 'to_addrs'),
+    ccAddrs: jStringList(j, 'cc_addrs'),
+    date: jDate(j, 'date'),
+    snippet: jString(j, 'snippet'),
+    hasAttachments: jBool(j, 'has_attachments'),
+    attachmentNames: jStringList(j, 'attachment_names'),
+    isSeen: jBool(j, 'is_seen'),
+    isFlagged: jBool(j, 'is_flagged'),
+    isAnswered: jBool(j, 'is_answered'),
+    isDraft: jBool(j, 'is_draft'),
+    mailboxes: jStringList(j, 'mailboxes'),
+  );
+}
+
+class AttachmentInfo {
+  const AttachmentInfo({
+    required this.filename,
+    required this.contentType,
+    required this.size,
+    required this.contentId,
+    required this.isInline,
+    required this.partIndex,
+  });
+  final String? filename;
+  final String contentType;
+  final int size;
+  final String? contentId;
+  final bool isInline;
+  final int partIndex;
+
+  factory AttachmentInfo.fromJson(Json j) => AttachmentInfo(
+    filename: jStringOrNull(j, 'filename'),
+    contentType: jString(j, 'content_type', 'application/octet-stream'),
+    size: jInt(j, 'size'),
+    contentId: jStringOrNull(j, 'content_id'),
+    isInline: jBool(j, 'is_inline'),
+    partIndex: jInt(j, 'part_index'),
+  );
+}
+
+class ListUnsubscribe {
+  const ListUnsubscribe({required this.uris, required this.oneClick});
+  final List<String> uris;
+  final bool oneClick;
+
+  factory ListUnsubscribe.fromJson(Json j) => ListUnsubscribe(
+    uris: jStringList(j, 'uris'),
+    oneClick: jBool(j, 'one_click'),
+  );
+}
+
+class MessageBody {
+  const MessageBody({
+    required this.row,
+    required this.text,
+    required this.html,
+    required this.attachments,
+    required this.listUnsubscribe,
+    required this.hasCalendar,
+    required this.remoteContentBlocked,
+  });
+
+  final MessageRow row;
+  final String text;
+
+  /// Sanitised server-side; still rendered only in a sandbox.
+  final String? html;
+  final List<AttachmentInfo> attachments;
+  final ListUnsubscribe? listUnsubscribe;
+  final bool hasCalendar;
+  final bool remoteContentBlocked;
+
+  factory MessageBody.fromJson(Json j) {
+    final lu = j['list_unsubscribe'];
+    final html = jStringOrNull(j, 'html');
+    return MessageBody(
+      row: MessageRow.fromJson(j),
+      text: jString(j, 'text'),
+      html: (html == null || html.trim().isEmpty) ? null : html,
+      attachments: asJsonList(j['attachments'])
+          .map(AttachmentInfo.fromJson)
+          .toList(),
+      listUnsubscribe: lu is Map<String, dynamic>
+          ? ListUnsubscribe.fromJson(lu)
+          : null,
+      hasCalendar: jBool(j, 'has_calendar'),
+      remoteContentBlocked: jBool(j, 'remote_content_blocked'),
+    );
+  }
+}
+
+class SearchResult {
+  const SearchResult({required this.threads, required this.highlight});
+  final List<ThreadSummary> threads;
+  final List<String> highlight;
+
+  factory SearchResult.fromJson(Json j) => SearchResult(
+    threads: asJsonList(j['threads']).map(ThreadSummary.fromJson).toList(),
+    highlight: jStringList(j, 'highlight'),
+  );
+}
+
+class SendRequest {
+  const SendRequest({
+    required this.accountId,
+    required this.to,
+    this.cc = const [],
+    this.bcc = const [],
+    required this.subject,
+    required this.text,
+    this.html,
+    this.inReplyToMessage,
+  });
+  final String accountId;
+  final List<String> to;
+  final List<String> cc;
+  final List<String> bcc;
+  final String subject;
+  final String text;
+  final String? html;
+  final String? inReplyToMessage;
+
+  Json toJson() => {
+    'account_id': accountId,
+    'to': to,
+    'cc': cc,
+    'bcc': bcc,
+    'subject': subject,
+    'text': text,
+    if (html != null) 'html': html,
+    if (inReplyToMessage != null) 'in_reply_to_message': inReplyToMessage,
+  };
+}
+
+class GoogleOAuthAdminConfig {
+  const GoogleOAuthAdminConfig({
+    required this.clientId,
+    required this.configured,
+    required this.redirectUri,
+  });
+  final String clientId;
+  final bool configured;
+  final String redirectUri;
+
+  factory GoogleOAuthAdminConfig.fromJson(Json j) => GoogleOAuthAdminConfig(
+    clientId: jString(j, 'client_id'),
+    configured: jBool(j, 'configured'),
+    redirectUri: jString(j, 'redirect_uri'),
+  );
+}
+
+/// Parsed `data:` payload of the `/events` SSE stream.
+sealed class ServerEvent {
+  const ServerEvent();
+
+  static ServerEvent? fromJson(Json j) => switch (jString(j, 'type')) {
+    'changed' => ChangedEvent(jIntOrNull(j, 'seq_hint')),
+    'account_status' => AccountStatusEvent(
+      jString(j, 'account_id'),
+      parseAccountStatus(jString(j, 'status')),
+    ),
+    'import_progress' => ImportProgressEvent(
+      jString(j, 'account_id'),
+      ImportProgress(done: jInt(j, 'done'), total: jIntOrNull(j, 'total')),
+    ),
+    'server_going_down' => const ServerGoingDownEvent(),
+    _ => null,
+  };
+}
+
+class ChangedEvent extends ServerEvent {
+  const ChangedEvent(this.seqHint);
+  final int? seqHint;
+}
+
+class AccountStatusEvent extends ServerEvent {
+  const AccountStatusEvent(this.accountId, this.status);
+  final String accountId;
+  final AccountStatus status;
+}
+
+class ImportProgressEvent extends ServerEvent {
+  const ImportProgressEvent(this.accountId, this.progress);
+  final String accountId;
+  final ImportProgress progress;
+}
+
+class ServerGoingDownEvent extends ServerEvent {
+  const ServerGoingDownEvent();
+}

@@ -1,0 +1,296 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../core/api/api_error.dart';
+import '../../core/api/models.dart';
+import '../../core/util/dates.dart';
+import '../../l10n/l10n.dart';
+import '../auth/session_controller.dart';
+import 'accounts_controller.dart';
+import 'add_account_screen.dart';
+
+final googleOAuthConfiguredProvider = FutureProvider.autoDispose<bool>((
+  ref,
+) async {
+  try {
+    return await ref.watch(apiProvider).googleOAuthConfigured();
+  } on ApiException {
+    return false;
+  }
+});
+
+class AccountsScreen extends ConsumerWidget {
+  const AccountsScreen({super.key});
+
+  Future<void> _addGmail(BuildContext context, WidgetRef ref) async {
+    final l = context.l10n;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final url = await ref.read(apiProvider).startGoogleOAuth();
+      final ok = await launchUrl(url, mode: LaunchMode.externalApplication);
+      if (!ok) {
+        messenger.showSnackBar(SnackBar(content: Text(l.errorUnexpected)));
+        return;
+      }
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(l.gmailContinueInBrowser),
+          duration: const Duration(seconds: 8),
+        ),
+      );
+    } on ApiException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(describeError(l, e))));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = context.l10n;
+    final async = ref.watch(accountsProvider);
+    final google = ref.watch(googleOAuthConfiguredProvider).value ?? false;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(l.accounts),
+        actions: [
+          IconButton(
+            tooltip: l.refresh,
+            icon: const Icon(Icons.refresh),
+            onPressed: () => ref.read(accountsProvider.notifier).refresh(),
+          ),
+        ],
+      ),
+      body: async.when(
+        loading: () => const Center(child: LoadingIndicator()),
+        error: (e, _) => Center(child: Text(describeError(l, e))),
+        data: (accounts) => Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 800),
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                if (accounts.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 32),
+                    child: Text(l.accountsEmpty, textAlign: TextAlign.center),
+                  ),
+                for (final a in accounts) _AccountCard(account: a),
+                const SizedBox(height: 16),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    FilledButton.icon(
+                      key: const Key('accounts.addImap'),
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const AddAccountScreen(),
+                        ),
+                      ),
+                      icon: const Icon(Icons.add),
+                      label: Text(l.addImapAccount),
+                    ),
+                    if (google)
+                      FilledButton.tonalIcon(
+                        key: const Key('accounts.addGmail'),
+                        onPressed: () => _addGmail(context, ref),
+                        icon: const Icon(Icons.mail_outline),
+                        label: Text(l.addGmailAccount),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AccountCard extends ConsumerWidget {
+  const _AccountCard({required this.account});
+  final Account account;
+
+  String _status(AppLocalizations l) => switch (account.status) {
+    AccountStatus.active => l.statusActive,
+    AccountStatus.needsReauth => l.statusNeedsReauth,
+    AccountStatus.degraded => l.statusDegraded,
+    AccountStatus.disabled => l.statusDisabled,
+    AccountStatus.unknown => l.statusUnknown,
+  };
+
+  Future<void> _delete(BuildContext context, WidgetRef ref) async {
+    final l = context.l10n;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.delete_outline),
+        title: Text(l.deleteAccountTitle),
+        content: Text(l.deleteAccountBody(account.email)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(l.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(l.delete),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    try {
+      await ref.read(apiProvider).deleteAccount(account.id);
+      await ref.read(accountsProvider.notifier).refresh();
+    } on ApiException catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(describeError(l, e))));
+      }
+    }
+  }
+
+  Future<void> _sync(BuildContext context, WidgetRef ref) async {
+    final l = context.l10n;
+    try {
+      await ref.read(apiProvider).syncAccount(account.id);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(l.syncRequested)));
+      }
+    } on ApiException catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(describeError(l, e))));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = context.l10n;
+    final cs = Theme.of(context).colorScheme;
+    final reauth = account.status == AccountStatus.needsReauth;
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    final p = account.importProgress;
+
+    return Card(
+      key: Key('account.${account.id}'),
+      color: reauth ? cs.errorContainer : null,
+      margin: const EdgeInsets.symmetric(vertical: 6),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                CircleAvatar(
+                  backgroundColor: Color(account.colorValue),
+                  radius: 8,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        account.label,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      Text(
+                        '${account.email} · ${account.provider.toUpperCase()}',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
+                Chip(
+                  avatar: Icon(
+                    reauth
+                        ? Icons.key_off
+                        : account.status == AccountStatus.active
+                        ? Icons.check_circle_outline
+                        : Icons.warning_amber,
+                    size: 18,
+                  ),
+                  label: Text(_status(l)),
+                ),
+                PopupMenuButton<String>(
+                  tooltip: l.moreActions,
+                  onSelected: (v) {
+                    switch (v) {
+                      case 'sync':
+                        _sync(context, ref);
+                      case 'reauth':
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                AddAccountScreen(reauthFor: account),
+                          ),
+                        );
+                      case 'delete':
+                        _delete(context, ref);
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    PopupMenuItem(value: 'sync', child: Text(l.syncNow)),
+                    if (account.provider == 'imap')
+                      PopupMenuItem(
+                        value: 'reauth',
+                        child: Text(l.updateCredentials),
+                      ),
+                    PopupMenuItem(value: 'delete', child: Text(l.delete)),
+                  ],
+                ),
+              ],
+            ),
+            if (reauth) ...[
+              const SizedBox(height: 8),
+              Text(l.reauthHint, style: TextStyle(color: cs.onErrorContainer)),
+              const SizedBox(height: 8),
+              if (account.provider == 'imap')
+                FilledButton(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => AddAccountScreen(reauthFor: account),
+                    ),
+                  ),
+                  child: Text(l.updateCredentials),
+                ),
+            ],
+            if (account.statusDetail != null &&
+                account.statusDetail!.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                account.statusDetail!,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+            if (!account.importDone) ...[
+              const SizedBox(height: 12),
+              Text(
+                p.total == null
+                    ? l.importProgressUnknown(p.done)
+                    : l.importProgress(p.done, p.total!),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 4),
+              LinearProgressIndicator(value: p.fraction),
+            ] else if (account.lastSyncAt != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                l.lastSync(formatFullDate(account.lastSyncAt, locale: locale)),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}

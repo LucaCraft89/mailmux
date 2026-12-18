@@ -1,0 +1,192 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/api/api_error.dart';
+import '../../core/api/models.dart';
+import '../../core/providers.dart';
+import '../../core/sse/sse_client.dart';
+import '../accounts/accounts_controller.dart';
+import '../auth/session_controller.dart';
+
+class LiveState {
+  const LiveState({
+    this.connected = false,
+    this.unreachable = false,
+    this.goingDown = false,
+    this.revision = 0,
+  });
+
+  final bool connected;
+
+  /// Several reconnects in a row failed, or the heartbeat went silent.
+  final bool unreachable;
+
+  /// The server announced a planned stop.
+  final bool goingDown;
+
+  /// Bumped on every `changed` event (and on reconnect) so lists refetch.
+  final int revision;
+
+  LiveState copyWith({
+    bool? connected,
+    bool? unreachable,
+    bool? goingDown,
+    int? revision,
+  }) => LiveState(
+    connected: connected ?? this.connected,
+    unreachable: unreachable ?? this.unreachable,
+    goingDown: goingDown ?? this.goingDown,
+    revision: revision ?? this.revision,
+  );
+}
+
+final liveEventsProvider = NotifierProvider<LiveEventsController, LiveState>(
+  LiveEventsController.new,
+);
+
+/// Keeps one `/events` SSE connection open while logged in.
+///
+/// Reconnects with exponential backoff (1 s .. 30 s, with jitter). After
+/// [unreachableAfter] consecutive failures the UI shows "server unreachable"
+/// (the heartbeat idea from PLAN.md: the client notices a missing server on
+/// its own). On native platforms the server's keep-alive comments act as a
+/// heartbeat and a silent connection is dropped after [heartbeatTimeout].
+class LiveEventsController extends Notifier<LiveState> {
+  static const unreachableAfter = 2;
+  static const heartbeatTimeout = Duration(seconds: 45);
+
+  StreamSubscription<SseFrame>? _sub;
+  Timer? _retry;
+  Timer? _watchdog;
+  int _failures = 0;
+  bool _sawHeartbeat = false;
+  final _rand = Random();
+
+  @override
+  LiveState build() {
+    final session = ref.watch(sessionProvider);
+    ref.onDispose(_stop);
+    if (session.phase == SessionPhase.loggedIn && session.token != null) {
+      Future.microtask(_connect);
+    }
+    return const LiveState();
+  }
+
+  void _stop() {
+    _sub?.cancel();
+    _sub = null;
+    _retry?.cancel();
+    _watchdog?.cancel();
+  }
+
+  void _connect() {
+    if (!ref.mounted) return;
+    _sub?.cancel();
+    final api = ref.read(apiProvider);
+    if (api.token == null) return;
+    _sub = ref
+        .read(sseClientProvider)
+        .connect(api.eventsUri())
+        .listen(
+          _onFrame,
+          onError: (Object _) => _onDrop(),
+          onDone: _onDrop,
+          cancelOnError: true,
+        );
+  }
+
+  void _armWatchdog() {
+    _watchdog?.cancel();
+    // Browsers hide keep-alive comments, so only enforce once we have seen one.
+    if (!_sawHeartbeat) return;
+    _watchdog = Timer(heartbeatTimeout, () {
+      _sub?.cancel();
+      _onDrop();
+    });
+  }
+
+  void _onFrame(SseFrame f) {
+    if (!ref.mounted) return;
+    switch (f) {
+      case SseOpen():
+        final wasDown = !state.connected;
+        _failures = 0;
+        // Something may have changed while we were away: refetch once.
+        state = state.copyWith(
+          connected: true,
+          unreachable: false,
+          goingDown: false,
+          revision: wasDown ? state.revision + 1 : state.revision,
+        );
+        _armWatchdog();
+      case SseHeartbeat():
+        _sawHeartbeat = true;
+        _armWatchdog();
+      case SseMessage(:final data):
+        _armWatchdog();
+        _handle(data);
+    }
+  }
+
+  void _handle(String data) {
+    Object? j;
+    try {
+      j = jsonDecode(data);
+    } on FormatException {
+      return;
+    }
+    if (j is! Map<String, dynamic>) return;
+    final ev = ServerEvent.fromJson(j);
+    switch (ev) {
+      case ChangedEvent():
+        state = state.copyWith(revision: state.revision + 1);
+      case AccountStatusEvent(:final accountId, :final status):
+        ref.read(accountsProvider.notifier).applyStatus(accountId, status);
+      case ImportProgressEvent(:final accountId, :final progress):
+        ref.read(accountsProvider.notifier).applyProgress(accountId, progress);
+      case ServerGoingDownEvent():
+        state = state.copyWith(goingDown: true);
+      case null:
+        break;
+    }
+  }
+
+  void _onDrop() {
+    if (!ref.mounted) return;
+    _watchdog?.cancel();
+    _failures++;
+    state = state.copyWith(
+      connected: false,
+      unreachable: _failures > unreachableAfter,
+    );
+    final base = min(30, pow(2, min(_failures - 1, 5)).toInt());
+    final delay = Duration(milliseconds: base * 1000 + _rand.nextInt(500));
+    _retry?.cancel();
+    _retry = Timer(delay, () async {
+      // A 401 means the session was revoked: log out instead of looping.
+      final api = ref.read(apiProvider);
+      if (!await api.ready() && ref.mounted) {
+        _onDrop();
+        return;
+      }
+      try {
+        await api.me();
+      } on UnauthorizedException {
+        await ref.read(sessionProvider.notifier).expire();
+        return;
+      } on ApiException {
+        // Transient: try the stream anyway.
+      }
+      _connect();
+    });
+  }
+
+  /// Manual "retry now" from the banner.
+  void retryNow() {
+    _retry?.cancel();
+    _connect();
+  }
+}

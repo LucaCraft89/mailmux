@@ -1,0 +1,66 @@
+import 'package:flutter_localizations/flutter_localizations.dart'
+    show GlobalWidgetsLocalizations;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'features/auth/login_screen.dart';
+import 'features/auth/session_controller.dart';
+import 'features/auth/setup_screen.dart';
+import 'features/auth/unreachable_screen.dart';
+import 'features/live/live_events.dart';
+import 'features/shell/home_shell.dart';
+import 'features/theme/theme_controller.dart';
+import 'features/theme/theme_settings.dart';
+import 'l10n/l10n.dart';
+
+/// Riverpod's automatic retry is off: errors are shown with a Retry button,
+/// and a 401 must not be retried in a loop.
+Duration? noRetry(int retryCount, Object error) => null;
+
+class MailmuxApp extends ConsumerWidget {
+  const MailmuxApp({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = ref.watch(themeSettingsProvider);
+    return MaterialApp(
+      onGenerateTitle: (c) => c.l10n.appTitle,
+      debugShowCheckedModeBanner: false,
+      theme: buildTheme(theme, Brightness.light),
+      darkTheme: buildTheme(theme, Brightness.dark),
+      themeMode: theme.themeMode,
+      localizationsDelegates: const [
+        AppLocalizations.delegate,
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+      ],
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: const AuthGate(),
+    );
+  }
+}
+
+/// Picks the root screen from the session phase.
+class AuthGate extends ConsumerWidget {
+  const AuthGate({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final phase = ref.watch(sessionProvider.select((s) => s.phase));
+    if (phase == SessionPhase.loggedIn) ref.watch(liveEventsProvider);
+    final child = switch (phase) {
+      SessionPhase.loading => const Scaffold(
+        body: Center(child: LoadingIndicator()),
+      ),
+      SessionPhase.needsServer => const LoginScreen(askServer: true),
+      SessionPhase.unreachable => const UnreachableScreen(),
+      SessionPhase.needsSetup => const SetupScreen(),
+      SessionPhase.loggedOut => const LoginScreen(),
+      SessionPhase.loggedIn => const HomeShell(),
+    };
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 250),
+      child: KeyedSubtree(key: ValueKey(phase), child: child),
+    );
+  }
+}

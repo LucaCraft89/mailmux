@@ -1,0 +1,352 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:http/http.dart' as http;
+
+import 'api_error.dart';
+import 'json.dart';
+import 'models.dart';
+
+/// Normalises what the user typed into a server origin, e.g.
+/// `mail.example.com/` -> `https://mail.example.com`.
+Uri normaliseServerUrl(String input) {
+  var s = input.trim();
+  if (s.isEmpty) throw const FormatException('empty');
+  if (!s.contains('://')) s = 'https://$s';
+  final u = Uri.parse(s);
+  if (u.host.isEmpty || (u.scheme != 'http' && u.scheme != 'https')) {
+    throw const FormatException('invalid');
+  }
+  var path = u.path;
+  while (path.endsWith('/')) {
+    path = path.substring(0, path.length - 1);
+  }
+  return u.replace(path: path, query: null, fragment: null);
+}
+
+/// Typed client for the Mailmux HTTP API (docs/API.md).
+///
+/// The token is only ever placed in the Authorization header (or the SSE
+/// query string, see [eventsUri]) and never logged.
+class MailmuxApi {
+  MailmuxApi({
+    required this.server,
+    this.token,
+    http.Client? client,
+    this.timeout = const Duration(seconds: 30),
+  }) : _client = client ?? http.Client();
+
+  /// Server origin (scheme, host, port, optional path prefix).
+  final Uri server;
+  final String? token;
+  final Duration timeout;
+  final http.Client _client;
+
+  MailmuxApi withToken(String? token) => MailmuxApi(
+    server: server,
+    token: token,
+    client: _client,
+    timeout: timeout,
+  );
+
+  Uri uri(String path, [Map<String, String?>? query]) {
+    final q = <String, String>{
+      for (final e in (query ?? const <String, String?>{}).entries)
+        if (e.value != null) e.key: e.value!,
+    };
+    return server.replace(
+      path: '${server.path}/api/v1$path',
+      queryParameters: q.isEmpty ? null : q,
+    );
+  }
+
+  /// SSE URL; EventSource cannot set headers so the token goes in the query.
+  Uri eventsUri() => uri('/events', {'access_token': token});
+
+  Map<String, String> get authHeaders => {
+    if (token != null) 'Authorization': 'Bearer $token',
+  };
+
+  Future<http.Response> _send(
+    String method,
+    String path, {
+    Map<String, String?>? query,
+    Object? body,
+  }) async {
+    final req = http.Request(method, uri(path, query));
+    req.headers.addAll(authHeaders);
+    req.headers['Accept'] = 'application/json';
+    if (body != null) {
+      req.headers['Content-Type'] = 'application/json';
+      req.body = jsonEncode(body);
+    }
+    http.Response res;
+    try {
+      res = await http.Response.fromStream(
+        await _client.send(req).timeout(timeout),
+      );
+    } on TimeoutException {
+      throw const NetworkException('timeout');
+    } on http.ClientException catch (e) {
+      throw NetworkException(e.message);
+    } on ApiException {
+      rethrow;
+    } catch (e) {
+      // SocketException / HandshakeException on native; generic on web.
+      throw NetworkException(e.runtimeType.toString());
+    }
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      var msg = '';
+      try {
+        final j = jsonDecode(utf8.decode(res.bodyBytes));
+        if (j is Map<String, dynamic>) msg = jString(j, 'error');
+      } catch (_) {
+        msg = res.reasonPhrase ?? '';
+      }
+      throw ApiException.fromResponse(res.statusCode, msg);
+    }
+    return res;
+  }
+
+  Future<Object?> _json(
+    String method,
+    String path, {
+    Map<String, String?>? query,
+    Object? body,
+  }) async {
+    final res = await _send(method, path, query: query, body: body);
+    if (res.bodyBytes.isEmpty) return null;
+    try {
+      return jsonDecode(utf8.decode(res.bodyBytes));
+    } on FormatException {
+      throw ServerException(res.statusCode, 'invalid JSON');
+    }
+  }
+
+  Future<Json> _obj(
+    String method,
+    String path, {
+    Map<String, String?>? query,
+    Object? body,
+  }) async {
+    final j = await _json(method, path, query: query, body: body);
+    if (j is Map<String, dynamic>) return j;
+    throw const ServerException(200, 'unexpected response');
+  }
+
+  Future<List<Json>> _list(String path, {Map<String, String?>? query}) async =>
+      asJsonList(await _json('GET', path, query: query));
+
+  // ---- Setup and auth ----
+
+  Future<bool> needsSetup() async =>
+      jBool(await _obj('GET', '/setup'), 'needs_setup');
+
+  Future<Me> setup({
+    required String email,
+    required String password,
+    required String displayName,
+  }) async => Me.fromJson(
+    await _obj(
+      'POST',
+      '/setup',
+      body: {'email': email, 'password': password, 'display_name': displayName},
+    ),
+  );
+
+  Future<LoginResult> login({
+    required String email,
+    required String password,
+    String? totp,
+    required String deviceName,
+  }) async => LoginResult.fromJson(
+    await _obj(
+      'POST',
+      '/auth/login',
+      body: {
+        'email': email,
+        'password': password,
+        if (totp != null && totp.isNotEmpty) 'totp': totp,
+        'device_name': deviceName,
+      },
+    ),
+  );
+
+  Future<void> logout() => _json('POST', '/auth/logout');
+
+  Future<Me> me() async => Me.fromJson(await _obj('GET', '/auth/me'));
+
+  Future<List<SessionInfo>> sessions() async =>
+      (await _list('/auth/sessions')).map(SessionInfo.fromJson).toList();
+
+  Future<void> revokeSession(String id) =>
+      _json('DELETE', '/auth/sessions/${Uri.encodeComponent(id)}');
+
+  Future<TotpEnrollment> beginTotp() async =>
+      TotpEnrollment.fromJson(await _obj('POST', '/auth/totp'));
+
+  Future<void> confirmTotp({required String secret, required String code}) =>
+      _json(
+        'POST',
+        '/auth/totp/confirm',
+        body: {'secret': secret, 'code': code},
+      );
+
+  Future<List<Me>> adminUsers() async =>
+      (await _list('/admin/users')).map(Me.fromJson).toList();
+
+  Future<Me> adminCreateUser({
+    required String email,
+    required String password,
+    required String displayName,
+    required bool admin,
+  }) async => Me.fromJson(
+    await _obj(
+      'POST',
+      '/admin/users',
+      body: {
+        'email': email,
+        'password': password,
+        'display_name': displayName,
+        'admin': admin,
+      },
+    ),
+  );
+
+  // ---- Accounts ----
+
+  Future<List<Account>> accounts() async =>
+      (await _list('/accounts')).map(Account.fromJson).toList();
+
+  Future<Account> addImapAccount({
+    required String email,
+    required String displayName,
+    required ImapConfig config,
+  }) async => Account.fromJson(
+    await _obj(
+      'POST',
+      '/accounts',
+      body: {
+        'provider': 'imap',
+        'email': email,
+        'display_name': displayName,
+        'config': config.toJson(),
+      },
+    ),
+  );
+
+  Future<void> deleteAccount(String id) =>
+      _json('DELETE', '/accounts/${Uri.encodeComponent(id)}');
+
+  Future<void> updateAccountConfig(String id, ImapConfig config) => _json(
+    'PUT',
+    '/accounts/${Uri.encodeComponent(id)}/config',
+    body: config.toJson(),
+  );
+
+  Future<void> syncAccount(String id) =>
+      _json('POST', '/accounts/${Uri.encodeComponent(id)}/sync');
+
+  /// False when the server has no Google client configured, or predates the
+  /// endpoint (404).
+  Future<bool> googleOAuthConfigured() async {
+    try {
+      return jBool(await _obj('GET', '/oauth/google/status'), 'configured');
+    } on NotFoundException {
+      return false;
+    }
+  }
+
+  Future<Uri> startGoogleOAuth({String? redirectAfter}) async {
+    final j = await _obj(
+      'POST',
+      '/oauth/google/start',
+      body: {'redirect_after': ?redirectAfter},
+    );
+    return Uri.parse(jString(j, 'auth_url'));
+  }
+
+  Future<GoogleOAuthAdminConfig> adminGoogleOAuth() async =>
+      GoogleOAuthAdminConfig.fromJson(await _obj('GET', '/admin/oauth/google'));
+
+  Future<void> adminSetGoogleOAuth({
+    required String clientId,
+    required String clientSecret,
+  }) => _json(
+    'PUT',
+    '/admin/oauth/google',
+    body: {'client_id': clientId, 'client_secret': clientSecret},
+  );
+
+  // ---- Mail ----
+
+  Future<List<Mailbox>> mailboxes() async =>
+      (await _list('/mailboxes')).map(Mailbox.fromJson).toList();
+
+  Future<List<ThreadSummary>> threads({
+    String? role,
+    String? account,
+    String? before,
+    String? beforeId,
+    int limit = 50,
+  }) async => (await _list(
+    '/threads',
+    query: {
+      'role': role,
+      'account': account,
+      'before': before,
+      'before_id': beforeId,
+      'limit': '$limit',
+    },
+  )).map(ThreadSummary.fromJson).toList();
+
+  Future<List<MessageRow>> thread(String id) async =>
+      (await _list('/threads/${Uri.encodeComponent(id)}'))
+          .map(MessageRow.fromJson)
+          .toList();
+
+  Future<MessageBody> message(String id) async => MessageBody.fromJson(
+    await _obj('GET', '/messages/${Uri.encodeComponent(id)}'),
+  );
+
+  Future<Uint8List> attachment(String messageId, int partIndex) async =>
+      (await _send(
+        'GET',
+        '/messages/${Uri.encodeComponent(messageId)}/attachments/$partIndex',
+      )).bodyBytes;
+
+  Future<void> setFlags(String messageId, {bool? seen, bool? flagged}) => _json(
+    'POST',
+    '/messages/${Uri.encodeComponent(messageId)}/flags',
+    body: {'seen': ?seen, 'flagged': ?flagged},
+  );
+
+  /// Thread-level read/star (`seen` applies to all messages; starring flags the newest).
+  Future<void> setThreadFlags(String threadId, {bool? seen, bool? flagged}) =>
+      _json(
+        'POST',
+        '/threads/${Uri.encodeComponent(threadId)}/flags',
+        body: {'seen': ?seen, 'flagged': ?flagged},
+      );
+
+  Future<SearchResult> search(String q, {int limit = 100}) async =>
+      SearchResult.fromJson(
+        await _obj('GET', '/search', query: {'q': q, 'limit': '$limit'}),
+      );
+
+  Future<void> send(SendRequest req) =>
+      _json('POST', '/send', body: req.toJson());
+
+  /// `GET /readyz` lives outside `/api/v1`.
+  Future<bool> ready() async {
+    try {
+      final res = await _client
+          .get(server.replace(path: '${server.path}/readyz'))
+          .timeout(const Duration(seconds: 5));
+      return res.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+}

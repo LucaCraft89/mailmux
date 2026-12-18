@@ -1,0 +1,85 @@
+import '../../core/api/models.dart';
+import '../../core/util/emails.dart';
+
+/// Initial composer content. Built for new mail, reply and reply-all.
+class ComposeDraft {
+  const ComposeDraft({
+    this.accountId,
+    this.to = const [],
+    this.cc = const [],
+    this.bcc = const [],
+    this.subject = '',
+    this.body = '',
+    this.inReplyToMessage,
+  });
+
+  final String? accountId;
+  final List<String> to;
+  final List<String> cc;
+  final List<String> bcc;
+  final String subject;
+  final String body;
+  final String? inReplyToMessage;
+
+  /// `Re:` once, case-insensitively (also recognises Italian `R:`).
+  static String replySubject(String s) {
+    final t = s.trim();
+    if (RegExp(r'^(re|r|aw|sv)\s*:', caseSensitive: false).hasMatch(t)) {
+      return t;
+    }
+    return 'Re: $t';
+  }
+
+  static String quote(String text) => text
+      .trimRight()
+      .split('\n')
+      .map((l) => l.isEmpty ? '>' : '> $l')
+      .join('\n');
+
+  /// Reply (or reply-all) to [msg]. [ownAddresses] are the user's account
+  /// addresses, removed from the recipients. [attribution] is the localised
+  /// "On `date`, `name` wrote:" line.
+  factory ComposeDraft.reply({
+    required MessageRow msg,
+    required String bodyText,
+    required bool all,
+    required Set<String> ownAddresses,
+    required String attribution,
+  }) {
+    final own = ownAddresses.map((a) => a.toLowerCase()).toSet();
+    final fromMe = own.contains(msg.fromAddr.toLowerCase());
+    final to = <String>[];
+    final cc = <String>[];
+    void addTo(List<String> list, String a) {
+      final b = bareAddress(a);
+      if (b.isEmpty || own.contains(b)) return;
+      if (to.any((x) => bareAddress(x) == b) ||
+          cc.any((x) => bareAddress(x) == b)) {
+        return;
+      }
+      list.add(a);
+    }
+
+    if (fromMe) {
+      // Replying to our own sent mail goes to its original recipients.
+      for (final a in msg.toAddrs) {
+        addTo(to, a);
+      }
+    } else {
+      addTo(to, msg.fromAddr);
+    }
+    if (all) {
+      for (final a in [if (!fromMe) ...msg.toAddrs, ...msg.ccAddrs]) {
+        addTo(cc, a);
+      }
+    }
+    return ComposeDraft(
+      accountId: msg.accountId,
+      to: to,
+      cc: cc,
+      subject: replySubject(msg.subject),
+      body: '\n\n$attribution\n${quote(bodyText)}\n',
+      inReplyToMessage: msg.id,
+    );
+  }
+}

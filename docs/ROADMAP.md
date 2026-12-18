@@ -14,7 +14,7 @@ The full product plan lives in `docs/PLAN.md` . This file tracks phases and gate
 - Remaining: drafts, `UntrustedCertificate` error variant in core, throughput measurement on target hardware, Docker image build check
 - **Gate:** an IMAP account imports, syncs incrementally, survives restart and UIDVALIDITY change; search works; throughput measured on target hardware.
 
-## Phase 2: Tier 1 providers + clients → public beta
+## Phase 2: Tier 1 providers + clients → public beta (in progress: Gmail provider, Flutter web app working end to end)
 - Gmail API and Microsoft Graph providers, OAuth wizard, token-health dashboard
 - Flutter app (Android, Windows, web/PWA): inbox, thread view, composer, search, offline cache
 - Push (UnifiedPush, FCM, Web Push), outage handling, passkeys/TOTP/OIDC

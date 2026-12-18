@@ -1,0 +1,193 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/api/api_error.dart';
+import '../../l10n/l10n.dart';
+import 'auth_scaffold.dart';
+import 'session_controller.dart';
+
+/// Server URL (when needed), then email + password, then an optional TOTP step.
+class LoginScreen extends ConsumerStatefulWidget {
+  const LoginScreen({super.key, this.askServer = false});
+  final bool askServer;
+
+  @override
+  ConsumerState<LoginScreen> createState() => _LoginScreenState();
+}
+
+class _LoginScreenState extends ConsumerState<LoginScreen> {
+  final _formKey = GlobalKey<FormState>();
+  final _server = TextEditingController();
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  final _totp = TextEditingController();
+  bool _needTotp = false;
+  bool _busy = false;
+  bool _obscure = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final s = ref.read(sessionProvider).server;
+    if (s != null) _server.text = s.toString();
+  }
+
+  @override
+  void dispose() {
+    for (final c in [_server, _email, _password, _totp]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
+    final l = context.l10n;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final session = ref.read(sessionProvider.notifier);
+    try {
+      if (widget.askServer) {
+        await session.setServer(_server.text);
+        if (ref.read(sessionProvider).phase == SessionPhase.needsSetup) return;
+      }
+      await session.login(
+        email: _email.text,
+        password: _password.text,
+        totp: _needTotp ? _totp.text.trim() : null,
+      );
+    } on TotpRequiredException {
+      setState(() => _needTotp = true);
+    } on FormatException {
+      setState(() => _error = l.serverUrlInvalid);
+    } on UnauthorizedException {
+      setState(
+        () => _error = _needTotp ? l.loginTotpWrong : l.loginWrongCredentials,
+      );
+    } on ApiException catch (e) {
+      setState(() => _error = describeError(l, e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    return AuthScaffold(
+      title: l.loginTitle,
+      subtitle: _needTotp ? l.loginTotpPrompt : l.loginSubtitle,
+      child: Form(
+        key: _formKey,
+        child: AutofillGroup(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (widget.askServer) ...[
+                TextFormField(
+                  key: const Key('login.server'),
+                  controller: _server,
+                  enabled: !_needTotp,
+                  keyboardType: TextInputType.url,
+                  decoration: InputDecoration(
+                    labelText: l.serverUrlLabel,
+                    hintText: 'https://mail.example.com',
+                  ),
+                  validator: (v) =>
+                      (v == null || v.trim().isEmpty) ? l.fieldRequired : null,
+                ),
+                const SizedBox(height: 16),
+              ],
+              if (!_needTotp) ...[
+                TextFormField(
+                  key: const Key('login.email'),
+                  controller: _email,
+                  keyboardType: TextInputType.emailAddress,
+                  autofillHints: const [
+                    AutofillHints.username,
+                    AutofillHints.email,
+                  ],
+                  decoration: InputDecoration(labelText: l.emailLabel),
+                  validator: (v) =>
+                      (v == null || !v.contains('@')) ? l.emailInvalid : null,
+                ),
+                const SizedBox(height: 16),
+                TextFormField(
+                  key: const Key('login.password'),
+                  controller: _password,
+                  obscureText: _obscure,
+                  autofillHints: const [AutofillHints.password],
+                  decoration: InputDecoration(
+                    labelText: l.passwordLabel,
+                    suffixIcon: IconButton(
+                      tooltip: _obscure ? l.showPassword : l.hidePassword,
+                      icon: Icon(
+                        _obscure ? Icons.visibility : Icons.visibility_off,
+                      ),
+                      onPressed: () => setState(() => _obscure = !_obscure),
+                    ),
+                  ),
+                  validator: (v) =>
+                      (v == null || v.isEmpty) ? l.fieldRequired : null,
+                  onFieldSubmitted: (_) => _submit(),
+                ),
+              ] else
+                TextFormField(
+                  key: const Key('login.totp'),
+                  controller: _totp,
+                  autofocus: true,
+                  keyboardType: TextInputType.number,
+                  autofillHints: const [AutofillHints.oneTimeCode],
+                  maxLength: 8,
+                  decoration: InputDecoration(
+                    labelText: l.totpCodeLabel,
+                    prefixIcon: const Icon(Icons.pin_outlined),
+                  ),
+                  validator: (v) => (v == null || v.trim().length < 6)
+                      ? l.totpCodeInvalid
+                      : null,
+                  onFieldSubmitted: (_) => _submit(),
+                ),
+              if (_error != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  _error!,
+                  key: const Key('login.error'),
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ],
+              const SizedBox(height: 24),
+              FilledButton(
+                key: const Key('login.submit'),
+                onPressed: _busy ? null : _submit,
+                child: _busy
+                    ? const SizedBox.square(
+                        dimension: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Text(_needTotp ? l.verifyButton : l.loginButton),
+              ),
+              if (_needTotp)
+                TextButton(
+                  onPressed: () => setState(() {
+                    _needTotp = false;
+                    _totp.clear();
+                  }),
+                  child: Text(l.back),
+                )
+              else if (!widget.askServer)
+                TextButton(
+                  onPressed: () =>
+                      ref.read(sessionProvider.notifier).changeServer(),
+                  child: Text(l.changeServer),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

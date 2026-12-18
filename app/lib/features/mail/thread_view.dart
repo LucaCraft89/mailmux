@@ -1,0 +1,478 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/api/api_error.dart';
+import '../../core/api/models.dart';
+import '../../core/files/file_saver.dart';
+import '../../core/util/dates.dart';
+import '../../core/util/highlight.dart';
+import '../../l10n/l10n.dart';
+import '../accounts/accounts_controller.dart';
+import '../auth/session_controller.dart';
+import '../compose/compose_draft.dart';
+import '../compose/compose_screen.dart';
+import 'html_view.dart';
+import 'mail_controllers.dart';
+
+/// Phone layout: the thread as its own route.
+class ThreadScreen extends StatelessWidget {
+  const ThreadScreen({super.key, required this.threadId, this.subject});
+  final String threadId;
+  final String? subject;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: Text(subject ?? '', maxLines: 1, overflow: TextOverflow.ellipsis),
+    ),
+    body: ThreadView(threadId: threadId, showHeader: false),
+  );
+}
+
+/// Messages of one thread; newest (and unread) expanded, marks read on open.
+class ThreadView extends ConsumerStatefulWidget {
+  const ThreadView({
+    super.key,
+    required this.threadId,
+    this.showHeader = true,
+    this.onClose,
+  });
+  final String threadId;
+  final bool showHeader;
+  final VoidCallback? onClose;
+
+  @override
+  ConsumerState<ThreadView> createState() => _ThreadViewState();
+}
+
+class _ThreadViewState extends ConsumerState<ThreadView> {
+  final _expanded = <String>{};
+  bool _initialised = false;
+  bool _markedRead = false;
+
+  void _initFrom(List<MessageRow> msgs) {
+    if (_initialised || msgs.isEmpty) return;
+    _initialised = true;
+    _expanded
+      ..add(msgs.last.id)
+      ..addAll(msgs.where((m) => !m.isSeen).map((m) => m.id));
+  }
+
+  Future<void> _markRead(List<MessageRow> msgs) async {
+    if (_markedRead) return;
+    _markedRead = true;
+    final unread = msgs.where((m) => !m.isSeen).toList();
+    if (unread.isEmpty) return;
+    final api = ref.read(apiProvider);
+    final view = ref.read(selectedViewProvider);
+    ref
+        .read(threadListProvider(view).notifier)
+        .markReadLocally(widget.threadId);
+    for (final m in unread) {
+      try {
+        await api.setFlags(m.id, seen: true);
+      } on ApiException {
+        // Non-fatal; the next refresh shows the true state.
+      }
+    }
+  }
+
+  Future<void> _toggleMessageStar(MessageRow m) async {
+    try {
+      await ref.read(apiProvider).setFlags(m.id, flagged: !m.isFlagged);
+      ref.invalidate(threadMessagesProvider(widget.threadId));
+    } on ApiException catch (e) {
+      if (mounted) _snack(describeError(context.l10n, e));
+    }
+  }
+
+  void _snack(String s) =>
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s)));
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    final async = ref.watch(threadMessagesProvider(widget.threadId));
+    return async.when(
+      loading: () => const Center(child: LoadingIndicator()),
+      error: (e, _) => Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(describeError(l, e)),
+            const SizedBox(height: 12),
+            FilledButton.tonal(
+              onPressed: () =>
+                  ref.invalidate(threadMessagesProvider(widget.threadId)),
+              child: Text(l.retry),
+            ),
+          ],
+        ),
+      ),
+      data: (msgs) {
+        _initFrom(msgs);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) unawaited(_markRead(msgs));
+        });
+        final subject = msgs.isEmpty ? '' : msgs.last.subject;
+        final anyFlagged = msgs.any((m) => m.isFlagged);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (widget.showHeader)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 8, 4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        subject.isEmpty ? l.noSubject : subject,
+                        style: Theme.of(context).textTheme.titleLarge,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (msgs.isNotEmpty)
+                      IconButton(
+                        tooltip: anyFlagged ? l.unstar : l.star,
+                        isSelected: anyFlagged,
+                        icon: const Icon(Icons.star_border),
+                        selectedIcon: Icon(
+                          Icons.star,
+                          color: Colors.amber.shade700,
+                        ),
+                        onPressed: () async {
+                          try {
+                            await setThreadStar(
+                              ref.read(apiProvider),
+                              widget.threadId,
+                              !anyFlagged,
+                            );
+                            ref.invalidate(
+                              threadMessagesProvider(widget.threadId),
+                            );
+                          } on ApiException catch (e) {
+                            if (context.mounted) _snack(describeError(l, e));
+                          }
+                        },
+                      ),
+                    if (widget.onClose != null)
+                      IconButton(
+                        tooltip: l.close,
+                        icon: const Icon(Icons.close),
+                        onPressed: widget.onClose,
+                      ),
+                  ],
+                ),
+              ),
+            Expanded(
+              child: ListView.builder(
+                padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
+                itemCount: msgs.length,
+                itemBuilder: (context, i) {
+                  final m = msgs[i];
+                  final open = _expanded.contains(m.id);
+                  return MessageCard(
+                    key: ValueKey(m.id),
+                    message: m,
+                    expanded: open,
+                    onToggle: () => setState(
+                      () => open ? _expanded.remove(m.id) : _expanded.add(m.id),
+                    ),
+                    onStar: () => _toggleMessageStar(m),
+                  );
+                },
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class MessageCard extends ConsumerWidget {
+  const MessageCard({
+    super.key,
+    required this.message,
+    required this.expanded,
+    required this.onToggle,
+    required this.onStar,
+  });
+
+  final MessageRow message;
+  final bool expanded;
+  final VoidCallback onToggle;
+  final VoidCallback onStar;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final l = context.l10n;
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    final account = ref.watch(accountByIdProvider)[message.accountId];
+    final initial = message.fromLabel.isEmpty
+        ? '?'
+        : message.fromLabel.characters.first.toUpperCase();
+
+    return Card.outlined(
+      margin: const EdgeInsets.symmetric(vertical: 4),
+      clipBehavior: Clip.antiAlias,
+      child: AnimatedSize(
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOutCubic,
+        alignment: Alignment.topCenter,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            InkWell(
+              onTap: onToggle,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+                child: Row(
+                  children: [
+                    CircleAvatar(
+                      radius: 18,
+                      backgroundColor: Color(
+                        account?.colorValue ?? colorForId(message.accountId),
+                      ).withValues(alpha: 0.2),
+                      child: Text(initial),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            message.fromLabel,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: message.isSeen
+                                  ? FontWeight.w500
+                                  : FontWeight.w700,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          Text(
+                            expanded
+                                ? l.toRecipients(
+                                    [
+                                      ...message.toAddrs,
+                                      ...message.ccAddrs,
+                                    ].join(', '),
+                                  )
+                                : message.snippet,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: cs.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (message.hasAttachments)
+                      const Icon(Icons.attach_file, size: 16),
+                    const SizedBox(width: 4),
+                    Text(
+                      expanded
+                          ? formatFullDate(message.date, locale: locale)
+                          : formatRelativeDate(message.date, locale: locale),
+                      style: theme.textTheme.labelSmall,
+                    ),
+                    IconButton(
+                      tooltip: message.isFlagged ? l.unstar : l.star,
+                      isSelected: message.isFlagged,
+                      icon: const Icon(Icons.star_border, size: 20),
+                      selectedIcon: Icon(
+                        Icons.star,
+                        size: 20,
+                        color: Colors.amber.shade700,
+                      ),
+                      onPressed: onStar,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (expanded) _MessageBodySection(message: message),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MessageBodySection extends ConsumerWidget {
+  const _MessageBodySection({required this.message});
+  final MessageRow message;
+
+  Future<void> _download(
+    BuildContext context,
+    WidgetRef ref,
+    AttachmentInfo a,
+  ) async {
+    final l = context.l10n;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final bytes = await ref
+          .read(apiProvider)
+          .attachment(message.id, a.partIndex);
+      final path = await saveBytes(a.filename ?? 'attachment', bytes);
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(path == null ? l.downloadStarted : l.savedTo(path)),
+        ),
+      );
+    } on ApiException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(describeError(l, e))));
+    } catch (_) {
+      messenger.showSnackBar(SnackBar(content: Text(l.errorUnexpected)));
+    }
+  }
+
+  void _reply(BuildContext context, WidgetRef ref, MessageBody body, bool all) {
+    final l = context.l10n;
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    final own = {
+      for (final a in ref.read(accountsProvider).value ?? const <Account>[])
+        a.email.toLowerCase(),
+    };
+    final draft = ComposeDraft.reply(
+      msg: message,
+      bodyText: body.text,
+      all: all,
+      ownAddresses: own,
+      attribution: l.replyAttribution(
+        formatFullDate(message.date, locale: locale),
+        message.fromLabel,
+      ),
+    );
+    openComposer(context, draft);
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = context.l10n;
+    final cs = Theme.of(context).colorScheme;
+    final async = ref.watch(messageBodyProvider(message.id));
+    final highlight = ref.watch(
+      threadListProvider(ref.watch(selectedViewProvider))
+          .select((s) => s.highlight),
+    );
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      child: async.when(
+        loading: () => const Padding(
+          padding: EdgeInsets.all(24),
+          child: Center(
+            child: SizedBox.square(dimension: 36, child: LoadingIndicator()),
+          ),
+        ),
+        error: (e, _) =>
+            Text(describeError(l, e), style: TextStyle(color: cs.error)),
+        data: (body) {
+          final files = body.attachments
+              .where((a) => !a.isInline || a.filename != null)
+              .toList();
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (body.remoteContentBlocked)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Material(
+                    color: cs.surfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(12),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.image_not_supported_outlined,
+                            size: 18,
+                            color: cs.onSurfaceVariant,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              l.remoteImagesBlocked,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              if (body.html != null)
+                MailHtmlView(html: body.html!, text: body.text)
+              else
+                PlainTextBody(
+                  text: body.text,
+                  highlight: highlight.isEmpty
+                      ? null
+                      : highlightSpans(
+                          body.text,
+                          highlight,
+                          TextStyle(
+                            backgroundColor: cs.tertiaryContainer,
+                            color: cs.onTertiaryContainer,
+                          ),
+                        ),
+                ),
+              if (files.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final a in files)
+                      ActionChip(
+                        avatar: const Icon(Icons.download, size: 18),
+                        label: Text(
+                          '${a.filename ?? l.attachmentUnnamed} · ${_size(a.size)}',
+                        ),
+                        tooltip: l.download,
+                        onPressed: () => _download(context, ref, a),
+                      ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    key: Key('reply.${message.id}'),
+                    onPressed: () => _reply(context, ref, body, false),
+                    icon: const Icon(Icons.reply),
+                    label: Text(l.reply),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => _reply(context, ref, body, true),
+                    icon: const Icon(Icons.reply_all),
+                    label: Text(l.replyAll),
+                  ),
+                ],
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+String _size(int bytes) {
+  if (bytes < 1024) return '$bytes B';
+  if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(0)} KB';
+  return '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';
+}

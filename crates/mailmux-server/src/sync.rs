@@ -401,7 +401,8 @@ impl StoreSink {
             to_addrs: parsed.to.iter().map(addr).collect(),
             cc_addrs: parsed.cc.iter().map(addr).collect(),
             bcc_addrs: parsed.bcc.iter().map(addr).collect(),
-            date: parsed.date,
+            // No Date header: fall back to arrival time so the thread sorts and pages normally.
+            date: parsed.date.or_else(|| Some(chrono::Utc::now())),
             snippet: parsed.snippet.clone(),
             body_text: parsed.text_body.clone(),
             has_attachments: parsed.attachments.iter().any(|a| !a.is_inline),
@@ -417,7 +418,7 @@ impl StoreSink {
             input.normalized_subject = parsed.normalized_subject.clone();
             input.subject_is_reply = !subject.trim().eq_ignore_ascii_case(parsed.normalized_subject.trim());
             input.participants = parsed.participants();
-            input.date = parsed.date;
+            input.date = new.date;
             input.provider_thread = message.thread_hint.clone();
             threads::thread_new_message(&mut tx, &self.engine, self.user, input).await?;
             self.new_messages += 1;

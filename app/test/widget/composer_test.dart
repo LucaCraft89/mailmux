@@ -1,0 +1,96 @@
+import 'dart:convert';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:mailmux/core/providers.dart';
+import 'package:mailmux/core/storage/credential_store.dart';
+import 'package:mailmux/features/compose/compose_draft.dart';
+import 'package:mailmux/features/compose/compose_screen.dart';
+import 'package:mailmux/features/theme/theme_controller.dart';
+import 'package:mailmux/l10n/l10n.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../helpers/fakes.dart';
+
+void main() {
+  Future<List<http.Request>> pumpComposer(WidgetTester tester, [ComposeDraft draft = const ComposeDraft()]) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final reqs = <http.Request>[];
+    tester.view.physicalSize = const Size(1000, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        credentialStoreProvider.overrideWithValue(
+          MemoryCredentialStore({'server_url': 'https://mail.example.com', 'session_token': 'tok'}),
+        ),
+        sseClientProvider.overrideWithValue(SilentSse()),
+        httpClientProvider.overrideWithValue(RecordingClient((req) {
+          return switch (req.url.path) {
+            '/api/v1/setup' => jsonResponse({'needs_setup': false}),
+            '/api/v1/auth/me' => jsonResponse(meJson()),
+            '/api/v1/accounts' => jsonResponse([accountJson()]),
+            '/api/v1/send' => jsonResponse({'ok': true}),
+            _ => jsonResponse({'error': 'not found'}, 404),
+          };
+        }, reqs)),
+      ],
+      child: MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Builder(builder: (c) => Scaffold(body: Center(child: FilledButton(onPressed: () => openComposer(c, draft), child: const Text('open'))))),
+      ),
+    ));
+    await settle(tester);
+    await tester.tap(find.text('open'));
+    await settle(tester);
+    return reqs;
+  }
+
+  Finder field(String key) => find.descendant(of: find.byKey(Key(key)), matching: find.byType(TextField));
+
+  testWidgets('send is disabled until there is a valid recipient', (tester) async {
+    final reqs = await pumpComposer(tester);
+    FilledButton send() => tester.widget<FilledButton>(find.ancestor(of: find.text('Send'), matching: find.byType(FilledButton)));
+    expect(send().onPressed, isNull);
+
+    await tester.enterText(field('compose.to'), 'not-an-address,');
+    await settle(tester);
+    expect(find.byKey(const Key('chip.not-an-address')), findsOneWidget);
+    expect(find.text('Check the highlighted addresses'), findsOneWidget);
+    expect(send().onPressed, isNull);
+
+    await tester.tap(find.descendant(of: find.byKey(const Key('chip.not-an-address')), matching: find.byIcon(Icons.clear)));
+    await settle(tester);
+    await tester.enterText(field('compose.to'), 'bob@example.org,');
+    await settle(tester);
+    expect(find.byKey(const Key('chip.bob@example.org')), findsOneWidget);
+    expect(find.text('Check the highlighted addresses'), findsNothing);
+    expect(send().onPressed, isNotNull);
+
+    await tester.enterText(find.byKey(const Key('compose.subject')), 'Hello');
+    await tester.enterText(find.byKey(const Key('compose.body')), 'Body text');
+    await tester.tap(find.byKey(const Key('compose.send')));
+    await settle(tester);
+    final sent = reqs.singleWhere((r) => r.url.path == '/api/v1/send');
+    final body = jsonDecode(sent.body) as Map<String, dynamic>;
+    expect(body['to'], ['bob@example.org']);
+    expect(body['account_id'], accountId);
+    expect(body['subject'], 'Hello');
+    expect(find.text('Message sent'), findsOneWidget);
+  });
+
+  testWidgets('reply draft is prefilled', (tester) async {
+    await pumpComposer(
+      tester,
+      const ComposeDraft(accountId: accountId, to: ['alice@x.org'], subject: 'Re: Plans', body: '\n\n> hi', inReplyToMessage: 'm1'),
+    );
+    expect(find.byKey(const Key('chip.alice@x.org')), findsOneWidget);
+    expect(find.text('Re: Plans'), findsOneWidget);
+    expect(find.text('Reply'), findsOneWidget);
+  });
+}

@@ -36,6 +36,8 @@ pub struct ThreadListParams {
     role: Option<String>,
     account: Option<Uuid>,
     before: Option<DateTime<Utc>>,
+    /// Id of the last thread of the previous page (tie-breaker for `before`).
+    before_id: Option<Uuid>,
     limit: Option<i64>,
 }
 
@@ -51,6 +53,7 @@ pub async fn list_threads(
             role: p.role.as_deref(),
             account: p.account.map(AccountId),
             before: p.before,
+            before_id: p.before_id.map(ThreadId),
             limit: p.limit.unwrap_or(50),
         },
     )
@@ -148,6 +151,31 @@ pub async fn get_attachment(
 pub struct FlagUpdate {
     seen: Option<bool>,
     flagged: Option<bool>,
+}
+
+/// Thread-level read/star: one request for the whole conversation.
+pub async fn update_thread_flags(
+    State(st): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+    Json(req): Json<FlagUpdate>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let mut tx = st.store.user_tx(user.id).await?;
+    let changed = messages::set_thread_flags(&mut tx, user.id, ThreadId(id), req.seen, req.flagged).await?;
+    let mut pushes = Vec::new();
+    for mid in &changed {
+        let row = messages::get_message(&mut tx, *mid).await?;
+        let flags = Flags { seen: row.is_seen, flagged: row.is_flagged, answered: row.is_answered, draft: row.is_draft, keywords: vec![] };
+        for (account, remote_id) in messages::message_copies(&mut tx, *mid).await? {
+            pushes.push((account, RemoteAction::SetFlags { remote_id, flags: flags.clone() }));
+        }
+    }
+    tx.commit().await?;
+    for (account, action) in pushes {
+        st.sync.enqueue_action(user.id, account, action);
+    }
+    st.notify(user.id, crate::state::Event::Changed { seq_hint: None });
+    Ok(Json(json!({ "ok": true, "changed": changed.len() })))
 }
 
 /// Update flags locally at once, then push to every provider copy in the background.

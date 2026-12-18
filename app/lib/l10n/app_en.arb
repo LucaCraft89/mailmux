@@ -1,0 +1,260 @@
+{
+  "@@locale": "en",
+  "appTitle": "Mailmux",
+  "accountAdded": "Account added. The first import has started.",
+  "accounts": "Accounts",
+  "accountsEmpty": "No mail accounts yet. Add one to start.",
+  "addAccount": "Add account",
+  "addGmailAccount": "Add Gmail account",
+  "addImapAccount": "Add IMAP account",
+  "admin": "Administration",
+  "appPasswordHint": "This provider requires an app password when two-step verification is on.",
+  "appearance": "Appearance",
+  "attachmentUnnamed": "attachment",
+  "back": "Back",
+  "bannerGoingDown": "The server is restarting. Changes will sync when it is back.",
+  "bannerUnreachable": "Server unreachable. Reconnecting…",
+  "bccLabel": "Bcc",
+  "bodyHint": "Write your message",
+  "cancel": "Cancel",
+  "ccBccToggle": "Cc/Bcc",
+  "ccLabel": "Cc",
+  "certPinned": "A certificate fingerprint is pinned for this account.",
+  "certTrust": "Trust this certificate",
+  "certUntrustedBody": "The mail server presented a certificate that is not signed by a known authority. Only continue if this fingerprint matches the one your provider or administrator gave you.",
+  "certUntrustedTitle": "Untrusted certificate",
+  "changeServer": "Change server",
+  "checkingConnection": "Checking connection…",
+  "clearSearch": "Clear search",
+  "clientId": "Client ID",
+  "clientSecret": "Client secret",
+  "clientSecretHelp": "Stored encrypted on the server; never shown again.",
+  "close": "Close",
+  "compose": "Compose",
+  "composeInvalid": "Add at least one valid recipient and fix invalid addresses.",
+  "composeNoAccounts": "Add a mail account before sending.",
+  "copy": "Copy",
+  "create": "Create",
+  "createUser": "New user",
+  "credentialsUpdated": "Credentials updated",
+  "delete": "Delete",
+  "deleteAccountBody": "Remove {email} and all its synced mail from this server? Mail stays at the provider.",
+  "@deleteAccountBody": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
+  },
+  "deleteAccountTitle": "Delete account?",
+  "density": "Density",
+  "densityComfortable": "Comfortable",
+  "densityCompact": "Compact",
+  "densityStandard": "Standard",
+  "displayNameLabel": "Display name",
+  "download": "Download",
+  "downloadStarted": "Download started",
+  "emailInvalid": "Enter a valid email address",
+  "emailLabel": "Email",
+  "errorForbidden": "You are not allowed to do this.",
+  "errorNetwork": "Cannot reach the server. Check the address and your connection.",
+  "errorNotFound": "Not found.",
+  "errorRateLimited": "Too many attempts. Try again in a few minutes.",
+  "errorServer": "The server had a problem. Try again later.",
+  "errorUnauthorized": "Your session has expired. Sign in again.",
+  "errorUnexpected": "Something went wrong.",
+  "errorUpstream": "The mail provider refused: {detail}",
+  "@errorUpstream": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "expressiveStyle": "Expressive style",
+  "expressiveStyleHint": "Material 3 Expressive shapes, motion and type",
+  "featureNotOnServer": "This server version does not support this feature yet.",
+  "fieldRequired": "Required",
+  "folderArchive": "Archive",
+  "folderDrafts": "Drafts",
+  "folderInbox": "Inbox",
+  "folderSent": "Sent",
+  "folderSpam": "Spam",
+  "folderTrash": "Trash",
+  "folderUnifiedInbox": "Unified inbox",
+  "fromLabel": "From",
+  "gmailContinueInBrowser": "Continue in the browser. The account appears here once Google confirms.",
+  "googleConfigured": "Google sign-in is configured",
+  "googleNotConfigured": "Google sign-in is not configured",
+  "googleOAuth": "Google OAuth",
+  "googleRedirectHelp": "Create an OAuth client of type \"Web application\" in Google Cloud Console and add this authorised redirect URI:",
+  "hasAttachments": "Has attachments",
+  "hidePassword": "Hide password",
+  "hostLabel": "Host",
+  "imapServer": "Incoming mail (IMAP)",
+  "importProgress": "Importing: {done} of {total} messages",
+  "@importProgress": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "importProgressUnknown": "Importing: {done} messages",
+  "@importProgressUnknown": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      }
+    }
+  },
+  "lastSeen": "Last active {date}",
+  "@lastSeen": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "lastSync": "Last sync {date}",
+  "@lastSync": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "loginButton": "Sign in",
+  "loginSubtitle": "Sign in to your Mailmux server",
+  "loginTitle": "Welcome to Mailmux",
+  "loginTotpPrompt": "Enter the 6-digit code from your authenticator app",
+  "loginTotpWrong": "Wrong code. Try again.",
+  "loginWrongCredentials": "Wrong email or password.",
+  "logout": "Sign out",
+  "manageAccounts": "Manage accounts",
+  "messageSent": "Message sent",
+  "moreActions": "More actions",
+  "noSender": "(unknown sender)",
+  "noSubject": "(no subject)",
+  "noThreadSelected": "Select a conversation to read it",
+  "openNavigation": "Open navigation",
+  "passwordConfirmLabel": "Confirm password",
+  "passwordLabel": "Password",
+  "passwordMismatch": "Passwords do not match",
+  "passwordPolicy": "At least 12 characters",
+  "plainWarning": "Unencrypted connections are only allowed to servers on this machine.",
+  "portInvalid": "Invalid port",
+  "portLabel": "Port",
+  "presetCustom": "Other",
+  "presetLabel": "Provider",
+  "reauthHint": "The provider rejected the saved credentials. Sign in again to resume syncing.",
+  "recipientInvalid": "Check the highlighted addresses",
+  "redirectUri": "Redirect URI",
+  "redirectUriMissing": "Not available: set MAILMUX_PUBLIC_URL on the server.",
+  "refresh": "Refresh",
+  "remoteImagesBlocked": "Remote images are blocked to protect your privacy.",
+  "remove": "Remove",
+  "reply": "Reply",
+  "replyAll": "Reply all",
+  "replyAttribution": "On {date}, {name} wrote:",
+  "@replyAttribution": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      },
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "retry": "Retry",
+  "revoke": "Revoke",
+  "roleAdmin": "Administrator",
+  "save": "Save",
+  "saved": "Saved",
+  "savedTo": "Saved to {path}",
+  "@savedTo": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "searchHint": "Search mail (from:, subject:, has:attachment …)",
+  "searchNoResults": "No conversations match your search.",
+  "searchResultsFor": "Results for “{query}”",
+  "@searchResultsFor": {
+    "placeholders": {
+      "query": {
+        "type": "String"
+      }
+    }
+  },
+  "security": "Security",
+  "securityPlain": "None",
+  "securityStarttls": "STARTTLS",
+  "securityTls": "SSL/TLS",
+  "seedColor": "Colour",
+  "send": "Send",
+  "sendNotSupported": "This server cannot send mail yet.",
+  "serverUnreachableBody": "Could not connect to {server}.",
+  "@serverUnreachableBody": {
+    "placeholders": {
+      "server": {
+        "type": "String"
+      }
+    }
+  },
+  "serverUnreachableTitle": "Server unreachable",
+  "serverUrlInvalid": "Enter a valid server address",
+  "serverUrlLabel": "Server address",
+  "sessions": "Signed-in devices",
+  "settings": "Settings",
+  "setupButton": "Create administrator",
+  "setupSubtitle": "Create the first account. It will administer this server.",
+  "setupTitle": "Set up Mailmux",
+  "showPassword": "Show password",
+  "smtpServer": "Outgoing mail (SMTP)",
+  "star": "Star",
+  "statusActive": "Active",
+  "statusDegraded": "Degraded",
+  "statusDisabled": "Disabled",
+  "statusNeedsReauth": "Sign-in needed",
+  "statusUnknown": "Unknown",
+  "subjectLabel": "Subject",
+  "syncNow": "Sync now",
+  "syncRequested": "Sync started",
+  "themeDark": "Dark",
+  "themeLight": "Light",
+  "themeMode": "Theme",
+  "themeSystem": "System",
+  "thisDevice": "This device",
+  "threadListEmpty": "Nothing here.",
+  "toLabel": "To",
+  "toRecipients": "to {recipients}",
+  "@toRecipients": {
+    "placeholders": {
+      "recipients": {
+        "type": "String"
+      }
+    }
+  },
+  "totpCodeInvalid": "Enter the 6-digit code",
+  "totpCodeLabel": "Authentication code",
+  "totpEnable": "Enable",
+  "totpEnabled": "Two-step verification is on",
+  "totpEnrollBody": "Scan this code with an authenticator app, then enter the code it shows.",
+  "totpEnrollTitle": "Set up two-step verification",
+  "totpOff": "Off: only your password protects this account",
+  "totpOn": "On",
+  "totpTitle": "Two-step verification",
+  "unreadThreadLabel": "Unread",
+  "unstar": "Remove star",
+  "updateCredentials": "Update credentials",
+  "usernameLabel": "Username",
+  "users": "Users",
+  "verifyButton": "Verify"
+}

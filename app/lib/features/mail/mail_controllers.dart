@@ -1,0 +1,213 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/api/api_client.dart';
+import '../../core/api/api_error.dart';
+import '../../core/api/models.dart';
+import '../auth/session_controller.dart';
+import '../live/live_events.dart';
+import 'mail_view.dart';
+
+/// The view selected in the navigation drawer/rail or by searching.
+final selectedViewProvider = NotifierProvider<SelectedView, MailView>(
+  SelectedView.new,
+);
+
+class SelectedView extends Notifier<MailView> {
+  @override
+  MailView build() => MailView.unifiedInbox;
+
+  void select(MailView v) => state = v;
+}
+
+/// The thread open in the reading pane (wide layouts).
+final selectedThreadProvider = NotifierProvider<SelectedThread, String?>(
+  SelectedThread.new,
+);
+
+class SelectedThread extends Notifier<String?> {
+  @override
+  String? build() {
+    ref.watch(selectedViewProvider); // switching views clears the selection
+    return null;
+  }
+
+  void select(String? id) => state = id;
+}
+
+class ThreadListState {
+  const ThreadListState({
+    this.items = const [],
+    this.loading = true,
+    this.loadingMore = false,
+    this.hasMore = true,
+    this.error,
+    this.highlight = const [],
+  });
+
+  final List<ThreadSummary> items;
+  final bool loading;
+  final bool loadingMore;
+  final bool hasMore;
+  final Object? error;
+
+  /// Search terms to highlight (from `/search`).
+  final List<String> highlight;
+
+  ThreadListState copyWith({
+    List<ThreadSummary>? items,
+    bool? loading,
+    bool? loadingMore,
+    bool? hasMore,
+    Object? error,
+    bool clearError = false,
+    List<String>? highlight,
+  }) => ThreadListState(
+    items: items ?? this.items,
+    loading: loading ?? this.loading,
+    loadingMore: loadingMore ?? this.loadingMore,
+    hasMore: hasMore ?? this.hasMore,
+    error: clearError ? null : (error ?? this.error),
+    highlight: highlight ?? this.highlight,
+  );
+}
+
+final threadListProvider =
+    NotifierProvider.family<ThreadListController, ThreadListState, MailView>(
+      ThreadListController.new,
+    );
+
+/// Thread list with `before` paging and refetch on live `changed` events.
+class ThreadListController extends Notifier<ThreadListState> {
+  ThreadListController(this.view);
+  final MailView view;
+
+  static const pageSize = 50;
+  int _generation = 0;
+
+  @override
+  ThreadListState build() {
+    ref.watch(apiProvider);
+    ref.listen(liveEventsProvider.select((s) => s.revision), (prev, next) {
+      if (prev != next) unawaited(refresh());
+    });
+    Future.microtask(refresh);
+    return const ThreadListState();
+  }
+
+  Future<void> refresh() async {
+    final gen = ++_generation;
+    final api = ref.read(apiProvider);
+    try {
+      if (view.isSearch) {
+        final r = await api.search(view.query!);
+        if (!ref.mounted || gen != _generation) return;
+        state = ThreadListState(
+          items: r.threads,
+          loading: false,
+          hasMore: false,
+          highlight: r.highlight,
+        );
+      } else {
+        // Keep what the user already scrolled through (up to the API max).
+        final limit = state.items.length.clamp(pageSize, 200);
+        final items = await api.threads(
+          role: view.folder!.name,
+          account: view.accountId,
+          limit: limit,
+        );
+        if (!ref.mounted || gen != _generation) return;
+        state = ThreadListState(
+          items: items,
+          loading: false,
+          hasMore: items.length >= limit,
+        );
+      }
+    } on ApiException catch (e) {
+      if (e is UnauthorizedException) {
+        unawaited(ref.read(sessionProvider.notifier).expire());
+      }
+      if (!ref.mounted || gen != _generation) return;
+      state = state.copyWith(loading: false, error: e);
+    }
+  }
+
+  Future<void> loadMore() async {
+    final s = state;
+    if (view.isSearch ||
+        s.loading ||
+        s.loadingMore ||
+        !s.hasMore ||
+        s.items.isEmpty) {
+      return;
+    }
+    final cursor = s.items.last.lastDateRaw;
+    if (cursor == null) {
+      state = s.copyWith(hasMore: false);
+      return;
+    }
+    state = s.copyWith(loadingMore: true, clearError: true);
+    final gen = _generation;
+    try {
+      final more = await ref
+          .read(apiProvider)
+          .threads(
+            role: view.folder!.name,
+            account: view.accountId,
+            before: cursor,
+            beforeId: s.items.last.id,
+            limit: pageSize,
+          );
+      if (!ref.mounted || gen != _generation) return;
+      final seen = {for (final t in state.items) t.id};
+      state = state.copyWith(
+        items: [...state.items, ...more.where((t) => !seen.contains(t.id))],
+        loadingMore: false,
+        hasMore: more.length >= pageSize,
+      );
+    } on ApiException catch (e) {
+      if (!ref.mounted) return;
+      state = state.copyWith(loadingMore: false, error: e);
+    }
+  }
+
+  void _replace(String id, ThreadSummary Function(ThreadSummary) f) {
+    state = state.copyWith(
+      items: [for (final t in state.items) t.id == id ? f(t) : t],
+    );
+  }
+
+  /// Local update after the thread was opened and marked read.
+  void markReadLocally(String id) =>
+      _replace(id, (t) => t.copyWith(unreadCount: 0));
+
+  /// Stars or unstars a whole thread (server flags the newest message, or
+  /// clears every flagged one).
+  Future<void> toggleStar(ThreadSummary thread) async {
+    final target = !thread.flagged;
+    _replace(thread.id, (t) => t.copyWith(flagged: target));
+    try {
+      await setThreadStar(ref.read(apiProvider), thread.id, target);
+    } on ApiException {
+      if (ref.mounted) _replace(thread.id, (t) => t.copyWith(flagged: !target));
+      rethrow;
+    }
+  }
+}
+
+Future<void> setThreadStar(MailmuxApi api, String threadId, bool flagged) =>
+    api.setThreadFlags(threadId, flagged: flagged);
+
+/// Messages of a thread, oldest first.
+final threadMessagesProvider = FutureProvider.autoDispose
+    .family<List<MessageRow>, String>((ref, id) {
+      ref.watch(liveEventsProvider.select((s) => s.revision));
+      return ref.watch(apiProvider).thread(id);
+    });
+
+/// Full body of one message (kept while the thread is open).
+final messageBodyProvider = FutureProvider.autoDispose
+    .family<MessageBody, String>((ref, id) {
+      return ref.watch(apiProvider).message(id);
+    });

@@ -1,0 +1,204 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/api/api_client.dart';
+import '../../core/api/api_error.dart';
+import '../../core/api/models.dart';
+import '../../core/platform/platform_info.dart';
+import '../../core/providers.dart';
+
+enum SessionPhase {
+  loading,
+  needsServer,
+  unreachable,
+  needsSetup,
+  loggedOut,
+  loggedIn,
+}
+
+class SessionState {
+  const SessionState({required this.phase, this.server, this.token, this.user});
+  final SessionPhase phase;
+  final Uri? server;
+  final String? token;
+  final Me? user;
+
+  SessionState copyWith({
+    SessionPhase? phase,
+    Uri? server,
+    String? token,
+    Me? user,
+    bool clearToken = false,
+  }) => SessionState(
+    phase: phase ?? this.phase,
+    server: server ?? this.server,
+    token: clearToken ? null : (token ?? this.token),
+    user: clearToken ? null : (user ?? this.user),
+  );
+}
+
+final sessionProvider = NotifierProvider<SessionController, SessionState>(
+  SessionController.new,
+);
+
+/// API client bound to the current server and token. Rebuilt on login/logout.
+final apiProvider = Provider<MailmuxApi>((ref) {
+  final s = ref.watch(sessionProvider);
+  return MailmuxApi(
+    server: s.server ?? Uri.parse('http://localhost'),
+    token: s.token,
+    client: ref.watch(httpClientProvider),
+  );
+});
+
+final currentUserProvider = Provider<Me?>(
+  (ref) => ref.watch(sessionProvider).user,
+);
+
+class SessionController extends Notifier<SessionState> {
+  static const _kServer = 'server_url';
+  static const _kToken = 'session_token';
+
+  @override
+  SessionState build() {
+    Future.microtask(_restore);
+    return const SessionState(phase: SessionPhase.loading);
+  }
+
+  MailmuxApi _api(Uri server, [String? token]) => MailmuxApi(
+    server: server,
+    token: token,
+    client: ref.read(httpClientProvider),
+  );
+
+  Future<void> _restore() async {
+    final store = ref.read(credentialStoreProvider);
+    final saved = await store.read(_kServer);
+    final raw = saved ?? defaultServerUrl();
+    if (raw == null) {
+      state = const SessionState(phase: SessionPhase.needsServer);
+      return;
+    }
+    final Uri server;
+    try {
+      server = normaliseServerUrl(raw);
+    } on FormatException {
+      state = const SessionState(phase: SessionPhase.needsServer);
+      return;
+    }
+    await _probe(server, await store.read(_kToken));
+  }
+
+  /// Retry after "server unreachable" on the start screen.
+  Future<void> retry() async {
+    final s = state.server;
+    if (s == null) return _restore();
+    state = state.copyWith(phase: SessionPhase.loading);
+    await _probe(s, await ref.read(credentialStoreProvider).read(_kToken));
+  }
+
+  Future<void> _probe(Uri server, String? token) async {
+    final api = _api(server, token);
+    try {
+      if (await api.needsSetup()) {
+        state = SessionState(phase: SessionPhase.needsSetup, server: server);
+        return;
+      }
+      if (token != null) {
+        try {
+          final me = await api.me();
+          state = SessionState(
+            phase: SessionPhase.loggedIn,
+            server: server,
+            token: token,
+            user: me,
+          );
+          return;
+        } on UnauthorizedException {
+          await ref.read(credentialStoreProvider).delete(_kToken);
+        }
+      }
+      state = SessionState(phase: SessionPhase.loggedOut, server: server);
+    } on ApiException {
+      state = SessionState(
+        phase: SessionPhase.unreachable,
+        server: server,
+        token: token,
+      );
+    }
+  }
+
+  /// Validates and stores a server URL typed by the user. Throws
+  /// [FormatException] or [ApiException].
+  Future<void> setServer(String input) async {
+    final server = normaliseServerUrl(input);
+    final needs = await _api(server).needsSetup();
+    await ref.read(credentialStoreProvider).write(_kServer, server.toString());
+    // Stay on the current screen (it goes on to log in) unless setup is needed.
+    state = needs
+        ? SessionState(phase: SessionPhase.needsSetup, server: server)
+        : state.copyWith(server: server);
+  }
+
+  /// Back to the server picker (native apps, or web pointing elsewhere).
+  Future<void> changeServer() async {
+    await ref.read(credentialStoreProvider).delete(_kToken);
+    state = SessionState(phase: SessionPhase.needsServer, server: state.server);
+  }
+
+  /// Throws [TotpRequiredException] when a second factor is needed.
+  Future<void> login({
+    required String email,
+    required String password,
+    String? totp,
+  }) async {
+    final server = state.server!;
+    final res = await _api(server).login(
+      email: email.trim(),
+      password: password,
+      totp: totp,
+      deviceName: deviceName(),
+    );
+    final store = ref.read(credentialStoreProvider);
+    await store.write(_kServer, server.toString());
+    await store.write(_kToken, res.token);
+    state = SessionState(
+      phase: SessionPhase.loggedIn,
+      server: server,
+      token: res.token,
+      user: res.user,
+    );
+  }
+
+  Future<void> setupAdmin({
+    required String email,
+    required String password,
+    required String displayName,
+  }) async {
+    await _api(state.server!).setup(
+      email: email.trim(),
+      password: password,
+      displayName: displayName.trim(),
+    );
+    await login(email: email, password: password);
+  }
+
+  Future<void> refreshMe() async {
+    final me = await ref.read(apiProvider).me();
+    state = state.copyWith(user: me);
+  }
+
+  Future<void> logout() async {
+    try {
+      await ref.read(apiProvider).logout();
+    } on ApiException {
+      // Already invalid or offline: forget the token locally anyway.
+    }
+    await expire();
+  }
+
+  /// Called when any request answers 401: the session was revoked or expired.
+  Future<void> expire() async {
+    await ref.read(credentialStoreProvider).delete(_kToken);
+    state = SessionState(phase: SessionPhase.loggedOut, server: state.server);
+  }
+}

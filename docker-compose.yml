@@ -26,6 +26,8 @@ services:
       MAILMUX_DATABASE_URL: postgres://mailmux:change-me@db/mailmux
       MAILMUX_MASTER_KEY_FILE: /run/secrets/mailmux_master_key
       MAILMUX_TRUSTED_PROXIES: ""
+      # Needed for Gmail sign-in: the URL users open (see docs/GMAIL.md)
+      MAILMUX_PUBLIC_URL: https://mail.example.org
     secrets: [mailmux_master_key]
     volumes:
       - data:/var/lib/mailmux

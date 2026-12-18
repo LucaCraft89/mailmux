@@ -436,6 +436,8 @@ pub struct ThreadQuery<'a> {
     pub role: Option<&'a str>,
     pub account: Option<AccountId>,
     pub before: Option<DateTime<Utc>>,
+    /// Tie-breaker for `before`: id of the last thread on the previous page.
+    pub before_id: Option<ThreadId>,
     pub limit: i64,
 }
 
@@ -450,19 +452,20 @@ pub async fn list_threads(tx: &mut Tx, q: &ThreadQuery<'_>) -> Result<Vec<Thread
                 bool_or(m.has_attachments) AS has_attachments,
                 array_agg(DISTINCT m.account_id) AS account_ids
          FROM threads t JOIN messages m ON m.thread_id = t.id
-         WHERE ($2::timestamptz IS NULL OR t.last_date < $2)
+         WHERE ($2::timestamptz IS NULL OR (t.last_date, t.id) < ($2, coalesce($5::uuid, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid)))
            AND ($3::uuid IS NULL OR m.account_id = $3)
          GROUP BY t.id
          HAVING $1::text IS NULL OR bool_or(EXISTS (
              SELECT 1 FROM message_mailboxes mm JOIN mailboxes mb ON mb.id = mm.mailbox_id
              WHERE mm.message_id = m.id AND mb.role = $1))
-         ORDER BY t.last_date DESC NULLS LAST
+         ORDER BY t.last_date DESC NULLS LAST, t.id DESC
          LIMIT $4",
     )
     .bind(q.role)
     .bind(q.before)
     .bind(q.account.map(|a| a.0))
     .bind(q.limit.clamp(1, 200))
+    .bind(q.before_id.map(|t| t.0))
     .fetch_all(&mut **tx)
     .await?;
     Ok(rows.iter().map(row_to_summary).collect())
@@ -603,6 +606,58 @@ pub async fn set_local_flags(tx: &mut Tx, user: UserId, id: MessageId, seen: Opt
     Ok(())
 }
 
+/// Thread-level flag change. `seen` applies to every message; starring flags
+/// the newest message (as Gmail does) and unstarring clears all. Returns the
+/// affected message ids so the caller can push the change to providers.
+pub async fn set_thread_flags(
+    tx: &mut Tx,
+    user: UserId,
+    thread: ThreadId,
+    seen: Option<bool>,
+    flagged: Option<bool>,
+) -> Result<Vec<MessageId>> {
+    let ids: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM messages WHERE thread_id = $1 ORDER BY date NULLS FIRST, id")
+        .bind(thread.0)
+        .fetch_all(&mut **tx)
+        .await?;
+    if ids.is_empty() {
+        return Err(StoreError::NotFound);
+    }
+    let mut touched = std::collections::BTreeSet::new();
+    if let Some(seen) = seen {
+        let changed: Vec<Uuid> = sqlx::query_scalar("UPDATE messages SET is_seen = $2 WHERE thread_id = $1 AND is_seen <> $2 RETURNING id")
+            .bind(thread.0)
+            .bind(seen)
+            .fetch_all(&mut **tx)
+            .await?;
+        touched.extend(changed);
+    }
+    match flagged {
+        Some(true) => {
+            let last = *ids.last().unwrap();
+            let r = sqlx::query("UPDATE messages SET is_flagged = true WHERE id = $1 AND NOT is_flagged")
+                .bind(last)
+                .execute(&mut **tx)
+                .await?;
+            if r.rows_affected() > 0 {
+                touched.insert(last);
+            }
+        }
+        Some(false) => {
+            let changed: Vec<Uuid> = sqlx::query_scalar("UPDATE messages SET is_flagged = false WHERE thread_id = $1 AND is_flagged RETURNING id")
+                .bind(thread.0)
+                .fetch_all(&mut **tx)
+                .await?;
+            touched.extend(changed);
+        }
+        None => {}
+    }
+    for id in &touched {
+        record_change(tx, user, "message", *id, "upsert").await?;
+    }
+    Ok(touched.into_iter().map(MessageId).collect())
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Change {
     pub seq: i64,
@@ -642,6 +697,7 @@ mod tests {
             to_addrs: vec!["me@example.com".into()],
             snippet: "ciao".into(),
             body_text: "città perché".into(),
+            date: Some(Utc::now()),
             ..Default::default()
         }
     }
@@ -700,6 +756,10 @@ mod tests {
         assign_thread(&mut tx, u.id, a.message_id, t).await.unwrap();
         refresh_thread(&mut tx, u.id, t).await.unwrap();
         let threads = list_threads(&mut tx, &ThreadQuery { limit: 10, ..Default::default() }).await.unwrap();
+        // Thread-level flags touch the message and paging past the only thread is empty.
+        assert_eq!(set_thread_flags(&mut tx, u.id, t, Some(true), Some(true)).await.unwrap().len(), 1);
+        let page2 = list_threads(&mut tx, &ThreadQuery { limit: 10, before: threads[0].last_date, before_id: Some(threads[0].id), ..Default::default() }).await.unwrap();
+        assert!(page2.is_empty());
         assert_eq!(threads.len(), 1);
         tx.commit().await.unwrap();
 

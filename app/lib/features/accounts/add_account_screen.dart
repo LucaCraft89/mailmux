@@ -1,0 +1,480 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/api/api_error.dart';
+import '../../core/api/models.dart';
+import '../../l10n/l10n.dart';
+import '../auth/session_controller.dart';
+import 'accounts_controller.dart';
+
+class ImapPreset {
+  const ImapPreset(
+    this.name,
+    this.imapHost,
+    this.imapPort,
+    this.imapSecurity,
+    this.smtpHost,
+    this.smtpPort,
+    this.smtpSecurity, {
+    this.noteKey,
+  });
+  final String name;
+  final String imapHost;
+  final int imapPort;
+  final Security imapSecurity;
+  final String smtpHost;
+  final int smtpPort;
+  final Security smtpSecurity;
+
+  /// Shown under the form, e.g. "use an app password".
+  final String? noteKey;
+}
+
+const imapPresets = <ImapPreset>[
+  ImapPreset(
+    'Gmail (IMAP)',
+    'imap.gmail.com',
+    993,
+    Security.tls,
+    'smtp.gmail.com',
+    465,
+    Security.tls,
+    noteKey: 'appPassword',
+  ),
+  ImapPreset(
+    'Outlook.com',
+    'outlook.office365.com',
+    993,
+    Security.tls,
+    'smtp-mail.outlook.com',
+    587,
+    Security.starttls,
+  ),
+  ImapPreset(
+    'iCloud',
+    'imap.mail.me.com',
+    993,
+    Security.tls,
+    'smtp.mail.me.com',
+    587,
+    Security.starttls,
+    noteKey: 'appPassword',
+  ),
+  ImapPreset(
+    'Yahoo',
+    'imap.mail.yahoo.com',
+    993,
+    Security.tls,
+    'smtp.mail.yahoo.com',
+    465,
+    Security.tls,
+    noteKey: 'appPassword',
+  ),
+  ImapPreset(
+    'Libero',
+    'imapmail.libero.it',
+    993,
+    Security.tls,
+    'smtp.libero.it',
+    465,
+    Security.tls,
+  ),
+  ImapPreset(
+    'GMX',
+    'imap.gmx.net',
+    993,
+    Security.tls,
+    'mail.gmx.net',
+    587,
+    Security.starttls,
+  ),
+];
+
+/// Add an IMAP account, or (with [reauthFor]) send new credentials with
+/// `PUT /accounts/{id}/config`.
+class AddAccountScreen extends ConsumerStatefulWidget {
+  const AddAccountScreen({super.key, this.reauthFor});
+  final Account? reauthFor;
+
+  @override
+  ConsumerState<AddAccountScreen> createState() => _AddAccountScreenState();
+}
+
+class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
+  final _formKey = GlobalKey<FormState>();
+  final _email = TextEditingController();
+  final _name = TextEditingController();
+  final _username = TextEditingController();
+  final _password = TextEditingController();
+  final _imapHost = TextEditingController();
+  final _imapPort = TextEditingController(text: '993');
+  final _smtpHost = TextEditingController();
+  final _smtpPort = TextEditingController(text: '465');
+  Security _imapSec = Security.tls;
+  Security _smtpSec = Security.tls;
+  ImapPreset? _preset;
+  bool _busy = false;
+  String? _error;
+  String? _pinnedImap;
+  String? _pinnedSmtp;
+  bool _usernameTouched = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final a = widget.reauthFor;
+    if (a != null) {
+      _email.text = a.email;
+      _name.text = a.displayName;
+      _username.text = a.email;
+    }
+    _email.addListener(() {
+      if (!_usernameTouched) _username.text = _email.text.trim();
+    });
+  }
+
+  @override
+  void dispose() {
+    for (final c in [
+      _email,
+      _name,
+      _username,
+      _password,
+      _imapHost,
+      _imapPort,
+      _smtpHost,
+      _smtpPort,
+    ]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  void _applyPreset(ImapPreset? p) {
+    setState(() {
+      _preset = p;
+      if (p == null) return;
+      _imapHost.text = p.imapHost;
+      _imapPort.text = '${p.imapPort}';
+      _imapSec = p.imapSecurity;
+      _smtpHost.text = p.smtpHost;
+      _smtpPort.text = '${p.smtpPort}';
+      _smtpSec = p.smtpSecurity;
+    });
+  }
+
+  ImapConfig _config() => ImapConfig(
+    host: _imapHost.text.trim(),
+    port: int.parse(_imapPort.text.trim()),
+    security: _imapSec,
+    username: _username.text.trim(),
+    password: _password.text,
+    pinnedFingerprint: _pinnedImap,
+    smtp: SmtpSettings(
+      host: _smtpHost.text.trim(),
+      port: int.parse(_smtpPort.text.trim()),
+      security: _smtpSec,
+      pinnedFingerprint: _pinnedSmtp,
+    ),
+  );
+
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
+    final l = context.l10n;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final api = ref.read(apiProvider);
+    try {
+      if (widget.reauthFor != null) {
+        await api.updateAccountConfig(widget.reauthFor!.id, _config());
+      } else {
+        await api.addImapAccount(
+          email: _email.text.trim(),
+          displayName: _name.text.trim(),
+          config: _config(),
+        );
+      }
+      await ref.read(accountsProvider.notifier).refresh();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            widget.reauthFor != null ? l.credentialsUpdated : l.accountAdded,
+          ),
+        ),
+      );
+      Navigator.of(context).pop();
+    } on UntrustedCertificateException catch (e) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      final trust = await _confirmCertificate(e);
+      if (trust == true && mounted) {
+        // The error does not say whether IMAP or SMTP presented the
+        // certificate: pin IMAP first; a second, different one is SMTP's.
+        if (_pinnedImap == null) {
+          _pinnedImap = e.fingerprint;
+          if (_imapHost.text.trim() == _smtpHost.text.trim()) {
+            _pinnedSmtp = e.fingerprint;
+          }
+        } else if (_pinnedImap != e.fingerprint) {
+          _pinnedSmtp = e.fingerprint;
+        } else {
+          setState(() => _error = l.errorUnexpected);
+          return;
+        }
+        return _submit();
+      }
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = describeError(l, e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<bool?> _confirmCertificate(UntrustedCertificateException e) {
+    final l = context.l10n;
+    return showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const Key('cert.dialog'),
+        icon: const Icon(Icons.gpp_maybe_outlined),
+        title: Text(l.certUntrustedTitle),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(l.certUntrustedBody),
+            const SizedBox(height: 12),
+            Text('SHA-256', style: Theme.of(ctx).textTheme.labelMedium),
+            SelectableText(
+              e.displayFingerprint,
+              style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+            ),
+            const SizedBox(height: 8),
+            TextButton.icon(
+              onPressed: () =>
+                  Clipboard.setData(ClipboardData(text: e.displayFingerprint)),
+              icon: const Icon(Icons.copy, size: 16),
+              label: Text(l.copy),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(l.cancel),
+          ),
+          FilledButton(
+            key: const Key('cert.trust'),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(l.certTrust),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String? _port(String? v) {
+    final n = int.tryParse(v?.trim() ?? '');
+    return (n == null || n <= 0 || n > 65535) ? context.l10n.portInvalid : null;
+  }
+
+  String? _required(String? v) =>
+      (v == null || v.trim().isEmpty) ? context.l10n.fieldRequired : null;
+
+  Widget _securityPicker(Security value, ValueChanged<Security> onChanged) {
+    final l = context.l10n;
+    return SegmentedButton<Security>(
+      segments: [
+        ButtonSegment(value: Security.tls, label: Text(l.securityTls)),
+        ButtonSegment(
+          value: Security.starttls,
+          label: Text(l.securityStarttls),
+        ),
+        ButtonSegment(value: Security.plain, label: Text(l.securityPlain)),
+      ],
+      selected: {value},
+      onSelectionChanged: (s) => setState(() => onChanged(s.first)),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    final reauth = widget.reauthFor != null;
+    final t = Theme.of(context);
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(reauth ? l.updateCredentials : l.addImapAccount),
+      ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 640),
+          child: Form(
+            key: _formKey,
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Text(l.presetLabel, style: t.textTheme.titleSmall),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final p in imapPresets)
+                      ChoiceChip(
+                        label: Text(p.name),
+                        selected: _preset == p,
+                        onSelected: (_) => _applyPreset(p),
+                      ),
+                    ChoiceChip(
+                      label: Text(l.presetCustom),
+                      selected: _preset == null,
+                      onSelected: (_) => _applyPreset(null),
+                    ),
+                  ],
+                ),
+                if (_preset?.noteKey == 'appPassword') ...[
+                  const SizedBox(height: 8),
+                  Text(l.appPasswordHint, style: t.textTheme.bodySmall),
+                ],
+                const SizedBox(height: 16),
+                TextFormField(
+                  key: const Key('add.email'),
+                  controller: _email,
+                  enabled: !reauth,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: InputDecoration(labelText: l.emailLabel),
+                  validator: (v) =>
+                      (v == null || !v.contains('@')) ? l.emailInvalid : null,
+                ),
+                const SizedBox(height: 12),
+                if (!reauth) ...[
+                  TextFormField(
+                    key: const Key('add.name'),
+                    controller: _name,
+                    decoration: InputDecoration(labelText: l.displayNameLabel),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                TextFormField(
+                  key: const Key('add.username'),
+                  controller: _username,
+                  onChanged: (_) => _usernameTouched = true,
+                  decoration: InputDecoration(labelText: l.usernameLabel),
+                  validator: _required,
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  key: const Key('add.password'),
+                  controller: _password,
+                  obscureText: true,
+                  decoration: InputDecoration(labelText: l.passwordLabel),
+                  validator: (v) =>
+                      (v == null || v.isEmpty) ? l.fieldRequired : null,
+                ),
+                const SizedBox(height: 24),
+                Text(l.imapServer, style: t.textTheme.titleSmall),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: TextFormField(
+                        key: const Key('add.imapHost'),
+                        controller: _imapHost,
+                        decoration: InputDecoration(labelText: l.hostLabel),
+                        validator: _required,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: TextFormField(
+                        key: const Key('add.imapPort'),
+                        controller: _imapPort,
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(labelText: l.portLabel),
+                        validator: _port,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                _securityPicker(_imapSec, (s) => _imapSec = s),
+                const SizedBox(height: 24),
+                Text(l.smtpServer, style: t.textTheme.titleSmall),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: TextFormField(
+                        key: const Key('add.smtpHost'),
+                        controller: _smtpHost,
+                        decoration: InputDecoration(labelText: l.hostLabel),
+                        validator: _required,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: TextFormField(
+                        key: const Key('add.smtpPort'),
+                        controller: _smtpPort,
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(labelText: l.portLabel),
+                        validator: _port,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                _securityPicker(_smtpSec, (s) => _smtpSec = s),
+                if (_imapSec == Security.plain ||
+                    _smtpSec == Security.plain) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    l.plainWarning,
+                    style: TextStyle(color: t.colorScheme.error),
+                  ),
+                ],
+                if (_pinnedImap != null || _pinnedSmtp != null) ...[
+                  const SizedBox(height: 8),
+                  Text(l.certPinned, style: t.textTheme.bodySmall),
+                ],
+                if (_error != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    _error!,
+                    key: const Key('add.error'),
+                    style: TextStyle(color: t.colorScheme.error),
+                  ),
+                ],
+                const SizedBox(height: 24),
+                FilledButton(
+                  key: const Key('add.submit'),
+                  onPressed: _busy ? null : _submit,
+                  child: _busy
+                      ? Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const SizedBox.square(
+                              dimension: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                            const SizedBox(width: 12),
+                            Text(l.checkingConnection),
+                          ],
+                        )
+                      : Text(reauth ? l.save : l.addAccount),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
