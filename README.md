@@ -39,6 +39,10 @@ superuser because superusers bypass it.
 
 API reference: [docs/API.md](docs/API.md).
 
+## Running it
+
+See [docs/DEPLOY.md](docs/DEPLOY.md): `deploy/setup.sh https://your-host` then `docker compose up -d`.
+
 ## Development
 
 ```bash

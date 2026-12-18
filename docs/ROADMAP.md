@@ -10,8 +10,8 @@ The full product plan lives in `docs/PLAN.md` . This file tracks phases and gate
 - PostgreSQL schema, migrations, encrypted content-addressed blob store (`mailmux-store`)
 - Generic IMAP/SMTP provider, tested against GreenMail and Dovecot (`mailmux-imap`)
 - HTTP API server: auth, accounts, sync engine, threads, search (`mailmux-server`)
-- Done since: send endpoint, Gmail API provider + OAuth flow (verified against a real Gmail account), Microsoft Graph provider + OAuth flow (mock-tested only).
-- Remaining: drafts, `UntrustedCertificate` error variant in core, throughput measurement on target hardware, Docker image build check
+- Done since: send endpoint, Gmail API provider + OAuth flow (verified against a real Gmail account), Microsoft Graph provider + OAuth flow (mock-tested only), drafts, Web Push / UnifiedPush, Docker Compose deployment (image built and stack verified).
+- Remaining: `UntrustedCertificate` error variant in core, throughput measurement on target hardware
 - **Gate:** an IMAP account imports, syncs incrementally, survives restart and UIDVALIDITY change; search works; throughput measured on target hardware.
 
 ## Phase 2: Tier 1 providers + clients → public beta (in progress: Gmail provider, Flutter web app working end to end)

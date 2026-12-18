@@ -1,5 +1,9 @@
-# Minimal deployment. Put your reverse proxy (Caddy, Traefik, NPMplus,
-# Cloudflare Tunnel) in front of port 8080 and list it in MAILMUX_TRUSTED_PROXIES.
+# Minimal deployment. First run: deploy/setup.sh https://your-mailmux-host
+# Then: docker compose up -d
+#
+# Put a reverse proxy that terminates TLS (Caddy, Traefik, NPMplus,
+# Cloudflare Tunnel) in front of port 8080, and list its address in
+# MAILMUX_TRUSTED_PROXIES in .env.
 services:
   db:
     image: pgvector/pgvector:pg16
@@ -8,37 +12,43 @@ services:
       POSTGRES_DB: mailmux
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD_FILE: /run/secrets/pg_superuser_password
-    secrets: [pg_superuser_password]
+    secrets: [pg_superuser_password, mailmux_db_password]
     volumes:
       - db:/var/lib/postgresql/data
-      - ./deploy/postgres-init.sql:/docker-entrypoint-initdb.d/10-mailmux.sql:ro
+      - ./deploy/postgres-init.sh:/docker-entrypoint-initdb.d/10-mailmux.sh:ro
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "postgres"]
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "mailmux"]
       interval: 5s
 
   mailmux:
     build: .
+    image: mailmux:local
     restart: unless-stopped
     depends_on:
       db: { condition: service_healthy }
     read_only: true
     environment:
-      MAILMUX_DATABASE_URL: postgres://mailmux:change-me@db/mailmux
+      MAILMUX_DATABASE_URL: postgres://mailmux@db/mailmux
+      MAILMUX_DATABASE_PASSWORD_FILE: /run/secrets/mailmux_db_password
       MAILMUX_MASTER_KEY_FILE: /run/secrets/mailmux_master_key
-      MAILMUX_TRUSTED_PROXIES: ""
-      # Needed for Gmail sign-in: the URL users open (see docs/GMAIL.md)
-      MAILMUX_PUBLIC_URL: https://mail.example.org
-    secrets: [mailmux_master_key]
+      # The URL users open; needed for Gmail sign-in (see docs/GMAIL.md).
+      MAILMUX_PUBLIC_URL: ${MAILMUX_PUBLIC_URL:?run deploy/setup.sh first}
+      MAILMUX_TRUSTED_PROXIES: ${MAILMUX_TRUSTED_PROXIES:-}
+    secrets: [mailmux_db_password, mailmux_master_key]
     volumes:
       - data:/var/lib/mailmux
     ports:
-      - "8080:8080"
+      - "${MAILMUX_BIND:-127.0.0.1}:8080:8080"
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/mailmux", "healthcheck"]
+      interval: 30s
+      start_period: 60s
 
 secrets:
   pg_superuser_password:
     file: ./secrets/pg_superuser_password
-  # Generate with: docker compose run --rm mailmux gen-key > secrets/mailmux_master_key
-  # Store the printed recovery key OUTSIDE this machine. Losing it means re-authenticating every account.
+  mailmux_db_password:
+    file: ./secrets/mailmux_db_password
   mailmux_master_key:
     file: ./secrets/mailmux_master_key
 

@@ -1,4 +1,4 @@
-//! `mailmux` binary: `serve` (default), `gen-key`, `migrate`.
+//! `mailmux` binary: `serve` (default), `gen-key`, `migrate`, `healthcheck`.
 
 mod api;
 mod config;
@@ -36,13 +36,14 @@ async fn main() -> anyhow::Result<()> {
     match std::env::args().nth(1).as_deref().unwrap_or("serve") {
         "serve" => serve().await,
         "gen-key" => gen_key(),
+        "healthcheck" => healthcheck().await,
         "migrate" => {
             let cfg = Config::load()?;
-            Store::connect(&cfg.database_url, 2).await?.migrate().await?;
+            Store::connect_with_password(&cfg.database_url, 2, cfg.database_password.as_deref()).await?.migrate().await?;
             println!("migrations applied");
             Ok(())
         }
-        other => anyhow::bail!("unknown command {other:?}; use serve, gen-key or migrate"),
+        other => anyhow::bail!("unknown command {other:?}; use serve, gen-key, migrate or healthcheck"),
     }
 }
 
@@ -55,6 +56,30 @@ fn gen_key() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Exit 0 if the local server answers `/healthz`. For container
+/// healthchecks: the runtime image has no curl or wget.
+async fn healthcheck() -> anyhow::Result<()> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let cfg = Config::load()?;
+    let mut addr = cfg.listen;
+    if addr.ip().is_unspecified() {
+        addr.set_ip(if addr.is_ipv4() { std::net::Ipv4Addr::LOCALHOST.into() } else { std::net::Ipv6Addr::LOCALHOST.into() });
+    }
+    let check = async {
+        let mut s = tokio::net::TcpStream::connect(addr).await?;
+        s.write_all(b"GET /healthz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").await?;
+        let mut buf = Vec::new();
+        s.read_to_end(&mut buf).await?;
+        anyhow::Ok(buf.starts_with(b"HTTP/1.1 200"))
+    };
+    match tokio::time::timeout(Duration::from_secs(5), check).await {
+        Ok(Ok(true)) => Ok(()),
+        Ok(Ok(false)) => anyhow::bail!("/healthz did not return 200"),
+        Ok(Err(e)) => Err(e.context(format!("connecting to {addr}"))),
+        Err(_) => anyhow::bail!("timed out"),
+    }
+}
+
 async fn serve() -> anyhow::Result<()> {
     let cfg = Config::load()?;
     let master = MasterKey::from_environment()
@@ -62,7 +87,8 @@ async fn serve() -> anyhow::Result<()> {
         .context("no master key: set MAILMUX_MASTER_KEY_FILE (recommended) or MAILMUX_MASTER_KEY; create one with `mailmux gen-key`")?;
     tracing::info!(key_id = %master.id(), "master key loaded");
 
-    let store = Store::connect(&cfg.database_url, cfg.db_max_connections).await.context("connecting to database")?;
+    let store = Store::connect_with_password(&cfg.database_url, cfg.db_max_connections, cfg.database_password.as_deref())
+        .await.context("connecting to database")?;
     store.migrate().await.context("running migrations")?;
     if cfg.trusted_proxies.is_empty() {
         tracing::warn!("MAILMUX_TRUSTED_PROXIES is empty: client IPs will be the reverse proxy's address");

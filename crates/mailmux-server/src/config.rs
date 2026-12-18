@@ -12,6 +12,10 @@ use serde::Deserialize;
 pub struct Config {
     pub listen: SocketAddr,
     pub database_url: String,
+    /// Database password, if not in `database_url`. Set via
+    /// `MAILMUX_DATABASE_PASSWORD_FILE` (Docker secret); never logged.
+    #[serde(skip)]
+    pub database_password: Option<String>,
     pub data_dir: PathBuf,
     /// Public URL as seen by clients (for OAuth redirects and links).
     pub public_url: Option<String>,
@@ -32,6 +36,7 @@ impl Default for Config {
         Self {
             listen: "0.0.0.0:8080".parse().unwrap(),
             database_url: "postgres://mailmux:mailmux@localhost/mailmux".into(),
+            database_password: None,
             data_dir: PathBuf::from("/var/lib/mailmux"),
             public_url: None,
             trusted_proxies: Vec::new(),
@@ -57,6 +62,12 @@ impl Config {
         }
         if let Ok(v) = std::env::var("MAILMUX_DATABASE_URL") {
             cfg.database_url = v;
+        }
+        if let Ok(path) = std::env::var("MAILMUX_DATABASE_PASSWORD_FILE") {
+            let pw = std::fs::read_to_string(&path).map_err(|e| anyhow::anyhow!("reading {path}: {e}"))?;
+            let pw = pw.trim_end_matches(['\r', '\n']);
+            anyhow::ensure!(!pw.is_empty(), "{path} is empty");
+            cfg.database_password = Some(pw.to_string());
         }
         if let Ok(v) = std::env::var("MAILMUX_DATA_DIR") {
             cfg.data_dir = v.into();

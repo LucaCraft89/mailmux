@@ -1,7 +1,13 @@
 # syntax=docker/dockerfile:1
 
-# 1. Flutter web app (served by the server itself, same origin)
-FROM ghcr.io/cirruslabs/flutter:stable AS web
+# 1. Flutter web app (served by the server itself, same origin).
+# Flutter is fetched at a pinned release: prebuilt Flutter images lag behind.
+# Keep FLUTTER_VERSION in step with the SDK constraint in app/pubspec.yaml.
+FROM buildpack-deps:bookworm AS web
+ARG FLUTTER_VERSION=3.50.3
+RUN git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git /opt/flutter
+ENV PATH=/opt/flutter/bin:$PATH FLUTTER_SUPPRESS_ANALYTICS=true
+RUN flutter --disable-analytics && flutter precache --web --no-android --no-ios --no-linux --no-windows --no-macos
 WORKDIR /app
 COPY app/pubspec.yaml app/pubspec.lock ./
 RUN flutter pub get
@@ -15,16 +21,18 @@ WORKDIR /src
 COPY . .
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
-    cargo build --release -p mailmux-server && cp target/release/mailmux /mailmux
+    cargo build --release -p mailmux-server && cp target/release/mailmux /mailmux \
+    && mkdir /var-lib-mailmux
 
-# 3. Runtime
-FROM debian:bookworm-slim
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tini && rm -rf /var/lib/apt/lists/* \
-    && useradd --system --uid 10001 --home /var/lib/mailmux mailmux && mkdir -p /var/lib/mailmux && chown mailmux /var/lib/mailmux
+# 3. Runtime: distroless (glibc + CA certificates, no shell, no package
+# manager), matching the bookworm build stage. Runs as uid 65532 ("nonroot").
+# No init needed: the server handles SIGTERM itself and spawns no children.
+FROM gcr.io/distroless/cc-debian12:nonroot
 COPY --from=build /mailmux /usr/local/bin/mailmux
 COPY --from=web /app/build/web /usr/share/mailmux/web
-USER 10001
+# Created here so a fresh named volume inherits the nonroot owner.
+COPY --from=build --chown=65532:65532 /var-lib-mailmux /var/lib/mailmux
 VOLUME /var/lib/mailmux
 EXPOSE 8080
-ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/mailmux"]
+ENTRYPOINT ["/usr/local/bin/mailmux"]
 CMD ["serve"]

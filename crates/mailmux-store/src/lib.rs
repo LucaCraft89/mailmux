@@ -45,7 +45,17 @@ pub struct Store {
 
 impl Store {
     pub async fn connect(url: &str, max_connections: u32) -> Result<Self> {
-        let pool = PgPoolOptions::new().max_connections(max_connections).connect(url).await?;
+        Self::connect_with_password(url, max_connections, None).await
+    }
+
+    /// Like [`Store::connect`], with the password kept out of the URL (read
+    /// from a secret file, so it never shows up in `docker inspect` or logs).
+    pub async fn connect_with_password(url: &str, max_connections: u32, password: Option<&str>) -> Result<Self> {
+        let mut opts: sqlx::postgres::PgConnectOptions = url.parse()?;
+        if let Some(pw) = password {
+            opts = opts.password(pw);
+        }
+        let pool = PgPoolOptions::new().max_connections(max_connections).connect_with(opts).await?;
         Ok(Self { pool })
     }
 
