@@ -1,0 +1,28 @@
+# Mailmux roadmap
+
+The full product plan lives in `docs/PLAN.md` . This file tracks phases and gates.
+
+## Phase 1: Server foundation (in progress)
+- Cargo workspace, provider trait (`mailmux-core`)
+- Key custody and envelope encryption (`mailmux-crypto`)
+- MIME parsing (`mailmux-mime`), cross-account threading engine (`mailmux-threading`)
+- Gmail-style search query parser and SQL builder (`mailmux-search`)
+- PostgreSQL schema, migrations, encrypted content-addressed blob store (`mailmux-store`)
+- Generic IMAP/SMTP provider, tested against GreenMail and Dovecot (`mailmux-imap`)
+- HTTP API server: auth, accounts, sync engine, threads, search (`mailmux-server`)
+- **Gate:** an IMAP account imports, syncs incrementally, survives restart and UIDVALIDITY change; search works; throughput measured on target hardware.
+
+## Phase 2: Tier 1 providers + clients → public beta
+- Gmail API and Microsoft Graph providers, OAuth wizard, token-health dashboard
+- Flutter app (Android, Windows, web/PWA): inbox, thread view, composer, search, offline cache
+- Push (UnifiedPush, FCM, Web Push), outage handling, passkeys/TOTP/OIDC
+- **Gate:** apps replace the maintainer's current mail clients.
+
+## Phase 3: Organisation layer
+- Rules engine and categories, labels overlay, contacts, scheduled/undo send, snooze, trust score, spam, backup
+
+## Phase 4: Intelligence
+- Embeddings + semantic search, AI features, built-in agent, MCP server
+
+## Phase 5: Calendar and extras
+- ICS, schema.org, free-text event suggestions; Tier 2 providers (POP3, JMAP, Proton Bridge, EWS); theming editor

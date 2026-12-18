@@ -1,0 +1,169 @@
+use std::time::Duration;
+
+use async_trait::async_trait;
+use bytes::Bytes;
+use serde::{Deserialize, Serialize};
+
+use crate::mailbox::{Flags, RemoteMailbox};
+
+/// Which built-in module handles an account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProviderKind {
+    Imap,
+    Gmail,
+    Graph,
+    Pop3,
+    Jmap,
+    ProtonBridge,
+    Ews,
+}
+
+impl ProviderKind {
+    /// Tier 1 is maintainer-tested; everything else ships as experimental.
+    pub fn tier(self) -> u8 {
+        match self {
+            ProviderKind::Imap | ProviderKind::Gmail | ProviderKind::Graph => 1,
+            _ => 2,
+        }
+    }
+}
+
+/// What a provider can store natively. Drives the label write-back vs overlay decision.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Capabilities {
+    /// One message can sit in several mailboxes at once (Gmail labels).
+    pub multi_label: bool,
+    /// Provider can hold a message and deliver it later (Outlook deferred delivery).
+    pub native_scheduled_send: bool,
+    /// Provider has folders at all (POP3 does not).
+    pub folders: bool,
+    /// Provider keeps its own Sent copy when we submit through it.
+    pub saves_sent_copy: bool,
+    /// Provider can push change notifications (IMAP IDLE, Graph webhooks, Pub/Sub).
+    pub push: bool,
+}
+
+/// Opaque, provider-defined sync position, persisted after every batch so a
+/// restart resumes exactly where it stopped (Gmail history id, Graph delta
+/// token, IMAP UIDVALIDITY/UID/MODSEQ per folder).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct SyncCursor(pub serde_json::Value);
+
+/// A message as the provider identifies it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemoteMessageRef {
+    /// Provider-stable id. IMAP: `"{mailbox}\u{0}{uidvalidity}\u{0}{uid}"`; Gmail/Graph: message id.
+    pub remote_id: String,
+    /// Mailboxes (remote ids) the message is a member of.
+    pub mailboxes: Vec<String>,
+    pub flags: Flags,
+    /// Provider thread id, used only as a hint by the threading engine.
+    pub thread_hint: Option<String>,
+}
+
+/// One unit of change reported by a provider during sync.
+#[derive(Debug, Clone)]
+pub enum SyncEvent {
+    /// Mailbox list changed; the full current list.
+    Mailboxes(Vec<RemoteMailbox>),
+    /// New or updated message. `raw` is set when the body was fetched.
+    Upsert { message: RemoteMessageRef, raw: Option<Bytes> },
+    /// Flags or mailbox membership changed, body unchanged.
+    Update(RemoteMessageRef),
+    /// Message no longer exists at the provider (or left the given mailbox).
+    Remove { remote_id: String },
+    /// A mailbox was invalidated (IMAP UIDVALIDITY change). Stored messages for
+    /// it must be matched back by Message-ID after the re-sync.
+    MailboxReset { mailbox: String },
+    /// Progress for the per-account import view.
+    Progress { done: u64, total: Option<u64> },
+}
+
+/// Receives sync events. The sync engine persists the cursor returned by
+/// `checkpoint`-carrying events, so implementations must be transactional per call.
+#[async_trait]
+pub trait SyncSink: Send {
+    async fn event(&mut self, event: SyncEvent) -> Result<(), ProviderError>;
+    /// Called after a consistent batch; the engine should persist `cursor`.
+    async fn checkpoint(&mut self, cursor: &SyncCursor) -> Result<(), ProviderError>;
+}
+
+/// A change we push back to the provider.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum RemoteAction {
+    SetFlags { remote_id: String, flags: Flags },
+    Move { remote_id: String, to_mailbox: String },
+    AddLabel { remote_id: String, mailbox: String },
+    RemoveLabel { remote_id: String, mailbox: String },
+    /// Move to Trash where the provider has one, expunge otherwise.
+    Delete { remote_id: String },
+}
+
+/// Envelope for submission; the raw message already carries headers.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Envelope {
+    pub from: String,
+    pub to: Vec<String>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ProviderError {
+    /// Credentials rejected or revoked: flip account to "needs re-authentication".
+    #[error("authentication failed: {0}")]
+    Auth(String),
+    /// Back off for at least the given duration.
+    #[error("rate limited")]
+    RateLimited { retry_after: Option<Duration> },
+    /// Network or server hiccup: retry with backoff.
+    #[error("transient error: {0}")]
+    Transient(String),
+    /// Bad data or unsupported operation: do not retry.
+    #[error("permanent error: {0}")]
+    Permanent(String),
+    #[error("not supported by this provider: {0}")]
+    Unsupported(&'static str),
+}
+
+impl ProviderError {
+    pub fn is_retryable(&self) -> bool {
+        matches!(self, ProviderError::RateLimited { .. } | ProviderError::Transient(_))
+    }
+}
+
+/// The contract every provider module implements.
+#[async_trait]
+pub trait MailProvider: Send + Sync {
+    fn kind(&self) -> ProviderKind;
+    fn capabilities(&self) -> Capabilities;
+
+    /// Verify credentials and connectivity (used by the account setup wizard).
+    async fn check(&self) -> Result<(), ProviderError>;
+
+    async fn list_mailboxes(&self) -> Result<Vec<RemoteMailbox>, ProviderError>;
+
+    /// Bring the mirror up to date from `cursor` (None = first-run import,
+    /// newest first). Emits events into `sink`, checkpointing as it goes, and
+    /// returns the final cursor.
+    async fn sync(
+        &self,
+        cursor: Option<SyncCursor>,
+        sink: &mut dyn SyncSink,
+    ) -> Result<SyncCursor, ProviderError>;
+
+    /// Block until the provider signals a change or `timeout` passes
+    /// (IMAP IDLE, long-poll). Default: just sleep, i.e. poll.
+    async fn wait_for_change(&self, _cursor: &SyncCursor, timeout: Duration) -> Result<(), ProviderError> {
+        tokio::time::sleep(timeout).await;
+        Ok(())
+    }
+
+    async fn fetch_raw(&self, remote_id: &str) -> Result<Bytes, ProviderError>;
+
+    async fn apply(&self, action: &RemoteAction) -> Result<(), ProviderError>;
+
+    /// Submit a message through this account so the provider keeps its Sent copy.
+    async fn send(&self, envelope: &Envelope, raw: &[u8]) -> Result<(), ProviderError>;
+}
