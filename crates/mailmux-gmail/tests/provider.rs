@@ -170,7 +170,8 @@ async fn token_refresh_is_cached_and_401_retried_once() {
         .and(path("/token"))
         .and(body_string_contains("grant_type=refresh_token"))
         .and(body_string_contains("refresh_token=rtoken"))
-        .and(body_string_contains("client_secret=csecret"))
+        // client_secret_basic: Basic base64("cid:csecret"); the secret is not in the body
+        .and(header("authorization", "Basic Y2lkOmNzZWNyZXQ="))
         .respond_with(
             ResponseTemplate::new(200)
                 .set_body_json(json!({"access_token": "at1", "expires_in": 3599})),

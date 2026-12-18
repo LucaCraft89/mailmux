@@ -153,9 +153,9 @@ pub async fn exchange_code_with_api_base(
     let resp = token_request(
         &http,
         token_url,
+        client_id,
+        client_secret,
         &[
-            ("client_id", client_id),
-            ("client_secret", client_secret),
             ("redirect_uri", redirect_uri),
             ("code", code),
             ("code_verifier", verifier),

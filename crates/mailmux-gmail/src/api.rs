@@ -42,14 +42,25 @@ pub(crate) struct TokenResponse {
 }
 
 /// POST a form to the token endpoint and classify failures.
+/// Token endpoint call authenticated with `client_secret_basic` (RFC 6749
+/// §2.3.1): the client id and secret go in an HTTP Basic header, each
+/// form-urlencoded first, and never in the body. Besides being the RFC's
+/// recommended method, this lets a deployment keep the secret in an egress
+/// proxy that injects the header.
 pub(crate) async fn token_request(
     http: &Client,
     token_url: &str,
+    client_id: &str,
+    client_secret: &str,
     form: &[(&str, &str)],
 ) -> Result<TokenResponse, GmailError> {
+    use base64::Engine as _;
+    let enc = |s: &str| url::form_urlencoded::byte_serialize(s.as_bytes()).collect::<String>();
+    let basic = base64::engine::general_purpose::STANDARD.encode(format!("{}:{}", enc(client_id), enc(client_secret)));
     let resp = http
         .post(token_url)
         .timeout(REQUEST_TIMEOUT)
+        .header(reqwest::header::AUTHORIZATION, format!("Basic {basic}"))
         .form(form)
         .send()
         .await?;
@@ -99,9 +110,9 @@ impl Api {
         let resp = token_request(
             &self.http,
             &self.cfg.token_url,
+            &self.cfg.client_id,
+            &self.cfg.client_secret,
             &[
-                ("client_id", &self.cfg.client_id),
-                ("client_secret", &self.cfg.client_secret),
                 ("refresh_token", &self.cfg.refresh_token),
                 ("grant_type", "refresh_token"),
             ],
