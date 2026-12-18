@@ -1,0 +1,393 @@
+//! Thin Gmail REST client: access-token cache, request execution with one
+//! 401-driven refresh, and the few response types the provider needs.
+
+use std::time::{Duration, Instant};
+
+use base64::Engine;
+use reqwest::{Client, Method, RequestBuilder};
+use serde::de::DeserializeOwned;
+use serde::Deserialize;
+use tokio::sync::Mutex;
+
+use crate::config::GmailConfig;
+use crate::error::{classify_api, classify_token, GmailError};
+
+/// Default per-request timeout.
+pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// Raw messages can be tens of MB once base64-encoded.
+pub(crate) const RAW_TIMEOUT: Duration = Duration::from_secs(120);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// Refresh the access token this long before Google says it expires.
+const EXPIRY_MARGIN: Duration = Duration::from_secs(60);
+
+pub(crate) fn http_client() -> Result<Client, GmailError> {
+    Client::builder()
+        .connect_timeout(CONNECT_TIMEOUT)
+        .timeout(RAW_TIMEOUT)
+        .user_agent(concat!("mailmux/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .map_err(|e| GmailError::Permanent(format!("cannot build HTTP client: {e}")))
+}
+
+/// Successful response of the OAuth token endpoint.
+#[derive(Deserialize)]
+pub(crate) struct TokenResponse {
+    pub access_token: String,
+    #[serde(default)]
+    pub expires_in: Option<u64>,
+    #[serde(default)]
+    pub refresh_token: Option<String>,
+    #[serde(default)]
+    pub id_token: Option<String>,
+}
+
+/// POST a form to the token endpoint and classify failures.
+pub(crate) async fn token_request(
+    http: &Client,
+    token_url: &str,
+    form: &[(&str, &str)],
+) -> Result<TokenResponse, GmailError> {
+    let resp = http
+        .post(token_url)
+        .timeout(REQUEST_TIMEOUT)
+        .form(form)
+        .send()
+        .await?;
+    let status = resp.status();
+    let headers = resp.headers().clone();
+    let body = resp.text().await?;
+    if !status.is_success() {
+        return Err(classify_token(status, &headers, &body));
+    }
+    serde_json::from_str(&body)
+        .map_err(|e| GmailError::Permanent(format!("invalid token response: {e}")))
+}
+
+struct CachedToken {
+    token: String,
+    refresh_at: Instant,
+}
+
+pub(crate) struct Api {
+    http: Client,
+    cfg: GmailConfig,
+    /// Held across a refresh, so concurrent callers wait for one exchange (single flight).
+    token: Mutex<Option<CachedToken>>,
+}
+
+impl Api {
+    pub(crate) fn new(cfg: GmailConfig) -> Result<Self, GmailError> {
+        Ok(Api {
+            http: http_client()?,
+            cfg,
+            token: Mutex::new(None),
+        })
+    }
+
+    pub(crate) fn config(&self) -> &GmailConfig {
+        &self.cfg
+    }
+
+    /// A valid access token, refreshing it when missing or about to expire.
+    pub(crate) async fn access_token(&self) -> Result<String, GmailError> {
+        let mut guard = self.token.lock().await;
+        if let Some(t) = guard.as_ref() {
+            if Instant::now() < t.refresh_at {
+                return Ok(t.token.clone());
+            }
+        }
+        let resp = token_request(
+            &self.http,
+            &self.cfg.token_url,
+            &[
+                ("client_id", &self.cfg.client_id),
+                ("client_secret", &self.cfg.client_secret),
+                ("refresh_token", &self.cfg.refresh_token),
+                ("grant_type", "refresh_token"),
+            ],
+        )
+        .await?;
+        let lifetime = Duration::from_secs(resp.expires_in.unwrap_or(3600));
+        let refresh_at = Instant::now() + lifetime.saturating_sub(EXPIRY_MARGIN);
+        tracing::debug!(
+            expires_in = lifetime.as_secs(),
+            "refreshed Gmail access token"
+        );
+        *guard = Some(CachedToken {
+            token: resp.access_token.clone(),
+            refresh_at,
+        });
+        Ok(resp.access_token)
+    }
+
+    /// Drop the cached token if it is still `used` (another task may have refreshed already).
+    async fn invalidate(&self, used: &str) {
+        let mut guard = self.token.lock().await;
+        if guard.as_ref().is_some_and(|t| t.token == used) {
+            *guard = None;
+        }
+    }
+
+    fn url(&self, path: &str) -> String {
+        format!(
+            "{}/gmail/v1/users/me/{}",
+            self.cfg.api_base.trim_end_matches('/'),
+            path
+        )
+    }
+
+    /// Execute a request built by `build`, refreshing the token and retrying once on 401.
+    pub(crate) async fn execute(
+        &self,
+        build: impl Fn(&Client) -> RequestBuilder,
+    ) -> Result<reqwest::Response, GmailError> {
+        let mut retried = false;
+        loop {
+            let token = self.access_token().await?;
+            let resp = build(&self.http).bearer_auth(&token).send().await?;
+            let status = resp.status();
+            if status.is_success() {
+                return Ok(resp);
+            }
+            if status == reqwest::StatusCode::UNAUTHORIZED && !retried {
+                tracing::debug!("Gmail returned 401; refreshing access token and retrying once");
+                self.invalidate(&token).await;
+                retried = true;
+                continue;
+            }
+            let headers = resp.headers().clone();
+            let body = resp.text().await.unwrap_or_default();
+            return Err(classify_api(status, &headers, &body));
+        }
+    }
+
+    pub(crate) async fn json<T: DeserializeOwned>(
+        &self,
+        method: Method,
+        path: &str,
+        query: &[(&str, String)],
+        body: Option<&serde_json::Value>,
+        timeout: Duration,
+    ) -> Result<T, GmailError> {
+        let url = self.url(path);
+        let resp = self
+            .execute(|c| {
+                let mut rb = c
+                    .request(method.clone(), &url)
+                    .query(query)
+                    .timeout(timeout);
+                if let Some(b) = body {
+                    rb = rb.json(b);
+                }
+                rb
+            })
+            .await?;
+        let text = resp.text().await?;
+        if text.trim().is_empty() {
+            return serde_json::from_str("{}")
+                .map_err(|e| GmailError::Permanent(format!("empty response: {e}")));
+        }
+        serde_json::from_str(&text).map_err(|e| {
+            GmailError::Permanent(format!("unexpected Gmail response for {path}: {e}"))
+        })
+    }
+
+    pub(crate) async fn get<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        query: &[(&str, String)],
+    ) -> Result<T, GmailError> {
+        self.json(Method::GET, path, query, None, REQUEST_TIMEOUT)
+            .await
+    }
+
+    pub(crate) async fn post<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &serde_json::Value,
+    ) -> Result<T, GmailError> {
+        self.json(Method::POST, path, &[], Some(body), REQUEST_TIMEOUT)
+            .await
+    }
+
+    // ------------------------------------------------------------ endpoints
+
+    pub(crate) async fn profile(&self) -> Result<Profile, GmailError> {
+        self.get("profile", &[]).await
+    }
+
+    pub(crate) async fn labels(&self) -> Result<Vec<Label>, GmailError> {
+        let r: LabelList = self.get("labels", &[]).await?;
+        Ok(r.labels)
+    }
+
+    pub(crate) async fn list_messages(
+        &self,
+        page_token: Option<&str>,
+    ) -> Result<MessageList, GmailError> {
+        let mut q = vec![
+            ("maxResults", self.cfg.page_size().to_string()),
+            ("includeSpamTrash", self.cfg.include_spam_trash.to_string()),
+        ];
+        if let Some(t) = page_token {
+            q.push(("pageToken", t.to_string()));
+        }
+        self.get("messages", &q).await
+    }
+
+    /// `format` is `raw` or `minimal`. 404 surfaces as [`GmailError::NotFound`].
+    pub(crate) async fn message(&self, id: &str, format: &str) -> Result<Message, GmailError> {
+        let timeout = if format == "raw" {
+            RAW_TIMEOUT
+        } else {
+            REQUEST_TIMEOUT
+        };
+        self.json(
+            Method::GET,
+            &format!("messages/{id}"),
+            &[("format", format.to_string())],
+            None,
+            timeout,
+        )
+        .await
+    }
+
+    pub(crate) async fn history(
+        &self,
+        start: &str,
+        page_token: Option<&str>,
+    ) -> Result<HistoryList, GmailError> {
+        let mut q = vec![
+            ("startHistoryId", start.to_string()),
+            ("maxResults", self.cfg.page_size().to_string()),
+            ("historyTypes", "messageAdded".to_string()),
+            ("historyTypes", "messageDeleted".to_string()),
+            ("historyTypes", "labelAdded".to_string()),
+            ("historyTypes", "labelRemoved".to_string()),
+        ];
+        if let Some(t) = page_token {
+            q.push(("pageToken", t.to_string()));
+        }
+        self.get("history", &q).await
+    }
+}
+
+/// Gmail returns base64url, sometimes padded; accept either and the standard alphabet too.
+pub(crate) fn decode_b64url(s: &str) -> Result<Vec<u8>, GmailError> {
+    let cleaned: String = s
+        .chars()
+        .filter(|c| !c.is_ascii_whitespace() && *c != '=')
+        .map(|c| match c {
+            '+' => '-',
+            '/' => '_',
+            c => c,
+        })
+        .collect();
+    base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(cleaned)
+        .map_err(|e| GmailError::Permanent(format!("invalid base64url payload: {e}")))
+}
+
+pub(crate) fn encode_b64url(b: &[u8]) -> String {
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b)
+}
+
+// ------------------------------------------------------------ response types
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Profile {
+    #[serde(default)]
+    pub email_address: Option<String>,
+    pub history_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct LabelList {
+    #[serde(default)]
+    pub labels: Vec<Label>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct Label {
+    pub id: String,
+    pub name: String,
+    #[serde(rename = "type", default)]
+    pub kind: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MessageList {
+    #[serde(default)]
+    pub messages: Vec<MessageId>,
+    #[serde(default)]
+    pub next_page_token: Option<String>,
+    #[serde(default)]
+    pub result_size_estimate: Option<u64>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MessageId {
+    pub id: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Message {
+    pub id: String,
+    #[serde(default)]
+    pub thread_id: Option<String>,
+    #[serde(default)]
+    pub label_ids: Vec<String>,
+    #[serde(default)]
+    pub raw: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct HistoryList {
+    #[serde(default)]
+    pub history: Vec<History>,
+    #[serde(default)]
+    pub next_page_token: Option<String>,
+    #[serde(default)]
+    pub history_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct History {
+    pub id: String,
+    #[serde(default)]
+    pub messages_added: Vec<HistoryMessage>,
+    #[serde(default)]
+    pub messages_deleted: Vec<HistoryMessage>,
+    #[serde(default)]
+    pub labels_added: Vec<HistoryMessage>,
+    #[serde(default)]
+    pub labels_removed: Vec<HistoryMessage>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct HistoryMessage {
+    pub message: MessageId,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn b64url_roundtrip_and_tolerance() {
+        let data = b"Subject: hi\r\n\r\n\xff\xfe?>";
+        let enc = encode_b64url(data);
+        assert!(!enc.contains('=') && !enc.contains('+') && !enc.contains('/'));
+        assert_eq!(decode_b64url(&enc).unwrap(), data);
+        let std = base64::engine::general_purpose::STANDARD.encode(data);
+        assert_eq!(decode_b64url(&std).unwrap(), data);
+        let padded = base64::engine::general_purpose::URL_SAFE.encode(b"ab");
+        assert_eq!(decode_b64url(&padded).unwrap(), b"ab");
+    }
+}

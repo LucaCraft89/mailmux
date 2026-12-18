@@ -16,8 +16,9 @@ mailmux-mime.workspace = true
 mailmux-threading.workspace = true
 mailmux-search.workspace = true
 mailmux-imap.workspace = true
+mailmux-gmail.workspace = true
 axum = { version = "0.8", features = ["macros"] }
-tower-http = { version = "0.6", features = ["trace", "cors", "limit"] }
+tower-http = { version = "0.6", features = ["trace", "cors", "limit", "fs", "set-header"] }
 tokio.workspace = true
 tokio-stream = { version = "0.1", features = ["sync"] }
 futures.workspace = true
@@ -38,6 +39,8 @@ rand.workspace = true
 sqlx = { version = "0.8", default-features = false, features = ["postgres", "runtime-tokio"] }
 toml = "0.8"
 ammonia = "4"
+mail-builder = "0.4.4"
+tower = "0.5"
 
 [dev-dependencies]
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }

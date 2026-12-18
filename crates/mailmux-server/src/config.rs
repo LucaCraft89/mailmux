@@ -21,6 +21,10 @@ pub struct Config {
     /// Seconds between polls for providers without push.
     pub poll_interval_secs: u64,
     pub db_max_connections: u32,
+    /// Built Flutter web app served at `/` (SPA fallback to index.html).
+    pub web_dir: PathBuf,
+    /// Extra origins allowed by CORS (development only; production is same-origin).
+    pub cors_origins: Vec<String>,
 }
 
 impl Default for Config {
@@ -34,6 +38,8 @@ impl Default for Config {
             session_days: 90,
             poll_interval_secs: 60,
             db_max_connections: 20,
+            web_dir: PathBuf::from("/usr/share/mailmux/web"),
+            cors_origins: Vec::new(),
         }
     }
 }
@@ -60,6 +66,12 @@ impl Config {
         }
         if let Ok(v) = std::env::var("MAILMUX_TRUSTED_PROXIES") {
             cfg.trusted_proxies = v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+        }
+        if let Ok(v) = std::env::var("MAILMUX_WEB_DIR") {
+            cfg.web_dir = v.into();
+        }
+        if let Ok(v) = std::env::var("MAILMUX_CORS_ORIGINS") {
+            cfg.cors_origins = v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
         }
         if let Ok(v) = std::env::var("MAILMUX_POLL_INTERVAL_SECS") {
             cfg.poll_interval_secs = v.parse()?;

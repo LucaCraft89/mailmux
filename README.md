@@ -21,6 +21,7 @@ so you need no MX record, no PTR record and no open SMTP port.
 | `mailmux-search` | Gmail-style query parser and parameterised SQL builder |
 | `mailmux-store` | PostgreSQL schema (row-level security), blob store |
 | `mailmux-imap` | Generic IMAP/SMTP provider |
+| `mailmux-gmail` | Gmail API provider and Google OAuth helpers (setup: [docs/GMAIL.md](docs/GMAIL.md)) |
 | `mailmux-server` | HTTP API, auth, sync engine (`mailmux` binary) |
 
 ## Security model in one paragraph
@@ -33,6 +34,8 @@ search works; put the database volume on encrypted storage (LUKS, ZFS native
 encryption, encrypted Proxmox storage). Every per-user table is protected by
 PostgreSQL row-level security, and the server refuses to start as a database
 superuser because superusers bypass it.
+
+API reference: [docs/API.md](docs/API.md).
 
 ## Development
 

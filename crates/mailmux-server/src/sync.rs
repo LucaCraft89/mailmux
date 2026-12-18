@@ -160,7 +160,17 @@ async fn set_status(st: &AppState, acc: &Account, status: AccountStatus, detail:
 pub async fn provider_for(st: &AppState, acc: &Account) -> anyhow::Result<Arc<dyn MailProvider>> {
     let dek = st.keys.dek(&st.store, acc.user_id).await?;
     let cfg = dek.decrypt(&acc.config_enc, &account_aad(acc.user_id))?;
-    let cfg: serde_json::Value = serde_json::from_slice(&cfg)?;
+    let mut cfg: serde_json::Value = serde_json::from_slice(&cfg)?;
+    if acc.provider == mailmux_core::ProviderKind::Gmail {
+        // OAuth client credentials live in admin settings, not in each account,
+        // so rotating the client secret does not break existing accounts.
+        let client = crate::api::oauth::google_client(st)
+            .await
+            .map_err(|e| anyhow::anyhow!("{e}"))?
+            .ok_or_else(|| anyhow::anyhow!("Google OAuth client is not configured"))?;
+        cfg["client_id"] = client.client_id.into();
+        cfg["client_secret"] = client.client_secret.into();
+    }
     crate::providers::build(acc.provider, &cfg)
 }
 
@@ -359,7 +369,16 @@ impl StoreSink {
         }
         let raw = match raw {
             Some(r) => r,
-            None => self.provider.fetch_raw(&message.remote_id).await?,
+            None => match self.provider.fetch_raw(&message.remote_id).await {
+                Ok(r) => r,
+                // Deleted at the provider between listing and fetching: skip it
+                // rather than failing the whole sync; the next listing drops it.
+                Err(ProviderError::Permanent(e)) => {
+                    tracing::info!(remote_id = %message.remote_id, error = %e, "message vanished before fetch; skipped");
+                    return Ok(());
+                }
+                Err(e) => return Err(e.into()),
+            },
         };
         let raw2 = raw.clone();
         let parsed = tokio::task::spawn_blocking(move || mailmux_mime::parse(&raw2)).await?;

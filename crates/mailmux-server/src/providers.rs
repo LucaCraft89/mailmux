@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use mailmux_core::{MailProvider, ProviderKind};
 
-/// Providers this build can run. Admins toggle them at runtime (Phase 2).
+/// Providers that can be added with a manual config through `POST /accounts`.
+/// Gmail is added only through the OAuth flow.
 pub fn supported() -> &'static [ProviderKind] {
     &[ProviderKind::Imap]
 }
@@ -15,6 +16,10 @@ pub fn build(kind: ProviderKind, config: &serde_json::Value) -> anyhow::Result<A
         ProviderKind::Imap | ProviderKind::ProtonBridge => {
             let cfg: mailmux_imap::ImapConfig = serde_json::from_value(config.clone())?;
             Ok(Arc::new(mailmux_imap::ImapProvider::new(cfg)))
+        }
+        ProviderKind::Gmail => {
+            let cfg: mailmux_gmail::GmailConfig = serde_json::from_value(config.clone())?;
+            Ok(Arc::new(mailmux_gmail::GmailProvider::new(cfg)?))
         }
         other => anyhow::bail!("provider {other:?} is not available in this build yet"),
     }

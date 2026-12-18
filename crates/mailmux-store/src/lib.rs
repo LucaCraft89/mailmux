@@ -9,6 +9,7 @@ pub mod audit;
 pub mod blob;
 pub mod messages;
 pub mod sessions;
+pub mod settings;
 pub mod users;
 
 use mailmux_core::UserId;

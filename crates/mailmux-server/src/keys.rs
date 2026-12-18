@@ -11,7 +11,10 @@ use mailmux_store::Store;
 pub struct Keys {
     ring: Arc<Keyring>,
     cache: Arc<RwLock<HashMap<UserId, Arc<DataKey>>>>,
+    system: Arc<tokio::sync::OnceCell<Arc<DataKey>>>,
 }
+
+const SYSTEM_DEK_CTX: &[u8] = b"mailmux:system-dek";
 
 fn ctx(user: UserId) -> Vec<u8> {
     format!("mailmux:user-dek:{}", user.0).into_bytes()
@@ -19,7 +22,7 @@ fn ctx(user: UserId) -> Vec<u8> {
 
 impl Keys {
     pub fn new(ring: Keyring) -> Self {
-        Self { ring: Arc::new(ring), cache: Default::default() }
+        Self { ring: Arc::new(ring), cache: Default::default(), system: Default::default() }
     }
 
     /// Fresh wrapped DEK for a new user.
@@ -38,6 +41,26 @@ impl Keys {
         self.cache.write().unwrap().insert(user, dek.clone());
         Ok(dek)
     }
+}
+
+impl Keys {
+    /// Server-wide data key for admin secrets (OAuth client secrets). Created on first use.
+    pub async fn system_dek(&self, store: &Store) -> anyhow::Result<Arc<DataKey>> {
+        let k = self
+            .system
+            .get_or_try_init(|| async {
+                let fresh = DataKey::generate().wrap_with_keyring(&self.ring, SYSTEM_DEK_CTX)?.into_bytes();
+                let stored = store.put_setting_if_absent("system_dek", &fresh).await?;
+                let dek = WrappedDataKey::from_bytes(&stored)?.unwrap_with_keyring(&self.ring, SYSTEM_DEK_CTX)?;
+                Ok::<_, anyhow::Error>(Arc::new(dek))
+            })
+            .await?;
+        Ok(k.clone())
+    }
+}
+
+pub fn setting_aad(key: &str) -> Vec<u8> {
+    format!("mailmux:setting:{key}").into_bytes()
 }
 
 pub fn blob_aad(user: UserId, hash: &BlobHash) -> Vec<u8> {

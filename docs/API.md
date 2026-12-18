@@ -1,0 +1,91 @@
+# Mailmux HTTP API (v1)
+
+Base path: `/api/v1`. JSON in and out. Authenticated endpoints take
+`Authorization: Bearer <token>`; the SSE endpoint also accepts `?access_token=<token>`
+because EventSource cannot set headers.
+
+Errors: non-2xx with body `{"error": "<message>"}`. Notable cases:
+- `401` not logged in / bad credentials; `403` not allowed; `404` missing
+- `400 {"error":"totp_required"}` on login when the account has TOTP and no code was sent
+- `409 {"error":"untrusted_certificate:<sha256 hex>"}` when adding an IMAP account whose server
+  presents an unknown self-signed certificate: show the fingerprint, and on approval resend with
+  `config.pinned_fingerprint` set
+- `429` too many login attempts; `502` provider rejected (wrong IMAP password etc.)
+
+Times are RFC 3339 UTC strings. Ids are UUID strings.
+
+## Setup and auth
+
+| Method | Path | Body | Response |
+| --- | --- | --- | --- |
+| GET | `/setup` | | `{"needs_setup": bool}` |
+| POST | `/setup` | `{"email","password","display_name"}` (first admin; password ≥ 12 chars) | `Me` |
+| POST | `/auth/login` | `{"email","password","totp"?,"device_name"}` | `{"token","expires_at","user": Me}` |
+| POST | `/auth/logout` | | `{"ok":true}` |
+| GET | `/auth/me` | | `Me` |
+| GET | `/auth/sessions` | | `[{"id","device_name","created_at","last_seen","current"}]` |
+| DELETE | `/auth/sessions/{id}` | | `{"ok":true}` |
+| POST | `/auth/totp` | | `{"secret","otpauth_uri"}` (enrolment; show QR of `otpauth_uri`) |
+| POST | `/auth/totp/confirm` | `{"secret","code"}` | `{"ok":true}` |
+| GET | `/admin/users` | (admin) | `[Me]` |
+| POST | `/admin/users` | (admin) `{"email","password","display_name","admin":bool}` | `Me` |
+
+`Me = {"id","email","display_name","role":"admin"|"user","totp_enabled":bool}`
+
+## Accounts
+
+| Method | Path | Body | Response |
+| --- | --- | --- | --- |
+| GET | `/accounts` | | `[Account]` |
+| POST | `/accounts` | `{"provider":"imap","email","display_name","config": ImapConfig}` | `Account` |
+| DELETE | `/accounts/{id}` | | `{"ok":true}` |
+| PUT | `/accounts/{id}/config` | `ImapConfig` (re-authentication) | `{"ok":true}` |
+| POST | `/accounts/{id}/sync` | | `{"ok":true}` |
+| GET | `/oauth/google/status` | | `{"configured": bool}` (admin has set up a Google OAuth client) |
+| POST | `/oauth/google/start` | `{"redirect_after"?: string}` | `{"auth_url"}`: open it in a browser |
+| GET | `/oauth/google/callback` | (Google redirects here) | HTML page "account added, you can close this window" |
+| GET | `/admin/oauth/google` | (admin) | `{"client_id","configured","redirect_uri"}` |
+| PUT | `/admin/oauth/google` | (admin) `{"client_id","client_secret"}` | `{"ok":true}` |
+
+`Account = {"id","user_id","provider":"imap"|"gmail"|...,"email","display_name","status":"active"|"needs_reauth"|"degraded"|"disabled","status_detail","import_done","import_progress":{"done","total"},"last_sync_at","color"}`
+
+`ImapConfig` (minimum): `{"host","port","security":"tls"|"starttls"|"plain","username","auth":{"method":"password","password"},"smtp":{"host","port","security"}}`.
+Optional: `pinned_fingerprint`, `smtp.pinned_fingerprint`, `include_spam_trash`, `include_folders`, `exclude_folders`, `smtp_saves_sent`.
+Typical: IMAP 993 `tls`, SMTP 465 `tls` or 587 `starttls`.
+
+## Mail
+
+| Method | Path | Query/Body | Response |
+| --- | --- | --- | --- |
+| GET | `/mailboxes` | | `[{"id","account_id","remote_id","name","role","selectable"}]` |
+| GET | `/threads` | `role` (`inbox`,`sent`,`drafts`,`trash`,`spam`,`archive`; omit for all), `account`, `before` (last_date of the last item, for paging), `limit` (≤200, default 50) | `[ThreadSummary]` newest first |
+| GET | `/threads/{id}` | | `[MessageRow]` oldest first |
+| GET | `/messages/{id}` | | `MessageBody` |
+| GET | `/messages/{id}/raw` | | `message/rfc822` bytes |
+| GET | `/messages/{id}/attachments/{part_index}` | | file download |
+| POST | `/messages/{id}/flags` | `{"seen"?: bool, "flagged"?: bool}` | `{"ok":true}` |
+| GET | `/search` | `q` (Gmail syntax: `from:`, `to:`, `subject:`, `has:attachment`, `filename:`, `label:`, `in:`, `is:unread`, `before:`, `after:`, `larger:`, `account:`, `"phrases"`, `OR`, `-`), `limit` | `{"threads":[ThreadSummary],"highlight":[string]}` |
+| POST | `/send` | `SendRequest` | `{"ok":true}` |
+| GET | `/changes` | `since` (seq), `limit` | `[{"seq","entity","entity_id","op"}]` |
+| GET | `/events` | SSE | events below |
+
+`ThreadSummary = {"id","subject","last_date","snippet","participants":[string],"message_count","unread_count","flagged","has_attachments","account_ids":[uuid]}`
+
+`MessageRow = {"id","account_id","thread_id","message_id_hdr","subject","from_addr","from_name","to_addrs","cc_addrs","date","snippet","has_attachments","attachment_names","is_seen","is_flagged","is_answered","is_draft","mailboxes":["role:name"]}`
+
+`MessageBody = MessageRow + {"text","html"|null,"attachments":[{"filename","content_type","size","content_id","is_inline","part_index"}],"list_unsubscribe":{"uris","one_click"}|null,"has_calendar","remote_content_blocked"}`.
+`html` is already sanitised server-side (no scripts, no remote images); still render it in a sandboxed view
+with JavaScript disabled. `cid:` images are not yet served (shown as broken): known gap.
+
+`SendRequest = {"account_id","to":[string],"cc":[string],"bcc":[string],"subject","text","html"?,"in_reply_to_message"?: uuid}`
+(`in_reply_to_message` sets In-Reply-To/References from that stored message.)
+
+### SSE events (`/events`)
+Each `data:` line is JSON with a `type`:
+- `{"type":"changed","seq_hint":null}`: something changed; refetch the current list or call `/changes`
+- `{"type":"account_status","account_id","status"}`
+- `{"type":"import_progress","account_id","done","total"}`
+- `{"type":"server_going_down"}`: show a banner; queue actions until `/readyz` answers again
+
+## Health
+`GET /healthz` → `ok`; `GET /readyz` → `{"database":"ok"}` or 503.

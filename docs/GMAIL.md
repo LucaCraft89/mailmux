@@ -1,0 +1,49 @@
+# Connecting Gmail
+
+Mailmux talks to Gmail through the Gmail API with your **own** Google Cloud
+OAuth client. Nothing is shared with the Mailmux project, and every server
+admin registers their own client.
+
+## 1. Prerequisites
+
+- `MAILMUX_PUBLIC_URL` is set to the address users open in their browser,
+  e.g. `https://mail.example.org`. Google redirects back to
+  `<public url>/api/v1/oauth/google/callback`, so it must be HTTPS and reachable
+  from the user's browser (it does not need to be reachable from the internet
+  at large, just from the browser).
+
+## 2. Create the OAuth client (once per server)
+
+1. Open <https://console.cloud.google.com/>, create a project (e.g. "Mailmux").
+2. **APIs & Services → Library**: enable **Gmail API**.
+3. **APIs & Services → OAuth consent screen** (Google Auth Platform):
+   - User type **External** (personal Gmail) or **Internal** (your Workspace domain only).
+   - Add the scope `https://www.googleapis.com/auth/gmail.modify` (plus `openid`, `email`).
+   - Add your own Google addresses as **test users** while setting up.
+4. **Credentials → Create credentials → OAuth client ID**, type **Web application**.
+   Authorised redirect URI: copy it from Mailmux **Admin → Google** (it is shown there),
+   e.g. `https://mail.example.org/api/v1/oauth/google/callback`.
+5. Paste the client ID and secret into **Admin → Google** in Mailmux.
+
+## 3. Publish the app, or tokens expire every 7 days
+
+While the consent screen is in **Testing**, Google expires refresh tokens after
+**7 days**, and every Gmail account will flip to "needs re-authentication" weekly.
+Click **Publish app** on the consent screen. For a small private server you do
+not need verification: users see an "unverified app" warning once (click
+*Advanced → Go to …*). `gmail.modify` is a *restricted* scope, so a public,
+verified app would need a paid security assessment; that is why each admin uses
+their own client.
+
+## 4. Connect an account
+
+In the app: **Accounts → Add Gmail account**. Consent in the browser window; the
+account appears and the first import starts (newest mail first). Large mailboxes
+take hours because of Gmail API quotas; the progress is shown per account.
+
+## Notes
+
+- Sync polls Gmail's history every ~30 s. Pub/Sub push is planned, not required.
+- Labels are real Gmail labels: changes made in Mailmux show up in Gmail and vice versa.
+- Sending goes through the Gmail API, so Gmail keeps the Sent copy.
+- Workspace accounts work if the Workspace admin allows third-party apps (best effort).
