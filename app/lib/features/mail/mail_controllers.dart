@@ -101,12 +101,13 @@ class ThreadListController extends Notifier<ThreadListState> {
     final api = ref.read(apiProvider);
     try {
       if (view.isSearch) {
-        final r = await api.search(view.query!);
+        final limit = state.items.length.clamp(pageSize, 200);
+        final r = await api.search(view.query!, limit: limit);
         if (!ref.mounted || gen != _generation) return;
         state = ThreadListState(
           items: r.threads,
           loading: false,
-          hasMore: false,
+          hasMore: r.threads.length >= limit,
           highlight: r.highlight,
         );
       } else {
@@ -135,11 +136,7 @@ class ThreadListController extends Notifier<ThreadListState> {
 
   Future<void> loadMore() async {
     final s = state;
-    if (view.isSearch ||
-        s.loading ||
-        s.loadingMore ||
-        !s.hasMore ||
-        s.items.isEmpty) {
+    if (s.loading || s.loadingMore || !s.hasMore || s.items.isEmpty) {
       return;
     }
     final cursor = s.items.last.lastDateRaw;
@@ -150,15 +147,21 @@ class ThreadListController extends Notifier<ThreadListState> {
     state = s.copyWith(loadingMore: true, clearError: true);
     final gen = _generation;
     try {
-      final more = await ref
-          .read(apiProvider)
-          .threads(
-            role: view.folder!.name,
-            account: view.accountId,
-            before: cursor,
-            beforeId: s.items.last.id,
-            limit: pageSize,
-          );
+      final api = ref.read(apiProvider);
+      final more = view.isSearch
+          ? (await api.search(
+              view.query!,
+              before: cursor,
+              beforeId: s.items.last.id,
+              limit: pageSize,
+            )).threads
+          : await api.threads(
+              role: view.folder!.name,
+              account: view.accountId,
+              before: cursor,
+              beforeId: s.items.last.id,
+              limit: pageSize,
+            );
       if (!ref.mounted || gen != _generation) return;
       final seen = {for (final t in state.items) t.id};
       state = state.copyWith(

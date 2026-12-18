@@ -65,7 +65,7 @@ Typical: IMAP 993 `tls`, SMTP 465 `tls` or 587 `starttls`.
 | GET | `/messages/{id}/raw` | | `message/rfc822` bytes |
 | GET | `/messages/{id}/attachments/{part_index}` | | file download |
 | POST | `/messages/{id}/flags` | `{"seen"?: bool, "flagged"?: bool}` | `{"ok":true}` |
-| GET | `/search` | `q` (Gmail syntax: `from:`, `to:`, `subject:`, `has:attachment`, `filename:`, `label:`, `in:`, `is:unread`, `before:`, `after:`, `larger:`, `account:`, `"phrases"`, `OR`, `-`), `limit` | `{"threads":[ThreadSummary],"highlight":[string]}` |
+| GET | `/search` | `q` (Gmail syntax: `from:`, `to:`, `subject:`, `has:attachment`, `filename:`, `label:`, `in:`, `is:unread`, `before:`, `after:`, `larger:`, `account:`, `"phrases"`, `OR`, `-`), `limit`, `before` + `before_id` (keyset cursor: `last_date` and `id` of the last thread shown, as for `/threads`) | `{"threads":[ThreadSummary],"highlight":[string]}` |
 | POST | `/send` | `SendRequest` | `{"ok":true}` |
 | GET | `/changes` | `since` (seq), `limit` | `[{"seq","entity","entity_id","op"}]` |
 | GET | `/events` | SSE | events below |
@@ -76,7 +76,7 @@ Typical: IMAP 993 `tls`, SMTP 465 `tls` or 587 `starttls`.
 
 `MessageBody = MessageRow + {"text","html"|null,"attachments":[{"filename","content_type","size","content_id","is_inline","part_index"}],"list_unsubscribe":{"uris","one_click"}|null,"has_calendar","remote_content_blocked"}`.
 `html` is already sanitised server-side (no scripts, no remote images); still render it in a sandboxed view
-with JavaScript disabled. `cid:` images are not yet served (shown as broken): known gap.
+with JavaScript disabled. Inline images referenced as `cid:` are replaced by `data:` URIs (raster types only; at most 5 MB each, 15 MB per message).
 
 `SendRequest = {"account_id","to":[string],"cc":[string],"bcc":[string],"subject","text","html"?,"in_reply_to_message"?: uuid}`
 (`in_reply_to_message` sets In-Reply-To/References from that stored message.)

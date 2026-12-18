@@ -488,6 +488,15 @@ fn row_to_summary(r: &sqlx::postgres::PgRow) -> ThreadSummary {
 
 /// Search messages with a WHERE fragment from mailmux-search. The fragment's
 /// placeholders must start at `$2` (`$1` is the limit).
+/// Paging cursor for [`search_threads`].
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SearchPage {
+    pub before: Option<DateTime<Utc>>,
+    pub before_id: Option<ThreadId>,
+    /// First placeholder number not used by the filter (`$1` is the limit).
+    pub next_placeholder: usize,
+}
+
 pub async fn search_threads(
     tx: &mut Tx,
     where_sql: &str,
@@ -495,7 +504,16 @@ pub async fn search_threads(
         sqlx::query::Query<'_, sqlx::Postgres, sqlx::postgres::PgArguments>,
     ) -> sqlx::query::Query<'_, sqlx::Postgres, sqlx::postgres::PgArguments>,
     limit: i64,
+    page: SearchPage,
 ) -> Result<Vec<ThreadSummary>> {
+    // Keyset paging, same order as `list_threads`: the cursor goes in the two
+    // placeholders after the filter's own.
+    let (b, bid) = (page.next_placeholder, page.next_placeholder + 1);
+    let keyset = if page.before.is_some() {
+        format!("WHERE (t.last_date, t.id) < (${b}, coalesce(${bid}, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid))")
+    } else {
+        format!("WHERE ${b}::timestamptz IS NULL AND ${bid}::uuid IS NULL")
+    };
     let sql = format!(
         "WITH hits AS (SELECT DISTINCT m.thread_id FROM messages m WHERE ({where_sql}) AND m.thread_id IS NOT NULL)
          SELECT t.id, t.subject, t.last_date,
@@ -507,10 +525,15 @@ pub async fn search_threads(
                 bool_or(m.has_attachments) AS has_attachments,
                 array_agg(DISTINCT m.account_id) AS account_ids
          FROM hits JOIN threads t ON t.id = hits.thread_id JOIN messages m ON m.thread_id = t.id
-         GROUP BY t.id ORDER BY t.last_date DESC NULLS LAST LIMIT $1"
+         {keyset}
+         GROUP BY t.id ORDER BY t.last_date DESC NULLS LAST, t.id DESC LIMIT $1"
     );
     let q = sqlx::query(&sql).bind(limit.clamp(1, 200));
-    let rows = bind(q).fetch_all(&mut **tx).await?;
+    let rows = bind(q)
+        .bind(page.before)
+        .bind(page.before_id.map(|t| t.0))
+        .fetch_all(&mut **tx)
+        .await?;
     Ok(rows.iter().map(row_to_summary).collect())
 }
 
@@ -761,6 +784,13 @@ mod tests {
         let page2 = list_threads(&mut tx, &ThreadQuery { limit: 10, before: threads[0].last_date, before_id: Some(threads[0].id), ..Default::default() }).await.unwrap();
         assert!(page2.is_empty());
         assert_eq!(threads.len(), 1);
+
+        // Search: filter placeholders first, then the keyset cursor.
+        let first = SearchPage { next_placeholder: 3, ..Default::default() };
+        let hits = search_threads(&mut tx, "m.from_addr = $2", |q| q.bind("mario@example.com"), 10, first).await.unwrap();
+        assert_eq!(hits.len(), 1);
+        let next = SearchPage { before: hits[0].last_date, before_id: Some(hits[0].id), next_placeholder: 3 };
+        assert!(search_threads(&mut tx, "m.from_addr = $2", |q| q.bind("mario@example.com"), 10, next).await.unwrap().is_empty());
         tx.commit().await.unwrap();
 
         // RLS: another user sees nothing.

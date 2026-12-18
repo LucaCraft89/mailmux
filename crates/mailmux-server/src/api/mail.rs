@@ -102,14 +102,19 @@ pub struct MessageBody {
 
 pub async fn get_message(State(st): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> ApiResult<Json<MessageBody>> {
     let (row, raw) = load_raw(&st, &user, MessageId(id)).await?;
-    let parsed = tokio::task::spawn_blocking(move || mailmux_mime::parse(&raw)).await.map_err(anyhow::Error::from)?;
-    let (html, blocked) = match parsed.html_body.as_deref() {
-        Some(h) => {
-            let (clean, blocked) = crate::sanitize::sanitize_html(h);
-            (Some(clean), blocked)
-        }
-        None => (None, false),
-    };
+    let (parsed, html, blocked) = tokio::task::spawn_blocking(move || {
+        let parsed = mailmux_mime::parse(&raw);
+        let (html, blocked) = match parsed.html_body.as_deref() {
+            Some(h) => {
+                let (clean, blocked) = crate::sanitize::sanitize_html(h);
+                (Some(inline_images(&clean, &parsed.attachments, &raw)), blocked)
+            }
+            None => (None, false),
+        };
+        (parsed, html, blocked)
+    })
+    .await
+    .map_err(anyhow::Error::from)?;
     Ok(Json(MessageBody {
         meta: row,
         text: parsed.text_body,
@@ -119,6 +124,30 @@ pub async fn get_message(State(st): State<AppState>, user: AuthUser, Path(id): P
         has_calendar: parsed.has_calendar,
         remote_content_blocked: blocked,
     }))
+}
+
+/// Inline images referenced as `cid:` become `data:` URIs: the sandboxed
+/// mail view has no credentials to fetch attachments. Raster types only (no
+/// SVG), with per-image and per-message caps so a huge message stays usable.
+fn inline_images(html: &str, atts: &[mailmux_mime::Attachment], raw: &[u8]) -> String {
+    use base64::Engine;
+    const MAX_IMAGE: usize = 5 << 20;
+    const MAX_TOTAL: usize = 15 << 20;
+    const TYPES: [&str; 6] = ["image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp", "image/avif"];
+    let mut total = 0usize;
+    crate::sanitize::inline_cid(html, |id| {
+        let att = atts
+            .iter()
+            .find(|a| a.content_id.as_deref() == Some(id))
+            .or_else(|| atts.iter().find(|a| a.content_id.as_deref().is_some_and(|c| c.eq_ignore_ascii_case(id))))?;
+        let ct = if att.content_type == "image/jpg" { "image/jpeg" } else { att.content_type.as_str() };
+        if !TYPES.contains(&ct) || att.size > MAX_IMAGE || total + att.size > MAX_TOTAL {
+            return None;
+        }
+        let bytes = mailmux_mime::extract_part(raw, att.part_index)?;
+        total += bytes.len();
+        Some(format!("data:{ct};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
+    })
 }
 
 pub async fn get_raw(State(st): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> ApiResult<impl IntoResponse> {
@@ -203,6 +232,9 @@ pub async fn update_flags(
 pub struct SearchParams {
     q: String,
     limit: Option<i64>,
+    /// Keyset cursor: `last_date` and `id` of the last thread already shown.
+    before: Option<DateTime<Utc>>,
+    before_id: Option<Uuid>,
 }
 
 #[derive(Serialize)]
@@ -222,6 +254,11 @@ pub async fn search(State(st): State<AppState>, user: AuthUser, Query(p): Query<
                WHERE mmx.message_id = m.id AND mbx.role IN ('trash', 'spam'))",
         );
     }
+    let page = messages::SearchPage {
+        before: p.before,
+        before_id: p.before_id.map(ThreadId),
+        next_placeholder: 2 + filter.params.len(),
+    };
     let params = filter.params.clone();
     let mut tx = st.store.user_tx(user.id).await?;
     let threads = messages::search_threads(
@@ -239,6 +276,7 @@ pub async fn search(State(st): State<AppState>, user: AuthUser, Query(p): Query<
             q
         },
         p.limit.unwrap_or(50),
+        page,
     )
     .await?;
     tx.commit().await?;

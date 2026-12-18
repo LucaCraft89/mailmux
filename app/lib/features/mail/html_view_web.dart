@@ -5,15 +5,16 @@ import 'package:web/web.dart' as web;
 
 bool htmlViewSupported() => true;
 
-/// A fully sandboxed iframe: `sandbox=""` grants nothing (no scripts, no
-/// same-origin, no forms, no popups, no top navigation).
+/// A sandboxed iframe with no scripts, no same-origin, no forms and no top
+/// navigation. Popups are allowed, and escape the sandbox, only so that links
+/// (which the document targets at `_blank`) open as normal pages in a new tab.
 Widget buildHtmlView(String document) {
   return HtmlElementView.fromTagName(
     key: ValueKey(document.hashCode),
     tagName: 'iframe',
     onElementCreated: (Object el) {
       final f = el as web.HTMLIFrameElement;
-      f.setAttribute('sandbox', '');
+      f.setAttribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox');
       f.setAttribute('referrerpolicy', 'no-referrer');
       f.setAttribute('loading', 'lazy');
       f.style.border = 'none';

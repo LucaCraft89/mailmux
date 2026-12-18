@@ -330,10 +330,25 @@ class MailmuxApi {
         body: {'seen': ?seen, 'flagged': ?flagged},
       );
 
-  Future<SearchResult> search(String q, {int limit = 100}) async =>
-      SearchResult.fromJson(
-        await _obj('GET', '/search', query: {'q': q, 'limit': '$limit'}),
-      );
+  /// Gmail-syntax search, newest first. Page with the `lastDateRaw` and `id`
+  /// of the last thread already shown, like [threads].
+  Future<SearchResult> search(
+    String q, {
+    int limit = 50,
+    String? before,
+    String? beforeId,
+  }) async => SearchResult.fromJson(
+    await _obj(
+      'GET',
+      '/search',
+      query: {
+        'q': q,
+        'limit': '$limit',
+        'before': ?before,
+        'before_id': ?beforeId,
+      },
+    ),
+  );
 
   Future<void> send(SendRequest req) =>
       _json('POST', '/send', body: req.toJson());

@@ -190,7 +190,7 @@ fn backoff(failures: u32) -> Duration {
 async fn worker(
     st: AppState,
     threader: Threader,
-    acc: Account,
+    mut acc: Account,
     mut cmds: mpsc::UnboundedReceiver<WorkerCmd>,
     actions: mpsc::UnboundedReceiver<RemoteAction>,
     mut shutdown: watch::Receiver<bool>,
@@ -242,6 +242,7 @@ async fn worker(
             needs_gc: false,
             new_messages: 0,
             last_cursor: None,
+            recover: (failures > 0 || acc.status != AccountStatus::Active).then(|| acc.clone()),
         };
         let res = provider.sync(cursor.clone(), &mut sink).await;
         match res {
@@ -255,9 +256,10 @@ async fn worker(
                     }
                 }
                 cursor = Some(c);
-                if failures > 0 || acc.status != AccountStatus::Active {
+                if sink.recover.is_some() {
                     set_status(&st, &acc, AccountStatus::Active, None).await;
                 }
+                acc.status = AccountStatus::Active;
                 failures = 0;
                 if sink.new_messages > 0 {
                     st.notify(acc.user_id, Event::Changed { seq_hint: None });
@@ -275,8 +277,12 @@ async fn worker(
             Err(e) => {
                 // Resume from the last checkpoint, not from where this attempt started:
                 // otherwise a failure late in an import re-fetches everything before it.
+                // An attempt that checkpointed made progress: start the failure count
+                // over, so a long rate-limited import keeps short backoffs.
                 if let Some(c) = sink.last_cursor.take() {
                     cursor = Some(c);
+                    failures = 0;
+                    acc.status = AccountStatus::Active;
                 }
                 failures += 1;
                 let wait = match &e {
@@ -286,8 +292,9 @@ async fn worker(
                 tracing::warn!(error = %e, failures, wait_secs = wait.as_secs(), "sync failed, backing off");
                 // Rate limits are expected during a big import: only flag them if they persist.
                 let threshold = if matches!(e, ProviderError::RateLimited { .. }) { 8 } else { 3 };
-                if failures >= threshold {
+                if failures >= threshold && acc.status != AccountStatus::Degraded {
                     set_status(&st, &acc, AccountStatus::Degraded, Some(&e.to_string())).await;
+                    acc.status = AccountStatus::Degraded;
                 }
                 if !e.is_retryable() && failures >= 5 {
                     return;
@@ -377,6 +384,9 @@ struct StoreSink {
     new_messages: u64,
     /// Last cursor successfully saved during this sync call.
     last_cursor: Option<SyncCursor>,
+    /// Set when the account is flagged degraded/erroring: the first successful
+    /// checkpoint shows sync is moving again and flips it back to active.
+    recover: Option<Account>,
 }
 
 fn store_err(e: impl std::fmt::Display) -> ProviderError {
@@ -534,6 +544,9 @@ impl SyncSink for StoreSink {
         .await;
         r.map_err(store_err)?;
         self.last_cursor = Some(cursor.clone());
+        if let Some(acc) = self.recover.take() {
+            set_status(&self.st, &acc, AccountStatus::Active, None).await;
+        }
         if self.new_messages > 0 {
             self.st.notify(self.user, Event::Changed { seq_hint: None });
         }

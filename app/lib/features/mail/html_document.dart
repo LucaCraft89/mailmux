@@ -11,6 +11,8 @@ String buildSandboxedDocument(String html) {
       '<meta http-equiv="Content-Security-Policy" content="$csp">'
       '<meta name="viewport" content="width=device-width, initial-scale=1">'
       '<meta name="referrer" content="no-referrer">'
+      // Links open in a new tab (web) or the system browser (native).
+      '<base target="_blank">'
       '<style>html,body{margin:0;padding:8px;background:#fff;color:#202124;'
       'font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:14px;'
       'overflow-wrap:anywhere}img{max-width:100%;height:auto}table{max-width:100%}</style>'

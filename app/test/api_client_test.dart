@@ -79,6 +79,15 @@ void main() {
     expect(r.highlight, ['report']);
   });
 
+  test('search pages with before and before_id', () async {
+    final a = api((_) => jsonResponse({'threads': [], 'highlight': []}));
+    await a.search('x', before: '2026-12-18T09:00:00Z', beforeId: 't9', limit: 50);
+    final q = reqs.single.url.queryParameters;
+    expect(q['before'], '2026-12-18T09:00:00Z');
+    expect(q['before_id'], 't9');
+    expect(q['limit'], '50');
+  });
+
   test('send posts SendRequest', () async {
     final a = api((_) => jsonResponse({'ok': true}));
     await a.send(const SendRequest(accountId: 'a', to: ['x@y.z'], subject: 'Re: s', text: 'body', inReplyToMessage: 'm1'));
