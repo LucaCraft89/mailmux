@@ -18,11 +18,13 @@ void main() {
   late Set<String> inbox;
   late List<Map<String, dynamic>> actions;
   late List<Map<String, dynamic>> skipped;
+  late String provider;
 
   setUp(() {
     inbox = {'t0', 't1', 't2'};
     actions = [];
     skipped = [];
+    provider = 'imap';
   });
 
   http.Response route(http.Request req) {
@@ -33,19 +35,23 @@ void main() {
       case '/api/v1/auth/me':
         return jsonResponse(meJson());
       case '/api/v1/accounts':
-        return jsonResponse([accountJson()]);
+        return jsonResponse([
+          {...accountJson(), 'provider': provider},
+        ]);
       case '/api/v1/mailboxes':
         return jsonResponse([
-          for (final (id, name, role) in [
-            ('mb-in', 'INBOX', 'inbox'),
-            ('mb-trash', 'Trash', 'trash'),
-            ('mb-work', 'Work', 'custom'),
-            ('mb-all', 'All', 'all'),
+          for (final (id, name, role, remote) in [
+            ('mb-in', 'INBOX', 'inbox', 'INBOX'),
+            ('mb-trash', 'Trash', 'trash', 'Trash'),
+            ('mb-work', 'Work', 'custom', 'Work'),
+            ('mb-all', 'All', 'all', 'All'),
+            if (provider == 'graph')
+              ('mb-red', 'Red', 'custom', 'category:Red'),
           ])
             {
               'id': id,
               'account_id': accountId,
-              'remote_id': name,
+              'remote_id': remote,
               'name': name,
               'role': role,
               'selectable': true,
@@ -65,6 +71,8 @@ void main() {
         }
         if (body['op'] == 'inbox') {
           inbox.addAll(ids);
+        } else if (body['mailbox_id'] == 'mb-red') {
+          // Outlook category: the conversation stays where it is.
         } else {
           inbox.removeAll(ids);
         }
@@ -205,5 +213,50 @@ void main() {
     await settle(tester, 4);
     expect(find.byKey(const Key('bulk.trash')), findsOneWidget);
     expect(find.byKey(const Key('bulk.archive')), findsNothing);
+    // An IMAP folder is not a label.
+    expect(find.byKey(const Key('bulk.unlabel')), findsNothing);
   });
+
+  testWidgets(
+    'Outlook categories: Move adds one in place, a label view removes it',
+    (tester) async {
+      provider = 'graph';
+      await pumpApp(tester, stored: loggedIn(), handler: route);
+      await tester.tap(find.text('Subject t0'));
+      await settle(tester);
+      expect(find.byKey(const Key('action.unlabel')), findsNothing);
+      await tester.tap(find.byKey(const Key('action.move')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('moveTarget.mb-red')));
+      await settle(tester);
+      expect(actions.single, {
+        'thread_ids': ['t0'],
+        'op': 'move',
+        'mailbox_id': 'mb-red',
+      });
+      expect(find.text('Label Red added'), findsOneWidget);
+      // Still in the inbox.
+      expect(find.byType(ThreadTile), findsNWidgets(3));
+
+      await tester.tap(find.byKey(const Key('drawer.mailbox.mb-red')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('select.t1')));
+      await settle(tester, 4);
+      await tester.tap(find.byKey(const Key('bulk.unlabel')));
+      await settle(tester);
+      expect(actions.last, {
+        'thread_ids': ['t1'],
+        'op': 'unlabel',
+        'mailbox_id': 'mb-red',
+      });
+      expect(find.text('Label Red removed'), findsOneWidget);
+      await tester.tap(find.text('Undo'));
+      await settle(tester);
+      expect(actions.last, {
+        'thread_ids': ['t1'],
+        'op': 'move',
+        'mailbox_id': 'mb-red',
+      });
+    },
+  );
 }

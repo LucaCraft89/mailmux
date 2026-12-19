@@ -331,9 +331,12 @@ class ThreadToolbar extends ConsumerWidget {
     IconData icon(MailAction a) => actionIcon(a, view, starred: starred);
     String label(MailAction a) => actionLabel(l, a, view, starred: starred);
 
+    final viewLabel = ref.watch(viewLabelProvider);
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (viewLabel != null)
+          unlabelButton(context, ref, viewLabel, [threadId], 'action', onDone),
         for (final a in shown)
           if (a == MailAction.star)
             IconButton(

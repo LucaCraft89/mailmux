@@ -184,7 +184,7 @@ async fn mount_initial_delta(server: &MockServer, folder: &str, body: Value, exp
         .and(path(format!("{B}/mailFolders/{folder}/messages/delta")))
         .and(query_param(
             "$select",
-            "id,isRead,flag,parentFolderId,internetMessageId,conversationId,isDraft",
+            "id,isRead,flag,parentFolderId,internetMessageId,conversationId,isDraft,categories",
         ))
         .and(|req: &Request| {
             req.headers
@@ -658,7 +658,7 @@ fn synced_cursor(server: &MockServer, folders: &[&str]) -> SyncCursor {
             json!({"delta_link": link(server, &format!("delta/{id}/d1"))}),
         );
     }
-    SyncCursor(json!({"folders": f, "import": {"done": true, "fetched": 4, "total": 4}}))
+    SyncCursor(json!({"folders": f, "import": {"done": true, "fetched": 4, "total": 4}, "with_categories": true}))
 }
 
 #[tokio::test]
@@ -693,7 +693,7 @@ async fn incremental_delta_reports_adds_updates_moves_and_removals() {
         .and(path(format!("{B}/messages/m3")))
         .and(query_param(
             "$select",
-            "id,isRead,flag,parentFolderId,internetMessageId,conversationId,isDraft",
+            "id,isRead,flag,parentFolderId,internetMessageId,conversationId,isDraft,categories",
         ))
         .respond_with(ResponseTemplate::new(200).set_body_json(msg("m3", "F-WORK", true, false)))
         .expect(1)
@@ -824,6 +824,84 @@ async fn expired_delta_state_restarts_the_folder() {
         cur.0["folders"]["F-IN"]["delta_link"],
         link(&server, "delta/F-IN/fresh")
     );
+}
+
+#[tokio::test]
+async fn categories_become_label_mailboxes_and_old_links_are_relisted_once() {
+    let server = MockServer::start().await;
+    mount_token(&server).await;
+    mount_inbox_only(&server).await;
+    // The stored link predates categories: it must not be followed.
+    mount_link(&server, "delta/F-IN/d1", ResponseTemplate::new(500), 0).await;
+    let mut tagged = msg("m1", "F-IN", true, false);
+    tagged["categories"] = json!(["Red category", "Work"]);
+    let mut plain = msg("m2", "F-IN", false, false);
+    plain["categories"] = json!([]);
+    // A deleted contact: listed as a draft, no Message-ID, its own category.
+    let contact = json!({
+        "id": "c1", "isRead": true, "isDraft": true, "parentFolderId": "F-IN",
+        "conversationId": "conv-c1", "categories": ["Phone contacts"],
+    });
+    mount_initial_delta(
+        &server,
+        "F-IN",
+        json!({"value": [tagged, contact, plain], "@odata.deltaLink": link(&server, "delta/F-IN/fresh")}),
+        1,
+    )
+    .await;
+    let mut old = synced_cursor(&server, &["F-IN"]);
+    old.0.as_object_mut().unwrap().remove("with_categories");
+    let p = provider(&server);
+    let mut rec = Rec::default();
+    let cur = p.sync(Some(old), &mut rec).await.unwrap();
+    assert_eq!(
+        summary(&rec.events),
+        vec![
+            "mailboxes:F-IN",
+            "mailboxes:F-IN,category:Red category,category:Work",
+            "upsert:m1@F-IN+category:Red category+category:Work:noraw",
+            "upsert:m2@F-IN:noraw",
+        ]
+    );
+    assert_eq!(cur.0["with_categories"], true);
+    assert_eq!(cur.0["categories"], json!(["Red category", "Work"]));
+    let c = GraphCursor::from_sync(&cur).unwrap();
+    assert!(c.categories.contains("Work"));
+}
+
+#[tokio::test]
+async fn labels_set_and_clear_outlook_categories() {
+    let server = MockServer::start().await;
+    mount_token(&server).await;
+    Mock::given(method("GET"))
+        .and(path(format!("{B}/messages/m1")))
+        .and(query_param("$select", "categories"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id": "m1", "categories": ["Work"]})))
+        .mount(&server)
+        .await;
+    Mock::given(method("PATCH"))
+        .and(path(format!("{B}/messages/m1")))
+        .and(body_json(json!({"categories": ["Work", "Red category"]})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("PATCH"))
+        .and(path(format!("{B}/messages/m1")))
+        .and(body_json(json!({"categories": []})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let p = provider(&server);
+    let add = |c: &str| RemoteAction::AddLabel { remote_id: "m1".into(), mailbox: format!("category:{c}") };
+    let del = |c: &str| RemoteAction::RemoveLabel { remote_id: "m1".into(), mailbox: format!("category:{c}") };
+    p.apply(&add("Red category")).await.unwrap();
+    p.apply(&add("Work")).await.unwrap(); // already set: no PATCH
+    p.apply(&del("Work")).await.unwrap();
+    p.apply(&del("Blue")).await.unwrap(); // not set: no PATCH
+    let folder = RemoteAction::AddLabel { remote_id: "m1".into(), mailbox: "F-IN".into() };
+    assert!(matches!(p.apply(&folder).await, Err(ProviderError::Unsupported(_))));
 }
 
 #[tokio::test]

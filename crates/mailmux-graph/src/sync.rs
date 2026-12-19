@@ -27,16 +27,16 @@
 //!
 //! [`MailProvider::fetch_raw`]: mailmux_core::MailProvider::fetch_raw
 
-use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 
 use bytes::Bytes;
 use futures::{StreamExt, TryStreamExt};
-use mailmux_core::{SyncCursor, SyncEvent, SyncSink};
+use mailmux_core::{RemoteMailbox, SyncCursor, SyncEvent, SyncSink};
 use serde::{Deserialize, Serialize};
 
 use crate::api::{seg, DeltaMessage, IdOnly, Page, MESSAGE_SELECT};
 use crate::error::GraphError;
-use crate::folders::{to_ref, FolderList};
+use crate::folders::{category_mailbox, to_ref, FolderList};
 use crate::GraphProvider;
 
 /// Persisted sync position. See the module docs for the JSON shape.
@@ -46,6 +46,15 @@ pub struct GraphCursor {
     pub folders: BTreeMap<String, FolderState>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub import: Option<ImportState>,
+    /// Outlook categories seen on messages, reported as label mailboxes.
+    /// (Listing the mailbox's categories needs another permission.)
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub categories: BTreeSet<String>,
+    /// Delta links carry the property list they were made with; links made
+    /// before categories were selected are dropped once, re-listing every
+    /// folder (without bodies) so existing messages get their categories.
+    #[serde(default)]
+    pub with_categories: bool,
 }
 
 /// Delta position of one folder.
@@ -95,6 +104,8 @@ impl GraphCursor {
         GraphCursor {
             folders: BTreeMap::new(),
             import: Some(ImportState::default()),
+            categories: BTreeSet::new(),
+            with_categories: true,
         }
     }
 
@@ -122,6 +133,8 @@ struct Run {
     relisted: bool,
     /// Folders discovered by a mid-sync re-list, to be synced in this call too.
     discovered: Vec<String>,
+    /// Folder mailboxes as of the latest listing (categories are added to them).
+    folders: Vec<RemoteMailbox>,
 }
 
 impl GraphProvider {
@@ -135,6 +148,15 @@ impl GraphProvider {
             .and_then(GraphCursor::from_sync)
             .unwrap_or_else(GraphCursor::fresh_import);
         let mut run = Run::default();
+        if !cur.with_categories {
+            tracing::info!("re-listing folders once to pick up Outlook categories");
+            for st in cur.folders.values_mut() {
+                *st = FolderState::default();
+            }
+            cur.categories.clear();
+            cur.with_categories = true;
+            checkpoint(sink, &cur).await?;
+        }
         let list = self.refresh_folders(&mut cur, &mut run, sink, true).await?;
         run.discovered.clear(); // already in the listing's order below
         let mut queue: VecDeque<String> = list.sync_order().into();
@@ -196,12 +218,8 @@ impl GraphProvider {
         retire: bool,
     ) -> Result<FolderList, GraphError> {
         let list = self.list_folders().await?;
-        let mailboxes = list.mailboxes();
-        let changed = self.emitted.lock().expect("emitted lock").as_ref() != Some(&mailboxes);
-        if changed {
-            emit(sink, SyncEvent::Mailboxes(mailboxes.clone())).await?;
-            *self.emitted.lock().expect("emitted lock") = Some(mailboxes);
-        }
+        run.folders = list.mailboxes();
+        self.emit_mailboxes(cur, run, sink).await?;
         run.synced = list.ids();
 
         if retire {
@@ -333,6 +351,7 @@ impl GraphProvider {
             // then its @removed shows up in a later round and is resolved there).
             let present: Vec<(DeltaMessage, String)> = present
                 .into_iter()
+                .filter(DeltaMessage::is_mail)
                 .filter_map(|m| {
                     let mailbox = match m.parent_folder_id.as_deref() {
                         None => folder.to_string(),
@@ -342,6 +361,8 @@ impl GraphProvider {
                     Some((m, mailbox))
                 })
                 .collect();
+            self.note_categories(cur, run, sink, present.iter().map(|(m, _)| m))
+                .await?;
             let bodies = if raw {
                 self.fetch_bodies(present.iter().map(|(m, _)| m.id.clone()).collect())
                     .await?
@@ -404,6 +425,44 @@ impl GraphProvider {
         }
     }
 
+    /// Report folders and categories when they differ from the last report.
+    async fn emit_mailboxes(
+        &self,
+        cur: &GraphCursor,
+        run: &Run,
+        sink: &mut dyn SyncSink,
+    ) -> Result<(), GraphError> {
+        let mut mailboxes = run.folders.clone();
+        mailboxes.extend(cur.categories.iter().map(|c| category_mailbox(c)));
+        let changed = self.emitted.lock().expect("emitted lock").as_ref() != Some(&mailboxes);
+        if changed {
+            emit(sink, SyncEvent::Mailboxes(mailboxes.clone())).await?;
+            *self.emitted.lock().expect("emitted lock") = Some(mailboxes);
+        }
+        Ok(())
+    }
+
+    /// Categories must exist as mailboxes before messages refer to them.
+    async fn note_categories<'a>(
+        &self,
+        cur: &mut GraphCursor,
+        run: &Run,
+        sink: &mut dyn SyncSink,
+        messages: impl Iterator<Item = &'a DeltaMessage>,
+    ) -> Result<(), GraphError> {
+        let mut new = false;
+        for c in messages.filter_map(|m| m.categories.as_ref()).flatten() {
+            if !c.trim().is_empty() && !cur.categories.contains(c) {
+                cur.categories.insert(c.clone());
+                new = true;
+            }
+        }
+        if new {
+            self.emit_mailboxes(cur, run, sink).await?;
+        }
+        Ok(())
+    }
+
     /// Turn `@removed` ids into events: `Upsert` (no body) in the message's
     /// current folder when that folder is mirrored, `Remove` otherwise.
     async fn resolve_removed(
@@ -416,7 +475,12 @@ impl GraphProvider {
         if ids.is_empty() {
             return Ok(Vec::new());
         }
-        let found = self.lookup(ids).await?;
+        let found: Vec<(String, Option<DeltaMessage>)> = self
+            .lookup(ids)
+            .await?
+            .into_iter()
+            .map(|(id, m)| (id, m.filter(DeltaMessage::is_mail)))
+            .collect();
         let unknown_folder = found.iter().any(|(_, m)| {
             m.as_ref()
                 .and_then(|m| m.parent_folder_id.as_deref())
@@ -429,6 +493,8 @@ impl GraphProvider {
             run.relisted = true;
             self.refresh_folders(cur, run, sink, false).await?;
         }
+        self.note_categories(cur, run, sink, found.iter().filter_map(|(_, m)| m.as_ref()))
+            .await?;
         Ok(found
             .into_iter()
             .map(|(id, m)| match m {

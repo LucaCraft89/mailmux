@@ -70,6 +70,25 @@ pub(crate) struct FolderList {
     pub synced: Vec<FolderInfo>,
 }
 
+/// Outlook categories are reported as label mailboxes with this remote-id
+/// prefix followed by the category name. Graph folder ids never contain `:`.
+pub const CATEGORY_PREFIX: &str = "category:";
+
+/// The category name of a category mailbox's remote id.
+pub fn category_name(remote_id: &str) -> Option<&str> {
+    remote_id.strip_prefix(CATEGORY_PREFIX)
+}
+
+pub(crate) fn category_mailbox(name: &str) -> RemoteMailbox {
+    RemoteMailbox {
+        remote_id: format!("{CATEGORY_PREFIX}{name}"),
+        name: name.to_string(),
+        role: MailboxRole::Custom,
+        delimiter: None,
+        selectable: true,
+    }
+}
+
 impl FolderList {
     pub(crate) fn mailboxes(&self) -> Vec<RemoteMailbox> {
         let mut out: Vec<RemoteMailbox> = self
@@ -128,7 +147,14 @@ pub(crate) fn flags_of(m: &DeltaMessage) -> Flags {
 pub(crate) fn to_ref(m: &DeltaMessage, mailbox: &str) -> RemoteMessageRef {
     RemoteMessageRef {
         remote_id: m.id.clone(),
-        mailboxes: vec![mailbox.to_string()],
+        mailboxes: std::iter::once(mailbox.to_string())
+            .chain(
+                m.categories
+                    .iter()
+                    .flatten()
+                    .map(|c| format!("{CATEGORY_PREFIX}{c}")),
+            )
+            .collect(),
         flags: flags_of(m),
         thread_hint: m.conversation_id.clone(),
     }
@@ -267,10 +293,14 @@ mod tests {
             }),
             parent_folder_id: Some("f".into()),
             conversation_id: Some("c".into()),
+            categories: Some(vec!["Red category".into()]),
+            internet_message_id: Some("<m1@x>".into()),
             removed: None,
         };
         let r = to_ref(&m, "f");
-        assert_eq!(r.mailboxes, vec!["f"]);
+        assert_eq!(r.mailboxes, vec!["f", "category:Red category"]);
+        assert_eq!(category_name(&r.mailboxes[1]), Some("Red category"));
+        assert_eq!(category_name("f"), None);
         assert!(r.flags.seen && r.flags.flagged && !r.flags.draft);
         assert_eq!(r.thread_hint.as_deref(), Some("c"));
         let mut done = m.clone();

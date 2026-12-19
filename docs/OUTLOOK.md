@@ -40,6 +40,12 @@ Users then add accounts from **Accounts → Add Outlook account**.
   so deleted mail is in Mailmux's Trash and a delete can be undone. Deleted
   contacts and calendar entries, which Outlook also keeps in Deleted Items,
   are skipped.
+- Outlook categories are labels. A category appears once a message carries
+  it (listing the mailbox's categories would need another permission). "Move
+  to" a category adds it and leaves the conversation in its folder; open the
+  category and use "Remove label" to take it off. Categories are created and
+  coloured in Outlook. After upgrading, each folder is re-listed once (no
+  bodies are downloaded) so existing messages get their categories.
 - Microsoft issues a new refresh token on most refreshes; Mailmux stores each
   one, encrypted, as it arrives.
 - Sending goes through Graph (`sendMail`), which keeps a copy in Sent Items.

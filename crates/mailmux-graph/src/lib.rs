@@ -12,7 +12,9 @@
 //!   survives moves between folders; that id is the `remote_id`;
 //! - mail folders (recursive) as mailboxes, well-known folders mapped to roles,
 //!   Junk Email and Deleted Items only with `include_spam_trash`; Outlook keeps a
-//!   message in exactly one folder (`multi_label = false`);
+//!   message in exactly one folder (`multi_label = false`); Outlook categories
+//!   seen on messages are label mailboxes too (`category:<name>`), set with
+//!   `AddLabel`/`RemoveLabel`;
 //! - per-folder delta queries, checkpointed per page, restarted when Graph
 //!   expires the delta state (410 Gone / `syncStateNotFound`); see [`sync`] for
 //!   the cursor format and event semantics;
@@ -149,6 +151,33 @@ impl GraphProvider {
         }
     }
 
+    /// Add or remove one category: Graph replaces the whole list, so it is
+    /// read first and written back only when it changes.
+    async fn set_category(&self, remote_id: &str, mailbox: &str, on: bool) -> Result<(), GraphError> {
+        let name = folders::category_name(mailbox)
+            .ok_or_else(|| GraphError::Permanent(format!("{mailbox} is not a category")))?;
+        let path = format!("me/messages/{}", seg(remote_id)?);
+        let current: serde_json::Value = self
+            .api
+            .get(&path, &[("$select", "categories".into())], None)
+            .await?;
+        let mut cats: Vec<String> = current["categories"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|c| c.as_str().map(str::to_string)).collect())
+            .unwrap_or_default();
+        let had = cats.iter().any(|c| c == name);
+        match (on, had) {
+            (true, false) => cats.push(name.to_string()),
+            (false, true) => cats.retain(|c| c != name),
+            _ => return Ok(()),
+        }
+        let _: serde_json::Value = self
+            .api
+            .send_json(Method::PATCH, &path, Body::Json(json!({ "categories": cats })), REQUEST_TIMEOUT)
+            .await?;
+        Ok(())
+    }
+
     async fn apply_inner(&self, action: &RemoteAction) -> Result<(), GraphError> {
         match action {
             RemoteAction::SetFlags { remote_id, flags } => {
@@ -172,9 +201,11 @@ impl GraphProvider {
                 to_mailbox,
             } => self.move_to(remote_id, to_mailbox).await,
             RemoteAction::Delete { remote_id } => self.delete(remote_id).await,
-            // Rejected in `apply` before reaching here.
-            RemoteAction::AddLabel { .. } | RemoteAction::RemoveLabel { .. } => {
-                Err(GraphError::Permanent("labels are not supported".into()))
+            RemoteAction::AddLabel { remote_id, mailbox } => {
+                self.set_category(remote_id, mailbox, true).await
+            }
+            RemoteAction::RemoveLabel { remote_id, mailbox } => {
+                self.set_category(remote_id, mailbox, false).await
             }
         }
     }
@@ -243,16 +274,15 @@ impl MailProvider for GraphProvider {
         Ok(self.api.mime(remote_id).await?)
     }
 
-    /// `AddLabel`/`RemoveLabel` are `Unsupported`: Outlook folders are exclusive
-    /// (use `Move`), and categories are not mapped to mailboxes.
+    /// `AddLabel`/`RemoveLabel` work on categories only: Outlook folders are
+    /// exclusive (use `Move`).
     async fn apply(&self, action: &RemoteAction) -> Result<(), ProviderError> {
-        if matches!(
-            action,
-            RemoteAction::AddLabel { .. } | RemoteAction::RemoveLabel { .. }
-        ) {
-            return Err(ProviderError::Unsupported(
-                "Outlook keeps a message in one folder; use Move instead of labels",
-            ));
+        if let RemoteAction::AddLabel { mailbox, .. } | RemoteAction::RemoveLabel { mailbox, .. } = action {
+            if folders::category_name(mailbox).is_none() {
+                return Err(ProviderError::Unsupported(
+                    "Outlook keeps a message in one folder; use Move instead of labels",
+                ));
+            }
         }
         Ok(self.apply_inner(action).await?)
     }

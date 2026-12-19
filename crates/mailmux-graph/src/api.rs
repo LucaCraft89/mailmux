@@ -520,7 +520,7 @@ impl Api {
 
 /// Properties fetched for message state (delta pages and single lookups).
 pub(crate) const MESSAGE_SELECT: &str =
-    "id,isRead,flag,parentFolderId,internetMessageId,conversationId,isDraft";
+    "id,isRead,flag,parentFolderId,internetMessageId,conversationId,isDraft,categories";
 
 /// A vCard/iCalendar document (`BEGIN:VCARD`, `BEGIN:VCALENDAR`, …) rather
 /// than a mail, which always starts with header fields.
@@ -587,6 +587,14 @@ pub(crate) struct FollowupFlag {
     pub flag_status: Option<String>,
 }
 
+impl DeltaMessage {
+    /// A mail rather than a contact or calendar entry, which the messages API
+    /// also lists (as drafts) when they sit in Deleted Items.
+    pub(crate) fn is_mail(&self) -> bool {
+        self.internet_message_id.as_deref().is_some_and(|i| !i.trim().is_empty())
+    }
+}
+
 /// A message as returned by delta queries and `GET /me/messages/{id}?$select=…`.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -602,6 +610,13 @@ pub(crate) struct DeltaMessage {
     pub parent_folder_id: Option<String>,
     #[serde(default)]
     pub conversation_id: Option<String>,
+    /// Outlook category names.
+    #[serde(default)]
+    pub categories: Option<Vec<String>>,
+    /// Every mail has one, drafts included (Exchange assigns it); contacts
+    /// and calendar entries kept in Deleted Items do not.
+    #[serde(default)]
+    pub internet_message_id: Option<String>,
     /// Present (e.g. `{"reason":"deleted"}`) when the message left the folder.
     #[serde(rename = "@removed", default)]
     pub removed: Option<serde_json::Value>,
