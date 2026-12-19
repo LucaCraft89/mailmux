@@ -29,6 +29,9 @@ pub struct Config {
     pub web_dir: PathBuf,
     /// Extra origins allowed by CORS (development only; production is same-origin).
     pub cors_origins: Vec<String>,
+    /// Fetch sender pictures (BIMI logos, Gravatar, site icons). Off: every
+    /// sender gets a letter circle and the server contacts none of these hosts.
+    pub avatars: bool,
 }
 
 impl Default for Config {
@@ -45,6 +48,7 @@ impl Default for Config {
             db_max_connections: 20,
             web_dir: PathBuf::from("/usr/share/mailmux/web"),
             cors_origins: Vec::new(),
+            avatars: true,
         }
     }
 }
@@ -83,6 +87,9 @@ impl Config {
         }
         if let Ok(v) = std::env::var("MAILMUX_CORS_ORIGINS") {
             cfg.cors_origins = v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+        }
+        if let Ok(v) = std::env::var("MAILMUX_AVATARS") {
+            cfg.avatars = !matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "false" | "off" | "no");
         }
         if let Ok(v) = std::env::var("MAILMUX_POLL_INTERVAL_SECS") {
             cfg.poll_interval_secs = v.parse()?;

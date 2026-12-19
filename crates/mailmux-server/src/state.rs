@@ -41,6 +41,8 @@ pub struct Inner {
     pub login_limiter: RateLimiter,
     pub sync: SyncHandle,
     pub push: crate::push::Pusher,
+    /// None when `config.avatars` is off.
+    pub avatars: Option<crate::avatars::Avatars>,
 }
 
 impl std::ops::Deref for AppState {

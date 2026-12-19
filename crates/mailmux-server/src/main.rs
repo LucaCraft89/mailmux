@@ -1,6 +1,7 @@
 //! `mailmux` binary: `serve` (default), `gen-key`, `migrate`, `healthcheck`.
 
 mod api;
+mod avatars;
 mod config;
 mod error;
 mod keys;
@@ -108,6 +109,7 @@ async fn serve() -> anyhow::Result<()> {
         login_limiter: RateLimiter::new(10, Duration::from_secs(15 * 60)),
         sync: sync_handle,
         push: pusher,
+        avatars: if cfg.avatars { Some(avatars::Avatars::new(avatars::upstream()?)) } else { None },
     }));
 
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
