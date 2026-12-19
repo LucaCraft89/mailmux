@@ -480,6 +480,10 @@ pub struct ThreadSummary {
     pub flagged: bool,
     pub has_attachments: bool,
     pub account_ids: Vec<Uuid>,
+    /// Whose picture the row shows (see `AVATAR_ADDR`).
+    pub avatar_addr: String,
+    /// That sender's display name (may be empty).
+    pub avatar_name: String,
 }
 
 /// Filter for thread listing. `where_sql` comes from mailmux-search and must use
@@ -498,8 +502,19 @@ pub struct ThreadQuery<'a> {
     pub limit: i64,
 }
 
+/// The address (and name) a thread's picture is for: its latest sender that
+/// is not one of the user's accounts, else its latest sender.
+const AVATAR_ADDR: &str = "coalesce(
+    (array_agg(m.from_addr ORDER BY m.date DESC NULLS LAST)
+        FILTER (WHERE lower(m.from_addr) <> ALL(coalesce((SELECT array_agg(lower(a.email)) FROM accounts a), '{}'))))[1],
+    (array_agg(m.from_addr ORDER BY m.date DESC NULLS LAST))[1], '') AS avatar_addr,
+  coalesce(
+    (array_agg(m.from_name ORDER BY m.date DESC NULLS LAST)
+        FILTER (WHERE lower(m.from_addr) <> ALL(coalesce((SELECT array_agg(lower(a.email)) FROM accounts a), '{}'))))[1],
+    (array_agg(m.from_name ORDER BY m.date DESC NULLS LAST))[1], '') AS avatar_name";
+
 pub async fn list_threads(tx: &mut Tx, q: &ThreadQuery<'_>) -> Result<Vec<ThreadSummary>> {
-    let rows = sqlx::query(
+    let sql = format!(
         "SELECT t.id, t.subject, t.last_date,
                 (array_agg(m.snippet ORDER BY m.date DESC NULLS LAST))[1] AS snippet,
                 array_agg(DISTINCT coalesce(nullif(m.from_name, ''), m.from_addr)) AS participants,
@@ -507,7 +522,8 @@ pub async fn list_threads(tx: &mut Tx, q: &ThreadQuery<'_>) -> Result<Vec<Thread
                 count(*) FILTER (WHERE NOT m.is_seen) AS unread_count,
                 bool_or(m.is_flagged) AS flagged,
                 bool_or(m.has_attachments) AS has_attachments,
-                array_agg(DISTINCT m.account_id) AS account_ids
+                array_agg(DISTINCT m.account_id) AS account_ids,
+                {AVATAR_ADDR}
          FROM threads t JOIN messages m ON m.thread_id = t.id
          WHERE ($2::timestamptz IS NULL OR (t.last_date, t.id) < ($2, coalesce($5::uuid, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid)))
            AND ($3::uuid IS NULL OR m.account_id = $3)
@@ -519,8 +535,9 @@ pub async fn list_threads(tx: &mut Tx, q: &ThreadQuery<'_>) -> Result<Vec<Thread
             AND ($6::uuid IS NULL OR bool_or(EXISTS (
              SELECT 1 FROM message_mailboxes mm WHERE mm.message_id = m.id AND mm.mailbox_id = $6)))
          ORDER BY t.last_date DESC NULLS LAST, t.id DESC
-         LIMIT $4",
-    )
+         LIMIT $4"
+    );
+    let rows = sqlx::query(&sql)
     .bind(q.role)
     .bind(q.before)
     .bind(q.account.map(|a| a.0))
@@ -545,6 +562,8 @@ fn row_to_summary(r: &sqlx::postgres::PgRow) -> ThreadSummary {
         flagged: r.get("flagged"),
         has_attachments: r.get("has_attachments"),
         account_ids: r.get("account_ids"),
+        avatar_addr: r.get("avatar_addr"),
+        avatar_name: r.get("avatar_name"),
     }
 }
 
@@ -585,7 +604,8 @@ pub async fn search_threads(
                 count(*) FILTER (WHERE NOT m.is_seen) AS unread_count,
                 bool_or(m.is_flagged) AS flagged,
                 bool_or(m.has_attachments) AS has_attachments,
-                array_agg(DISTINCT m.account_id) AS account_ids
+                array_agg(DISTINCT m.account_id) AS account_ids,
+                {AVATAR_ADDR}
          FROM hits JOIN threads t ON t.id = hits.thread_id JOIN messages m ON m.thread_id = t.id
          {keyset}
          GROUP BY t.id ORDER BY t.last_date DESC NULLS LAST, t.id DESC LIMIT $1"
@@ -915,6 +935,17 @@ mod tests {
         let page2 = list_threads(&mut tx, &ThreadQuery { limit: 10, before: threads[0].last_date, before_id: Some(threads[0].id), ..Default::default() }).await.unwrap();
         assert!(page2.is_empty());
         assert_eq!(threads.len(), 1);
+        assert_eq!(threads[0].avatar_addr, "mario@example.com");
+        assert_eq!(threads[0].avatar_name, sample("x@y", "aa11").from_name);
+        // A later reply from the user's own account keeps the other person's picture.
+        let mut mine = sample("reply@y", "cc33");
+        mine.from_addr = "ME@example.com".into();
+        mine.date = Some(chrono::Utc::now());
+        let r = ingest(&mut tx, u.id, acc.id, "Work\u{1F}1\u{1F}10", &["Work".into()], &flags, &mine).await.unwrap();
+        assign_thread(&mut tx, u.id, r.message_id, t).await.unwrap();
+        refresh_thread(&mut tx, u.id, t).await.unwrap();
+        let threads = list_threads(&mut tx, &ThreadQuery { limit: 10, ..Default::default() }).await.unwrap();
+        assert_eq!(threads[0].avatar_addr, "mario@example.com");
 
         // Folder filter: the message now lives only in Work.
         let boxes = accounts::list_mailboxes(&mut tx, Some(acc.id)).await.unwrap();
