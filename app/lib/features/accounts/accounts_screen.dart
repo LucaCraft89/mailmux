@@ -10,6 +10,7 @@ import '../auth/session_controller.dart';
 import 'account_groups.dart';
 import 'accounts_controller.dart';
 import 'add_account_screen.dart';
+import '../../core/toast/toast.dart';
 
 final oauthConfiguredProvider = FutureProvider.autoDispose
     .family<bool, OAuthIdp>((ref, idp) async {
@@ -29,26 +30,23 @@ class AccountsScreen extends ConsumerWidget {
     OAuthIdp idp,
   ) async {
     final l = context.l10n;
-    final messenger = ScaffoldMessenger.of(context);
+    final toasts = context.toasts;
     try {
       final url = await ref.read(apiProvider).startOAuth(idp);
       final ok = await launchUrl(url, mode: LaunchMode.externalApplication);
       if (!ok) {
-        messenger.showSnackBar(SnackBar(content: Text(l.errorUnexpected)));
+        toasts.error(l.errorUnexpected);
         return;
       }
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            idp == OAuthIdp.google
-                ? l.gmailContinueInBrowser
-                : l.outlookContinueInBrowser,
-          ),
-          duration: const Duration(seconds: 8),
-        ),
+      toasts.show(
+        idp == OAuthIdp.google
+            ? l.gmailContinueInBrowser
+            : l.outlookContinueInBrowser,
+        icon: Icons.open_in_browser,
+        duration: const Duration(seconds: 8),
       );
     } on ApiException catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(describeError(l, e))));
+      toasts.error(describeError(l, e));
     }
   }
 
@@ -172,8 +170,7 @@ class _AccountCard extends ConsumerWidget {
       await ref.read(accountsProvider.notifier).refresh();
     } on ApiException catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(describeError(l, e))));
+        context.toasts.error(describeError(l, e));
       }
     }
   }
@@ -183,13 +180,11 @@ class _AccountCard extends ConsumerWidget {
     try {
       await ref.read(apiProvider).syncAccount(account.id);
       if (context.mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l.syncRequested)));
+        context.toasts.show(l.syncRequested);
       }
     } on ApiException catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(describeError(l, e))));
+        context.toasts.error(describeError(l, e));
       }
     }
   }

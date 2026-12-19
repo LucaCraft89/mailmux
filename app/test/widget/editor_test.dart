@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:mailmux/core/prefs/ui_prefs.dart';
 import 'package:mailmux/core/providers.dart';
 import 'package:mailmux/core/storage/credential_store.dart';
 import 'package:mailmux/features/compose/body_editor.dart';
@@ -22,8 +23,12 @@ const upId = '01a28a65-45b3-7668-96f1-1906008fe8c9';
 void main() {
   late List<http.Request> reqs;
 
-  Future<void> pump(WidgetTester tester) async {
-    SharedPreferences.setMockInitialValues({'undo_send_secs': 0});
+  Future<void> pump(WidgetTester tester, {String? defaultFormat}) async {
+    SharedPreferences.setMockInitialValues(
+      cachedPrefs({
+        'sending': {'undo_secs': 0, 'format': ?defaultFormat},
+      }),
+    );
     final prefs = await SharedPreferences.getInstance();
     reqs = [];
     tester.view.physicalSize = const Size(1100, 1200);
@@ -74,18 +79,26 @@ void main() {
         child: MaterialApp(
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          home: Builder(
-            builder: (c) => Scaffold(
-              body: Center(
-                child: FilledButton(
-                  onPressed: () => openComposer(
-                    c,
-                    const ComposeDraft(to: ['bob@example.org'], subject: 'Hi'),
+          // Watching the synced prefs signs in and loads them, as the app
+          // shell does before any composer opens.
+          home: Consumer(
+            builder: (c, ref, _) {
+              ref.watch(uiPrefsProvider);
+              return Scaffold(
+                body: Center(
+                  child: FilledButton(
+                    onPressed: () => openComposer(
+                      c,
+                      const ComposeDraft(
+                        to: ['bob@example.org'],
+                        subject: 'Hi',
+                      ),
+                    ),
+                    child: const Text('open'),
                   ),
-                  child: const Text('open'),
                 ),
-              ),
-            ),
+              );
+            },
           ),
         ),
       ),
@@ -210,6 +223,20 @@ void main() {
     ) as Map<String, dynamic>;
     expect(sent.containsKey('html'), isFalse);
     expect(sent['text'], 'a *b*');
+    expect(sent['format'], 'plain');
+  });
+
+  testWidgets('new mail starts in the default format from settings', (
+    tester,
+  ) async {
+    await pump(tester, defaultFormat: 'plain');
+    expect(find.byKey(const Key('fmt.bold')), findsNothing);
+    await tester.enterText(find.byKey(const Key('compose.body')), 'a *b*');
+    await tester.tap(find.byKey(const Key('compose.send')));
+    await settle(tester);
+    final sent = jsonDecode(
+      reqs.singleWhere((r) => r.url.path == '/api/v1/send').body,
+    ) as Map<String, dynamic>;
     expect(sent['format'], 'plain');
   });
 }

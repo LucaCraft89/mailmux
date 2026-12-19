@@ -560,6 +560,8 @@ impl StoreSink {
         let parsed = tokio::task::spawn_blocking(move || mailmux_mime::parse(&raw2)).await?;
         let hash = hash_raw(&raw);
         let ct = self.dek.encrypt(&raw, &blob_aad(self.user, &hash))?;
+        // Kept until `tx` commits the message row (see `lock_blob_write`).
+        mailmux_store::uploads::lock_blob_write(&mut tx).await?;
         self.st.blobs.put(self.user, &hash, Bytes::from(ct)).await?;
 
         let addr = |a: &mailmux_mime::EmailAddress| a.address.clone();
@@ -582,6 +584,7 @@ impl StoreSink {
             snippet: parsed.snippet.clone(),
             body_text: parsed.text_body.clone(),
             has_attachments: parsed.attachments.iter().any(|a| !a.is_inline),
+            sender_verified: parsed.dmarc_pass(),
             attachment_names: parsed.attachments.iter().filter_map(|a| a.filename.clone()).collect(),
             recipient_names: parsed
                 .to

@@ -31,6 +31,8 @@ pub struct NewMessage {
     pub attachment_names: Vec<String>,
     /// Display names of recipients, `(address, name)`, for the address book only.
     pub recipient_names: Vec<(String, String)>,
+    /// The receiving server reported a DMARC pass for the From domain.
+    pub sender_verified: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -97,8 +99,8 @@ pub async fn ingest(
             sqlx::query(
                 "INSERT INTO messages (id, user_id, account_id, blob_hash, message_id_hdr, in_reply_to, references_hdr,
                     subject, normalized_subject, from_addr, from_name, to_addrs, cc_addrs, bcc_addrs, date, size,
-                    snippet, has_attachments, attachment_names, search_tsv)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,lower($10),$11,$12,$13,$14,$15,$16,$17,$18,$19,
+                    snippet, has_attachments, attachment_names, sender_verified, search_tsv)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,lower($10),$11,$12,$13,$14,$15,$16,$17,$18,$19,$21,
                     setweight(to_tsvector('simple', unaccent(coalesce($8,''))), 'A') ||
                     setweight(to_tsvector('simple', unaccent($11 || ' ' || $10)), 'B') ||
                     setweight(to_tsvector('simple', unaccent(array_to_string($19, ' '))), 'C') ||
@@ -124,6 +126,7 @@ pub async fn ingest(
             .bind(msg.has_attachments)
             .bind(&msg.attachment_names)
             .bind(&msg.body_text)
+            .bind(msg.sender_verified)
             .execute(&mut **tx)
             .await?;
             crate::contacts::record(tx, user, msg).await?;
@@ -480,6 +483,12 @@ pub struct ThreadSummary {
     pub flagged: bool,
     pub has_attachments: bool,
     pub account_ids: Vec<Uuid>,
+    /// Whose picture the row shows (see `AVATAR_ADDR`).
+    pub avatar_addr: String,
+    /// That sender's display name (may be empty).
+    pub avatar_name: String,
+    /// That message passed DMARC, so a brand logo may be shown for it.
+    pub avatar_verified: bool,
 }
 
 /// Filter for thread listing. `where_sql` comes from mailmux-search and must use
@@ -498,8 +507,35 @@ pub struct ThreadQuery<'a> {
     pub limit: i64,
 }
 
+/// The address (and name) a thread's picture is for: its latest sender that
+/// is not one of the user's accounts, else its latest sender.
+/// SQL filter: the message was not sent by one of the user's accounts.
+macro_rules! not_self {
+    () => {
+        "lower(m.from_addr) <> ALL(coalesce((SELECT array_agg(lower(a.email)) FROM accounts a), '{}'))"
+    };
+}
+
+/// The latest of `col` over the thread's messages from others, else over all.
+macro_rules! latest_other {
+    ($col:literal, $default:literal, $alias:literal) => {
+        concat!(
+            "coalesce((array_agg(", $col, " ORDER BY m.date DESC NULLS LAST) FILTER (WHERE ", not_self!(), "))[1], ",
+            "(array_agg(", $col, " ORDER BY m.date DESC NULLS LAST))[1], ", $default, ") AS ", $alias
+        )
+    };
+}
+
+const AVATAR_ADDR: &str = concat!(
+    latest_other!("m.from_addr", "''", "avatar_addr"),
+    ", ",
+    latest_other!("m.from_name", "''", "avatar_name"),
+    ", ",
+    latest_other!("m.sender_verified", "false", "avatar_verified"),
+);
+
 pub async fn list_threads(tx: &mut Tx, q: &ThreadQuery<'_>) -> Result<Vec<ThreadSummary>> {
-    let rows = sqlx::query(
+    let sql = format!(
         "SELECT t.id, t.subject, t.last_date,
                 (array_agg(m.snippet ORDER BY m.date DESC NULLS LAST))[1] AS snippet,
                 array_agg(DISTINCT coalesce(nullif(m.from_name, ''), m.from_addr)) AS participants,
@@ -507,7 +543,8 @@ pub async fn list_threads(tx: &mut Tx, q: &ThreadQuery<'_>) -> Result<Vec<Thread
                 count(*) FILTER (WHERE NOT m.is_seen) AS unread_count,
                 bool_or(m.is_flagged) AS flagged,
                 bool_or(m.has_attachments) AS has_attachments,
-                array_agg(DISTINCT m.account_id) AS account_ids
+                array_agg(DISTINCT m.account_id) AS account_ids,
+                {AVATAR_ADDR}
          FROM threads t JOIN messages m ON m.thread_id = t.id
          WHERE ($2::timestamptz IS NULL OR (t.last_date, t.id) < ($2, coalesce($5::uuid, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid)))
            AND ($3::uuid IS NULL OR m.account_id = $3)
@@ -519,8 +556,9 @@ pub async fn list_threads(tx: &mut Tx, q: &ThreadQuery<'_>) -> Result<Vec<Thread
             AND ($6::uuid IS NULL OR bool_or(EXISTS (
              SELECT 1 FROM message_mailboxes mm WHERE mm.message_id = m.id AND mm.mailbox_id = $6)))
          ORDER BY t.last_date DESC NULLS LAST, t.id DESC
-         LIMIT $4",
-    )
+         LIMIT $4"
+    );
+    let rows = sqlx::query(&sql)
     .bind(q.role)
     .bind(q.before)
     .bind(q.account.map(|a| a.0))
@@ -545,6 +583,9 @@ fn row_to_summary(r: &sqlx::postgres::PgRow) -> ThreadSummary {
         flagged: r.get("flagged"),
         has_attachments: r.get("has_attachments"),
         account_ids: r.get("account_ids"),
+        avatar_addr: r.get("avatar_addr"),
+        avatar_name: r.get("avatar_name"),
+        avatar_verified: r.get("avatar_verified"),
     }
 }
 
@@ -585,7 +626,8 @@ pub async fn search_threads(
                 count(*) FILTER (WHERE NOT m.is_seen) AS unread_count,
                 bool_or(m.is_flagged) AS flagged,
                 bool_or(m.has_attachments) AS has_attachments,
-                array_agg(DISTINCT m.account_id) AS account_ids
+                array_agg(DISTINCT m.account_id) AS account_ids,
+                {AVATAR_ADDR}
          FROM hits JOIN threads t ON t.id = hits.thread_id JOIN messages m ON m.thread_id = t.id
          {keyset}
          GROUP BY t.id ORDER BY t.last_date DESC NULLS LAST, t.id DESC LIMIT $1"
@@ -739,13 +781,23 @@ pub async fn set_thread_flags(
         return Err(StoreError::NotFound);
     }
     let mut touched = std::collections::BTreeSet::new();
-    if let Some(seen) = seen {
-        let changed: Vec<Uuid> = sqlx::query_scalar("UPDATE messages SET is_seen = $2 WHERE thread_id = $1 AND is_seen <> $2 RETURNING id")
-            .bind(thread.0)
-            .bind(seen)
-            .fetch_all(&mut **tx)
-            .await?;
-        touched.extend(changed);
+    match seen {
+        Some(true) => {
+            let changed: Vec<Uuid> = sqlx::query_scalar("UPDATE messages SET is_seen = true WHERE thread_id = $1 AND NOT is_seen RETURNING id")
+                .bind(thread.0)
+                .fetch_all(&mut **tx)
+                .await?;
+            touched.extend(changed);
+        }
+        // Like Gmail: marking a conversation unread marks its newest message.
+        Some(false) => {
+            let last = *ids.last().unwrap();
+            let r = sqlx::query("UPDATE messages SET is_seen = false WHERE id = $1 AND is_seen").bind(last).execute(&mut **tx).await?;
+            if r.rows_affected() > 0 {
+                touched.insert(last);
+            }
+        }
+        None => {}
     }
     match flagged {
         Some(true) => {
@@ -794,6 +846,47 @@ pub async fn changes_since(tx: &mut Tx, since: i64, limit: i64) -> Result<Vec<Ch
         .collect())
 }
 
+/// Unread inbox conversations per account, per account group and overall,
+/// for the account switcher.
+#[derive(Debug, Default, Clone, serde::Serialize, PartialEq)]
+pub struct UnreadCounts {
+    pub total: i64,
+    pub accounts: std::collections::BTreeMap<Uuid, i64>,
+    pub groups: std::collections::BTreeMap<Uuid, i64>,
+}
+
+pub async fn unread_counts(tx: &mut Tx) -> Result<UnreadCounts> {
+    let rows: Vec<(String, Option<Uuid>, i64)> = sqlx::query_as(
+        "WITH u AS (
+             SELECT DISTINCT m.account_id, m.thread_id
+             FROM messages m
+             JOIN message_mailboxes mm ON mm.message_id = m.id
+             JOIN mailboxes mb ON mb.id = mm.mailbox_id
+             WHERE mb.role = 'inbox' AND NOT m.is_seen AND m.thread_id IS NOT NULL)
+         SELECT 'a', account_id, count(*) FROM u GROUP BY account_id
+         UNION ALL
+         SELECT 'g', g.id, count(DISTINCT u.thread_id)
+           FROM account_groups g JOIN u ON u.account_id = ANY(g.account_ids) GROUP BY g.id
+         UNION ALL
+         SELECT 't', NULL, count(DISTINCT thread_id) FROM u",
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    let mut out = UnreadCounts::default();
+    for (kind, id, n) in rows {
+        match (kind.as_str(), id) {
+            ("a", Some(id)) => {
+                out.accounts.insert(id, n);
+            }
+            ("g", Some(id)) => {
+                out.groups.insert(id, n);
+            }
+            _ => out.total = n,
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -815,6 +908,77 @@ mod tests {
             date: Some(Utc::now()),
             ..Default::default()
         }
+    }
+
+    #[tokio::test]
+    #[ignore = "needs postgres"]
+    async fn unread_counts_per_account_and_group() {
+        let store = testutil::store().await;
+        let email = format!("c{}@example.com", Uuid::new_v4());
+        let u = store
+            .create_user(NewUser { id: UserId::new(), email: &email, display_name: "C", password_hash: None, role: Role::User, wrapped_dek: b"k" })
+            .await
+            .unwrap();
+        let mut tx = store.user_tx(u.id).await.unwrap();
+        let mb = |id: &str, role| RemoteMailbox { remote_id: id.into(), name: id.into(), role, delimiter: None, selectable: true };
+        let a = accounts::create_account(&mut tx, u.id, ProviderKind::Imap, "a@x.example", "", b"c").await.unwrap();
+        let b = accounts::create_account(&mut tx, u.id, ProviderKind::Imap, "b@x.example", "", b"c").await.unwrap();
+        for acc in [a.id, b.id] {
+            accounts::sync_mailboxes(&mut tx, u.id, acc, &[mb("INBOX", MailboxRole::Inbox), mb("Archive", MailboxRole::Archive)]).await.unwrap();
+        }
+        let unseen = Flags::default();
+        let seen = Flags { seen: true, ..Default::default() };
+        let mut put = async |acc: AccountId, rid: &str, folder: &str, f: &Flags, mid: &str| {
+            let r = ingest(&mut tx, u.id, acc, rid, &[folder.into()], f, &sample(mid, &format!("h{mid}"))).await.unwrap();
+            let t = ThreadId::new();
+            assign_thread(&mut tx, u.id, r.message_id, t).await.unwrap();
+        };
+        put(a.id, "1", "INBOX", &unseen, "a1").await;
+        put(a.id, "2", "INBOX", &unseen, "a2").await;
+        put(a.id, "3", "INBOX", &seen, "a3").await;
+        put(a.id, "4", "Archive", &unseen, "a4").await; // not in the inbox
+        put(b.id, "1", "INBOX", &unseen, "b1").await;
+        let g = crate::groups::create(&mut tx, u.id, "Both", &[a.id.0, b.id.0]).await.unwrap();
+        let only_b = crate::groups::create(&mut tx, u.id, "B", &[b.id.0]).await.unwrap();
+
+        let c = unread_counts(&mut tx).await.unwrap();
+        assert_eq!(c.total, 3);
+        assert_eq!(c.accounts.get(&a.id.0), Some(&2));
+        assert_eq!(c.accounts.get(&b.id.0), Some(&1));
+        assert_eq!(c.groups.get(&g.id), Some(&3));
+        assert_eq!(c.groups.get(&only_b.id), Some(&1));
+        tx.rollback().await.unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore = "needs postgres"]
+    async fn marking_a_thread_unread_marks_its_newest_message() {
+        let store = testutil::store().await;
+        let email = format!("r{}@example.com", Uuid::new_v4());
+        let u = store
+            .create_user(NewUser { id: UserId::new(), email: &email, display_name: "R", password_hash: None, role: Role::User, wrapped_dek: b"k" })
+            .await
+            .unwrap();
+        let mut tx = store.user_tx(u.id).await.unwrap();
+        let acc = accounts::create_account(&mut tx, u.id, ProviderKind::Imap, "r@x.example", "", b"c").await.unwrap();
+        accounts::sync_mailboxes(&mut tx, u.id, acc.id, &[RemoteMailbox { remote_id: "INBOX".into(), name: "INBOX".into(), role: MailboxRole::Inbox, delimiter: None, selectable: true }]).await.unwrap();
+        let seen = Flags { seen: true, ..Default::default() };
+        let t = ThreadId::new();
+        let mut ids = vec![];
+        for (i, mid) in ["old@x", "new@x"].iter().enumerate() {
+            let mut m = sample(mid, &format!("hh{i}"));
+            m.date = Some(Utc::now() + chrono::Duration::minutes(i as i64));
+            let r = ingest(&mut tx, u.id, acc.id, &format!("INBOX\u{1F}1\u{1F}{i}"), &["INBOX".into()], &seen, &m).await.unwrap();
+            assign_thread(&mut tx, u.id, r.message_id, t).await.unwrap();
+            ids.push(r.message_id);
+        }
+        let touched = set_thread_flags(&mut tx, u.id, t, Some(false), None).await.unwrap();
+        assert_eq!(touched, vec![ids[1]]);
+        assert!(get_message(&mut tx, ids[0]).await.unwrap().is_seen);
+        assert!(!get_message(&mut tx, ids[1]).await.unwrap().is_seen);
+        // Marking read again touches only that one.
+        assert_eq!(set_thread_flags(&mut tx, u.id, t, Some(true), None).await.unwrap(), vec![ids[1]]);
+        tx.rollback().await.unwrap();
     }
 
     #[tokio::test]
@@ -915,6 +1079,20 @@ mod tests {
         let page2 = list_threads(&mut tx, &ThreadQuery { limit: 10, before: threads[0].last_date, before_id: Some(threads[0].id), ..Default::default() }).await.unwrap();
         assert!(page2.is_empty());
         assert_eq!(threads.len(), 1);
+        assert_eq!(threads[0].avatar_addr, "mario@example.com");
+        assert_eq!(threads[0].avatar_name, sample("x@y", "aa11").from_name);
+        // A later reply from the user's own account keeps the other person's picture.
+        let mut mine = sample("reply@y", "cc33");
+        mine.from_addr = "ME@example.com".into();
+        mine.sender_verified = true;
+        mine.date = Some(chrono::Utc::now());
+        let r = ingest(&mut tx, u.id, acc.id, "Work\u{1F}1\u{1F}10", &["Work".into()], &flags, &mine).await.unwrap();
+        assign_thread(&mut tx, u.id, r.message_id, t).await.unwrap();
+        refresh_thread(&mut tx, u.id, t).await.unwrap();
+        let threads = list_threads(&mut tx, &ThreadQuery { limit: 10, ..Default::default() }).await.unwrap();
+        assert_eq!(threads[0].avatar_addr, "mario@example.com");
+        // Verification follows the pictured message, not the user's own reply.
+        assert!(!threads[0].avatar_verified);
 
         // Folder filter: the message now lives only in Work.
         let boxes = accounts::list_mailboxes(&mut tx, Some(acc.id)).await.unwrap();

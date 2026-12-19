@@ -10,6 +10,7 @@ import '../accounts/accounts_controller.dart';
 import '../auth/session_controller.dart';
 import 'mail_controllers.dart';
 import 'mail_view.dart';
+import '../../core/toast/toast.dart';
 
 /// Conversation actions that make sense from [view], in toolbar order.
 /// `move` is always offered last (it opens a picker).
@@ -101,7 +102,7 @@ Future<void> runThreadAction(
 }) async {
   if (threadIds.isEmpty) return;
   final container = ProviderScope.containerOf(context, listen: false);
-  final messenger = ScaffoldMessenger.of(context);
+  final toasts = context.toasts;
   final l = context.l10n;
   final view = container.read(selectedViewProvider);
   final list = container.read(threadListProvider(view).notifier);
@@ -114,11 +115,9 @@ Future<void> runThreadAction(
   // Search results may still match afterwards; let the refresh decide.
   if (!view.isSearch) list.removeLocally(ids);
 
-  void snack(String text, {SnackBarAction? action}) {
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(text), action: action));
-  }
+  // One toast for the latest action: a new one replaces it (same key).
+  const key = Key('thread.action');
+  void fail(Object e) => toasts.error(describeError(l, e), key: key);
 
   final ThreadActionResult result;
   try {
@@ -131,7 +130,7 @@ Future<void> runThreadAction(
       return;
     }
     await list.refresh();
-    snack(describeError(l, e));
+    fail(e);
     return;
   }
 
@@ -156,22 +155,33 @@ Future<void> runThreadAction(
   final undoable =
       result.changed > 0 &&
       (op == ThreadOp.archive || op == ThreadOp.trash || op == ThreadOp.spam);
-  snack(
+  toasts.show(
     [head, ...notes].join('\n'),
+    key: key,
+    tone: notes.isEmpty ? ToastTone.neutral : ToastTone.error,
+    icon: switch (op) {
+      ThreadOp.archive => Icons.archive_outlined,
+      ThreadOp.trash => Icons.delete_outline,
+      ThreadOp.spam => Icons.report_outlined,
+      ThreadOp.inbox => Icons.move_to_inbox_outlined,
+      ThreadOp.move => Icons.drive_file_move_outline,
+    },
     action: undoable
-        ? SnackBarAction(
-            label: l.undo,
-            onPressed: () async {
-              try {
-                await container
-                    .read(apiProvider)
-                    .threadActions(threadIds, ThreadOp.inbox);
-                await list.refresh();
-              } on ApiException catch (e) {
-                snack(describeError(l, e));
-              }
-            },
-          )
+        ? ToastAction(l.undo, key: const Key('thread.undo'), () async {
+            try {
+              await container
+                  .read(apiProvider)
+                  .threadActions(threadIds, ThreadOp.inbox);
+              await list.refresh();
+              toasts.show(
+                l.threadsRestored(n),
+                key: key,
+                icon: Icons.move_to_inbox_outlined,
+              );
+            } on ApiException catch (e) {
+              fail(e);
+            }
+          })
         : null,
   );
 }

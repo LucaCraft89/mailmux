@@ -1,4 +1,6 @@
+import '../../core/haptics.dart';
 import '../../core/motion/motion.dart';
+import '../../core/widgets/sender_avatar.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,8 +13,12 @@ import '../../l10n/l10n.dart';
 import '../accounts/accounts_controller.dart';
 import 'drafts_section.dart';
 import 'mail_controllers.dart';
+import 'mail_actions.dart';
 import 'mail_view.dart';
 import 'thread_actions.dart';
+import '../theme/theme_controller.dart';
+import '../theme/theme_settings.dart';
+import '../../core/toast/toast.dart';
 
 /// Scrollable thread list for [view] with pull-to-refresh and infinite scroll.
 class ThreadList extends ConsumerStatefulWidget {
@@ -105,13 +111,12 @@ class _ThreadListState extends ConsumerState<ThreadList> {
   }
 
   Future<void> _toggleStar(ThreadSummary t) async {
+    Haptics.tick(ref);
     try {
       await ref.read(threadListProvider(widget.view).notifier).toggleStar(t);
     } on ApiException catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(describeError(context.l10n, e))));
+        context.toasts.error(describeError(context.l10n, e));
       }
     }
   }
@@ -124,11 +129,16 @@ class _ThreadListState extends ConsumerState<ThreadList> {
 
     // Drafts folder: Mailmux drafts first, then the providers' drafts.
     final v = widget.view;
+    final groupMembers = v.groupId == null
+        ? null
+        : ref.watch(accountGroupByIdProvider)[v.groupId]?.accountIds;
     final drafts = !v.isSearch && v.folder == Folder.drafts
         ? [
             for (final d
                 in ref.watch(mailmuxDraftsProvider).value ?? const <Draft>[])
-              if (v.accountId == null || d.accountId == v.accountId) d,
+              if ((v.accountId == null || d.accountId == v.accountId) &&
+                  (groupMembers?.contains(d.accountId) ?? true))
+                d,
           ]
         : const <Draft>[];
     final header = <Widget>[
@@ -158,10 +168,20 @@ class _ThreadListState extends ConsumerState<ThreadList> {
 
     final selection = ref.watch(threadSelectionProvider);
     final selecting = selection.isNotEmpty;
-    final ops = opsForView(v);
+    // Unified and group views mix accounts: rows then carry an account badge.
+    final mixesAccounts =
+        widget.view.accountId == null &&
+        (ref.watch(accountsProvider).value?.length ?? 0) > 1;
+    final swipes = ref.watch(swipeActionsProvider);
+    final hover = [
+      for (final a in ref.watch(hoverActionsProvider))
+        // The row's star is always there.
+        if (a != MailAction.star && actionApplies(a, v)) a,
+    ];
     final rows = _rows(s.items);
     final list = RefreshIndicator(
       onRefresh: () async {
+        Haptics.light(ref);
         if (header.isNotEmpty) ref.invalidate(mailmuxDraftsProvider);
         await ctrl.refresh();
       },
@@ -235,6 +255,10 @@ class _ThreadListState extends ConsumerState<ThreadList> {
                       : () => widget.onOpen(t),
                   onToggleSelect: () => sel.toggle(t.id),
                   onStar: () => _toggleStar(t),
+                  showAccount: mixesAccounts,
+                  view: v,
+                  hoverActions: hover,
+                  onAction: (a) => runRowAction(context, ref, a, t, v),
                 );
                 final entering = _entering.remove(t.id);
                 Widget wrap(Widget w) => SizeFade(
@@ -242,27 +266,62 @@ class _ThreadListState extends ConsumerState<ThreadList> {
                   appear: entering,
                   child: w,
                 );
-                if (selecting || ops.isEmpty || v.isSearch) return wrap(tile);
-                // Swipe either way for the view's main action (archive in
-                // the inbox, restore in Trash, ...).
+                if (selecting || v.isSearch) return wrap(tile);
+                // Swipe right and left run the actions picked in Customize.
+                final startOk = actionApplies(swipes.start, v);
+                final endOk = actionApplies(swipes.end, v);
+                if (!startOk && !endOk) return wrap(tile);
+                Mailbox? moveTarget;
                 return Dismissible(
                   key: ValueKey('swipe.${t.id}'),
+                  direction: startOk && endOk
+                      ? DismissDirection.horizontal
+                      : startOk
+                      ? DismissDirection.startToEnd
+                      : DismissDirection.endToStart,
                   background: _SwipeBackground(
-                    icon: opIcon(ops.first, v),
+                    action: swipes.start,
+                    thread: t,
+                    view: v,
                     alignment: Alignment.centerLeft,
                   ),
                   secondaryBackground: _SwipeBackground(
-                    icon: opIcon(ops.first, v),
+                    action: swipes.end,
+                    thread: t,
+                    view: v,
                     alignment: Alignment.centerRight,
                   ),
-                  onDismissed: (_) {
+                  onUpdate: (d) {
+                    // A tick when the drag crosses the action threshold, and
+                    // again when it goes back under.
+                    if (d.reached != d.previousReached) Haptics.tick(ref);
+                  },
+                  confirmDismiss: (dir) async {
+                    final a = dir == DismissDirection.startToEnd
+                        ? swipes.start
+                        : swipes.end;
+                    Haptics.light(ref);
+                    switch (a) {
+                      // Flags: run now, the row springs back.
+                      case MailAction.toggleRead || MailAction.star:
+                        await runRowAction(context, ref, a, t, v);
+                        return false;
+                      case MailAction.move:
+                        moveTarget = await pickMoveTarget(
+                          context,
+                          accountIds: {...t.accountIds},
+                        );
+                        return moveTarget != null;
+                      default:
+                        return true;
+                    }
+                  },
+                  onDismissed: (dir) {
                     _dismissed.add(t.id);
-                    runThreadAction(
-                      context,
-                      ref,
-                      threadIds: [t.id],
-                      op: ops.first,
-                    );
+                    final a = dir == DismissDirection.startToEnd
+                        ? swipes.start
+                        : swipes.end;
+                    runRowAction(context, ref, a, t, v, target: moveTarget);
                   },
                   child: wrap(tile),
                 );
@@ -349,20 +408,44 @@ class _ThreadListState extends ConsumerState<ThreadList> {
 }
 
 class _SwipeBackground extends StatelessWidget {
-  const _SwipeBackground({required this.icon, required this.alignment});
-  final IconData icon;
+  const _SwipeBackground({
+    required this.action,
+    required this.thread,
+    required this.view,
+    required this.alignment,
+  });
+  final MailAction action;
+  final ThreadSummary thread;
+  final MailView view;
   final Alignment alignment;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final (bg, fg) = actionColors(cs, action, view);
+    final l = context.l10n;
+    final unread = thread.unread, starred = thread.flagged;
+    final start = alignment == Alignment.centerLeft;
+    final icon = Icon(
+      actionIcon(action, view, unread: unread, starred: starred),
+      color: fg,
+    );
+    final label = Text(
+      actionLabel(l, action, view, unread: unread, starred: starred),
+      style: Theme.of(context).textTheme.labelLarge?.copyWith(color: fg),
+    );
     return ColoredBox(
-      color: cs.primaryContainer,
+      color: bg,
       child: Align(
         alignment: alignment,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: Icon(icon, color: cs.onPrimaryContainer),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: start
+                ? [icon, const SizedBox(width: 12), label]
+                : [label, const SizedBox(width: 12), icon],
+          ),
         ),
       ),
     );
@@ -399,7 +482,8 @@ class _Message extends StatelessWidget {
   }
 }
 
-/// One row: account dots, participants, subject + snippet, date, star.
+/// One row: sender picture, sender, subject, snippet, date and star. Unread
+/// rows are tinted, bold and marked with a dot; read ones are muted.
 class ThreadTile extends ConsumerWidget {
   const ThreadTile({
     super.key,
@@ -411,6 +495,10 @@ class ThreadTile extends ConsumerWidget {
     this.selected = false,
     this.selecting = false,
     this.checked = false,
+    this.showAccount = false,
+    this.view,
+    this.hoverActions = const [],
+    this.onAction,
   });
 
   final ThreadSummary thread;
@@ -420,194 +508,387 @@ class ThreadTile extends ConsumerWidget {
   final List<String> highlight;
   final bool selected;
 
-  /// Some thread is ticked: show checkboxes, taps toggle.
+  /// Some thread is ticked: taps toggle.
   final bool selecting;
   final bool checked;
+
+  /// The view mixes accounts: badge the picture with the account colour.
+  final bool showAccount;
+
+  /// The list this row is in (for what the hover buttons do there).
+  final MailView? view;
+
+  /// Buttons shown over the date while a pointer hovers the row.
+  final List<MailAction> hoverActions;
+  final void Function(MailAction)? onAction;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final accounts = ref.watch(accountByIdProvider);
     final locale = Localizations.localeOf(context).toLanguageTag();
+    final density = ref.watch(themeSettingsProvider.select((s) => s.density));
     final unread = thread.unread;
     final weight = unread ? FontWeight.w700 : FontWeight.w400;
+    final strong = unread ? cs.onSurface : cs.onSurfaceVariant;
     final hl = TextStyle(
       backgroundColor: cs.tertiaryContainer,
       color: cs.onTertiaryContainer,
     );
+    final hoverTint = cs.onSurface.withValues(alpha: 0.06);
+    final background = selected || checked
+        ? cs.secondaryContainer
+        : unread
+        ? Color.alphaBlend(cs.primary.withValues(alpha: 0.07), cs.surface)
+        : cs.surface;
+
+    Color? badge;
+    if (showAccount && thread.accountIds.isNotEmpty) {
+      final id = thread.accountIds.first;
+      final acc = ref.watch(accountByIdProvider)[id];
+      badge = Color(acc?.colorValue ?? colorForId(id));
+    }
 
     final who = thread.participants.isEmpty
         ? l.noSender
         : thread.participants.join(', ');
     final subject = thread.subject.isEmpty ? l.noSubject : thread.subject;
 
-    return Semantics(
-      selected: selected || checked,
-      label: unread ? l.unreadThreadLabel : null,
-      child: Material(
-        color: selected || checked ? cs.secondaryContainer : Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          onLongPress: onToggleSelect,
-          child: Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: 12,
-              vertical: 10 + theme.visualDensity.vertical * 2,
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                AnimatedSwitcher(
-                  duration: Durations.short4,
-                  transitionBuilder: (child, a) => ScaleTransition(
-                    scale: a,
-                    child: FadeTransition(opacity: a, child: child),
-                  ),
-                  child: selecting
-                      ? Padding(
-                          key: const ValueKey('checkbox'),
-                          padding: const EdgeInsets.only(right: 2),
-                          child: Checkbox(
-                            key: Key('select.${thread.id}'),
-                            value: checked,
-                            onChanged: (_) => onToggleSelect?.call(),
-                          ),
-                        )
-                      : Tooltip(
-                          key: const ValueKey('dots'),
-                          message: l.selectThread,
-                          child: InkWell(
-                            key: Key('select.${thread.id}'),
-                            onTap: onToggleSelect,
-                            customBorder: const CircleBorder(),
-                            child: Padding(
-                              padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
-                              child: Padding(
-                                padding: const EdgeInsets.only(
-                                  top: 6,
-                                  right: 10,
-                                ),
-                                child: Column(
-                                  children: [
-                                    for (final id in thread.accountIds.take(3))
-                                      Padding(
-                                        padding: const EdgeInsets.only(
-                                          bottom: 3,
-                                        ),
-                                        child: Tooltip(
-                                          message: accounts[id]?.label ?? '',
-                                          child: Container(
-                                            key: Key('dot.$id'),
-                                            width: 8,
-                                            height: 8,
-                                            decoration: BoxDecoration(
-                                              color: Color(
-                                                accounts[id]?.colorValue ??
-                                                    colorForId(id),
-                                              ),
-                                              shape: BoxShape.circle,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
+    Widget avatar(double size) => Tooltip(
+      message: l.selectThread,
+      child: InkResponse(
+        key: Key('select.${thread.id}'),
+        onTap: onToggleSelect,
+        radius: size * 0.65,
+        child: SenderAvatar(
+          key: Key('avatar.${thread.id}'),
+          address: thread.avatarAddr,
+          name: thread.avatarName,
+          verified: thread.avatarVerified,
+          size: size,
+          selected: checked,
+          badge: badge,
+          badgeBorder: background,
+        ),
+      ),
+    );
+
+    final dot = AnimatedSize(
+      duration: Durations.short4,
+      curve: Curves.easeOutBack,
+      child: unread
+          ? Padding(
+              key: Key('unread.${thread.id}'),
+              padding: const EdgeInsets.only(right: 6),
+              child: Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  color: cs.primary,
+                  shape: BoxShape.circle,
                 ),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              who,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                fontWeight: weight,
-                              ),
-                            ),
-                          ),
-                          if (thread.messageCount > 1)
-                            Padding(
-                              padding: const EdgeInsets.only(left: 4),
-                              child: Text(
-                                '${thread.messageCount}',
-                                style: theme.textTheme.labelSmall,
-                              ),
-                            ),
-                          if (thread.hasAttachments)
-                            Padding(
-                              padding: const EdgeInsets.only(left: 4),
-                              child: Icon(
-                                Icons.attach_file,
-                                size: 16,
-                                semanticLabel: l.hasAttachments,
-                              ),
-                            ),
-                          const SizedBox(width: 8),
-                          Text(
-                            formatRelativeDate(thread.lastDate, locale: locale),
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              fontWeight: weight,
-                              color: unread ? cs.primary : cs.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 2),
-                      Text.rich(
-                        TextSpan(
-                          children: highlightSpans(subject, highlight, hl),
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          fontWeight: weight,
-                        ),
-                      ),
-                      Text.rich(
-                        TextSpan(
-                          children: highlightSpans(
-                            thread.snippet,
-                            highlight,
-                            hl,
-                          ),
-                        ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: cs.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  key: Key('star.${thread.id}'),
-                  tooltip: thread.flagged ? l.unstar : l.star,
-                  isSelected: thread.flagged,
-                  icon: PopOnChange(
-                    value: thread.flagged,
-                    child: const Icon(Icons.star_border),
-                  ),
-                  selectedIcon: PopOnChange(
-                    value: thread.flagged,
-                    child: Icon(Icons.star, color: Colors.amber.shade700),
-                  ),
-                  onPressed: onStar,
-                ),
-              ],
+              ),
+            )
+          : const SizedBox.shrink(),
+    );
+    final sender = Text(
+      who,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: theme.textTheme.titleSmall?.copyWith(
+        fontWeight: weight,
+        color: strong,
+      ),
+    );
+    final meta = [
+      if (thread.messageCount > 1)
+        Padding(
+          padding: const EdgeInsets.only(left: 4),
+          child: Text(
+            '${thread.messageCount}',
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: cs.onSurfaceVariant,
             ),
           ),
         ),
+      if (thread.hasAttachments)
+        Padding(
+          padding: const EdgeInsets.only(left: 4),
+          child: Icon(
+            Icons.attach_file,
+            size: 16,
+            color: cs.onSurfaceVariant,
+            semanticLabel: l.hasAttachments,
+          ),
+        ),
+    ];
+    final date = Text(
+      formatRelativeDate(thread.lastDate, locale: locale),
+      style: theme.textTheme.labelMedium?.copyWith(
+        fontWeight: weight,
+        color: unread ? cs.primary : cs.onSurfaceVariant,
+      ),
+    );
+    final subjectStyle = theme.textTheme.bodyMedium?.copyWith(
+      fontWeight: weight,
+      color: strong,
+    );
+    final snippetStyle = theme.textTheme.bodySmall?.copyWith(
+      color: cs.onSurfaceVariant,
+    );
+    // In one-line rows the star must not set the row's height.
+    Widget star({bool tight = false, String key = 'star'}) => IconButton(
+      key: Key('$key.${thread.id}'),
+      tooltip: thread.flagged ? l.unstar : l.star,
+      isSelected: thread.flagged,
+      visualDensity: tight || density == AppDensity.compact
+          ? VisualDensity.compact
+          : null,
+      icon: PopOnChange(
+        value: thread.flagged,
+        child: Icon(Icons.star_border, color: cs.onSurfaceVariant),
+      ),
+      selectedIcon: PopOnChange(
+        value: thread.flagged,
+        child: Icon(Icons.star, color: Colors.amber.shade700),
+      ),
+      onPressed: onStar,
+    );
+
+    // Two or three lines in a narrow list; one line across a wide one.
+    Widget stacked() {
+      final pad = switch (density) {
+        AppDensity.comfortable => 14.0,
+        AppDensity.standard => 10.0,
+        AppDensity.compact => 6.0,
+      };
+      return Padding(
+        padding: EdgeInsets.fromLTRB(12, pad, 4, pad),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 2, right: 12),
+              child: avatar(density == AppDensity.compact ? 32 : 40),
+            ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      dot,
+                      Expanded(child: sender),
+                      ...meta,
+                      const SizedBox(width: 8),
+                      date,
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text.rich(
+                    TextSpan(children: highlightSpans(subject, highlight, hl)),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: subjectStyle,
+                  ),
+                  if (density != AppDensity.compact)
+                    Text.rich(
+                      TextSpan(
+                        children: highlightSpans(thread.snippet, highlight, hl),
+                      ),
+                      maxLines: density == AppDensity.comfortable ? 2 : 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: snippetStyle,
+                    ),
+                ],
+              ),
+            ),
+            star(),
+          ],
+        ),
+      );
+    }
+
+    Widget wide() {
+      final pad = switch (density) {
+        AppDensity.comfortable => 12.0,
+        AppDensity.standard => 6.0,
+        AppDensity.compact => 0.0,
+      };
+      return Padding(
+        padding: EdgeInsets.fromLTRB(12, pad, 12, pad),
+        child: Row(
+          children: [
+            avatar(density == AppDensity.comfortable ? 36 : 28),
+            const SizedBox(width: 12),
+            SizedBox(
+              width: 200,
+              child: Row(
+                children: [
+                  dot,
+                  Expanded(child: sender),
+                  ...meta,
+                ],
+              ),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Text.rich(
+                TextSpan(
+                  children: [
+                    ...highlightSpans(subject, highlight, hl),
+                    if (thread.snippet.isNotEmpty)
+                      TextSpan(text: '  —  ', style: snippetStyle),
+                    TextSpan(
+                      style: snippetStyle,
+                      children: highlightSpans(thread.snippet, highlight, hl),
+                    ),
+                  ],
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: subjectStyle,
+              ),
+            ),
+            const SizedBox(width: 12),
+            date,
+            star(tight: true),
+          ],
+        ),
+      );
+    }
+
+    return Semantics(
+      selected: selected || checked,
+      label: unread ? l.unreadThreadLabel : null,
+      child: AnimatedContainer(
+        duration: Durations.medium2,
+        curve: Curves.easeOutCubic,
+        color: background,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: onTap,
+            onLongPress: onToggleSelect,
+            hoverColor: hoverTint,
+            child: _HoverButtons(
+              enabled:
+                  hoverActions.isNotEmpty && onAction != null && !selecting,
+              background: Color.alphaBlend(hoverTint, background),
+              buttons: [
+                for (final a in hoverActions)
+                  IconButton(
+                    key: Key('hover.${a.id}.${thread.id}'),
+                    visualDensity: VisualDensity.compact,
+                    iconSize: 20,
+                    tooltip: actionLabel(
+                      l,
+                      a,
+                      view ?? MailView.unifiedInbox,
+                      unread: unread,
+                      starred: thread.flagged,
+                    ),
+                    icon: Icon(
+                      actionIcon(
+                        a,
+                        view ?? MailView.unifiedInbox,
+                        unread: unread,
+                        starred: thread.flagged,
+                      ),
+                    ),
+                    onPressed: () => onAction!(a),
+                  ),
+                star(tight: true, key: 'hover.star'),
+              ],
+              child: LayoutBuilder(
+                builder: (context, box) =>
+                    box.maxWidth >= wideRowWidth ? wide() : stacked(),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Rows at least this wide put sender, subject and snippet on one line.
+const wideRowWidth = 720.0;
+
+/// Shows [buttons] over the right end of [child] while a mouse pointer is
+/// over it (touch screens never hover, so phones keep the plain row).
+class _HoverButtons extends StatefulWidget {
+  const _HoverButtons({
+    required this.enabled,
+    required this.background,
+    required this.buttons,
+    required this.child,
+  });
+  final bool enabled;
+  final Color background;
+  final List<Widget> buttons;
+  final Widget child;
+
+  @override
+  State<_HoverButtons> createState() => _HoverButtonsState();
+}
+
+class _HoverButtonsState extends State<_HoverButtons> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.enabled) return widget.child;
+    final show = _hover;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: Stack(
+        children: [
+          widget.child,
+          Positioned(
+            top: 0,
+            bottom: 0,
+            right: 0,
+            child: IgnorePointer(
+              ignoring: !show,
+              child: AnimatedOpacity(
+                opacity: show ? 1 : 0,
+                duration: reduceMotion(context)
+                    ? Duration.zero
+                    : Durations.short4,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Soft edge over the text the buttons cover.
+                    Container(
+                      width: 24,
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [
+                            widget.background.withValues(alpha: 0),
+                            widget.background,
+                          ],
+                        ),
+                      ),
+                    ),
+                    ColoredBox(
+                      color: widget.background,
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 4),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: widget.buttons,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -418,6 +418,9 @@ class ThreadSummary {
     required this.hasAttachments,
     required this.accountIds,
     this.lastDateRaw,
+    this.avatarAddr = '',
+    this.avatarName = '',
+    this.avatarVerified = false,
   });
 
   final String id;
@@ -435,6 +438,13 @@ class ThreadSummary {
   final bool hasAttachments;
   final List<String> accountIds;
 
+  /// Whose picture the row shows: the latest sender who is not the user.
+  final String avatarAddr;
+  final String avatarName;
+
+  /// The pictured message passed DMARC: brand logos may be shown.
+  final bool avatarVerified;
+
   bool get unread => unreadCount > 0;
 
   ThreadSummary copyWith({bool? flagged, int? unreadCount}) => ThreadSummary(
@@ -449,6 +459,9 @@ class ThreadSummary {
     hasAttachments: hasAttachments,
     accountIds: accountIds,
     lastDateRaw: lastDateRaw,
+    avatarAddr: avatarAddr,
+    avatarName: avatarName,
+    avatarVerified: avatarVerified,
   );
 
   factory ThreadSummary.fromJson(Json j) => ThreadSummary(
@@ -463,6 +476,9 @@ class ThreadSummary {
     hasAttachments: jBool(j, 'has_attachments'),
     accountIds: jStringList(j, 'account_ids'),
     lastDateRaw: jStringOrNull(j, 'last_date'),
+    avatarAddr: jString(j, 'avatar_addr'),
+    avatarName: jString(j, 'avatar_name'),
+    avatarVerified: jBool(j, 'avatar_verified'),
   );
 }
 
@@ -845,6 +861,12 @@ sealed class ServerEvent {
       ImportProgress(done: jInt(j, 'done'), total: jIntOrNull(j, 'total')),
     ),
     'server_going_down' => const ServerGoingDownEvent(),
+    'prefs_changed' => PrefsChangedEvent(jInt(j, 'revision')),
+    'outbox_status' => OutboxStatusEvent(
+      jString(j, 'outbox_id'),
+      jString(j, 'status'),
+      jStringOrNull(j, 'error'),
+    ),
     _ => null,
   };
 }
@@ -868,6 +890,34 @@ class ImportProgressEvent extends ServerEvent {
 
 class ServerGoingDownEvent extends ServerEvent {
   const ServerGoingDownEvent();
+}
+
+/// Another client (or this one) changed the synced UI preferences.
+class PrefsChangedEvent extends ServerEvent {
+  const PrefsChangedEvent(this.revision);
+  final int revision;
+}
+
+/// A queued message was sent, will be tried again, or failed.
+class OutboxStatusEvent extends ServerEvent {
+  const OutboxStatusEvent(this.outboxId, this.status, this.error);
+  final String outboxId;
+
+  /// `sent`, `retrying` or `failed`.
+  final String status;
+  final String? error;
+}
+
+/// `GET /prefs`: the synced UI preferences document and its revision.
+class UiPrefsDoc {
+  const UiPrefsDoc(this.revision, this.doc);
+  final int revision;
+  final Json doc;
+
+  factory UiPrefsDoc.fromJson(Json j) => UiPrefsDoc(
+    jInt(j, 'revision'),
+    j['doc'] is Map<String, dynamic> ? j['doc'] as Json : <String, dynamic>{},
+  );
 }
 
 /// A draft kept by Mailmux (`/drafts`), synced across its clients.
@@ -1068,4 +1118,30 @@ class PushTestResult {
     delivered: jInt(j, 'delivered'),
     failed: jInt(j, 'failed'),
   );
+}
+
+/// Unread inbox conversations per account and group (`GET /unread`).
+@immutable
+class UnreadCounts {
+  const UnreadCounts({
+    this.total = 0,
+    this.accounts = const {},
+    this.groups = const {},
+  });
+
+  factory UnreadCounts.fromJson(Json j) {
+    Map<String, int> counts(String key) => {
+      for (final e in jMap(j, key).entries)
+        if (e.value is num) e.key: (e.value as num).toInt(),
+    };
+    return UnreadCounts(
+      total: jInt(j, 'total'),
+      accounts: counts('accounts'),
+      groups: counts('groups'),
+    );
+  }
+
+  final int total;
+  final Map<String, int> accounts;
+  final Map<String, int> groups;
 }

@@ -73,6 +73,8 @@
   },
   "expressiveStyle": "Expressive style",
   "expressiveStyleHint": "Material 3 Expressive shapes, motion and type",
+  "appearanceSync": "Same appearance on all devices",
+  "appearanceSyncHint": "Off: this device keeps its own theme",
   "featureNotOnServer": "This server version does not support this feature yet.",
   "fieldRequired": "Required",
   "folderArchive": "Archive",
@@ -472,6 +474,8 @@
   "sendingSection": "Sending",
   "undoSend": "Undo send",
   "undoSendHint": "How long a sent message can still be taken back",
+  "defaultFormat": "Default format",
+  "defaultFormatHint": "The format new messages and replies start in",
   "off": "Off",
   "secondsShort": "{n} s",
   "@secondsShort": {
@@ -581,5 +585,91 @@
   },
   "groupNameTaken": "You already have a group with this name",
   "accountGroupsHint": "Put accounts together, such as your work addresses, to get one inbox for them. Search with group:Name.",
-  "dropFiles": "Drop files to add them"
+  "dropFiles": "Drop files to add them",
+  "dropFilesHint": "Images go inline, other files are attached",
+  "dropFilesHintPlain": "Files are attached",
+  "view": "View",
+  "sendRetrying": "Not sent yet, trying again: {error}",
+  "@sendRetrying": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "collapseNavigation": "Collapse navigation",
+  "readingPane": "Reading pane",
+  "readingPaneRight": "Right",
+  "readingPaneBelow": "Below",
+  "readingPaneNone": "Off",
+  "readingPaneHint": "Wide windows only. Drag the gap between list and conversation to resize it; double-click it to reset.",
+  "switchAccount": "Switch account",
+  "allAccounts": "All accounts",
+  "accountCount": "{count, plural, =1{1 account} other{{count} accounts}}",
+  "@accountCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "addAnotherAccount": "Add another account",
+  "searchScoped": "Searching {name}",
+  "@searchScoped": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "searchEverywhere": "Search all accounts",
+  "unreadCount": "{count} unread",
+  "@unreadCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "actionMarkRead": "Mark as read",
+  "actionMarkUnread": "Mark as unread",
+  "actionReadUnread": "Read / unread",
+  "actionNone": "Nothing",
+  "actionAuto": "Folder's main action",
+  "customize": "Customize",
+  "customizeHint": "Swipes, row and toolbar buttons, and the navigation list",
+  "swipeActions": "Swipe actions",
+  "swipeRight": "Swipe right",
+  "swipeLeft": "Swipe left",
+  "swipeHint": "Where an action does not apply (Archive inside Trash becomes Move to inbox; Delete inside Trash does nothing), that swipe is off in that folder.",
+  "hoverActions": "Row buttons",
+  "hoverHint": "Shown in place of the date while the pointer is over a conversation (up to {max}). Touch screens keep the star only.",
+  "@hoverHint": {
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "toolbarActions": "Conversation toolbar",
+  "toolbarHint": "Switched on: shown as buttons, in this order. The rest are in the More actions menu. Narrow windows show fewer buttons.",
+  "navigationList": "Navigation",
+  "navigationHint": "Drag to reorder. Hidden items stay under More.",
+  "foldersAndLabelsHidden": "More",
+  "showItem": "Show",
+  "hideItem": "Hide",
+  "resetSection": "Reset",
+  "dragToReorder": "Drag to reorder",
+  "forward": "Forward",
+  "forwardAsAttachment": "Forward as attachment",
+  "forwardedMessage": "---------- Forwarded message ---------",
+  "forwardFrom": "From: {value}",
+  "forwardDate": "Date: {value}",
+  "forwardSubject": "Subject: {value}",
+  "forwardTo": "To: {value}",
+  "forwardCc": "Cc: {value}",
+  "forwardSkipped": "Too large to forward: {names}",
+  "moreMessageActions": "More",
+  "hapticFeedback": "Haptic feedback",
+  "hapticFeedbackHint": "Subtle vibrations for swipes and taps"
 }

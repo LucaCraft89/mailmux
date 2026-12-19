@@ -15,6 +15,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/fakes.dart';
 
+import 'package:mailmux/core/toast/toast_host.dart';
+
 /// A tiny in-memory `/drafts` server with revisions and 409s.
 class DraftServer {
   final drafts = <String, Map<String, dynamic>>{};
@@ -103,6 +105,7 @@ void main() {
           ),
         ],
         child: MaterialApp(
+          builder: (c, child) => ToastHost(child: child!),
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: Builder(

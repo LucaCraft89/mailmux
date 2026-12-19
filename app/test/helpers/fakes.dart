@@ -58,6 +58,8 @@ Map<String, dynamic> threadJson(
   'flagged': flagged,
   'has_attachments': false,
   'account_ids': [accountId],
+  'avatar_addr': 'alice@example.org',
+  'avatar_name': 'Alice Rossi',
 };
 
 http.Response jsonResponse(Object body, [int status = 200]) => http.Response(
@@ -96,8 +98,9 @@ Future<void> pumpApp(
   Size size = const Size(1400, 900),
   List<Override> overrides = const [],
   SilentSse? sse,
+  Map<String, Object> initialPrefs = const {},
 }) async {
-  SharedPreferences.setMockInitialValues({});
+  SharedPreferences.setMockInitialValues(initialPrefs);
   final prefs = await SharedPreferences.getInstance();
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -191,3 +194,9 @@ class FakeDevicePush implements DevicePush {
     enabled = false;
   }
 }
+
+/// SharedPreferences entries that hold [doc] as the signed-in test user's
+/// cached synced preferences (`meJson()` is user u1).
+Map<String, Object> cachedPrefs(Map<String, dynamic> doc) => {
+  'ui_prefs_cache:u1': jsonEncode({'revision': 1, 'doc': doc}),
+};

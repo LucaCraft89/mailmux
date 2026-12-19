@@ -346,7 +346,7 @@ impl<'a> SyncRun<'a> {
             }
             // Deletions: diff of known UIDs against the server's current set.
             let current = UidSet::from_uids(self.conn.uid_search(&format!("UID 1:{old_top}")).await?);
-            let below = UidSet::from_inclusive(&[1..=old_top]);
+            let below = UidSet::from_inclusive(std::slice::from_ref(&(1..=old_top)));
             let removed = fs.known.intersect(&below).difference(&current);
             for uid in removed.iter() {
                 self.emit(SyncEvent::Remove { remote_id: make_remote_id(name, uidvalidity, uid) }).await?;

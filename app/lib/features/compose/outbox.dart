@@ -7,12 +7,13 @@ import '../../core/api/api_client.dart';
 import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
 import '../../core/motion/motion.dart';
+import '../../core/prefs/ui_prefs.dart';
+import '../../core/toast/toast.dart';
 import '../../core/util/dates.dart';
 import '../../l10n/l10n.dart';
 import '../accounts/accounts_controller.dart';
 import '../auth/session_controller.dart';
 import '../live/live_events.dart';
-import '../theme/theme_controller.dart';
 import 'compose_draft.dart';
 import 'compose_screen.dart';
 
@@ -25,19 +26,20 @@ final undoSendSecsProvider = NotifierProvider<UndoSendController, int>(
 );
 
 /// Seconds a sent message waits in the outbox so it can be taken back.
+/// Synced across the user's clients (`sending.undo_secs`).
 class UndoSendController extends Notifier<int> {
-  static const _key = 'undo_send_secs';
+  static const _path = ['sending', 'undo_secs'];
   static const defaultSecs = 10;
 
   @override
   int build() {
-    final v = ref.watch(sharedPreferencesProvider).getInt(_key);
-    return v != null && undoSendChoices.contains(v) ? v : defaultSecs;
+    final v = ref.watch(uiPrefsProvider.select((p) => p.at(_path)));
+    return v is int && undoSendChoices.contains(v) ? v : defaultSecs;
   }
 
   Future<void> set(int secs) async {
     state = secs;
-    await ref.read(sharedPreferencesProvider).setInt(_key, secs);
+    await ref.read(uiPrefsProvider.notifier).set(_path, secs);
   }
 }
 
@@ -134,67 +136,19 @@ Future<void> takeBackAndEdit(
   MailmuxApi api,
   String outboxId, {
   required ComposeOpener reopen,
-  required ScaffoldMessengerState messenger,
+  required ToastController toasts,
   required AppLocalizations l,
 }) async {
   try {
     final req = await api.takeFromOutbox(outboxId);
     await reopen(draftFromRequest(req));
   } on ConflictException {
-    messenger.showSnackBar(SnackBar(content: Text(l.alreadySending)));
+    toasts.show(l.alreadySending);
   } on NotFoundException {
-    messenger.showSnackBar(SnackBar(content: Text(l.alreadySent)));
+    toasts.show(l.alreadySent);
   } on ApiException catch (e) {
-    messenger.showSnackBar(SnackBar(content: Text(describeError(l, e))));
+    toasts.error(describeError(l, e));
   }
-}
-
-/// The snackbar after a send: "Sending…" with Undo while the delay runs, or
-/// "Scheduled for …" with Undo for a scheduled message, or plain "sent".
-void showSentSnackBar({
-  required MailmuxApi api,
-  required SendResult result,
-  required ComposeOpener reopen,
-  required ScaffoldMessengerState messenger,
-  required AppLocalizations l,
-  required String locale,
-  required bool scheduled,
-}) {
-  final id = result.outboxId;
-  if (id == null) {
-    messenger.showSnackBar(SnackBar(content: Text(l.messageSent)));
-    return;
-  }
-  final at = result.sendAt;
-  final undoFor = scheduled || at == null
-      ? const Duration(seconds: 8)
-      : at.difference(DateTime.now());
-  messenger.hideCurrentSnackBar();
-  messenger.showSnackBar(
-    SnackBar(
-      key: const Key('sent.snack'),
-      content: Text(
-        scheduled && at != null
-            ? l.scheduledFor(formatFullDate(at, locale: locale))
-            : l.sendingEllipsis,
-      ),
-      duration: undoFor < const Duration(seconds: 2)
-          ? const Duration(seconds: 2)
-          : undoFor,
-      persist: false,
-      action: SnackBarAction(
-        key: const Key('sent.undo'),
-        label: l.undo,
-        onPressed: () => takeBackAndEdit(
-          api,
-          id,
-          reopen: reopen,
-          messenger: messenger,
-          l: l,
-        ),
-      ),
-    ),
-  );
 }
 
 // ---- Outbox screen ----
@@ -263,15 +217,15 @@ class _OutboxTile extends ConsumerWidget {
     final busy = item.status == OutboxStatus.sending;
 
     Future<void> act(Future<void> Function(MailmuxApi api) f) async {
-      final messenger = ScaffoldMessenger.of(context);
+      final toasts = context.toasts;
       try {
         await f(ref.read(apiProvider));
       } on ConflictException {
-        messenger.showSnackBar(SnackBar(content: Text(l.alreadySending)));
+        toasts.show(l.alreadySending);
       } on NotFoundException {
-        messenger.showSnackBar(SnackBar(content: Text(l.alreadySent)));
+        toasts.show(l.alreadySent);
       } on ApiException catch (e) {
-        messenger.showSnackBar(SnackBar(content: Text(describeError(l, e))));
+        toasts.error(describeError(l, e));
       }
       await ref.read(outboxProvider.notifier).refresh();
     }
@@ -317,7 +271,7 @@ class _OutboxTile extends ConsumerWidget {
                         ref.read(apiProvider),
                         item.id,
                         reopen: composeOpener(context),
-                        messenger: ScaffoldMessenger.of(context),
+                        toasts: context.toasts,
                         l: l,
                       ).whenComplete(
                         () => ref.read(outboxProvider.notifier).refresh(),

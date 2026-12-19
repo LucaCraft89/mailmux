@@ -395,6 +395,14 @@ class MailmuxApi {
 
   // ---- Account groups ----
 
+  /// The user's synced UI preferences.
+  Future<UiPrefsDoc> prefs() async =>
+      UiPrefsDoc.fromJson(await _obj('GET', '/prefs'));
+
+  /// Merges [patch] (RFC 7396: null removes a key) into the preferences.
+  Future<UiPrefsDoc> patchPrefs(Json patch) async =>
+      UiPrefsDoc.fromJson(await _obj('PATCH', '/prefs', body: patch));
+
   Future<List<AccountGroup>> accountGroups() async =>
       (await _list('/account-groups')).map(AccountGroup.fromJson).toList();
 
@@ -454,6 +462,41 @@ class MailmuxApi {
     return Attachment.fromJson(jsonDecode(utf8.decode(res.bodyBytes)) as Json);
   }
 
+  /// The sender picture for [email] (a PNG), or null for the letter circle.
+  /// Brand logos and site icons only when [verified] (the sender passed DMARC).
+  Future<Uint8List?> avatar(String email, {bool verified = false}) async {
+    try {
+      return (await _send(
+        'GET',
+        '/avatars',
+        query: {'email': email, if (verified) 'verified': 'true'},
+      )).bodyBytes;
+    } on NotFoundException {
+      return null;
+    }
+  }
+
+  /// Copies [messageId]'s files (or, [asAttachment], the whole message as
+  /// an `.eml`) into new uploads for a forward. Also returns the names of
+  /// files left out for size.
+  Future<({List<Attachment> attachments, List<String> skipped})> forwardFiles(
+    String messageId, {
+    bool asAttachment = false,
+  }) async {
+    final j = await _obj(
+      'POST',
+      '/messages/${Uri.encodeComponent(messageId)}/forward-files',
+      body: {'as_attachment': asAttachment},
+    );
+    return (
+      attachments: [
+        for (final a in (j['attachments'] as List? ?? const []))
+          Attachment.fromJson(a as Json),
+      ],
+      skipped: [for (final s in (j['skipped'] as List? ?? const [])) '$s'],
+    );
+  }
+
   Future<Uint8List> uploadBytes(String uploadId) async => (await _send(
     'GET',
     '/uploads/${Uri.encodeComponent(uploadId)}',
@@ -510,6 +553,8 @@ class MailmuxApi {
     int limit = 50,
     String? before,
     String? beforeId,
+    String? account,
+    String? group,
   }) async => SearchResult.fromJson(
     await _obj(
       'GET',
@@ -519,9 +564,15 @@ class MailmuxApi {
         'limit': '$limit',
         'before': ?before,
         'before_id': ?beforeId,
+        'account': ?account,
+        'group': ?group,
       },
     ),
   );
+
+  /// Unread inbox conversations per account and group.
+  Future<UnreadCounts> unread() async =>
+      UnreadCounts.fromJson(await _obj('GET', '/unread'));
 
   /// Sends now, after [delaySecs] (undo window) or at [sendAt].
   Future<SendResult> send(

@@ -219,7 +219,9 @@ class _WindowFrame extends StatelessWidget {
                         valueListenable: window.title,
                         builder: (context, t, _) => Text(
                           t.isEmpty
-                              ? (window.draft.inReplyToMessage != null
+                              ? (window.draft.isForward
+                                    ? l.forward
+                                    : window.draft.inReplyToMessage != null
                                     ? l.reply
                                     : l.newMessage)
                               : t,

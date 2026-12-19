@@ -4,11 +4,13 @@ import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/prefs/ui_prefs.dart';
 import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
 import '../../core/providers.dart';
 import '../../core/sse/sse_client.dart';
 import '../accounts/accounts_controller.dart';
+import '../compose/send_toasts.dart';
 import '../auth/session_controller.dart';
 
 class LiveState {
@@ -114,6 +116,8 @@ class LiveEventsController extends Notifier<LiveState> {
       case SseOpen():
         final wasDown = !state.connected;
         _failures = 0;
+        // Preferences changed elsewhere, or changes made here offline.
+        if (wasDown) ref.read(uiPrefsProvider.notifier).refresh();
         // Something may have changed while we were away: refetch once.
         state = state.copyWith(
           connected: true,
@@ -149,6 +153,10 @@ class LiveEventsController extends Notifier<LiveState> {
         ref.read(accountsProvider.notifier).applyProgress(accountId, progress);
       case ServerGoingDownEvent():
         state = state.copyWith(goingDown: true);
+      case PrefsChangedEvent(:final revision):
+        ref.read(uiPrefsProvider.notifier).onRemoteRevision(revision);
+      case OutboxStatusEvent():
+        ref.read(sendToastsProvider).onStatus(ev);
       case null:
         break;
     }

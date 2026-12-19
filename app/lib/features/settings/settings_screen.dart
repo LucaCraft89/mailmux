@@ -1,3 +1,4 @@
+import '../compose/format_default.dart';
 import '../compose/outbox.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
+import '../../core/haptics.dart';
 import '../../core/util/dates.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
@@ -13,6 +15,9 @@ import 'push_settings.dart';
 import 'password_settings.dart';
 import 'totp_settings.dart';
 import '../theme/theme_settings.dart';
+import '../../core/toast/toast.dart';
+import '../shell/layout_prefs.dart';
+import 'customize_screen.dart';
 
 final sessionsProvider = FutureProvider.autoDispose<List<SessionInfo>>(
   (ref) => ref.watch(apiProvider).sessions(),
@@ -48,7 +53,30 @@ class SettingsScreen extends ConsumerWidget {
                   subtitle: Text(user.email),
                 ),
               _Section(title: l.appearance, child: const ThemeSettingsPanel()),
-              _Section(title: l.sendingSection, child: const UndoSendPanel()),
+              Padding(
+                padding: const EdgeInsets.only(top: 16),
+                child: Card.outlined(
+                  clipBehavior: Clip.antiAlias,
+                  child: ListTile(
+                    key: const Key('settings.customize'),
+                    leading: const Icon(Icons.tune),
+                    title: Text(l.customize),
+                    subtitle: Text(l.customizeHint),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const CustomizeScreen(),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              _Section(
+                title: l.sendingSection,
+                child: const Column(
+                  children: [UndoSendPanel(), DefaultFormatPanel()],
+                ),
+              ),
               _Section(
                 title: l.notifications,
                 child: const NotificationsPanel(),
@@ -118,21 +146,22 @@ class ThemeSettingsPanel extends ConsumerWidget {
         const SizedBox(height: 8),
         SegmentedButton<ThemeMode>(
           key: const Key('theme.mode'),
+          showSelectedIcon: false,
           segments: [
             ButtonSegment(
               value: ThemeMode.system,
               icon: const Icon(Icons.brightness_auto),
-              label: Text(l.themeSystem),
+              label: _oneLine(l.themeSystem),
             ),
             ButtonSegment(
               value: ThemeMode.light,
               icon: const Icon(Icons.light_mode),
-              label: Text(l.themeLight),
+              label: _oneLine(l.themeLight),
             ),
             ButtonSegment(
               value: ThemeMode.dark,
               icon: const Icon(Icons.dark_mode),
-              label: Text(l.themeDark),
+              label: _oneLine(l.themeDark),
             ),
           ],
           selected: {s.themeMode},
@@ -177,23 +206,60 @@ class ThemeSettingsPanel extends ConsumerWidget {
         Text(l.density, style: Theme.of(context).textTheme.labelLarge),
         const SizedBox(height: 8),
         SegmentedButton<AppDensity>(
+          // No check mark: three labels must fit a phone without wrapping.
+          showSelectedIcon: false,
           segments: [
             ButtonSegment(
               value: AppDensity.comfortable,
-              label: Text(l.densityComfortable),
+              label: _oneLine(l.densityComfortable),
             ),
             ButtonSegment(
               value: AppDensity.standard,
-              label: Text(l.densityStandard),
+              label: _oneLine(l.densityStandard),
             ),
             ButtonSegment(
               value: AppDensity.compact,
-              label: Text(l.densityCompact),
+              label: _oneLine(l.densityCompact),
             ),
           ],
           selected: {s.density},
           onSelectionChanged: (v) =>
               ctrl.update((t) => t.copyWith(density: v.first)),
+        ),
+        const SizedBox(height: 16),
+        Text(l.readingPane, style: Theme.of(context).textTheme.labelLarge),
+        const SizedBox(height: 8),
+        Consumer(
+          builder: (context, ref, _) => SegmentedButton<ReadingPane>(
+            key: const Key('layout.readingPane'),
+            showSelectedIcon: false,
+            segments: [
+              ButtonSegment(
+                value: ReadingPane.right,
+                icon: const Icon(Icons.vertical_split_outlined),
+                label: _oneLine(l.readingPaneRight),
+              ),
+              ButtonSegment(
+                value: ReadingPane.below,
+                icon: const Icon(Icons.horizontal_split_outlined),
+                label: _oneLine(l.readingPaneBelow),
+              ),
+              ButtonSegment(
+                value: ReadingPane.none,
+                icon: const Icon(Icons.view_list_outlined),
+                label: _oneLine(l.readingPaneNone),
+              ),
+            ],
+            selected: {ref.watch(readingPaneProvider)},
+            onSelectionChanged: (v) =>
+                ref.read(readingPaneProvider.notifier).set(v.first),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          l.readingPaneHint,
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
         ),
         const SizedBox(height: 8),
         SwitchListTile(
@@ -202,6 +268,23 @@ class ThemeSettingsPanel extends ConsumerWidget {
           subtitle: Text(l.expressiveStyleHint),
           value: s.expressive,
           onChanged: (v) => ctrl.update((t) => t.copyWith(expressive: v)),
+        ),
+        if (hapticsSupported)
+          SwitchListTile(
+            key: const Key('haptics.switch'),
+            contentPadding: EdgeInsets.zero,
+            title: Text(l.hapticFeedback),
+            subtitle: Text(l.hapticFeedbackHint),
+            value: ref.watch(hapticsEnabledProvider),
+            onChanged: ref.read(hapticsEnabledProvider.notifier).set,
+          ),
+        SwitchListTile(
+          key: const Key('theme.sync'),
+          contentPadding: EdgeInsets.zero,
+          title: Text(l.appearanceSync),
+          subtitle: Text(l.appearanceSyncHint),
+          value: ref.watch(appearanceSyncProvider),
+          onChanged: (v) => ctrl.setSync(v),
         ),
       ],
     );
@@ -243,9 +326,7 @@ class _SessionsPanel extends ConsumerWidget {
                     }
                   } on ApiException catch (e) {
                     if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(describeError(l, e))),
-                      );
+                      context.toasts.error(describeError(l, e));
                     }
                   }
                 },
@@ -257,3 +338,9 @@ class _SessionsPanel extends ConsumerWidget {
     );
   }
 }
+
+/// A segment label that shrinks a little rather than wrap on narrow phones.
+Widget _oneLine(String s) => FittedBox(
+  fit: BoxFit.scaleDown,
+  child: Text(s, maxLines: 1, softWrap: false),
+);

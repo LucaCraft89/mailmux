@@ -88,14 +88,124 @@ pub async fn create(
     }
     let content_type = clean_content_type(headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()));
     let filename = clean_filename(&q.filename);
-    let hash = hash_raw(&body);
-    let dek = st.keys.dek(&st.store, user.id).await?;
-    let ct = dek.encrypt(&body, &blob_aad(user.id, &hash)).map_err(anyhow::Error::from)?;
-    st.blobs.put(user.id, &hash, Bytes::from(ct)).await?;
-    let mut tx = st.store.user_tx(user.id).await?;
-    let row = uploads::insert(&mut tx, user.id, &hash.0, &filename, &content_type, body.len() as i64).await?;
+    Ok(Json(store(&st, user.id, &filename, &content_type, &body).await?))
+}
+
+/// Encrypts and stores `data` as a new upload. `filename` and
+/// `content_type` must already be cleaned.
+async fn store(st: &AppState, user: mailmux_core::UserId, filename: &str, content_type: &str, data: &[u8]) -> ApiResult<UploadRow> {
+    let hash = hash_raw(data);
+    let dek = st.keys.dek(&st.store, user).await?;
+    let ct = dek.encrypt(data, &blob_aad(user, &hash)).map_err(anyhow::Error::from)?;
+    // Under the blob lock from the write until the row is committed, so the
+    // cleanup cannot delete an identical old file in between.
+    let mut tx = st.store.user_tx(user).await?;
+    uploads::lock_blob_write(&mut tx).await?;
+    st.blobs.put(user, &hash, Bytes::from(ct)).await?;
+    let row = uploads::insert(&mut tx, user, &hash.0, filename, content_type, data.len() as i64).await?;
     tx.commit().await?;
-    Ok(Json(row))
+    Ok(row)
+}
+
+#[derive(Deserialize, Default)]
+pub struct ForwardFilesRequest {
+    /// Forward the whole original as one `.eml` file instead of its
+    /// attachments.
+    #[serde(default)]
+    as_attachment: bool,
+}
+
+#[derive(Serialize)]
+pub struct ForwardFiles {
+    attachments: Vec<AttachmentRef>,
+    /// Files left out because the total would pass [`MAX_UPLOAD_BYTES`].
+    skipped: Vec<String>,
+}
+
+/// A file of the original to forward: (part, filename, content type, size).
+/// `None` part is the whole message.
+type ForwardPart = (Option<u32>, String, String, usize);
+
+/// What a forward carries: the original's attachments and inline images in
+/// order (all as plain attachments: the forwarded body is text), or the
+/// whole message as `Subject.eml`. Calendar invitations are left out so
+/// recipients are not invited by a forward. Files past the size cap are
+/// returned second.
+fn forward_parts(parsed: &mailmux_mime::ParsedMessage, raw_len: usize, as_attachment: bool) -> (Vec<ForwardPart>, Vec<String>) {
+    let candidates: Vec<ForwardPart> = if as_attachment {
+        let subject = parsed.subject.as_deref().unwrap_or("").trim();
+        let name = clean_filename(&format!("{}.eml", if subject.is_empty() { "message" } else { subject }));
+        vec![(None, name, "message/rfc822".into(), raw_len)]
+    } else {
+        parsed
+            .attachments
+            .iter()
+            .filter(|a| a.content_type != "text/calendar" && a.content_type != "application/ics")
+            .map(|a| {
+                let name = a.filename.as_deref().map(clean_filename).unwrap_or_else(|| default_name(&a.content_type));
+                (Some(a.part_index), name, clean_content_type(Some(&a.content_type)), a.size)
+            })
+            .collect()
+    };
+    let mut total = 0usize;
+    let (mut keep, mut skipped) = (Vec::new(), Vec::new());
+    for c in candidates {
+        if total + c.3 > MAX_UPLOAD_BYTES {
+            skipped.push(c.1);
+        } else {
+            total += c.3;
+            keep.push(c);
+        }
+    }
+    (keep, skipped)
+}
+
+/// `image.png` for an unnamed inline image, `file` otherwise.
+fn default_name(content_type: &str) -> String {
+    match content_type.split_once('/') {
+        Some(("image", sub)) if sub.bytes().all(|b| b.is_ascii_alphanumeric()) => format!("image.{sub}"),
+        _ => "file".into(),
+    }
+}
+
+/// `POST /messages/{id}/forward-files`: copies the original's files into
+/// new uploads for a forward, so the composer can show them as removable
+/// attachments and the send path needs nothing new. Unused copies are
+/// collected like any other upload.
+pub async fn forward_files(
+    State(st): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+    body: Option<Json<ForwardFilesRequest>>,
+) -> ApiResult<Json<ForwardFiles>> {
+    let req = body.map(|b| b.0).unwrap_or_default();
+    let raw = crate::api::mail::load_raw(&st, &user, mailmux_core::MessageId(id)).await?.1;
+    let (raw, parsed) = tokio::task::spawn_blocking(move || {
+        let parsed = mailmux_mime::parse(&raw);
+        (raw, parsed)
+    })
+    .await
+    .map_err(anyhow::Error::from)?;
+    let (parts, skipped) = forward_parts(&parsed, raw.len(), req.as_attachment);
+    let mut attachments = Vec::with_capacity(parts.len());
+    for (part, filename, content_type, _) in parts {
+        let data = match part {
+            None => raw.clone(),
+            Some(p) => match mailmux_mime::extract_part(&raw, p) {
+                Some(d) => d,
+                None => continue,
+            },
+        };
+        let row = store(&st, user.id, &filename, &content_type, &data).await?;
+        attachments.push(AttachmentRef {
+            upload_id: row.id,
+            inline: false,
+            filename: row.filename,
+            content_type: row.content_type,
+            size: row.size,
+        });
+    }
+    Ok(Json(ForwardFiles { attachments, skipped }))
 }
 
 /// `GET /uploads/{id}`: the bytes, always as a download.
@@ -158,8 +268,8 @@ pub async fn load(st: &AppState, user: mailmux_core::UserId, refs: &[AttachmentR
 const UPLOAD_GRACE: chrono::Duration = chrono::Duration::days(7);
 
 /// Hourly: deletes unreferenced uploads older than [`UPLOAD_GRACE`] and their
-/// files. (A byte-identical file uploaded at the very moment its old copy is
-/// collected can lose its file; the user would re-attach it.)
+/// files. Skips a round while blob writes are in progress (see
+/// [`uploads::try_lock_blob_gc`]); the grace period makes that harmless.
 pub async fn gc_loop(st: AppState, mut shutdown: tokio::sync::watch::Receiver<bool>) {
     let mut tick = tokio::time::interval(std::time::Duration::from_secs(3600));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -176,19 +286,60 @@ pub async fn gc_loop(st: AppState, mut shutdown: tokio::sync::watch::Receiver<bo
     }
 }
 
-async fn collect_garbage(st: &AppState) -> anyhow::Result<usize> {
+pub(crate) async fn collect_garbage(st: &AppState) -> anyhow::Result<usize> {
+    // Held from choosing the files until they are gone. Its own transaction,
+    // so the rows are committed before any file is deleted.
+    let mut lock = st.store.tx().await?;
+    if !uploads::try_lock_blob_gc(&mut lock).await? {
+        tracing::debug!("blob writes in progress; upload cleanup skipped this round");
+        return Ok(0);
+    }
     let mut tx = st.store.system_tx().await?;
     let files = uploads::collect_garbage(&mut tx, chrono::Utc::now() - UPLOAD_GRACE).await?;
     tx.commit().await?;
+    let mut result = Ok(files.len());
     for (user, hash) in &files {
-        st.blobs.delete(*user, &mailmux_core::BlobHash(hash.clone())).await?;
+        if let Err(e) = st.blobs.delete(*user, &mailmux_core::BlobHash(hash.clone())).await {
+            // The row is gone: an undeleted file is only wasted space.
+            tracing::warn!(error = ?e, "could not delete an unused upload file");
+            result = Err(e.into());
+        }
     }
-    Ok(files.len())
+    lock.rollback().await?;
+    result
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn parsed(raw: &str) -> mailmux_mime::ParsedMessage {
+        mailmux_mime::parse(raw.replace('\n', "\r\n").as_bytes())
+    }
+
+    const WITH_FILES: &str = "From: a@b.it\nTo: c@d.it\nSubject: Fattura marzo\nMIME-Version: 1.0\nContent-Type: multipart/mixed; boundary=X\n\n--X\nContent-Type: text/plain\n\nCiao\n--X\nContent-Type: application/pdf; name=\"f.pdf\"\nContent-Disposition: attachment; filename=\"f.pdf\"\nContent-Transfer-Encoding: base64\n\nJVBERg==\n--X\nContent-Type: image/png\nContent-ID: <logo>\nContent-Disposition: inline\nContent-Transfer-Encoding: base64\n\niVBORw==\n--X\nContent-Type: text/calendar; method=REQUEST\nContent-Disposition: attachment; filename=\"invite.ics\"\n\nBEGIN:VCALENDAR\nEND:VCALENDAR\n--X--\n";
+
+    #[test]
+    fn forward_copies_files_but_not_invitations() {
+        let p = parsed(WITH_FILES);
+        let (keep, skipped) = forward_parts(&p, 100, false);
+        let names: Vec<&str> = keep.iter().map(|k| k.1.as_str()).collect();
+        assert_eq!(names, ["f.pdf", "image.png"]);
+        assert_eq!(keep[0].2, "application/pdf");
+        assert!(keep.iter().all(|k| k.0.is_some()));
+        assert!(skipped.is_empty());
+    }
+
+    #[test]
+    fn forward_as_attachment_is_the_whole_message() {
+        let p = parsed(WITH_FILES);
+        let (keep, _) = forward_parts(&p, 1234, true);
+        assert_eq!(keep.len(), 1);
+        assert_eq!(keep[0], (None, "Fattura marzo.eml".to_string(), "message/rfc822".to_string(), 1234));
+        let (keep, skipped) = forward_parts(&p, MAX_UPLOAD_BYTES + 1, true);
+        assert!(keep.is_empty());
+        assert_eq!(skipped, ["Fattura marzo.eml"]);
+    }
 
     #[test]
     fn cleans_names_and_types() {

@@ -1,3 +1,4 @@
+import '../../core/haptics.dart';
 import '../../core/motion/motion.dart';
 
 import 'dart:async';
@@ -13,11 +14,13 @@ import '../../core/util/highlight.dart';
 import '../../l10n/l10n.dart';
 import '../accounts/accounts_controller.dart';
 import '../auth/session_controller.dart';
-import '../compose/compose_draft.dart';
-import '../compose/compose_screen.dart';
+import 'compose_actions.dart';
 import 'html_view.dart';
+import 'mail_actions.dart';
 import 'mail_controllers.dart';
+import 'mail_view.dart';
 import 'thread_actions.dart';
+import '../../core/toast/toast.dart';
 
 /// Phone layout: the thread as its own route.
 class ThreadScreen extends ConsumerWidget {
@@ -27,8 +30,8 @@ class ThreadScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final view = ref.watch(selectedViewProvider);
     final msgs = ref.watch(threadMessagesProvider(threadId)).value;
+    final starred = msgs?.any((m) => m.isFlagged) ?? false;
     return Scaffold(
       appBar: AppBar(
         title: Text(
@@ -38,12 +41,27 @@ class ThreadScreen extends ConsumerWidget {
         ),
         actions: [
           if (msgs != null && msgs.isNotEmpty)
-            ...threadActionButtons(
-              context,
-              ref,
-              view: view,
-              threadIds: [threadId],
+            ThreadToolbar(
+              threadId: threadId,
+              latest: newestMessage(msgs),
               accountIds: {for (final m in msgs) m.accountId},
+              starred: starred,
+              onStar: () async {
+                Haptics.tick(ref);
+                try {
+                  await setThreadStar(
+                    ref.read(apiProvider),
+                    threadId,
+                    !starred,
+                  );
+                  ref.invalidate(threadMessagesProvider(threadId));
+                } on ApiException catch (e) {
+                  if (context.mounted) {
+                    context.toasts.error(describeError(context.l10n, e));
+                  }
+                }
+              },
+              onMarkedUnread: () => Navigator.of(context).maybePop(),
               onDone: () => Navigator.of(context).maybePop(),
             ),
         ],
@@ -60,10 +78,14 @@ class ThreadView extends ConsumerStatefulWidget {
     required this.threadId,
     this.showHeader = true,
     this.onClose,
+    this.closeIcon = Icons.close,
   });
   final String threadId;
   final bool showHeader;
   final VoidCallback? onClose;
+
+  /// A back arrow when the conversation took the list's place.
+  final IconData closeIcon;
 
   @override
   ConsumerState<ThreadView> createState() => _ThreadViewState();
@@ -102,6 +124,7 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
   }
 
   Future<void> _toggleMessageStar(MessageRow m) async {
+    Haptics.tick(ref);
     try {
       await ref.read(apiProvider).setFlags(m.id, flagged: !m.isFlagged);
       ref.invalidate(threadMessagesProvider(widget.threadId));
@@ -110,8 +133,7 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
     }
   }
 
-  void _snack(String s) =>
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s)));
+  void _snack(String s) => context.toasts.show(s);
 
   @override
   Widget build(BuildContext context) {
@@ -157,26 +179,13 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
                       ),
                     ),
                     if (msgs.isNotEmpty)
-                      ...threadActionButtons(
-                        context,
-                        ref,
-                        view: ref.watch(selectedViewProvider),
-                        threadIds: [widget.threadId],
+                      ThreadToolbar(
+                        threadId: widget.threadId,
+                        latest: newestMessage(msgs),
                         accountIds: {for (final m in msgs) m.accountId},
-                      ),
-                    if (msgs.isNotEmpty)
-                      IconButton(
-                        tooltip: anyFlagged ? l.unstar : l.star,
-                        isSelected: anyFlagged,
-                        icon: PopOnChange(
-                          value: anyFlagged,
-                          child: const Icon(Icons.star_border),
-                        ),
-                        selectedIcon: PopOnChange(
-                          value: anyFlagged,
-                          child: Icon(Icons.star, color: Colors.amber.shade700),
-                        ),
-                        onPressed: () async {
+                        starred: anyFlagged,
+                        onStar: () async {
+                          Haptics.tick(ref);
                           try {
                             await setThreadStar(
                               ref.read(apiProvider),
@@ -190,11 +199,13 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
                             if (context.mounted) _snack(describeError(l, e));
                           }
                         },
+                        onMarkedUnread: widget.onClose,
                       ),
                     if (widget.onClose != null)
                       MotionIconButton(
+                        key: const Key('thread.close'),
                         tooltip: l.close,
-                        icon: Icons.close,
+                        icon: widget.closeIcon,
                         onPressed: widget.onClose,
                       ),
                   ],
@@ -224,6 +235,154 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
       },
     );
   }
+}
+
+/// The conversation's action buttons, as picked in Customize: the ones that
+/// fit are buttons, the rest (and any the user left out) are in a menu.
+class ThreadToolbar extends ConsumerWidget {
+  const ThreadToolbar({
+    super.key,
+    required this.threadId,
+    required this.accountIds,
+    required this.starred,
+    required this.onStar,
+    this.latest,
+    this.onMarkedUnread,
+    this.onDone,
+  });
+
+  final String threadId;
+
+  /// What Reply, Reply all and Forward act on.
+  final MessageRow? latest;
+  final Set<String> accountIds;
+  final bool starred;
+  final VoidCallback onStar;
+
+  /// Called after "Mark as unread" (the pane should close, or it would mark
+  /// the conversation read again).
+  final VoidCallback? onMarkedUnread;
+
+  /// Called after an action that takes the conversation out of the folder
+  /// (the phone screen goes back to the list).
+  final VoidCallback? onDone;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = context.l10n;
+    final view = ref.watch(selectedViewProvider);
+    bool usable(MailAction a) =>
+        actionApplies(a, view) && (!a.composes || latest != null);
+    final chosen = [
+      for (final a in ref.watch(toolbarActionsProvider))
+        if (usable(a)) a,
+    ];
+    final rest = [
+      for (final a in placeableActions)
+        if (usable(a) && !chosen.contains(a)) a,
+    ];
+    // Room for buttons: what is left of the window after the subject.
+    final width = MediaQuery.sizeOf(context).width;
+    final fit = width < 600 ? 3 : (width < 1000 ? 4 : chosen.length);
+    final shown = chosen.take(fit).toList();
+    final menu = [...chosen.skip(fit), ...rest];
+
+    Future<void> run(MailAction a) async {
+      switch (a) {
+        case MailAction.star:
+          onStar();
+        case MailAction.toggleRead:
+          await markThreadUnread(context, ref, threadId);
+          onMarkedUnread?.call();
+        case MailAction.reply || MailAction.replyAll:
+          await replyToMessage(
+            context,
+            ref,
+            latest!,
+            all: a == MailAction.replyAll,
+          );
+        case MailAction.forward || MailAction.forwardAttachment:
+          await forwardMessage(
+            context,
+            ref,
+            latest!,
+            asAttachment: a == MailAction.forwardAttachment,
+          );
+        case MailAction.move:
+          final target = await pickMoveTarget(context, accountIds: accountIds);
+          if (target == null || !context.mounted) return;
+          await runThreadAction(
+            context,
+            ref,
+            threadIds: [threadId],
+            op: ThreadOp.move,
+            target: target,
+          );
+          onDone?.call();
+        default:
+          final op = opFor(a, view);
+          if (op == null) return;
+          await runThreadAction(context, ref, threadIds: [threadId], op: op);
+          onDone?.call();
+      }
+    }
+
+    // In an open conversation everything has been read: offer "unread".
+    IconData icon(MailAction a) => actionIcon(a, view, starred: starred);
+    String label(MailAction a) => actionLabel(l, a, view, starred: starred);
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final a in shown)
+          if (a == MailAction.star)
+            IconButton(
+              key: const Key('action.star'),
+              tooltip: label(a),
+              isSelected: starred,
+              icon: PopOnChange(
+                value: starred,
+                child: const Icon(Icons.star_border),
+              ),
+              selectedIcon: PopOnChange(
+                value: starred,
+                child: Icon(Icons.star, color: Colors.amber.shade700),
+              ),
+              onPressed: onStar,
+            )
+          else
+            MotionIconButton(
+              key: Key('action.${_key(a, view)}'),
+              tooltip: label(a),
+              icon: icon(a),
+              onPressed: () => run(a),
+            ),
+        if (menu.isNotEmpty)
+          PopupMenuButton<MailAction>(
+            key: const Key('action.more'),
+            tooltip: l.moreActions,
+            icon: const Icon(Icons.more_vert),
+            onSelected: run,
+            itemBuilder: (_) => [
+              for (final a in menu)
+                PopupMenuItem(
+                  key: Key('menu.${_key(a, view)}'),
+                  value: a,
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(icon(a)),
+                    title: Text(label(a)),
+                  ),
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+
+  /// Test keys follow what the button does (`inbox` for Archive in Trash).
+  static String _key(MailAction a, MailView view) =>
+      opFor(a, view)?.name ?? a.id;
 }
 
 class MessageCard extends ConsumerWidget {
@@ -355,42 +514,18 @@ class _MessageBodySection extends ConsumerWidget {
     AttachmentInfo a,
   ) async {
     final l = context.l10n;
-    final messenger = ScaffoldMessenger.of(context);
+    final toasts = context.toasts;
     try {
       final bytes = await ref
           .read(apiProvider)
           .attachment(message.id, a.partIndex);
       final path = await saveBytes(a.filename ?? 'attachment', bytes);
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(path == null ? l.downloadStarted : l.savedTo(path)),
-        ),
-      );
+      toasts.show(path == null ? l.downloadStarted : l.savedTo(path));
     } on ApiException catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(describeError(l, e))));
+      toasts.error(describeError(l, e));
     } catch (_) {
-      messenger.showSnackBar(SnackBar(content: Text(l.errorUnexpected)));
+      toasts.error(l.errorUnexpected);
     }
-  }
-
-  void _reply(BuildContext context, WidgetRef ref, MessageBody body, bool all) {
-    final l = context.l10n;
-    final locale = Localizations.localeOf(context).toLanguageTag();
-    final own = {
-      for (final a in ref.read(accountsProvider).value ?? const <Account>[])
-        a.email.toLowerCase(),
-    };
-    final draft = ComposeDraft.reply(
-      msg: message,
-      bodyText: body.text,
-      all: all,
-      ownAddresses: own,
-      attribution: l.replyAttribution(
-        formatFullDate(message.date, locale: locale),
-        message.fromLabel,
-      ),
-    );
-    openComposer(context, draft);
   }
 
   @override
@@ -492,16 +627,63 @@ class _MessageBodySection extends ConsumerWidget {
                   HoverSpring(
                     builder: (context, t) => OutlinedButton.icon(
                       key: Key('reply.${message.id}'),
-                      onPressed: () => _reply(context, ref, body, false),
+                      onPressed: () => replyToMessage(
+                        context,
+                        ref,
+                        message,
+                        all: false,
+                        bodyText: body.text,
+                      ),
                       icon: MotionIcon(Icons.reply, t: t),
                       label: Text(l.reply),
                     ),
                   ),
                   HoverSpring(
                     builder: (context, t) => OutlinedButton.icon(
-                      onPressed: () => _reply(context, ref, body, true),
+                      key: Key('replyAll.${message.id}'),
+                      onPressed: () => replyToMessage(
+                        context,
+                        ref,
+                        message,
+                        all: true,
+                        bodyText: body.text,
+                      ),
                       icon: MotionIcon(Icons.reply_all, t: t),
                       label: Text(l.replyAll),
+                    ),
+                  ),
+                  HoverSpring(
+                    builder: (context, t) => OutlinedButton.icon(
+                      key: Key('forward.${message.id}'),
+                      onPressed: () => forwardMessage(
+                        context,
+                        ref,
+                        message,
+                        bodyText: body.text,
+                      ),
+                      icon: MotionIcon(Icons.forward, t: t),
+                      label: Text(l.forward),
+                    ),
+                  ),
+                  MenuAnchor(
+                    menuChildren: [
+                      MenuItemButton(
+                        key: Key('forwardAttachment.${message.id}'),
+                        leadingIcon: const Icon(Icons.attach_email_outlined),
+                        onPressed: () => forwardMessage(
+                          context,
+                          ref,
+                          message,
+                          asAttachment: true,
+                        ),
+                        child: Text(l.forwardAsAttachment),
+                      ),
+                    ],
+                    builder: (context, menu, _) => IconButton(
+                      key: Key('messageMore.${message.id}'),
+                      tooltip: l.moreMessageActions,
+                      icon: const Icon(Icons.more_horiz),
+                      onPressed: () => menu.isOpen ? menu.close() : menu.open(),
                     ),
                   ),
                 ],

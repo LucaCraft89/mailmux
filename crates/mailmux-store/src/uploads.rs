@@ -57,10 +57,32 @@ pub async fn get_many(tx: &mut Tx, ids: &[Uuid]) -> Result<Vec<UploadRow>> {
     Ok(rows.iter().map(row).collect())
 }
 
+/// Advisory lock key that keeps blob writes and the upload cleanup apart.
+/// Files are content-addressed per user, so a write of bytes that already
+/// exist reuses the file the cleanup may be about to delete.
+const BLOB_GC_LOCK: i64 = 0x6d61_696c_6d75_7801;
+
+/// Takes the shared side of the blob lock for the rest of `tx`. Writers
+/// (uploads, sync) call this before putting a blob and keep `tx` open until
+/// the row that refers to it is committed.
+pub async fn lock_blob_write(tx: &mut Tx) -> Result<()> {
+    sqlx::query("SELECT pg_advisory_xact_lock_shared($1)").bind(BLOB_GC_LOCK).execute(&mut **tx).await?;
+    Ok(())
+}
+
+/// Tries to take the exclusive side of the blob lock for the rest of `tx`,
+/// without waiting: false while any writer holds it. The cleanup holds it
+/// from choosing the files until they are deleted.
+pub async fn try_lock_blob_gc(tx: &mut Tx) -> Result<bool> {
+    let r = sqlx::query("SELECT pg_try_advisory_xact_lock($1) AS ok").bind(BLOB_GC_LOCK).fetch_one(&mut **tx).await?;
+    Ok(r.get("ok"))
+}
+
 /// Deletes uploads created before `older_than` that no draft or queued
 /// message refers to. Returns the files (user, blob hash) that no other
 /// upload or stored message uses, for the caller to delete from the blob
-/// store after committing. Runs in a system transaction.
+/// store after committing. Runs in a system transaction, while the caller
+/// holds [`try_lock_blob_gc`] in another one.
 pub async fn collect_garbage(tx: &mut Tx, older_than: DateTime<Utc>) -> Result<Vec<(UserId, String)>> {
     let rows = sqlx::query(
         "WITH gone AS (
@@ -137,5 +159,39 @@ mod tests {
         assert!(get(&mut tx, lone.id).await.unwrap().is_none());
         assert!(get(&mut tx, twin_old.id).await.unwrap().is_none());
         assert!(get(&mut tx, twin_new.id).await.unwrap().is_some());
+    }
+
+    #[tokio::test]
+    #[ignore = "needs Postgres"]
+    async fn blob_lock_excludes_gc_while_a_write_is_open() {
+        let store = crate::testutil::store().await;
+        let u = user(&store).await;
+        let mut writer = store.user_tx(u).await.unwrap();
+        lock_blob_write(&mut writer).await.unwrap();
+        // A second writer is not blocked.
+        let mut writer2 = store.user_tx(u).await.unwrap();
+        lock_blob_write(&mut writer2).await.unwrap();
+        writer2.commit().await.unwrap();
+
+        let mut gc = store.tx().await.unwrap();
+        assert!(!try_lock_blob_gc(&mut gc).await.unwrap());
+        gc.rollback().await.unwrap();
+        writer.commit().await.unwrap();
+
+        let mut gc = store.tx().await.unwrap();
+        assert!(try_lock_blob_gc(&mut gc).await.unwrap());
+        // While the cleanup holds it, a writer waits.
+        let waiting = tokio::spawn({
+            let store = store.clone();
+            async move {
+                let mut w = store.user_tx(u).await.unwrap();
+                lock_blob_write(&mut w).await.unwrap();
+                w.commit().await.unwrap();
+            }
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        assert!(!waiting.is_finished());
+        gc.rollback().await.unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(5), waiting).await.unwrap().unwrap();
     }
 }

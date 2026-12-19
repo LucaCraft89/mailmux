@@ -3,7 +3,9 @@ mod actions;
 pub mod auth;
 mod contacts;
 pub mod drafts;
+pub mod avatars;
 pub mod groups;
+pub mod prefs;
 pub mod mail;
 pub mod oauth;
 mod outbox;
@@ -52,13 +54,17 @@ pub fn router(state: AppState) -> Router {
         .route("/messages/{id}/raw", get(mail::get_raw))
         .route("/messages/{id}/attachments/{part}", get(mail::get_attachment))
         .route("/messages/{id}/flags", post(mail::update_flags))
+        .route("/messages/{id}/forward-files", post(uploads::forward_files))
         .route("/search", get(mail::search))
+        .route("/unread", get(mail::unread))
         .route("/send", post(send::send))
         .route(
             "/uploads",
             post(uploads::create).layer(axum::extract::DefaultBodyLimit::max(uploads::MAX_UPLOAD_BYTES)),
         )
         .route("/uploads/{id}", get(uploads::get))
+        .route("/avatars", get(avatars::get))
+        .route("/prefs", get(prefs::get).patch(prefs::patch))
         .route("/account-groups", get(groups::list).post(groups::create))
         .route("/account-groups/order", axum::routing::put(groups::reorder))
         .route("/account-groups/{id}", axum::routing::put(groups::update).delete(groups::delete))

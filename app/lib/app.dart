@@ -7,6 +7,8 @@ import 'features/auth/login_screen.dart';
 import 'features/auth/session_controller.dart';
 import 'features/auth/setup_screen.dart';
 import 'features/auth/unreachable_screen.dart';
+import 'core/toast/toast_host.dart';
+import 'features/compose/file_intake.dart';
 import 'features/live/live_events.dart';
 import 'features/shell/home_shell.dart';
 import 'features/theme/theme_controller.dart';
@@ -35,6 +37,7 @@ class MailmuxApp extends ConsumerWidget {
         GlobalWidgetsLocalizations.delegate,
       ],
       supportedLocales: AppLocalizations.supportedLocales,
+      builder: (context, child) => ToastHost(child: FileIntake.wrap(child!)),
       home: const AuthGate(),
     );
   }

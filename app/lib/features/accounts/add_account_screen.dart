@@ -8,6 +8,7 @@ import '../../core/api/models.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import 'accounts_controller.dart';
+import '../../core/toast/toast.dart';
 
 class ImapPreset {
   const ImapPreset(
@@ -239,12 +240,8 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
       }
       await ref.read(accountsProvider.notifier).refresh();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            widget.reauthFor != null ? l.credentialsUpdated : l.accountAdded,
-          ),
-        ),
+      context.toasts.show(
+        widget.reauthFor != null ? l.credentialsUpdated : l.accountAdded,
       );
       Navigator.of(context).pop();
     } on UntrustedCertificateException catch (e) {

@@ -7,6 +7,7 @@
 pub mod accounts;
 pub mod actions;
 pub mod audit;
+pub mod avatars;
 pub mod blob;
 pub mod contacts;
 pub mod drafts;
@@ -16,6 +17,7 @@ pub mod outbox;
 pub mod push;
 pub mod sessions;
 pub mod settings;
+pub mod ui_prefs;
 pub mod uploads;
 pub mod users;
 

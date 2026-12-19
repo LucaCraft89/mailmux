@@ -64,3 +64,5 @@ List<Json> asJsonList(Object? v) {
       if (e is Map<String, dynamic>) e,
   ];
 }
+
+Json asJson(Object? v) => v is Map<String, dynamic> ? v : <String, dynamic>{};

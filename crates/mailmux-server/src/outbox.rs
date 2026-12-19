@@ -59,8 +59,9 @@ pub async fn run(st: AppState, mut shutdown: watch::Receiver<bool>) {
     .await
     {
         Ok(users) => {
-            for u in users {
-                tracing::warn!(user = %u, "outbox message was interrupted while sending");
+            for (u, id) in users {
+                tracing::warn!(user = %u, outbox = %id, "outbox message was interrupted while sending");
+                st.notify(u, Event::OutboxStatus { outbox_id: id, status: "failed", error: Some(outbox::INTERRUPTED.into()) });
                 st.notify(u, Event::Changed { seq_hint: None });
             }
         }
@@ -120,5 +121,11 @@ async fn deliver(st: &AppState, row: OutboxRow) {
         (Ok(()), Ok(())) => tracing::info!(outbox = %row.id, "queued message sent"),
         (Err(e), Ok(())) => tracing::warn!(error = %e, outbox = %row.id, attempts = row.attempts, "queued message not sent"),
     }
+    let (status, error) = match (&result, next) {
+        (Ok(()), _) => ("sent", None),
+        (Err(e), Some(Some(_))) => ("retrying", Some(e.to_string())),
+        (Err(e), _) => ("failed", Some(e.to_string())),
+    };
+    st.notify(row.user_id, Event::OutboxStatus { outbox_id: row.id, status, error });
     st.notify(row.user_id, Event::Changed { seq_hint: None });
 }

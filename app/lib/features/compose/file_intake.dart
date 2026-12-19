@@ -1,3 +1,5 @@
+import 'package:flutter/widgets.dart' show Widget;
+
 import 'body_editor.dart' show PickedFile;
 import 'file_intake_io.dart'
     if (dart.library.js_interop) 'file_intake_web.dart'
@@ -13,7 +15,8 @@ abstract interface class FileIntakeTarget {
 
 /// Routes pasted and dropped files to the composer the user worked in last.
 /// Each editor registers when its body gets focus and unregisters on dispose;
-/// the platform part (web only so far) feeds [deliver] and [dragging].
+/// the platform part (web: document listeners; desktop: the paste shortcut
+/// and a window drop target) feeds [deliver] and [dragging].
 class FileIntake {
   FileIntake._();
   static final instance = FileIntake._();
@@ -21,6 +24,9 @@ class FileIntake {
   final _targets = <FileIntakeTarget>[];
   bool _installed = false;
   bool _dragging = false;
+
+  /// Wraps the app so files can be dropped on the window (desktop only).
+  static Widget wrap(Widget child) => platform.wrapDropTarget(child);
 
   FileIntakeTarget? get active => _targets.isEmpty ? null : _targets.last;
 

@@ -7,18 +7,21 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/api/models.dart';
 import '../../l10n/l10n.dart';
-import '../accounts/account_groups.dart';
+import '../accounts/account_scope.dart';
+import '../accounts/account_switcher.dart';
 import '../accounts/accounts_controller.dart';
 import '../accounts/accounts_screen.dart';
 import '../admin/admin_screen.dart';
 import '../auth/session_controller.dart';
 import '../compose/compose_screen.dart';
 import '../live/live_banner.dart';
+import '../mail/mail_actions.dart';
 import '../mail/mail_controllers.dart';
 import '../mail/mail_view.dart';
 import '../mail/thread_list.dart';
 import '../mail/thread_view.dart';
 import '../settings/settings_screen.dart';
+import 'layout_prefs.dart';
 import 'mail_shortcuts.dart';
 
 /// Window-size breakpoints (Material 3 window size classes).
@@ -51,8 +54,7 @@ String viewTitle(
 ]) {
   if (v.isSearch) return l.searchResultsFor(v.query!);
   if (v.isMailbox) return v.mailboxName ?? '';
-  if (v.groupId != null) return groups[v.groupId]?.name ?? l.accountGroups;
-  if (v.accountId != null) return accounts[v.accountId]?.label ?? l.accounts;
+  if (v.folder == Folder.inbox && !v.isUnscoped) return l.folderInbox;
   return folderLabel(l, v.folder!);
 }
 
@@ -112,68 +114,121 @@ class HomeShell extends ConsumerWidget {
       );
     }
 
+    final mode = ref.watch(readingPaneProvider);
+    final sizes = ref.watch(paneSizesProvider);
+    final cs = Theme.of(context).colorScheme;
+    final expanded = width >= kExpandedWidth;
+    final drawerOpen = expanded && !sizes.drawerCollapsed;
+    void close() => ref.read(selectedThreadProvider.notifier).select(null);
+
+    Widget pane(Widget child, {Key? key}) => Material(
+      key: key,
+      color: cs.surface,
+      borderRadius: BorderRadius.circular(24),
+      clipBehavior: Clip.antiAlias,
+      child: child,
+    );
+
     final reading = FadeThrough(
       child: selectedThread == null
           ? const _EmptyReadingPane(key: ValueKey('empty'))
           : ThreadView(
               key: ValueKey(selectedThread),
               threadId: selectedThread,
-              onClose: () =>
-                  ref.read(selectedThreadProvider.notifier).select(null),
+              onClose: close,
+              closeIcon: mode == ReadingPane.none
+                  ? Icons.arrow_back
+                  : Icons.close,
             ),
     );
-    final cs = Theme.of(context).colorScheme;
-    final expanded = width >= kExpandedWidth;
+
+    final Widget panes = switch (mode) {
+      ReadingPane.right => LayoutBuilder(
+        builder: (context, box) {
+          final w = clampListWidth(sizes.listWidth, box.maxWidth);
+          return Row(
+            children: [
+              SizedBox(width: w, child: pane(listPane)),
+              PaneHandle(
+                axis: Axis.horizontal,
+                onDrag: (d) => ref
+                    .read(paneSizesProvider.notifier)
+                    .preview(listWidth: clampListWidth(w + d, box.maxWidth)),
+                onEnd: () => ref.read(paneSizesProvider.notifier).save(),
+                onReset: () => ref.read(paneSizesProvider.notifier).reset(),
+              ),
+              Expanded(child: pane(reading)),
+            ],
+          );
+        },
+      ),
+      ReadingPane.below => LayoutBuilder(
+        builder: (context, box) {
+          final share = sizes.listShare.clamp(0.2, 0.8);
+          final h = (box.maxHeight - PaneHandle.thickness) * share;
+          return Column(
+            children: [
+              SizedBox(height: h, child: pane(listPane)),
+              PaneHandle(
+                axis: Axis.vertical,
+                onDrag: (d) => ref
+                    .read(paneSizesProvider.notifier)
+                    .preview(
+                      listShare:
+                          ((h + d) / (box.maxHeight - PaneHandle.thickness))
+                              .clamp(0.2, 0.8),
+                    ),
+                onEnd: () => ref.read(paneSizesProvider.notifier).save(),
+                onReset: () => ref.read(paneSizesProvider.notifier).reset(),
+              ),
+              Expanded(child: pane(reading)),
+            ],
+          );
+        },
+      ),
+      // The list across the width; an open conversation takes its place.
+      ReadingPane.none => FadeThrough(
+        child: selectedThread == null
+            ? pane(listPane, key: const ValueKey('list'))
+            : pane(reading, key: ValueKey('read.$selectedThread')),
+      ),
+    };
 
     return ComposerWindows(
       child: MailShortcuts(
         twoPane: true,
         child: Scaffold(
-          drawer: expanded ? null : const MailDrawer(modal: true),
+          drawer: drawerOpen ? null : const MailDrawer(modal: true),
           backgroundColor: cs.surfaceContainer,
           body: SafeArea(
             child: Row(
               children: [
-                if (expanded)
-                  const SizedBox(width: 300, child: MailDrawer(modal: false))
-                else
-                  const _Rail(),
+                AnimatedSwitcher(
+                  duration: Durations.medium2,
+                  switchInCurve: Easing.emphasizedDecelerate,
+                  switchOutCurve: Easing.emphasizedAccelerate,
+                  transitionBuilder: (child, a) => SizeTransition(
+                    sizeFactor: a,
+                    axis: Axis.horizontal,
+                    alignment: AlignmentDirectional.centerStart,
+                    child: FadeTransition(opacity: a, child: child),
+                  ),
+                  child: drawerOpen
+                      ? const SizedBox(
+                          key: ValueKey('drawer'),
+                          width: 300,
+                          child: MailDrawer(modal: false),
+                        )
+                      : _Rail(key: const ValueKey('rail'), canExpand: expanded),
+                ),
                 Expanded(
                   child: Column(
                     children: [
                       const LiveBanner(),
                       Expanded(
-                        child: Row(
-                          children: [
-                            SizedBox(
-                              width: expanded
-                                  ? 440
-                                  : (width * 0.42).clamp(300, 420),
-                              child: Padding(
-                                padding: const EdgeInsets.fromLTRB(0, 8, 8, 8),
-                                child: Material(
-                                  color: cs.surface,
-                                  borderRadius: BorderRadius.circular(24),
-                                  clipBehavior: Clip.antiAlias,
-                                  child: listPane,
-                                ),
-                              ),
-                            ),
-                            Expanded(
-                              child: Padding(
-                                padding: const EdgeInsets.fromLTRB(0, 8, 8, 8),
-                                child: Material(
-                                  color: cs.surface,
-                                  borderRadius: BorderRadius.circular(24),
-                                  clipBehavior: Clip.antiAlias,
-                                  child: AnimatedSwitcher(
-                                    duration: const Duration(milliseconds: 200),
-                                    child: reading,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(0, 8, 8, 8),
+                          child: panes,
                         ),
                       ),
                     ],
@@ -185,6 +240,94 @@ class HomeShell extends ConsumerWidget {
         ),
       ),
     );
+  }
+}
+
+/// Keeps the list between 300 px and what leaves the reading pane 360 px.
+double clampListWidth(double w, double total) {
+  final max = total - PaneHandle.thickness - 360;
+  return max < 300 ? 300 : w.clamp(300, max);
+}
+
+/// The gap between two panes, which can be dragged to resize them. A pill
+/// grows in it on hover; a double click puts the default size back.
+class PaneHandle extends StatefulWidget {
+  const PaneHandle({
+    super.key,
+    required this.axis,
+    required this.onDrag,
+    required this.onEnd,
+    required this.onReset,
+  });
+
+  static const thickness = 8.0;
+
+  /// [Axis.horizontal]: panes side by side, the handle is dragged sideways.
+  final Axis axis;
+  final ValueChanged<double> onDrag;
+  final VoidCallback onEnd;
+  final VoidCallback onReset;
+
+  @override
+  State<PaneHandle> createState() => _PaneHandleState();
+}
+
+class _PaneHandleState extends State<PaneHandle> {
+  var _hover = false;
+  var _drag = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final side = widget.axis == Axis.horizontal;
+    final cs = Theme.of(context).colorScheme;
+    final active = _hover || _drag;
+    return MouseRegion(
+      cursor: side
+          ? SystemMouseCursors.resizeColumn
+          : SystemMouseCursors.resizeRow,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: GestureDetector(
+        key: const Key('pane.handle'),
+        behavior: HitTestBehavior.opaque,
+        onDoubleTap: widget.onReset,
+        onHorizontalDragStart: side
+            ? (_) => setState(() => _drag = true)
+            : null,
+        onHorizontalDragUpdate: side ? (d) => widget.onDrag(d.delta.dx) : null,
+        onHorizontalDragEnd: side ? (_) => _end() : null,
+        onVerticalDragStart: side ? null : (_) => setState(() => _drag = true),
+        onVerticalDragUpdate: side ? null : (d) => widget.onDrag(d.delta.dy),
+        onVerticalDragEnd: side ? null : (_) => _end(),
+        child: SizedBox(
+          width: side ? PaneHandle.thickness : null,
+          height: side ? null : PaneHandle.thickness,
+          child: Center(
+            child: SpringBuilder(
+              target: active ? 1 : 0,
+              builder: (context, t, _) {
+                final len = 24 + 24 * t;
+                return Container(
+                  width: side ? 4 : len,
+                  height: side ? len : 4,
+                  decoration: BoxDecoration(
+                    color: (_drag ? cs.primary : cs.outline).withValues(
+                      alpha: (0.25 + 0.75 * t).clamp(0, 1),
+                    ),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _end() {
+    setState(() => _drag = false);
+    widget.onEnd();
   }
 }
 
@@ -242,21 +385,31 @@ class _ListPaneState extends ConsumerState<_ListPane> {
     if (query.isEmpty) return _clear();
     final current = ref.read(selectedViewProvider);
     if (!current.isSearch) _beforeSearch = current;
-    ref.read(selectedViewProvider.notifier).select(MailView.search(query));
+    ref.read(selectedViewProvider.notifier).search(query);
   }
 
   void _clear() {
     _search.clear();
-    ref
-        .read(selectedViewProvider.notifier)
-        .select(_beforeSearch ?? MailView.unifiedInbox);
+    final back = _beforeSearch;
+    final views = ref.read(selectedViewProvider.notifier);
+    if (back == null) {
+      views.selectFolder(Folder.inbox);
+    } else {
+      // The account may have changed while searching.
+      views.select(
+        back.isMailbox ? back : back.withScope(ref.read(accountScopeProvider)),
+      );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
     final accounts = ref.watch(accountByIdProvider);
-    final hasDrawerButton = Scaffold.maybeOf(context)?.hasDrawer ?? false;
+    // Two panes always show the drawer or a rail with its own menu button.
+    final hasDrawerButton =
+        (Scaffold.maybeOf(context)?.hasDrawer ?? false) &&
+        MediaQuery.sizeOf(context).width < kMediumWidth;
     ref.listen(selectedViewProvider, (_, v) {
       if (!v.isSearch && _search.text.isNotEmpty) _search.clear();
     });
@@ -288,6 +441,7 @@ class _ListPaneState extends ConsumerState<_ListPane> {
                   icon: const Icon(Icons.close),
                   onPressed: _clear,
                 ),
+              const AccountSwitcherButton(),
             ],
             onSubmitted: _submit,
             textInputAction: TextInputAction.search,
@@ -308,6 +462,41 @@ class _ListPaneState extends ConsumerState<_ListPane> {
             overflow: TextOverflow.ellipsis,
           ),
         ),
+        AnimatedSize(
+          duration: Durations.medium2,
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: !(widget.view.isSearch && !widget.view.isUnscoped)
+              ? const SizedBox(width: double.infinity)
+              : Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                  child: Wrap(
+                    spacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        l.searchScoped(
+                          scopeName(
+                            l,
+                            ref.watch(accountScopeProvider),
+                            accounts,
+                            ref.watch(accountGroupByIdProvider),
+                          ),
+                        ),
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      ActionChip(
+                        key: const Key('search.everywhere'),
+                        avatar: const Icon(Icons.all_inbox_rounded, size: 18),
+                        label: Text(l.searchEverywhere),
+                        onPressed: () => ref
+                            .read(selectedViewProvider.notifier)
+                            .search(widget.view.query!, everywhere: true),
+                      ),
+                    ],
+                  ),
+                ),
+        ),
         Expanded(
           child: FadeThrough(
             child: ThreadList(
@@ -325,15 +514,23 @@ class _ListPaneState extends ConsumerState<_ListPane> {
 
 /// Compact navigation for medium widths; accounts live in the modal drawer.
 class _Rail extends ConsumerWidget {
-  const _Rail();
+  const _Rail({super.key, this.canExpand = false});
+
+  /// Wide enough for the full drawer: the menu button unfolds it here
+  /// instead of opening it over the content.
+  final bool canExpand;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
     final view = ref.watch(selectedViewProvider);
-    final idx = (view.accountId == null && view.folder != null)
-        ? Folder.values.indexOf(view.folder!)
-        : null;
+    final nav = ref.watch(navPrefsProvider);
+    final railFolders = [
+      for (final f in nav.folders)
+        if (!nav.folderHidden(f)) f,
+    ];
+    final i = view.folder != null ? railFolders.indexOf(view.folder!) : -1;
+    final idx = i < 0 ? null : i;
     return NavigationRail(
       backgroundColor: Colors.transparent,
       labelType: NavigationRailLabelType.all,
@@ -342,9 +539,12 @@ class _Rail extends ConsumerWidget {
         children: [
           Builder(
             builder: (ctx) => IconButton(
+              key: const Key('rail.menu'),
               tooltip: l.openNavigation,
               icon: const Icon(Icons.menu),
-              onPressed: () => Scaffold.of(ctx).openDrawer(),
+              onPressed: canExpand
+                  ? () => ref.read(paneSizesProvider.notifier).toggleDrawer()
+                  : () => Scaffold.of(ctx).openDrawer(),
             ),
           ),
           const SizedBox(height: 8),
@@ -361,18 +561,26 @@ class _Rail extends ConsumerWidget {
         ],
       ),
       destinations: [
-        for (final f in Folder.values)
+        for (final f in railFolders)
           NavigationRailDestination(
             icon: Icon(folderIcon(f)),
             selectedIcon: Icon(folderIcon(f, selected: true)),
             label: Text(f == Folder.inbox ? l.folderInbox : folderLabel(l, f)),
           ),
       ],
-      onDestinationSelected: (i) => ref
-          .read(selectedViewProvider.notifier)
-          .select(MailView.folder(Folder.values[i])),
+      onDestinationSelected: (i) =>
+          ref.read(selectedViewProvider.notifier).selectFolder(railFolders[i]),
     );
   }
+}
+
+/// The drawer's "More" section (hidden folders and labels) is open.
+final drawerMoreOpenProvider = NotifierProvider<_Toggle, bool>(_Toggle.new);
+
+class _Toggle extends Notifier<bool> {
+  @override
+  bool build() => false;
+  void toggle() => state = !state;
 }
 
 /// Folders, per-account inboxes, then Accounts / Settings / Admin.
@@ -388,13 +596,16 @@ class MailDrawer extends ConsumerWidget {
     final user = ref.watch(currentUserProvider);
 
     final byAccount = {for (final a in accounts) a.id: a};
+    final scope = ref.watch(accountScopeProvider);
+    final inScope = scopeAccountIds(scope, ref.watch(accountGroupByIdProvider));
     final folders =
         [
           for (final m
               in ref.watch(mailboxesProvider).value ?? const <Mailbox>[])
             if (m.role == 'custom' &&
                 m.selectable &&
-                byAccount.containsKey(m.accountId))
+                byAccount.containsKey(m.accountId) &&
+                (inScope?.contains(m.accountId) ?? true))
               m,
         ]..sort((a, b) {
           final acc = accounts
@@ -404,18 +615,70 @@ class MailDrawer extends ConsumerWidget {
               ? acc
               : a.name.toLowerCase().compareTo(b.name.toLowerCase());
         });
-    final groups =
-        ref.watch(accountGroupsProvider).value ?? const <AccountGroup>[];
+    final nav = ref.watch(navPrefsProvider);
+    final labels = nav.orderLabels(folders);
+    MailView folderView(Folder f) =>
+        MailView.folder(f, accountId: scope.accountId, groupId: scope.groupId);
+    MailView labelView(Mailbox m) =>
+        MailView.mailbox(m.id, m.name, accountId: m.accountId);
+    final shownFolders = [
+      for (final f in nav.folders)
+        if (!nav.folderHidden(f)) f,
+    ];
+    final shownLabels = [
+      for (final m in labels)
+        if (!nav.labelHidden(m.id)) m,
+    ];
+    final hiddenFolders = [
+      for (final f in nav.folders)
+        if (nav.folderHidden(f)) f,
+    ];
+    final hiddenLabels = [
+      for (final m in labels)
+        if (nav.labelHidden(m.id)) m,
+    ];
+    final anyHidden = hiddenFolders.isNotEmpty || hiddenLabels.isNotEmpty;
+    // Hidden entries open under "More"; one that is selected keeps it open.
+    final moreOpen =
+        anyHidden &&
+        (ref.watch(drawerMoreOpenProvider) ||
+            hiddenFolders.map(folderView).contains(view) ||
+            hiddenLabels.map(labelView).contains(view));
     final views = <MailView>[
-      for (final f in Folder.values) MailView.folder(f),
-      for (final g in groups) MailView.group(g.id),
-      for (final a in accounts) MailView.folder(Folder.inbox, accountId: a.id),
-      for (final m in folders)
-        MailView.mailbox(m.id, m.name, accountId: m.accountId),
+      ...shownFolders.map(folderView),
+      ...shownLabels.map(labelView),
+      if (moreOpen) ...[
+        ...hiddenFolders.map(folderView),
+        ...hiddenLabels.map(labelView),
+      ],
     ];
     final selectedIndex = views.indexOf(view);
     final extraBase = views.length;
     final outboxCount = ref.watch(outboxProvider).value?.length ?? 0;
+
+    NavigationDrawerDestination folderDest(Folder f) =>
+        NavigationDrawerDestination(
+          key: Key('drawer.folder.${f.name}'),
+          icon: Icon(folderIcon(f)),
+          selectedIcon: Icon(folderIcon(f, selected: true)),
+          label: Text(
+            f == Folder.inbox && !scope.isAll
+                ? l.folderInbox
+                : folderLabel(l, f),
+          ),
+        );
+    NavigationDrawerDestination labelDest(Mailbox m) =>
+        NavigationDrawerDestination(
+          key: Key('drawer.mailbox.${m.id}'),
+          icon: Icon(
+            Icons.label_outline,
+            color: accounts.length > 1 && (inScope?.length ?? 2) > 1
+                ? Color(byAccount[m.accountId]!.colorValue)
+                : null,
+          ),
+          selectedIcon: const Icon(Icons.label),
+          label: Flexible(child: Text(m.name, overflow: TextOverflow.ellipsis)),
+        );
 
     void push(Widget page) {
       if (modal) Navigator.of(context).pop();
@@ -449,7 +712,20 @@ class MailDrawer extends ConsumerWidget {
                 color: Theme.of(context).colorScheme.primary,
               ),
               const SizedBox(width: 12),
-              Text('Mailmux', style: Theme.of(context).textTheme.titleLarge),
+              Expanded(
+                child: Text(
+                  'Mailmux',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+              ),
+              if (!modal)
+                IconButton(
+                  key: const Key('drawer.collapse'),
+                  tooltip: l.collapseNavigation,
+                  icon: const Icon(Icons.menu_open),
+                  onPressed: () =>
+                      ref.read(paneSizesProvider.notifier).toggleDrawer(),
+                ),
             ],
           ),
         ),
@@ -470,91 +746,8 @@ class MailDrawer extends ConsumerWidget {
               ),
             ),
           ),
-        for (final f in Folder.values)
-          NavigationDrawerDestination(
-            icon: Icon(folderIcon(f)),
-            selectedIcon: Icon(folderIcon(f, selected: true)),
-            label: Text(folderLabel(l, f)),
-          ),
-        if (groups.isNotEmpty) ...[
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 28),
-            child: Divider(),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(28, 12, 16, 8),
-            child: Text(
-              l.accountGroups,
-              style: Theme.of(context).textTheme.titleSmall,
-            ),
-          ),
-          for (final g in groups)
-            NavigationDrawerDestination(
-              key: Key('drawer.group.${g.id}'),
-              icon: AccountGroupDots(
-                colors: [
-                  for (final id in g.accountIds)
-                    if (byAccount[id] case final a?) Color(a.colorValue),
-                ],
-              ),
-              label: Flexible(
-                child: Text(g.name, overflow: TextOverflow.ellipsis),
-              ),
-            ),
-        ],
-        if (accounts.isNotEmpty) ...[
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 28),
-            child: Divider(),
-          ),
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              28,
-              accounts.length >= 2 ? 0 : 12,
-              16,
-              accounts.length >= 2 ? 0 : 8,
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    l.accounts,
-                    style: Theme.of(context).textTheme.titleSmall,
-                  ),
-                ),
-                if (accounts.length >= 2)
-                  MotionIconButton(
-                    key: const Key('drawer.newGroup'),
-                    icon: Icons.add,
-                    tooltip: l.newGroup,
-                    onPressed: () async {
-                      final g = await showAccountGroupDialog(context);
-                      if (g != null) {
-                        ref
-                            .read(selectedViewProvider.notifier)
-                            .select(MailView.group(g.id));
-                        if (modal && context.mounted) {
-                          Navigator.of(context).maybePop();
-                        }
-                      }
-                    },
-                  ),
-              ],
-            ),
-          ),
-          for (final a in accounts)
-            NavigationDrawerDestination(
-              icon: Badge(
-                isLabelVisible: a.status == AccountStatus.needsReauth,
-                smallSize: 8,
-                child: Icon(Icons.circle, size: 14, color: Color(a.colorValue)),
-              ),
-              label: Flexible(
-                child: Text(a.label, overflow: TextOverflow.ellipsis),
-              ),
-            ),
-        ],
-        if (folders.isNotEmpty) ...[
+        ...shownFolders.map(folderDest),
+        if (shownLabels.isNotEmpty) ...[
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: 28),
             child: Divider(),
@@ -566,20 +759,38 @@ class MailDrawer extends ConsumerWidget {
               style: Theme.of(context).textTheme.titleSmall,
             ),
           ),
-          for (final m in folders)
-            NavigationDrawerDestination(
-              key: Key('drawer.mailbox.${m.id}'),
-              icon: Icon(
-                Icons.label_outline,
-                color: accounts.length > 1
-                    ? Color(byAccount[m.accountId]!.colorValue)
-                    : null,
-              ),
-              selectedIcon: const Icon(Icons.label),
-              label: Flexible(
-                child: Text(m.name, overflow: TextOverflow.ellipsis),
+          ...shownLabels.map(labelDest),
+        ],
+        if (anyHidden)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: InkWell(
+              key: const Key('drawer.more'),
+              borderRadius: BorderRadius.circular(28),
+              onTap: () => ref.read(drawerMoreOpenProvider.notifier).toggle(),
+              child: SizedBox(
+                height: 56,
+                child: Row(
+                  children: [
+                    const SizedBox(width: 16),
+                    AnimatedRotation(
+                      turns: moreOpen ? 0.5 : 0,
+                      duration: Durations.medium2,
+                      child: const Icon(Icons.expand_more),
+                    ),
+                    const SizedBox(width: 12),
+                    Text(
+                      l.foldersAndLabelsHidden,
+                      style: Theme.of(context).textTheme.labelLarge,
+                    ),
+                  ],
+                ),
               ),
             ),
+          ),
+        if (moreOpen) ...[
+          ...hiddenFolders.map(folderDest),
+          ...hiddenLabels.map(labelDest),
         ],
         const Padding(
           padding: EdgeInsets.symmetric(horizontal: 28, vertical: 4),

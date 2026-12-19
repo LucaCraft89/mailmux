@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/api/api_error.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
+import '../../core/toast/toast.dart';
 
 const minPasswordLength = 12;
 
@@ -33,8 +34,7 @@ class PasswordPanel extends ConsumerWidget {
               builder: (_) => ChangePasswordDialog(needsCode: totp),
             );
             if (ok == true && context.mounted) {
-              ScaffoldMessenger.of(context)
-                  .showSnackBar(SnackBar(content: Text(l.passwordChanged)));
+              context.toasts.show(l.passwordChanged);
             }
           },
           child: Text(l.passwordChange),

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
@@ -406,7 +407,7 @@ class _BodyEditorState extends State<BodyEditor> implements FileIntakeTarget {
                   PopupMenuItem(
                     key: Key('fmt.format.${f.name}'),
                     value: f,
-                    child: Text(_formatName(l, f)),
+                    child: Text(formatName(l, f)),
                   ),
               ],
               child: Padding(
@@ -418,7 +419,7 @@ class _BodyEditorState extends State<BodyEditor> implements FileIntakeTarget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      _formatName(l, widget.format),
+                      formatName(l, widget.format),
                       style: Theme.of(context).textTheme.labelLarge,
                     ),
                     const Icon(Icons.arrow_drop_down, size: 20),
@@ -604,8 +605,14 @@ class _BodyEditorState extends State<BodyEditor> implements FileIntakeTarget {
                 child: AnimatedOpacity(
                   key: const Key('compose.dropZone'),
                   opacity: _dragging ? 1 : 0,
-                  duration: const Duration(milliseconds: 150),
-                  child: _DropZone(label: l.dropFiles),
+                  duration: Durations.short3,
+                  child: _DropZone(
+                    active: _dragging,
+                    label: l.dropFiles,
+                    hint: widget.format == BodyFormat.plain
+                        ? l.dropFilesHintPlain
+                        : l.dropFilesHint,
+                  ),
                 ),
               ),
             ),
@@ -648,7 +655,7 @@ class _BodyEditorState extends State<BodyEditor> implements FileIntakeTarget {
   }
 }
 
-String _formatName(AppLocalizations l, BodyFormat f) => switch (f) {
+String formatName(AppLocalizations l, BodyFormat f) => switch (f) {
   BodyFormat.markdown => 'Markdown',
   BodyFormat.html => 'HTML',
   BodyFormat.plain => l.plainText,
@@ -673,35 +680,167 @@ class FadeThroughBox extends StatelessWidget {
   );
 }
 
-class _DropZone extends StatelessWidget {
-  const _DropZone({required this.label});
+/// Shown over the body while files are dragged over the window: springs in,
+/// its dashed outline runs and the icon bobs until the files are dropped.
+class _DropZone extends StatefulWidget {
+  const _DropZone({
+    required this.active,
+    required this.label,
+    required this.hint,
+  });
+  final bool active;
   final String label;
+  final String hint;
+
+  @override
+  State<_DropZone> createState() => _DropZoneState();
+}
+
+class _DropZoneState extends State<_DropZone>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _loop = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1400),
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(_DropZone old) {
+    super.didUpdateWidget(old);
+    _sync();
+  }
+
+  /// The loop runs only while visible.
+  void _sync() {
+    final run = widget.active && !reduceMotion(context);
+    if (run && !_loop.isAnimating) {
+      _loop.repeat();
+    } else if (!run && _loop.isAnimating) {
+      _loop.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _loop.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: cs.primaryContainer.withValues(alpha: 0.85),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: cs.primary, width: 2),
-      ),
-      child: Center(
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.file_download_outlined, color: cs.onPrimaryContainer),
-            const SizedBox(width: 8),
-            Text(
-              label,
-              style: Theme.of(context).textTheme.titleMedium
-                  ?.copyWith(color: cs.onPrimaryContainer),
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    return SpringBuilder(
+      target: widget.active ? 1 : 0,
+      spring: Springs.expressiveDefaultSpatial,
+      builder: (context, t, child) =>
+          Transform.scale(scale: 0.94 + 0.06 * t, child: child),
+      child: AnimatedBuilder(
+        animation: _loop,
+        builder: (context, _) => CustomPaint(
+          painter: _DashedOutline(
+            color: cs.primary,
+            fill: cs.primaryContainer.withValues(alpha: 0.92),
+            phase: _loop.value,
+          ),
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Transform.translate(
+                    offset: Offset(
+                      0,
+                      -6 * math.sin(_loop.value * 2 * math.pi).abs(),
+                    ),
+                    child: Container(
+                      width: 56,
+                      height: 56,
+                      decoration: BoxDecoration(
+                        color: cs.primary,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        Icons.file_download_outlined,
+                        color: cs.onPrimary,
+                        size: 30,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    widget.label,
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      color: cs.onPrimaryContainer,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    widget.hint,
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: cs.onPrimaryContainer,
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ],
+          ),
         ),
       ),
     );
   }
+}
+
+/// Rounded box with a dashed outline; [phase] (0 to 1) moves the dashes
+/// along by one period.
+class _DashedOutline extends CustomPainter {
+  _DashedOutline({
+    required this.color,
+    required this.fill,
+    required this.phase,
+  });
+  final Color color;
+  final Color fill;
+  final double phase;
+
+  static const _dash = 10.0;
+  static const _gap = 7.0;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = RRect.fromRectAndRadius(
+      Offset.zero & size,
+      const Radius.circular(20),
+    ).deflate(1.5);
+    canvas.drawRRect(r, Paint()..color = fill);
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.5
+      ..strokeCap = StrokeCap.round;
+    for (final m in (Path()..addRRect(r)).computeMetrics()) {
+      var d = -(_dash + _gap) + phase * (_dash + _gap);
+      while (d < m.length) {
+        final start = math.max(0.0, d);
+        final end = math.min(m.length, d + _dash);
+        if (end > start) canvas.drawPath(m.extractPath(start, end), stroke);
+        d += _dash + _gap;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DashedOutline old) =>
+      old.phase != phase || old.color != color || old.fill != fill;
 }
 
 class _Preview extends StatefulWidget {

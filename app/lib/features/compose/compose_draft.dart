@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../../core/api/models.dart';
 import '../../core/util/emails.dart';
 import 'outgoing.dart';
@@ -14,7 +16,7 @@ class ComposeDraft {
     this.inReplyToMessage,
     this.draftId,
     this.revision,
-    this.format = BodyFormat.markdown,
+    this.format,
     this.attachments = const [],
   });
 
@@ -59,8 +61,8 @@ class ComposeDraft {
   final String? draftId;
   final int? revision;
 
-  /// How [body] is written.
-  final BodyFormat format;
+  /// How [body] is written; null for the user's default (new mail).
+  final BodyFormat? format;
   final List<Attachment> attachments;
 
   /// `Re:` once, case-insensitively (also recognises Italian `R:`).
@@ -72,6 +74,14 @@ class ComposeDraft {
     return 'Re: $t';
   }
 
+  /// [quote] for an HTML body: the original text escaped, never as markup.
+  static String quoteHtml(String attribution, String text) {
+    const esc = HtmlEscape(HtmlEscapeMode.element);
+    final lines = text.trimRight().split('\n').map(esc.convert).join('<br>\n');
+    return '<p><br></p>\n<p>${esc.convert(attribution)}</p>\n'
+        '<blockquote>\n$lines\n</blockquote>\n';
+  }
+
   static String quote(String text) => text
       .trimRight()
       .split('\n')
@@ -80,13 +90,15 @@ class ComposeDraft {
 
   /// Reply (or reply-all) to [msg]. [ownAddresses] are the user's account
   /// addresses, removed from the recipients. [attribution] is the localised
-  /// "On `date`, `name` wrote:" line.
+  /// "On `date`, `name` wrote:" line. [format] is the user's default; the
+  /// quote is written in it.
   factory ComposeDraft.reply({
     required MessageRow msg,
     required String bodyText,
     required bool all,
     required Set<String> ownAddresses,
     required String attribution,
+    BodyFormat format = BodyFormat.markdown,
   }) {
     final own = ownAddresses.map((a) => a.toLowerCase()).toSet();
     final fromMe = own.contains(msg.fromAddr.toLowerCase());
@@ -115,13 +127,69 @@ class ComposeDraft {
         addTo(cc, a);
       }
     }
+    final quoted = '\n\n$attribution\n${quote(bodyText)}\n';
     return ComposeDraft(
       accountId: msg.accountId,
       to: to,
       cc: cc,
       subject: replySubject(msg.subject),
-      body: '\n\n$attribution\n${quote(bodyText)}\n',
+      body: switch (format) {
+        BodyFormat.html => quoteHtml(attribution, bodyText),
+        _ => quoted,
+      },
+      format: format,
       inReplyToMessage: msg.id,
+    );
+  }
+
+  /// A forward (also when reopened from a saved draft): threaded to the
+  /// original, with a `Fwd:` subject.
+  bool get isForward =>
+      inReplyToMessage != null &&
+      RegExp(r'^(fwd|fw)\s*:', caseSensitive: false).hasMatch(subject.trim());
+
+  /// `Fwd:` once, case-insensitively (also recognises `Fw:`).
+  static String forwardSubject(String s) {
+    final t = s.trim();
+    if (RegExp(r'^(fwd|fw)\s*:', caseSensitive: false).hasMatch(t)) return t;
+    return 'Fwd: $t';
+  }
+
+  /// Forward of [msg], to recipients the user picks. [header] is the
+  /// localised "Forwarded message" block (separator line, then From, Date,
+  /// Subject, To lines); [bodyText] is the original's text, kept editable.
+  /// With [asAttachment] the body starts empty and [attachments] holds the
+  /// original as an `.eml`. Threading headers are kept, so the sent copy
+  /// joins the conversation.
+  factory ComposeDraft.forward({
+    required MessageRow msg,
+    required List<String> header,
+    required String bodyText,
+    required List<Attachment> attachments,
+    bool asAttachment = false,
+    BodyFormat format = BodyFormat.markdown,
+  }) {
+    final String body;
+    if (asAttachment) {
+      body = '';
+    } else if (format == BodyFormat.html) {
+      const esc = HtmlEscape(HtmlEscapeMode.element);
+      String lines(Iterable<String> ls) => ls.map(esc.convert).join('<br>\n');
+      body =
+          '<p><br></p>\n<p>${lines(header)}</p>\n'
+          '<p>${lines(bodyText.trimRight().split('\n'))}</p>\n';
+    } else {
+      // Markdown needs hard line breaks to keep the header lines apart.
+      final sep = format == BodyFormat.markdown ? '  \n' : '\n';
+      body = '\n\n${header.join(sep)}\n\n${bodyText.trimRight()}\n';
+    }
+    return ComposeDraft(
+      accountId: msg.accountId,
+      subject: forwardSubject(msg.subject),
+      body: body,
+      format: format,
+      inReplyToMessage: msg.id,
+      attachments: attachments,
     );
   }
 }

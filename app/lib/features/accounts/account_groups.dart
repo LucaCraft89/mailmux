@@ -6,6 +6,7 @@ import '../../core/api/models.dart';
 import '../../core/motion/motion.dart';
 import '../../l10n/l10n.dart';
 import 'accounts_controller.dart';
+import '../../core/toast/toast.dart';
 
 /// Up to three overlapping account colour dots: the icon of a group.
 class AccountGroupDots extends StatelessWidget {
@@ -189,7 +190,7 @@ class AccountGroupsSection extends ConsumerWidget {
     AccountGroup g,
   ) async {
     final l = context.l10n;
-    final messenger = ScaffoldMessenger.of(context);
+    final toasts = context.toasts;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -212,7 +213,7 @@ class AccountGroupsSection extends ConsumerWidget {
     try {
       await ref.read(accountGroupsProvider.notifier).delete(g.id);
     } on ApiException catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(describeError(l, e))));
+      toasts.error(describeError(l, e));
     }
   }
 
