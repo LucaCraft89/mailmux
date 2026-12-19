@@ -158,6 +158,7 @@ pub(crate) async fn tls_wrap(
     host: &str,
     pin: Option<&str>,
     timeout: Duration,
+    service: &'static str,
 ) -> Result<MaybeTls, ImapError> {
     let pin = pin.map(parse_fingerprint).transpose()?;
     // ring avoids the aws-lc C/cmake build; the classical suites are fine for mail servers.
@@ -185,7 +186,7 @@ pub(crate) async fn tls_wrap(
         Ok(s) => Ok(MaybeTls::Tls(Box::new(s))),
         Err(e) => {
             if let Some((fingerprint, reason)) = rejected.lock().ok().and_then(|mut s| s.take()) {
-                Err(ImapError::UntrustedCertificate { host: host.to_string(), fingerprint, reason })
+                Err(ImapError::UntrustedCertificate { service, host: host.to_string(), fingerprint, reason })
             } else {
                 Err(ImapError::Connect(format!("TLS handshake with {host}: {e}")))
             }

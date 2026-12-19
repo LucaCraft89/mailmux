@@ -268,5 +268,7 @@
   "shortcutNextPrev": "Conversazione successiva / precedente",
   "shortcutSelect": "Seleziona la conversazione aperta",
   "shortcutSearch": "Cerca",
-  "shortcutEscape": "Annulla selezione, chiudi la conversazione"
+  "shortcutEscape": "Annulla selezione, chiudi la conversazione",
+  "passwordKeepHint": "Lascia vuoto per mantenere la password attuale (solo con gli stessi server)",
+  "passwordRequired": "Inserisci la password: le impostazioni del server sono cambiate"
 }

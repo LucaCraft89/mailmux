@@ -7,9 +7,11 @@ because EventSource cannot set headers.
 Errors: non-2xx with body `{"error": "<message>"}`. Notable cases:
 - `401` not logged in / bad credentials; `403` not allowed; `404` missing
 - `400 {"error":"totp_required"}` on login when the account has TOTP and no code was sent
-- `409 {"error":"untrusted_certificate:<sha256 hex>"}` when adding an IMAP account whose server
-  presents an unknown self-signed certificate: show the fingerprint, and on approval resend with
-  `config.pinned_fingerprint` set
+- `409 {"error":"untrusted_certificate:<imap|smtp>:<sha256 hex>"}` when adding or reconnecting an
+  IMAP account whose IMAP or SMTP server presents a certificate that is neither CA-signed nor
+  pinned: show the fingerprint, and on approval resend with `pinned_fingerprint` (IMAP) or
+  `smtp.pinned_fingerprint` (SMTP) set. A certificate that changes later puts the account in
+  `needs_reauth` with the fingerprint in `status_detail`.
 - `429` too many login attempts; `502` provider rejected (wrong IMAP password etc.)
 
 Times are RFC 3339 UTC strings. Ids are UUID strings.
@@ -50,7 +52,8 @@ wrong code with `400 wrong_code` (not 401, so clients do not treat it as a dead 
 | GET | `/accounts` | | `[Account]` |
 | POST | `/accounts` | `{"provider":"imap","email","display_name","config": ImapConfig}` | `Account` |
 | DELETE | `/accounts/{id}` | | `{"ok":true}` |
-| PUT | `/accounts/{id}/config` | `ImapConfig` (re-authentication) | `{"ok":true}` |
+| GET | `/accounts/{id}/config` | | stored `ImapConfig` without credentials (`auth` keeps only `method`) |
+| PUT | `/accounts/{id}/config` | `ImapConfig` (reconnect). An empty or missing password keeps the stored one while `host` and `smtp.host` are unchanged, else `400 password_required` | `{"ok":true}` |
 | POST | `/accounts/{id}/sync` | | `{"ok":true}` |
 | GET | `/oauth/{idp}/status` | | `{"configured": bool}` (admin has set up that OAuth client) |
 | POST | `/oauth/{idp}/start` | `{"redirect_after"?: string}` | `{"auth_url"}`: open it in a browser |

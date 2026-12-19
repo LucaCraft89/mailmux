@@ -24,9 +24,16 @@ sealed class ApiException implements Exception {
       case 409:
         const prefix = 'untrusted_certificate:';
         if (message.startsWith(prefix)) {
-          return UntrustedCertificateException(
-            message.substring(prefix.length),
-          );
+          // `untrusted_certificate:{imap|smtp}:{hex}`; older servers
+          // send no service.
+          final rest = message.substring(prefix.length);
+          final i = rest.indexOf(':');
+          return i < 0
+              ? UntrustedCertificateException(rest)
+              : UntrustedCertificateException(
+                  rest.substring(i + 1),
+                  service: rest.substring(0, i),
+                );
         }
         return ConflictException(message);
       case 429:
@@ -71,9 +78,12 @@ class ConflictException extends ApiException {
 /// The IMAP/SMTP server presented an unknown certificate. Show
 /// [fingerprint] (SHA-256 hex) and retry with it pinned on approval.
 class UntrustedCertificateException extends ApiException {
-  const UntrustedCertificateException(this.fingerprint)
+  const UntrustedCertificateException(this.fingerprint, {this.service})
     : super(409, 'untrusted_certificate');
   final String fingerprint;
+
+  /// `imap` or `smtp`; null from servers that do not say.
+  final String? service;
 
   /// `AB:CD:...` grouping for display.
   String get displayFingerprint {

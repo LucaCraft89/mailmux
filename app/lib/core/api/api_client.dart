@@ -291,11 +291,33 @@ class MailmuxApi {
   Future<void> deleteAccount(String id) =>
       _json('DELETE', '/accounts/${Uri.encodeComponent(id)}');
 
-  Future<void> updateAccountConfig(String id, ImapConfig config) => _json(
-    'PUT',
-    '/accounts/${Uri.encodeComponent(id)}/config',
-    body: config.toJson(),
-  );
+  /// Stored IMAP settings without the password, for the reconnect form.
+  /// The raw JSON also carries settings the form does not edit.
+  Future<Json> accountConfig(String id) =>
+      _obj('GET', '/accounts/${Uri.encodeComponent(id)}/config');
+
+  /// [config] over the stored settings in [base] (from [accountConfig]), so
+  /// fields the form does not show survive. An empty password keeps the
+  /// stored one while both hosts are unchanged.
+  Future<void> updateAccountConfig(
+    String id,
+    ImapConfig config, {
+    Json base = const {},
+  }) {
+    final next = config.toJson();
+    return _json(
+      'PUT',
+      '/accounts/${Uri.encodeComponent(id)}/config',
+      body: {
+        ...base,
+        ...next,
+        'smtp': {
+          if (base['smtp'] is Map<String, dynamic>) ...base['smtp'] as Json,
+          ...next['smtp'] as Json,
+        },
+      },
+    );
+  }
 
   Future<void> syncAccount(String id) =>
       _json('POST', '/accounts/${Uri.encodeComponent(id)}/sync');

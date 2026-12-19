@@ -28,12 +28,7 @@ pub async fn create(State(st): State<AppState>, user: AuthUser, Json(req): Json<
         return Err(ApiError::BadRequest(format!("provider {:?} is not available yet", req.provider)));
     }
     let provider = crate::providers::build(req.provider, &req.config).map_err(|e| ApiError::BadRequest(e.to_string()))?;
-    if let Err(e) = provider.check().await {
-        if let Some(fp) = mailmux_imap::untrusted_certificate_fingerprint(&e) {
-            return Err(ApiError::Conflict(format!("untrusted_certificate:{fp}")));
-        }
-        return Err(ApiError::Upstream(e.to_string()));
-    }
+    provider.check().await.map_err(check_error)?;
     let dek = st.keys.dek(&st.store, user.id).await?;
     let enc = dek
         .encrypt(&serde_json::to_vec(&req.config).map_err(anyhow::Error::from)?, &account_aad(user.id))
@@ -68,11 +63,62 @@ pub async fn delete(State(st): State<AppState>, user: AuthUser, Path(id): Path<U
 }
 
 /// Replace credentials (e.g. after "needs re-authentication") and restart sync.
+/// A failed provider check as the API reports it: an untrusted certificate is
+/// a 409 the client answers by pinning `fingerprint` for `service`.
+fn check_error(e: mailmux_core::ProviderError) -> ApiError {
+    match mailmux_imap::untrusted_certificate(&e) {
+        Some((service, fp)) => ApiError::Conflict(format!("untrusted_certificate:{service}:{fp}")),
+        None => ApiError::Upstream(e.to_string()),
+    }
+}
+
+/// The stored config of an account that is configured by hand (IMAP), for
+/// the reconnect form, with credentials removed.
+pub async fn get_config(State(st): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> ApiResult<Json<serde_json::Value>> {
+    let mut tx = st.store.user_tx(user.id).await?;
+    let acc = accounts::get_account(&mut tx, AccountId(id)).await?;
+    tx.commit().await?;
+    if !crate::providers::supported().contains(&acc.provider) {
+        return Err(ApiError::BadRequest("this account is configured through its sign-in flow".into()));
+    }
+    let mut cfg = stored_config(&st, &acc).await?;
+    if let Some(auth) = cfg.get_mut("auth").and_then(|a| a.as_object_mut()) {
+        auth.retain(|k, _| k == "method");
+    }
+    Ok(Json(cfg))
+}
+
+async fn stored_config(st: &AppState, acc: &accounts::Account) -> ApiResult<serde_json::Value> {
+    let dek = st.keys.dek(&st.store, acc.user_id).await?;
+    let raw = dek.decrypt(&acc.config_enc, &account_aad(acc.user_id)).map_err(anyhow::Error::from)?;
+    Ok(serde_json::from_slice(&raw).map_err(anyhow::Error::from)?)
+}
+
+/// An empty password in a reconnect keeps the stored one, so approving a new
+/// certificate does not need it typed again. Only while both servers stay the
+/// same: the stored password is never sent to a host the user just entered.
+fn keep_password(new: &mut serde_json::Value, old: &serde_json::Value) -> ApiResult<()> {
+    let wants_old = new["auth"]["method"] == "password"
+        && new["auth"].get("password").and_then(|p| p.as_str()).is_none_or(str::is_empty);
+    if !wants_old {
+        return Ok(());
+    }
+    let same = |a: &serde_json::Value, b: &serde_json::Value| a.is_string() && a == b;
+    let servers_kept = same(&new["host"], &old["host"]) && same(&new["smtp"]["host"], &old["smtp"]["host"]);
+    match (&old["auth"]["password"], servers_kept) {
+        (serde_json::Value::String(p), true) if old["auth"]["method"] == "password" => {
+            new["auth"]["password"] = p.clone().into();
+            Ok(())
+        }
+        _ => Err(ApiError::BadRequest("password_required".into())),
+    }
+}
+
 pub async fn update_config(
     State(st): State<AppState>,
     user: AuthUser,
     Path(id): Path<Uuid>,
-    Json(config): Json<serde_json::Value>,
+    Json(mut config): Json<serde_json::Value>,
 ) -> ApiResult<Json<serde_json::Value>> {
     let id = AccountId(id);
     let mut tx = st.store.user_tx(user.id).await?;
@@ -83,8 +129,9 @@ pub async fn update_config(
     if !crate::providers::supported().contains(&acc.provider) {
         return Err(ApiError::BadRequest("this account is reconnected through its sign-in flow, not by editing its config".into()));
     }
+    keep_password(&mut config, &stored_config(&st, &acc).await?)?;
     let provider = crate::providers::build(acc.provider, &config).map_err(|e| ApiError::BadRequest(e.to_string()))?;
-    provider.check().await.map_err(|e| ApiError::Upstream(e.to_string()))?;
+    provider.check().await.map_err(check_error)?;
     let dek = st.keys.dek(&st.store, user.id).await?;
     let enc = dek
         .encrypt(&serde_json::to_vec(&config).map_err(anyhow::Error::from)?, &account_aad(user.id))
@@ -103,4 +150,40 @@ pub async fn sync_now(State(st): State<AppState>, user: AuthUser, Path(id): Path
     tx.commit().await?;
     st.sync.sync_now(AccountId(id));
     Ok(Json(json!({ "ok": true })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn cfg(host: &str, smtp: &str, pw: Option<&str>) -> serde_json::Value {
+        let mut auth = json!({ "method": "password" });
+        if let Some(p) = pw {
+            auth["password"] = p.into();
+        }
+        json!({ "host": host, "smtp": { "host": smtp }, "auth": auth })
+    }
+
+    #[test]
+    fn empty_password_keeps_the_stored_one_only_for_the_same_servers() {
+        let old = cfg("imap.example.com", "smtp.example.com", Some("secret"));
+        let mut same = cfg("imap.example.com", "smtp.example.com", None);
+        keep_password(&mut same, &old).unwrap();
+        assert_eq!(same["auth"]["password"], "secret");
+
+        let mut blank = cfg("imap.example.com", "smtp.example.com", Some(""));
+        keep_password(&mut blank, &old).unwrap();
+        assert_eq!(blank["auth"]["password"], "secret");
+
+        let mut moved = cfg("evil.example.net", "smtp.example.com", None);
+        assert!(keep_password(&mut moved, &old).is_err());
+        let mut moved_smtp = cfg("imap.example.com", "evil.example.net", Some(""));
+        assert!(keep_password(&mut moved_smtp, &old).is_err());
+
+        // A new password is used as given.
+        let mut fresh = cfg("evil.example.net", "x", Some("new"));
+        keep_password(&mut fresh, &old).unwrap();
+        assert_eq!(fresh["auth"]["password"], "new");
+    }
 }

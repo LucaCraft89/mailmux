@@ -287,7 +287,7 @@ impl ImapSession {
         let pin = cfg.pinned_fingerprint.as_deref();
         let (client, greeting_caps) = match cfg.security {
             Security::Tls => {
-                let mut c = Client::new(tls_wrap(tcp, &cfg.host, pin, ct).await?);
+                let mut c = Client::new(tls_wrap(tcp, &cfg.host, pin, ct, "imap").await?);
                 let caps = read_greeting(&mut c, io).await?;
                 (c, caps)
             }
@@ -300,7 +300,7 @@ impl ImapSession {
                 let MaybeTls::Plain(tcp) = c.into_inner() else {
                     return Err(ImapError::Protocol("unexpected stream state".into()));
                 };
-                (Client::new(tls_wrap(tcp, &cfg.host, pin, ct).await?), caps)
+                (Client::new(tls_wrap(tcp, &cfg.host, pin, ct, "imap").await?), caps)
             }
             Security::Plain => {
                 if !is_loopback(&cfg.host) && !cfg.allow_insecure_plaintext {

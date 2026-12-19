@@ -88,10 +88,10 @@ async fn connect(cfg: &ImapConfig) -> Result<AsyncSmtpConnection, ImapError> {
     let mut tcp = connect_tcp(&s.host, s.port, ct).await?;
     let pin = s.pinned_fingerprint.as_deref();
     let stream = match s.security {
-        Security::Tls => tls_wrap(tcp, &s.host, pin, ct).await?,
+        Security::Tls => tls_wrap(tcp, &s.host, pin, ct, "smtp").await?,
         Security::Starttls => {
             manual_starttls(&mut tcp, io).await?;
-            tls_wrap(tcp, &s.host, pin, ct).await?
+            tls_wrap(tcp, &s.host, pin, ct, "smtp").await?
         }
         Security::Plain => {
             if !is_loopback(&s.host) && !cfg.allow_insecure_plaintext {

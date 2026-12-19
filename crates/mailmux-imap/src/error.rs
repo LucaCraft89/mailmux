@@ -20,8 +20,8 @@ pub enum ImapError {
     ConnectionLost,
     /// The server certificate failed validation and is not pinned. The UI should show
     /// `fingerprint` to the user and, if approved, store it as the pinned fingerprint.
-    #[error("{UNTRUSTED_CERT_MARKER} for {host}: sha256={fingerprint} ({reason})")]
-    UntrustedCertificate { host: String, fingerprint: String, reason: String },
+    #[error("{UNTRUSTED_CERT_MARKER} for {service} server {host}: sha256={fingerprint} ({reason})")]
+    UntrustedCertificate { service: &'static str, host: String, fingerprint: String, reason: String },
     #[error("authentication failed: {0}")]
     Auth(String),
     /// Tagged NO from the server (text includes any response code).
@@ -126,13 +126,18 @@ impl From<async_imap::error::Error> for ImapError {
 /// Recover the presented certificate fingerprint from a `ProviderError` produced by
 /// this crate for an untrusted certificate.
 pub fn untrusted_certificate_fingerprint(err: &ProviderError) -> Option<String> {
+    untrusted_certificate(err).map(|(_, fp)| fp)
+}
+
+/// Which server (`"imap"` or `"smtp"`) presented an untrusted certificate, and its
+/// SHA-256 fingerprint, recovered from a `ProviderError` produced by this crate.
+pub fn untrusted_certificate(err: &ProviderError) -> Option<(&'static str, String)> {
     let ProviderError::Permanent(msg) = err else { return None };
-    if !msg.starts_with(UNTRUSTED_CERT_MARKER) {
-        return None;
-    }
+    let rest = msg.strip_prefix(UNTRUSTED_CERT_MARKER)?;
+    let service = if rest.starts_with(" for smtp ") { "smtp" } else { "imap" };
     let start = msg.find("sha256=")? + "sha256=".len();
     let fp: String = msg[start..].chars().take_while(|c| c.is_ascii_hexdigit()).collect();
-    (fp.len() == 64).then_some(fp)
+    (fp.len() == 64).then_some((service, fp))
 }
 
 #[cfg(test)]
@@ -158,12 +163,22 @@ mod tests {
     fn fingerprint_roundtrip() {
         let fp = "ab".repeat(32);
         let e: ProviderError = ImapError::UntrustedCertificate {
+            service: "imap",
             host: "h".into(),
             fingerprint: fp.clone(),
             reason: "UnknownIssuer".into(),
         }
         .into();
-        assert_eq!(untrusted_certificate_fingerprint(&e), Some(fp));
+        assert_eq!(untrusted_certificate_fingerprint(&e), Some(fp.clone()));
+        assert_eq!(untrusted_certificate(&e), Some(("imap", fp.clone())));
+        let smtp: ProviderError = ImapError::UntrustedCertificate {
+            service: "smtp",
+            host: "h".into(),
+            fingerprint: fp.clone(),
+            reason: "UnknownIssuer".into(),
+        }
+        .into();
+        assert_eq!(untrusted_certificate(&smtp), Some(("smtp", fp)));
         assert_eq!(untrusted_certificate_fingerprint(&ProviderError::Permanent("x".into())), None);
     }
 }

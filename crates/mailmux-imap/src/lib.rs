@@ -30,7 +30,7 @@ use tokio::sync::{Mutex, MutexGuard};
 
 pub use client::{Caps, ImapSession};
 pub use config::{ImapAuth, ImapConfig, Security, SmtpConfig};
-pub use error::{untrusted_certificate_fingerprint, ImapError};
+pub use error::{untrusted_certificate, untrusted_certificate_fingerprint, ImapError};
 pub use sync::{make_remote_id, parse_remote_id, REMOTE_ID_SEP};
 
 use sync::{flags_to_imap, to_remote_mailboxes, CursorState, SyncRun};

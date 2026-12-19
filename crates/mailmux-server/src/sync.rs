@@ -334,6 +334,19 @@ async fn worker(
                     st.notify(acc.user_id, Event::Changed { seq_hint: None });
                 }
             }
+            Err(e) if mailmux_imap::untrusted_certificate(&e).is_some() => {
+                // A pinned certificate changed (or a CA-signed one lapsed):
+                // retrying cannot help, the user has to look at the new one.
+                let msg = e.to_string();
+                tracing::warn!(%msg, "server certificate not trusted; account needs attention");
+                set_status(&st, &acc, AccountStatus::NeedsReauth, Some(&msg)).await;
+                st.push.send(acc.user_id, crate::push::PushEvent::AccountNeedsReauth { account_id: acc.id.0 });
+                let _ = st
+                    .store
+                    .audit(Some(acc.user_id), "system", "account.untrusted_certificate", serde_json::json!({ "account": acc.id }), None)
+                    .await;
+                return;
+            }
             Err(ProviderError::Auth(msg)) => {
                 tracing::warn!(%msg, "authentication failed; account needs re-authentication");
                 set_status(&st, &acc, AccountStatus::NeedsReauth, Some(&msg)).await;

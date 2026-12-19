@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/api/api_error.dart';
+import '../../core/api/json.dart';
 import '../../core/api/models.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
@@ -120,6 +121,9 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
   String? _pinnedSmtp;
   bool _usernameTouched = false;
 
+  /// Reconnect: the stored settings (without the password).
+  Json? _stored;
+
   @override
   void initState() {
     super.initState();
@@ -128,11 +132,43 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
       _email.text = a.email;
       _name.text = a.displayName;
       _username.text = a.email;
+      _usernameTouched = true;
+      _loadStored(a.id);
     }
     _email.addListener(() {
       if (!_usernameTouched) _username.text = _email.text.trim();
     });
   }
+
+  Future<void> _loadStored(String id) async {
+    try {
+      final raw = await ref.read(apiProvider).accountConfig(id);
+      if (!mounted) return;
+      final c = ImapConfig.fromJson(raw);
+      setState(() {
+        _stored = raw;
+        _username.text = c.username;
+        _imapHost.text = c.host;
+        _imapPort.text = '${c.port}';
+        _imapSec = c.security;
+        _smtpHost.text = c.smtp.host;
+        _smtpPort.text = '${c.smtp.port}';
+        _smtpSec = c.smtp.security;
+        _pinnedImap = c.pinnedFingerprint;
+        _pinnedSmtp = c.smtp.pinnedFingerprint;
+      });
+    } on ApiException {
+      // Older server or not an IMAP account: the form starts empty.
+    }
+  }
+
+  /// The password may stay empty on reconnect while the servers are the
+  /// stored ones: the server keeps the current password.
+  bool get _passwordOptional =>
+      _stored != null &&
+      _imapHost.text.trim() == _stored!['host'] &&
+      _smtpHost.text.trim() ==
+          (_stored!['smtp'] is Map ? (_stored!['smtp'] as Map)['host'] : null);
 
   @override
   void dispose() {
@@ -189,7 +225,11 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
     final api = ref.read(apiProvider);
     try {
       if (widget.reauthFor != null) {
-        await api.updateAccountConfig(widget.reauthFor!.id, _config());
+        await api.updateAccountConfig(
+          widget.reauthFor!.id,
+          _config(),
+          base: _stored ?? const {},
+        );
       } else {
         await api.addImapAccount(
           email: _email.text.trim(),
@@ -212,7 +252,15 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
       setState(() => _busy = false);
       final trust = await _confirmCertificate(e);
       if (trust == true && mounted) {
-        // The error does not say whether IMAP or SMTP presented the
+        if (e.service == 'imap') {
+          _pinnedImap = e.fingerprint;
+          return _submit();
+        }
+        if (e.service == 'smtp') {
+          _pinnedSmtp = e.fingerprint;
+          return _submit();
+        }
+        // An older server does not say whether IMAP or SMTP presented the
         // certificate: pin IMAP first; a second, different one is SMTP's.
         if (_pinnedImap == null) {
           _pinnedImap = e.fingerprint;
@@ -318,6 +366,21 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
+                if (widget.reauthFor?.statusDetail case final why?
+                    when why.isNotEmpty) ...[
+                  Card(
+                    key: const Key('add.statusDetail'),
+                    color: t.colorScheme.errorContainer,
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Text(
+                        why,
+                        style: TextStyle(color: t.colorScheme.onErrorContainer),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                ],
                 Text(l.presetLabel, style: t.textTheme.titleSmall),
                 const SizedBox(height: 8),
                 Wrap(
@@ -372,9 +435,14 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
                   key: const Key('add.password'),
                   controller: _password,
                   obscureText: true,
-                  decoration: InputDecoration(labelText: l.passwordLabel),
+                  decoration: InputDecoration(
+                    labelText: l.passwordLabel,
+                    helperText: _stored != null ? l.passwordKeepHint : null,
+                  ),
                   validator: (v) =>
-                      (v == null || v.isEmpty) ? l.fieldRequired : null,
+                      (v == null || v.isEmpty) && !_passwordOptional
+                      ? l.fieldRequired
+                      : null,
                 ),
                 const SizedBox(height: 24),
                 Text(l.imapServer, style: t.textTheme.titleSmall),

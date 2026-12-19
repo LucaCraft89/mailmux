@@ -8,7 +8,7 @@ pub mod push;
 pub mod send;
 
 use axum::extract::State;
-use axum::routing::{delete, get, post, put};
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use serde_json::json;
 use axum::http::{header, HeaderValue, Method};
@@ -38,7 +38,7 @@ pub fn router(state: AppState) -> Router {
         .route("/admin/users/{id}/password", post(auth::admin_set_password))
         .route("/accounts", get(accounts::list).post(accounts::create))
         .route("/accounts/{id}", delete(accounts::delete))
-        .route("/accounts/{id}/config", put(accounts::update_config))
+        .route("/accounts/{id}/config", get(accounts::get_config).put(accounts::update_config))
         .route("/accounts/{id}/sync", post(accounts::sync_now))
         .route("/mailboxes", get(mail::list_mailboxes))
         .route("/threads", get(mail::list_threads))

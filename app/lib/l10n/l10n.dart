@@ -22,6 +22,7 @@ String describeError(AppLocalizations l, Object error) {
     UpstreamException(:final message) => l.errorUpstream(message),
     TotpRequiredException() => l.loginTotpPrompt,
     UntrustedCertificateException() => l.certUntrustedTitle,
+    BadRequestException(message: 'password_required') => l.passwordRequired,
     BadRequestException(:final message) =>
       message.isEmpty ? l.errorUnexpected : message,
     ConflictException(:final message) => message,

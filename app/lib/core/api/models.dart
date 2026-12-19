@@ -237,10 +237,20 @@ class SmtpSettings {
     'security': security.name,
     if (pinnedFingerprint != null) 'pinned_fingerprint': pinnedFingerprint,
   };
+
+  factory SmtpSettings.fromJson(Json j) => SmtpSettings(
+    host: jString(j, 'host'),
+    port: jInt(j, 'port', 465),
+    security: parseSecurity(jString(j, 'security', 'tls')),
+    pinnedFingerprint: jStringOrNull(j, 'pinned_fingerprint'),
+  );
 }
 
-/// `ImapConfig` from docs/API.md. Only ever sent, never received (the server
-/// does not return credentials).
+Security parseSecurity(String s) =>
+    Security.values.firstWhere((v) => v.name == s, orElse: () => Security.tls);
+
+/// `ImapConfig` from docs/API.md. `GET /accounts/{id}/config` returns it
+/// without the password (empty here).
 class ImapConfig {
   const ImapConfig({
     required this.host,
@@ -279,6 +289,18 @@ class ImapConfig {
     'smtp': smtp.toJson(),
     if (pinnedFingerprint != null) 'pinned_fingerprint': pinnedFingerprint,
   };
+
+  factory ImapConfig.fromJson(Json j) => ImapConfig(
+    host: jString(j, 'host'),
+    port: jInt(j, 'port', 993),
+    security: parseSecurity(jString(j, 'security', 'tls')),
+    username: jString(j, 'username'),
+    password: '',
+    smtp: SmtpSettings.fromJson(
+      j['smtp'] is Map<String, dynamic> ? j['smtp'] as Json : const {},
+    ),
+    pinnedFingerprint: jStringOrNull(j, 'pinned_fingerprint'),
+  );
 }
 
 class Mailbox {
