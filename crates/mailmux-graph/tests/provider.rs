@@ -6,7 +6,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use base64::Engine;
 use mailmux_core::{
-    Envelope, Flags, MailProvider, MailboxRole, ProviderError, RemoteAction, SyncCursor, SyncEvent,
+    Envelope, Flags, MailProvider, MailboxRole, OutgoingFile, ProviderError, RemoteAction, SyncCursor, SyncEvent,
     SyncSink,
 };
 use mailmux_graph::{oauth, GraphConfig, GraphCursor, GraphProvider};
@@ -1033,6 +1033,118 @@ async fn send_posts_base64_mime_as_text_plain() {
         )
         .await
         .unwrap();
+}
+
+fn envelope() -> Envelope {
+    Envelope { from: "me@contoso.com".into(), to: vec!["you@example.com".into()] }
+}
+
+#[tokio::test]
+async fn large_send_builds_a_draft_attaches_and_sends() {
+    let server = MockServer::start().await;
+    mount_token(&server).await;
+    let core = b"From: me@contoso.com\r\nTo: you@example.com\r\nSubject: big\r\n\r\nsee files\r\n".to_vec();
+    let b64 = base64::engine::general_purpose::STANDARD.encode(&core);
+    Mock::given(method("POST"))
+        .and(path(format!("{B}/messages")))
+        .and(header("content-type", "text/plain"))
+        .and(body_string(b64))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({"id": "D/1"})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    // Small inline image: one request with the bytes and its Content-ID.
+    Mock::given(method("POST"))
+        .and(path(format!("{B}/messages/D%2F1/attachments")))
+        .and(body_json(json!({
+            "@odata.type": "#microsoft.graph.fileAttachment",
+            "name": "cat.png",
+            "contentType": "image/png",
+            "contentBytes": base64::engine::general_purpose::STANDARD.encode(b"PNG"),
+            "isInline": true,
+            "contentId": "u1@mailmux",
+        })))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({"id": "A1"})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    // Large file: an upload session, then chunks without the bearer token.
+    let big = vec![7u8; 4_000_000];
+    Mock::given(method("POST"))
+        .and(path(format!("{B}/messages/D%2F1/attachments/createUploadSession")))
+        .and(body_json(json!({"AttachmentItem": {
+            "attachmentType": "file", "name": "video.mp4", "size": 4_000_000,
+            "contentType": "video/mp4", "isInline": false,
+        }})))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({"uploadUrl": link(&server, "upload/s1?sig=x")})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let ranges: Arc<Mutex<Vec<(String, usize)>>> = Arc::default();
+    let seen = ranges.clone();
+    Mock::given(method("PUT"))
+        .and(path("/v1.0/upload/s1"))
+        .and(query_param("sig", "x"))
+        .respond_with(move |req: &Request| {
+            assert!(req.headers.get("authorization").is_none(), "upload chunks must not carry the token");
+            let range = req.headers.get("content-range").unwrap().to_str().unwrap().to_string();
+            seen.lock().unwrap().push((range, req.body.len()));
+            ResponseTemplate::new(200)
+        })
+        .expect(2)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(format!("{B}/messages/D%2F1/send")))
+        .and(header("content-length", "0"))
+        .respond_with(ResponseTemplate::new(202))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let p = provider(&server);
+    assert!(p.max_send_size().is_some_and(|m| m * 4 / 3 < 4_000_000));
+    assert!(p.recipients_from_headers());
+    let files = [
+        OutgoingFile { filename: "cat.png".into(), content_type: "image/png".into(), data: b"PNG".to_vec(), content_id: Some("u1@mailmux".into()) },
+        OutgoingFile { filename: "video.mp4".into(), content_type: "video/mp4".into(), data: big, content_id: None },
+    ];
+    p.send_with_files(&envelope(), &core, &files).await.unwrap();
+    let ranges = ranges.lock().unwrap().clone();
+    assert_eq!(
+        ranges,
+        vec![("bytes 0-3276799/4000000".to_string(), 3_276_800), ("bytes 3276800-3999999/4000000".to_string(), 723_200)]
+    );
+}
+
+#[tokio::test]
+async fn failed_large_send_deletes_the_draft() {
+    let server = MockServer::start().await;
+    mount_token(&server).await;
+    Mock::given(method("POST"))
+        .and(path(format!("{B}/messages")))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({"id": "D2"})))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(format!("{B}/messages/D2/attachments")))
+        .respond_with(ResponseTemplate::new(413).set_body_json(json!({"error": {"code": "ErrorMessageSizeExceeded", "message": "too big"}})))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path(format!("{B}/messages/D2")))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(format!("{B}/messages/D2/send")))
+        .respond_with(ResponseTemplate::new(202))
+        .expect(0)
+        .mount(&server)
+        .await;
+    let files = [OutgoingFile { filename: "a.pdf".into(), content_type: "application/pdf".into(), data: b"%PDF".to_vec(), content_id: None }];
+    let err = provider(&server).send_with_files(&envelope(), b"Subject: x\r\n\r\nx", &files).await.unwrap_err();
+    assert!(matches!(err, ProviderError::Permanent(_)), "{err:?}");
 }
 
 #[tokio::test]

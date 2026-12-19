@@ -9,7 +9,7 @@ use mail_builder::mime::MimePart;
 use mail_builder::MessageBuilder;
 
 use crate::api::uploads::{AttachmentRef, OutFile};
-use mailmux_core::{AccountId, Envelope, MessageId};
+use mailmux_core::{AccountId, Envelope, MessageId, OutgoingFile};
 use mailmux_store::{accounts, messages};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -116,6 +116,7 @@ pub(crate) fn build_message(
     from_addr: &str,
     req_to: &[String],
     req_cc: &[String],
+    req_bcc: &[String],
     subject: &str,
     text: &str,
     html: Option<&str>,
@@ -141,11 +142,16 @@ pub(crate) fn build_message(
     if !cc.is_empty() {
         b = b.cc(Address::new_list(cc));
     }
+    // Bcc is written only for providers that read recipients from the
+    // headers (and strip it); over SMTP it goes in the envelope alone.
+    let bcc = header_list(req_bcc);
+    if !bcc.is_empty() {
+        b = b.bcc(Address::new_list(bcc));
+    }
     if let Some((parent, mut refs)) = reply {
         refs.push(parent.clone());
         b = b.in_reply_to(parent).references(refs);
     }
-    // Bcc is deliberately not written into the headers; it only goes in the envelope.
     b.write_to_vec().unwrap_or_default()
 }
 
@@ -255,22 +261,43 @@ pub(crate) async fn send_mail(st: &AppState, user_id: mailmux_core::UserId, req:
     tx.commit().await?;
 
     let files = crate::api::uploads::load(st, user_id, &req.attachments).await?;
-    let raw = build_message(
-        &acc.display_name,
-        &acc.email,
-        &req.to,
-        &req.cc,
-        &req.subject,
-        &req.text,
-        req.html.as_deref(),
-        reply,
-        &files,
-    );
     let provider = crate::sync::provider_for(st, &acc).await?;
-    provider
-        .send(&Envelope { from: acc.email.clone(), to: rcpts.clone() }, &raw)
-        .await
-        .map_err(|e| ApiError::Upstream(e.to_string()))?;
+    let bcc: &[String] = if provider.recipients_from_headers() { &req.bcc } else { &[] };
+    let build = |files: &[OutFile]| {
+        build_message(
+            &acc.display_name,
+            &acc.email,
+            &req.to,
+            &req.cc,
+            bcc,
+            &req.subject,
+            &req.text,
+            req.html.as_deref(),
+            reply.clone(),
+            files,
+        )
+    };
+    let envelope = Envelope { from: acc.email.clone(), to: rcpts.clone() };
+    let raw = build(&files);
+    let sent = match provider.max_send_size() {
+        // Too large for one request: send the message without its files and
+        // let the provider attach them separately.
+        Some(max) if raw.len() > max && !files.is_empty() => {
+            let out: Vec<OutgoingFile> = files
+                .iter()
+                .map(|f| OutgoingFile {
+                    filename: f.filename.clone(),
+                    content_type: f.content_type.clone(),
+                    data: f.data.clone(),
+                    content_id: f.cid.clone(),
+                })
+                .collect();
+            drop(raw);
+            provider.send_with_files(&envelope, &build(&[]), &out).await
+        }
+        _ => provider.send(&envelope, &raw).await,
+    };
+    sent.map_err(|e| ApiError::Upstream(e.to_string()))?;
     st.store
         .audit(Some(user_id), "user", "mail.sent", json!({ "account": acc.id, "recipients": rcpts.len() }), None)
         .await?;
@@ -289,6 +316,7 @@ mod tests {
             "luca@example.com",
             &["mario@vendor.it".into()],
             &[],
+            &[],
             "Re: Fattura",
             "Grazie",
             None,
@@ -304,12 +332,19 @@ mod tests {
     }
 
     #[test]
+    fn bcc_header_written_only_when_asked() {
+        let raw = build_message("", "me@example.com", &["a@b.it".into()], &[], &["hidden@c.it".into()], "s", "t", None, None, &[]);
+        let s = String::from_utf8_lossy(&raw).to_lowercase();
+        assert!(s.contains("bcc: <hidden@c.it>") || s.contains("bcc: hidden@c.it"), "{s}");
+    }
+
+    #[test]
     fn inline_images_go_in_related_and_files_in_mixed() {
         let files = [
             OutFile { filename: "cat.png".into(), content_type: "image/png".into(), data: b"PNGDATA".to_vec(), cid: Some("u1@mailmux".into()) },
             OutFile { filename: "notes.pdf".into(), content_type: "application/pdf".into(), data: b"%PDF".to_vec(), cid: None },
         ];
-        let raw = build_message("", "me@example.com", &["a@b.it".into()], &[], "s", "text", Some("<p><img src=\"cid:u1@mailmux\"></p>"), None, &files);
+        let raw = build_message("", "me@example.com", &["a@b.it".into()], &[], &[], "s", "text", Some("<p><img src=\"cid:u1@mailmux\"></p>"), None, &files);
         let s = String::from_utf8_lossy(&raw).to_lowercase();
         let mixed = s.find("multipart/mixed").unwrap();
         let alt = s.find("multipart/alternative").unwrap();
@@ -320,7 +355,7 @@ mod tests {
         assert!(p.attachments.iter().any(|a| a.filename.as_deref() == Some("notes.pdf")));
 
         // Without HTML the inline image becomes a plain attachment.
-        let raw = build_message("", "me@example.com", &["a@b.it".into()], &[], "s", "text", None, None, &files[..1]);
+        let raw = build_message("", "me@example.com", &["a@b.it".into()], &[], &[], "s", "text", None, None, &files[..1]);
         let s = String::from_utf8_lossy(&raw).to_lowercase();
         assert!(s.contains("multipart/mixed") && !s.contains("multipart/related"));
     }
@@ -359,7 +394,7 @@ mod tests {
         assert_eq!(parse_recipient("Evil\r\nBcc: x <m@b.it>"), None);
         assert_eq!(parse_recipient("Name <m@b>"), None);
 
-        let raw = build_message("", "me@example.com", &["Rossi, Mario <m@b.it>".into()], &[], "s", "t", None, None, &[]);
+        let raw = build_message("", "me@example.com", &["Rossi, Mario <m@b.it>".into()], &[], &[], "s", "t", None, None, &[]);
         let p = mailmux_mime::parse(&raw);
         assert_eq!(p.to[0].address, "m@b.it");
         assert_eq!(p.to[0].name.as_deref(), Some("Rossi, Mario"));

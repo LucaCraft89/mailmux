@@ -235,6 +235,10 @@ impl MailProvider for GmailProvider {
 
     /// Gmail derives recipients from the To/Cc/Bcc headers of `raw` (it strips Bcc
     /// before delivery); the envelope cannot add recipients that are not in the headers.
+    fn recipients_from_headers(&self) -> bool {
+        true
+    }
+
     async fn send(&self, envelope: &Envelope, raw: &[u8]) -> Result<(), ProviderError> {
         tracing::debug!(from = %envelope.from, recipients = envelope.to.len(), bytes = raw.len(), "sending via Gmail API");
         let body = json!({ "raw": api::encode_b64url(raw) });

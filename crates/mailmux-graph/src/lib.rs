@@ -272,4 +272,109 @@ impl MailProvider for GraphProvider {
             .map_err(ProviderError::from)?;
         Ok(())
     }
+
+    fn recipients_from_headers(&self) -> bool {
+        true
+    }
+
+    fn max_send_size(&self) -> Option<usize> {
+        Some(MAX_MIME_SEND)
+    }
+
+    /// Larger messages: a draft made from `core` (the MIME without its files,
+    /// so threading headers survive), its files attached (small ones inline
+    /// in the request, the rest through upload sessions), then sent. The
+    /// draft is deleted if any step fails.
+    async fn send_with_files(
+        &self,
+        envelope: &Envelope,
+        core: &[u8],
+        files: &[mailmux_core::OutgoingFile],
+    ) -> Result<(), ProviderError> {
+        tracing::debug!(from = %envelope.from, files = files.len(), "sending a large message via a Graph draft");
+        let b64 = base64::engine::general_purpose::STANDARD.encode(core);
+        let draft: serde_json::Value = self
+            .api
+            .send_json(Method::POST, "me/messages", Body::Text(b64), RAW_TIMEOUT)
+            .await
+            .map_err(ProviderError::from)?;
+        let id = draft["id"]
+            .as_str()
+            .ok_or_else(|| ProviderError::Permanent("Graph returned a draft without an id".into()))?
+            .to_string();
+        let sent = self.attach_and_send(&id, files).await;
+        if sent.is_err() {
+            if let Ok(path) = seg(&id).map(|s| format!("me/messages/{s}")) {
+                let _ = self
+                    .api
+                    .send_json::<serde_json::Value>(Method::DELETE, &path, Body::None, REQUEST_TIMEOUT)
+                    .await;
+            }
+        }
+        sent.map_err(ProviderError::from)
+    }
+}
+
+/// Graph caps a request at 4 MB and `sendMail` takes the message base64
+/// encoded (a third larger), so about 3 MB of MIME; a little is kept spare.
+const MAX_MIME_SEND: usize = 2_900_000;
+/// Files up to this size are attached in one request (base64 in JSON).
+const INLINE_ATTACHMENT_MAX: usize = 2_000_000;
+/// Upload session chunk: a multiple of 320 KiB, as Graph requires.
+const UPLOAD_CHUNK: usize = 320 * 1024 * 10;
+
+impl GraphProvider {
+    async fn attach_and_send(&self, id: &str, files: &[mailmux_core::OutgoingFile]) -> Result<(), GraphError> {
+        let msg = format!("me/messages/{}", seg(id)?);
+        for f in files {
+            let inline = f.content_id.is_some();
+            if f.data.len() <= INLINE_ATTACHMENT_MAX {
+                let mut att = json!({
+                    "@odata.type": "#microsoft.graph.fileAttachment",
+                    "name": f.filename,
+                    "contentType": f.content_type,
+                    "contentBytes": base64::engine::general_purpose::STANDARD.encode(&f.data),
+                    "isInline": inline,
+                });
+                if let Some(cid) = &f.content_id {
+                    att["contentId"] = cid.clone().into();
+                }
+                let _: serde_json::Value = self
+                    .api
+                    .send_json(Method::POST, &format!("{msg}/attachments"), Body::Json(att), RAW_TIMEOUT)
+                    .await?;
+                continue;
+            }
+            let mut item = json!({
+                "attachmentType": "file",
+                "name": f.filename,
+                "size": f.data.len(),
+                "contentType": f.content_type,
+                "isInline": inline,
+            });
+            if let Some(cid) = &f.content_id {
+                item["contentId"] = cid.clone().into();
+            }
+            let session: serde_json::Value = self
+                .api
+                .send_json(
+                    Method::POST,
+                    &format!("{msg}/attachments/createUploadSession"),
+                    Body::Json(json!({ "AttachmentItem": item })),
+                    REQUEST_TIMEOUT,
+                )
+                .await?;
+            let url = session["uploadUrl"]
+                .as_str()
+                .ok_or_else(|| GraphError::Permanent("Graph returned no upload URL".into()))?;
+            for (i, chunk) in f.data.chunks(UPLOAD_CHUNK).enumerate() {
+                self.api.upload_chunk(url, i * UPLOAD_CHUNK, chunk, f.data.len()).await?;
+            }
+        }
+        let _: serde_json::Value = self
+            .api
+            .send_json(Method::POST, &format!("{msg}/send"), Body::None, REQUEST_TIMEOUT)
+            .await?;
+        Ok(())
+    }
 }

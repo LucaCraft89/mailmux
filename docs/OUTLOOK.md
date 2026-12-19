@@ -37,11 +37,18 @@ Users then add accounts from **Accounts → Add Outlook account**.
 - Each folder is synced with Graph delta queries, so after the first import only
   changes are fetched. A message's id stays the same when it moves between folders.
 - Junk Email and Deleted Items are mirrored too, like Gmail and IMAP accounts,
-  so deleted mail is in Mailmux's Trash and a delete can be undone.
+  so deleted mail is in Mailmux's Trash and a delete can be undone. Deleted
+  contacts and calendar entries, which Outlook also keeps in Deleted Items,
+  are skipped.
 - Microsoft issues a new refresh token on most refreshes; Mailmux stores each
   one, encrypted, as it arrives.
 - Sending goes through Graph (`sendMail`), which keeps a copy in Sent Items.
-  Graph limits a sent message to about 4 MB including attachments.
+  A message over about 3 MB is sent as a draft instead: the message without its
+  files first, then each file (in chunks, through an upload session, when it is
+  over 2 MB), then the draft is sent. The size cap is then the mailbox's own
+  (about 20 MB on outlook.com, 35 MB or more on Microsoft 365).
+- Bcc recipients are written into the message for Graph to read; Outlook takes
+  them out before delivery.
 
 ## Troubleshooting
 
