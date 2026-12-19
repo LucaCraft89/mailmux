@@ -1,3 +1,4 @@
+import '../../core/motion/motion.dart';
 import '../compose/outbox.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -80,11 +81,13 @@ class HomeShell extends ConsumerWidget {
       selectedId: twoPane ? selectedThread : null,
     );
 
-    final fab = FloatingActionButton.extended(
-      key: const Key('fab.compose'),
-      onPressed: () => openComposer(context),
-      icon: const Icon(Icons.edit_outlined),
-      label: Text(l.compose),
+    final fab = HoverSpring(
+      builder: (context, t) => FloatingActionButton.extended(
+        key: const Key('fab.compose'),
+        onPressed: () => openComposer(context),
+        icon: MotionIcon(Icons.edit_outlined, t: t),
+        label: Text(l.compose),
+      ),
     );
 
     if (!twoPane) {
@@ -105,14 +108,16 @@ class HomeShell extends ConsumerWidget {
       );
     }
 
-    final reading = selectedThread == null
-        ? const _EmptyReadingPane()
-        : ThreadView(
-            key: ValueKey(selectedThread),
-            threadId: selectedThread,
-            onClose: () =>
-                ref.read(selectedThreadProvider.notifier).select(null),
-          );
+    final reading = FadeThrough(
+      child: selectedThread == null
+          ? const _EmptyReadingPane(key: ValueKey('empty'))
+          : ThreadView(
+              key: ValueKey(selectedThread),
+              threadId: selectedThread,
+              onClose: () =>
+                  ref.read(selectedThreadProvider.notifier).select(null),
+            ),
+    );
     final cs = Theme.of(context).colorScheme;
     final expanded = width >= kExpandedWidth;
 
@@ -179,7 +184,7 @@ class HomeShell extends ConsumerWidget {
 }
 
 class _EmptyReadingPane extends StatelessWidget {
-  const _EmptyReadingPane();
+  const _EmptyReadingPane({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -294,11 +299,13 @@ class _ListPaneState extends ConsumerState<_ListPane> {
           ),
         ),
         Expanded(
-          child: ThreadList(
-            key: ValueKey(widget.view),
-            view: widget.view,
-            onOpen: widget.onOpen,
-            selectedId: widget.selectedId,
+          child: FadeThrough(
+            child: ThreadList(
+              key: ValueKey(widget.view),
+              view: widget.view,
+              onOpen: widget.onOpen,
+              selectedId: widget.selectedId,
+            ),
           ),
         ),
       ],
@@ -332,12 +339,14 @@ class _Rail extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 8),
-          FloatingActionButton(
-            key: const Key('rail.compose'),
-            elevation: 0,
-            tooltip: l.compose,
-            onPressed: onCompose,
-            child: const Icon(Icons.edit_outlined),
+          HoverSpring(
+            builder: (context, t) => FloatingActionButton(
+              key: const Key('rail.compose'),
+              elevation: 0,
+              tooltip: l.compose,
+              onPressed: onCompose,
+              child: MotionIcon(Icons.edit_outlined, t: t),
+            ),
           ),
           const SizedBox(height: 8),
         ],

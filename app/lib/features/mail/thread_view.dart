@@ -1,3 +1,5 @@
+import '../../core/motion/motion.dart';
+
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -166,10 +168,13 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
                       IconButton(
                         tooltip: anyFlagged ? l.unstar : l.star,
                         isSelected: anyFlagged,
-                        icon: const Icon(Icons.star_border),
-                        selectedIcon: Icon(
-                          Icons.star,
-                          color: Colors.amber.shade700,
+                        icon: PopOnChange(
+                          value: anyFlagged,
+                          child: const Icon(Icons.star_border),
+                        ),
+                        selectedIcon: PopOnChange(
+                          value: anyFlagged,
+                          child: Icon(Icons.star, color: Colors.amber.shade700),
                         ),
                         onPressed: () async {
                           try {
@@ -187,9 +192,9 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
                         },
                       ),
                     if (widget.onClose != null)
-                      IconButton(
+                      MotionIconButton(
                         tooltip: l.close,
-                        icon: const Icon(Icons.close),
+                        icon: Icons.close,
                         onPressed: widget.onClose,
                       ),
                   ],
@@ -314,11 +319,17 @@ class MessageCard extends ConsumerWidget {
                     IconButton(
                       tooltip: message.isFlagged ? l.unstar : l.star,
                       isSelected: message.isFlagged,
-                      icon: const Icon(Icons.star_border, size: 20),
-                      selectedIcon: Icon(
-                        Icons.star,
-                        size: 20,
-                        color: Colors.amber.shade700,
+                      icon: PopOnChange(
+                        value: message.isFlagged,
+                        child: const Icon(Icons.star_border, size: 20),
+                      ),
+                      selectedIcon: PopOnChange(
+                        value: message.isFlagged,
+                        child: Icon(
+                          Icons.star,
+                          size: 20,
+                          color: Colors.amber.shade700,
+                        ),
                       ),
                       onPressed: onStar,
                     ),
@@ -478,16 +489,20 @@ class _MessageBodySection extends ConsumerWidget {
               Wrap(
                 spacing: 8,
                 children: [
-                  OutlinedButton.icon(
-                    key: Key('reply.${message.id}'),
-                    onPressed: () => _reply(context, ref, body, false),
-                    icon: const Icon(Icons.reply),
-                    label: Text(l.reply),
+                  HoverSpring(
+                    builder: (context, t) => OutlinedButton.icon(
+                      key: Key('reply.${message.id}'),
+                      onPressed: () => _reply(context, ref, body, false),
+                      icon: MotionIcon(Icons.reply, t: t),
+                      label: Text(l.reply),
+                    ),
                   ),
-                  OutlinedButton.icon(
-                    onPressed: () => _reply(context, ref, body, true),
-                    icon: const Icon(Icons.reply_all),
-                    label: Text(l.replyAll),
+                  HoverSpring(
+                    builder: (context, t) => OutlinedButton.icon(
+                      onPressed: () => _reply(context, ref, body, true),
+                      icon: MotionIcon(Icons.reply_all, t: t),
+                      label: Text(l.replyAll),
+                    ),
                   ),
                 ],
               ),

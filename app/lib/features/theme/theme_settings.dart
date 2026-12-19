@@ -124,6 +124,15 @@ ThemeData buildTheme(ThemeSettings s, Brightness brightness) {
     iconButtonTheme: IconButtonThemeData(variant: variant),
     floatingActionButtonTheme: FloatingActionButtonThemeData(variant: variant),
     listTileTheme: ListTileThemeData(visualDensity: density),
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: {
+        TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),
+        TargetPlatform.windows: FadeForwardsPageTransitionsBuilder(),
+        TargetPlatform.linux: FadeForwardsPageTransitionsBuilder(),
+        TargetPlatform.macOS: FadeForwardsPageTransitionsBuilder(),
+        TargetPlatform.fuchsia: FadeForwardsPageTransitionsBuilder(),
+      },
+    ),
     inputDecorationTheme: const InputDecorationThemeData(
       border: OutlineInputBorder(),
     ),

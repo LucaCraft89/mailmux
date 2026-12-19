@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
+import '../../core/motion/motion.dart';
 import '../../core/util/dates.dart';
 import '../../l10n/l10n.dart';
 import '../accounts/accounts_controller.dart';
@@ -307,16 +308,16 @@ class _OutboxTile extends ConsumerWidget {
           : Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                IconButton(
+                MotionIconButton(
                   key: Key('outbox.${item.id}.send'),
                   tooltip: l.sendNow,
-                  icon: const Icon(Icons.send_outlined),
+                  icon: Icons.send_outlined,
                   onPressed: () => act((api) => api.sendOutboxNow(item.id)),
                 ),
-                IconButton(
+                MotionIconButton(
                   key: Key('outbox.${item.id}.edit'),
                   tooltip: l.edit,
-                  icon: const Icon(Icons.edit_outlined),
+                  icon: Icons.edit_outlined,
                   onPressed: () =>
                       takeBackAndEdit(
                         ref.read(apiProvider),
@@ -327,10 +328,10 @@ class _OutboxTile extends ConsumerWidget {
                         () => ref.read(outboxProvider.notifier).refresh(),
                       ),
                 ),
-                IconButton(
+                MotionIconButton(
                   key: Key('outbox.${item.id}.delete'),
                   tooltip: l.delete,
-                  icon: const Icon(Icons.delete_outline),
+                  icon: Icons.delete_outline,
                   onPressed: () async {
                     final ok = await showDialog<bool>(
                       context: context,

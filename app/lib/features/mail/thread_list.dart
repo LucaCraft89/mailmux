@@ -1,3 +1,5 @@
+import '../../core/motion/motion.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -30,6 +32,59 @@ class ThreadList extends ConsumerStatefulWidget {
 
 class _ThreadListState extends ConsumerState<ThreadList> {
   final _scroll = ScrollController();
+
+  // Row motion: rows that left the list since the last build collapse in
+  // place, rows that arrived above the end grow in. Swiped rows already
+  // animated through Dismissible.
+  List<ThreadSummary> _prev = const [];
+  MailView? _prevView;
+  final _leaving = <String, ({ThreadSummary thread, String? after})>{};
+  final _entering = <String>{};
+  final _dismissed = <String>{};
+
+  List<({ThreadSummary thread, bool leaving})> _rows(
+    List<ThreadSummary> items,
+  ) {
+    final animate = _prevView == widget.view && !reduceMotion(context);
+    final now = {for (final t in items) t.id};
+    _dismissed.removeWhere(now.contains);
+    if (!animate) {
+      _leaving.clear();
+      _entering.clear();
+    } else if (!identical(items, _prev)) {
+      String? anchor;
+      for (final t in _prev) {
+        if (now.contains(t.id)) {
+          anchor = t.id;
+        } else if (!_dismissed.contains(t.id) && !_leaving.containsKey(t.id)) {
+          _leaving[t.id] = (thread: t, after: anchor);
+        }
+      }
+      final before = {for (final t in _prev) t.id};
+      final lastKept = items.lastIndexWhere((t) => before.contains(t.id));
+      for (var i = 0; i < lastKept; i++) {
+        if (!before.contains(items[i].id)) _entering.add(items[i].id);
+      }
+      _leaving.removeWhere((id, _) => now.contains(id));
+    }
+    _prev = items;
+    _prevView = widget.view;
+
+    final after = <String?, List<ThreadSummary>>{};
+    for (final e in _leaving.values) {
+      (after[e.after != null && now.contains(e.after) ? e.after : null] ??= [])
+          .add(e.thread);
+    }
+    return [
+      for (final t in after[null] ?? const <ThreadSummary>[])
+        (thread: t, leaving: true),
+      for (final t in items) ...[
+        (thread: t, leaving: false),
+        for (final g in after[t.id] ?? const <ThreadSummary>[])
+          (thread: g, leaving: true),
+      ],
+    ];
+  }
 
   @override
   void initState() {
@@ -104,17 +159,18 @@ class _ThreadListState extends ConsumerState<ThreadList> {
     final selection = ref.watch(threadSelectionProvider);
     final selecting = selection.isNotEmpty;
     final ops = opsForView(v);
+    final rows = _rows(s.items);
     final list = RefreshIndicator(
       onRefresh: () async {
         if (header.isNotEmpty) ref.invalidate(mailmuxDraftsProvider);
         await ctrl.refresh();
       },
-      child: s.items.isEmpty && header.isNotEmpty
+      child: rows.isEmpty && header.isNotEmpty
           ? ListView(
               physics: const AlwaysScrollableScrollPhysics(),
               children: header,
             )
-          : s.items.isEmpty
+          : rows.isEmpty
           ? ListView(
               physics: const AlwaysScrollableScrollPhysics(),
               children: [
@@ -132,12 +188,12 @@ class _ThreadListState extends ConsumerState<ThreadList> {
               physics: const AlwaysScrollableScrollPhysics(),
               itemCount:
                   header.length +
-                  s.items.length +
+                  rows.length +
                   (s.hasMore || s.loadingMore ? 1 : 0),
               itemBuilder: (context, index) {
                 if (index < header.length) return header[index];
                 final i = index - header.length;
-                if (i >= s.items.length) {
+                if (i >= rows.length) {
                   WidgetsBinding.instance.addPostFrameCallback((_) {
                     if (mounted) ctrl.loadMore();
                   });
@@ -151,7 +207,21 @@ class _ThreadListState extends ConsumerState<ThreadList> {
                     ),
                   );
                 }
-                final t = s.items[i];
+                final row = rows[i];
+                final t = row.thread;
+                if (row.leaving) {
+                  return SizeFade(
+                    key: ValueKey('leaving.${t.id}'),
+                    leaving: true,
+                    onDone: () => setState(() => _leaving.remove(t.id)),
+                    child: ThreadTile(
+                      thread: t,
+                      highlight: s.highlight,
+                      onTap: () {},
+                      onStar: () {},
+                    ),
+                  );
+                }
                 final sel = ref.read(threadSelectionProvider.notifier);
                 final tile = ThreadTile(
                   key: ValueKey(t.id),
@@ -166,7 +236,13 @@ class _ThreadListState extends ConsumerState<ThreadList> {
                   onToggleSelect: () => sel.toggle(t.id),
                   onStar: () => _toggleStar(t),
                 );
-                if (selecting || ops.isEmpty || v.isSearch) return tile;
+                final entering = _entering.remove(t.id);
+                Widget wrap(Widget w) => SizeFade(
+                  key: ValueKey('row.${t.id}'),
+                  appear: entering,
+                  child: w,
+                );
+                if (selecting || ops.isEmpty || v.isSearch) return wrap(tile);
                 // Swipe either way for the view's main action (archive in
                 // the inbox, restore in Trash, ...).
                 return Dismissible(
@@ -179,71 +255,95 @@ class _ThreadListState extends ConsumerState<ThreadList> {
                     icon: opIcon(ops.first, v),
                     alignment: Alignment.centerRight,
                   ),
-                  onDismissed: (_) => runThreadAction(
-                    context,
-                    ref,
-                    threadIds: [t.id],
-                    op: ops.first,
-                  ),
-                  child: tile,
+                  onDismissed: (_) {
+                    _dismissed.add(t.id);
+                    runThreadAction(
+                      context,
+                      ref,
+                      threadIds: [t.id],
+                      op: ops.first,
+                    );
+                  },
+                  child: wrap(tile),
                 );
               },
             ),
     );
-    if (!selecting) return list;
-    final visible = s.items.map((t) => t.id).toList();
+    final bar = selecting
+        ? _bulkBar(context, s.items, selection)
+        : const SizedBox(width: double.infinity);
+    return Column(
+      children: [
+        AnimatedSwitcher(
+          duration: Durations.medium2,
+          switchInCurve: Easing.emphasizedDecelerate,
+          switchOutCurve: Easing.emphasizedAccelerate,
+          transitionBuilder: (child, a) => SizeTransition(
+            sizeFactor: a,
+            alignment: Alignment.topCenter,
+            child: FadeTransition(opacity: a, child: child),
+          ),
+          child: bar,
+        ),
+        Expanded(child: list),
+      ],
+    );
+  }
+
+  Widget _bulkBar(
+    BuildContext context,
+    List<ThreadSummary> items,
+    Set<String> selection,
+  ) {
+    final l = context.l10n;
+    final v = widget.view;
+    final visible = items.map((t) => t.id).toList();
     final picked = [
       for (final id in visible)
         if (selection.contains(id)) id,
     ];
     final accountIds = {
-      for (final t in s.items)
+      for (final t in items)
         if (selection.contains(t.id)) ...t.accountIds,
     };
-    return Column(
-      children: [
-        Material(
-          key: const Key('bulkBar'),
-          color: Theme.of(context).colorScheme.secondaryContainer,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Row(
-              children: [
-                IconButton(
-                  tooltip: l.clearSelection,
-                  icon: const Icon(Icons.close),
-                  onPressed: ref.read(threadSelectionProvider.notifier).clear,
-                ),
-                Expanded(
-                  child: Text(
-                    l.selectedCount(picked.length),
-                    style: Theme.of(context).textTheme.titleSmall,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                if (picked.length < visible.length)
-                  IconButton(
-                    key: const Key('bulk.selectAll'),
-                    tooltip: l.selectAll,
-                    icon: const Icon(Icons.select_all),
-                    onPressed: () => ref
-                        .read(threadSelectionProvider.notifier)
-                        .setAll(visible),
-                  ),
-                ...threadActionButtons(
-                  context,
-                  ref,
-                  view: v,
-                  threadIds: picked,
-                  accountIds: accountIds,
-                  keyPrefix: 'bulk',
-                ),
-              ],
+    return Material(
+      key: const Key('bulkBar'),
+      color: Theme.of(context).colorScheme.secondaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Row(
+          children: [
+            IconButton(
+              tooltip: l.clearSelection,
+              icon: const Icon(Icons.close),
+              onPressed: ref.read(threadSelectionProvider.notifier).clear,
             ),
-          ),
+            Expanded(
+              child: Text(
+                l.selectedCount(picked.length),
+                style: Theme.of(context).textTheme.titleSmall,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            if (picked.length < visible.length)
+              IconButton(
+                key: const Key('bulk.selectAll'),
+                tooltip: l.selectAll,
+                icon: const Icon(Icons.select_all),
+                onPressed: () =>
+                    ref.read(threadSelectionProvider.notifier).setAll(visible),
+              ),
+            ...threadActionButtons(
+              context,
+              ref,
+              view: v,
+              threadIds: picked,
+              accountIds: accountIds,
+              keyPrefix: 'bulk',
+            ),
+          ],
         ),
-        Expanded(child: list),
-      ],
+      ),
     );
   }
 }
@@ -359,53 +459,66 @@ class ThreadTile extends ConsumerWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (selecting)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 2),
-                    child: Checkbox(
-                      key: Key('select.${thread.id}'),
-                      value: checked,
-                      onChanged: (_) => onToggleSelect?.call(),
-                    ),
-                  )
-                else
-                  Tooltip(
-                    message: l.selectThread,
-                    child: InkWell(
-                      key: Key('select.${thread.id}'),
-                      onTap: onToggleSelect,
-                      customBorder: const CircleBorder(),
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
-                        child: Padding(
-                          padding: const EdgeInsets.only(top: 6, right: 10),
-                          child: Column(
-                            children: [
-                              for (final id in thread.accountIds.take(3))
-                                Padding(
-                                  padding: const EdgeInsets.only(bottom: 3),
-                                  child: Tooltip(
-                                    message: accounts[id]?.label ?? '',
-                                    child: Container(
-                                      key: Key('dot.$id'),
-                                      width: 8,
-                                      height: 8,
-                                      decoration: BoxDecoration(
-                                        color: Color(
-                                          accounts[id]?.colorValue ??
-                                              colorForId(id),
-                                        ),
-                                        shape: BoxShape.circle,
-                                      ),
-                                    ),
-                                  ),
+                AnimatedSwitcher(
+                  duration: Durations.short4,
+                  transitionBuilder: (child, a) => ScaleTransition(
+                    scale: a,
+                    child: FadeTransition(opacity: a, child: child),
+                  ),
+                  child: selecting
+                      ? Padding(
+                          key: const ValueKey('checkbox'),
+                          padding: const EdgeInsets.only(right: 2),
+                          child: Checkbox(
+                            key: Key('select.${thread.id}'),
+                            value: checked,
+                            onChanged: (_) => onToggleSelect?.call(),
+                          ),
+                        )
+                      : Tooltip(
+                          key: const ValueKey('dots'),
+                          message: l.selectThread,
+                          child: InkWell(
+                            key: Key('select.${thread.id}'),
+                            onTap: onToggleSelect,
+                            customBorder: const CircleBorder(),
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
+                              child: Padding(
+                                padding: const EdgeInsets.only(
+                                  top: 6,
+                                  right: 10,
                                 ),
-                            ],
+                                child: Column(
+                                  children: [
+                                    for (final id in thread.accountIds.take(3))
+                                      Padding(
+                                        padding: const EdgeInsets.only(
+                                          bottom: 3,
+                                        ),
+                                        child: Tooltip(
+                                          message: accounts[id]?.label ?? '',
+                                          child: Container(
+                                            key: Key('dot.$id'),
+                                            width: 8,
+                                            height: 8,
+                                            decoration: BoxDecoration(
+                                              color: Color(
+                                                accounts[id]?.colorValue ??
+                                                    colorForId(id),
+                                              ),
+                                              shape: BoxShape.circle,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
                           ),
                         ),
-                      ),
-                    ),
-                  ),
+                ),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -481,8 +594,14 @@ class ThreadTile extends ConsumerWidget {
                   key: Key('star.${thread.id}'),
                   tooltip: thread.flagged ? l.unstar : l.star,
                   isSelected: thread.flagged,
-                  icon: const Icon(Icons.star_border),
-                  selectedIcon: Icon(Icons.star, color: Colors.amber.shade700),
+                  icon: PopOnChange(
+                    value: thread.flagged,
+                    child: const Icon(Icons.star_border),
+                  ),
+                  selectedIcon: PopOnChange(
+                    value: thread.flagged,
+                    child: Icon(Icons.star, color: Colors.amber.shade700),
+                  ),
                   onPressed: onStar,
                 ),
               ],

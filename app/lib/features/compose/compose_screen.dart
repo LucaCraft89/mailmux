@@ -1,3 +1,5 @@
+import '../../core/motion/motion.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -447,30 +449,33 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
                   ),
                 ),
               ),
-            IconButton(
+            MotionIconButton(
               key: const Key('compose.discard'),
               tooltip: l.discardDraft,
               onPressed: _sending ? null : _discard,
-              icon: const Icon(Icons.delete_outline),
+              icon: Icons.delete_outline,
             ),
-            IconButton(
+            MotionIconButton(
               key: const Key('compose.schedule'),
               tooltip: l.scheduleSend,
               onPressed: _sending || !_valid ? null : _schedule,
-              icon: const Icon(Icons.schedule_send_outlined),
+              icon: Icons.schedule_send_outlined,
             ),
             Padding(
               padding: const EdgeInsets.only(right: 12),
-              child: FilledButton.icon(
-                key: const Key('compose.send'),
-                onPressed: _sending || !_valid ? null : () => _send(),
-                icon: _sending
-                    ? const SizedBox.square(
-                        dimension: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.send),
-                label: Text(l.send),
+              child: HoverSpring(
+                enabled: !_sending && _valid,
+                builder: (context, t) => FilledButton.icon(
+                  key: const Key('compose.send'),
+                  onPressed: _sending || !_valid ? null : () => _send(),
+                  icon: _sending
+                      ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : MotionIcon(Icons.send, t: t),
+                  label: Text(l.send),
+                ),
               ),
             ),
           ],

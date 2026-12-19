@@ -106,6 +106,10 @@ void main() {
     expect(find.text('2 selected'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('bulk.archive')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    // The archived rows collapse in place before they go.
+    expect(find.byType(ThreadTile), findsNWidgets(3));
     await settle(tester);
     expect(actions.single, {
       'thread_ids': ['t1', 't2'],

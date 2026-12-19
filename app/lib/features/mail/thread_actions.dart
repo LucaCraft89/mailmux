@@ -1,3 +1,5 @@
+import '../../core/motion/motion.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -55,19 +57,19 @@ List<Widget> threadActionButtons(
   final l = context.l10n;
   return [
     for (final op in opsForView(view))
-      IconButton(
+      MotionIconButton(
         key: Key('$keyPrefix.${op.name}'),
         tooltip: opLabel(l, op, view),
-        icon: Icon(opIcon(op, view)),
+        icon: opIcon(op, view),
         onPressed: () {
           onDone?.call();
           runThreadAction(context, ref, threadIds: threadIds, op: op);
         },
       ),
-    IconButton(
+    MotionIconButton(
       key: Key('$keyPrefix.move'),
       tooltip: l.actionMoveTo,
-      icon: Icon(opIcon(ThreadOp.move, view)),
+      icon: opIcon(ThreadOp.move, view),
       onPressed: () async {
         final target = await pickMoveTarget(context, accountIds: accountIds);
         if (target == null || !context.mounted) return;
