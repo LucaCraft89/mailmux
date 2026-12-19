@@ -116,17 +116,18 @@ pub async fn failed(tx: &mut Tx, id: Uuid, error: &str, retry_at: Option<DateTim
     Ok(())
 }
 
+pub const INTERRUPTED: &str = "interrupted while sending: check Sent before retrying";
+
 /// After a restart, messages caught mid-send may or may not have gone out:
 /// mark them failed so the user checks Sent before retrying, rather than
-/// risk sending twice. Returns the affected users.
-pub async fn recover_interrupted(tx: &mut Tx) -> Result<Vec<UserId>> {
-    let users: Vec<Uuid> = sqlx::query_scalar(
-        "UPDATE outbox SET status = 'failed', last_error = 'interrupted while sending: check Sent before retrying'
-         WHERE status = 'sending' RETURNING user_id",
-    )
-    .fetch_all(&mut **tx)
-    .await?;
-    Ok(users.into_iter().map(UserId).collect())
+/// risk sending twice. Returns the affected users and messages.
+pub async fn recover_interrupted(tx: &mut Tx) -> Result<Vec<(UserId, Uuid)>> {
+    let rows: Vec<(Uuid, Uuid)> =
+        sqlx::query_as("UPDATE outbox SET status = 'failed', last_error = $1 WHERE status = 'sending' RETURNING user_id, id")
+            .bind(INTERRUPTED)
+            .fetch_all(&mut **tx)
+            .await?;
+    Ok(rows.into_iter().map(|(u, id)| (UserId(u), id)).collect())
 }
 
 #[cfg(test)]
@@ -180,7 +181,7 @@ mod tests {
         let mut sys = store.system_tx().await.unwrap();
         let claimed: Vec<Uuid> = claim_due(&mut sys, 100).await.unwrap().into_iter().map(|r| r.id).collect();
         assert!(claimed.contains(&due) && claimed.contains(&later));
-        assert!(recover_interrupted(&mut sys).await.unwrap().contains(&u.id));
+        assert!(recover_interrupted(&mut sys).await.unwrap().iter().any(|(who, _)| *who == u.id));
         sys.commit().await.unwrap();
         let mut tx = store.user_tx(u.id).await.unwrap();
         assert!(list(&mut tx).await.unwrap().iter().all(|r| r.status == "failed"));

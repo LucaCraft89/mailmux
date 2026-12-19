@@ -20,6 +20,9 @@ pub enum Event {
     ImportProgress { account_id: uuid::Uuid, done: u64, total: Option<u64> },
     /// The user's UI preferences changed (from any client).
     PrefsChanged { revision: i64 },
+    /// A queued message was sent (`sent`), will be tried again (`retrying`)
+    /// or needs the user (`failed`, with the provider's error).
+    OutboxStatus { outbox_id: uuid::Uuid, status: &'static str, error: Option<String> },
     ServerGoingDown,
 }
 
@@ -55,5 +58,20 @@ impl std::ops::Deref for AppState {
 impl Inner {
     pub fn notify(&self, user: UserId, event: Event) {
         let _ = self.events.send(UserEvent { user, event });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn outbox_status_event_shape() {
+        let id = uuid::Uuid::nil();
+        let v = serde_json::to_value(Event::OutboxStatus { outbox_id: id, status: "failed", error: Some("smtp down".into()) }).unwrap();
+        assert_eq!(
+            v,
+            serde_json::json!({"type": "outbox_status", "outbox_id": id, "status": "failed", "error": "smtp down"})
+        );
     }
 }
