@@ -188,7 +188,7 @@ mod tests {
         let b = UidSet::from_uids(vec![2, 7, 8, 9, 10, 20]);
         assert_eq!(a.difference(&b).to_string(), "1,3,5");
         assert_eq!(a.intersect(&b).to_string(), "2,7:9,20");
-        let big = UidSet::from_inclusive(&[1..=1_000_000]);
+        let big = UidSet::from_inclusive(std::slice::from_ref(&(1..=1_000_000)));
         assert_eq!(a.intersect(&big), a);
         assert!(a.difference(&big).is_empty());
         let parsed: UidSet = "20,1:3,5,7:9".parse().unwrap();

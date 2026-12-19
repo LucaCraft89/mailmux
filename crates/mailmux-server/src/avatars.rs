@@ -281,7 +281,7 @@ fn allowed_url(u: &url::Url) -> bool {
 /// The real thing: DNS for BIMI records, HTTPS to public addresses only.
 pub struct HttpUpstream {
     http: reqwest::Client,
-    dns: hickory_resolver::TokioAsyncResolver,
+    dns: hickory_resolver::TokioResolver,
 }
 
 impl HttpUpstream {
@@ -300,9 +300,15 @@ impl HttpUpstream {
                 }
             }))
             .build()?;
-        let dns = hickory_resolver::TokioAsyncResolver::tokio_from_system_conf().unwrap_or_else(|_| {
-            hickory_resolver::TokioAsyncResolver::tokio(Default::default(), Default::default())
-        });
+        // The system's resolvers, else Google's (as before 0.26).
+        let dns = match hickory_resolver::TokioResolver::builder_tokio().and_then(|b| b.build()) {
+            Ok(r) => r,
+            Err(_) => hickory_resolver::Resolver::builder_with_config(
+                hickory_resolver::config::ResolverConfig::udp_and_tcp(&hickory_resolver::config::GOOGLE),
+                hickory_resolver::net::runtime::TokioRuntimeProvider::default(),
+            )
+            .build()?,
+        };
         Ok(Self { http, dns })
     }
 }
@@ -311,9 +317,12 @@ impl HttpUpstream {
 impl Upstream for HttpUpstream {
     async fn bimi_location(&self, domain: &str) -> Option<String> {
         let txt = self.dns.txt_lookup(format!("default._bimi.{domain}.")).await.ok()?;
-        txt.iter().find_map(|r| {
-            let s: String = r.txt_data().iter().map(|d| String::from_utf8_lossy(d)).collect();
-            parse_bimi(&s)
+        txt.answers().iter().find_map(|r| match &r.data {
+            hickory_resolver::proto::rr::RData::TXT(t) => {
+                let s: String = t.txt_data.iter().map(|d| String::from_utf8_lossy(d)).collect();
+                parse_bimi(&s)
+            }
+            _ => None,
         })
     }
 

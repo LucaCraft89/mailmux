@@ -48,7 +48,7 @@ mail-builder = "0.4.4"
 tower = "0.5"
 image = { version = "0.25", default-features = false, features = ["png", "ico", "jpeg", "gif", "webp"] }
 resvg = { version = "0.45", default-features = false }
-hickory-resolver = { version = "0.24", default-features = false, features = ["tokio-runtime", "system-config"] }
+hickory-resolver = { version = "0.26", default-features = false, features = ["tokio", "system-config"] }
 psl = "2"
 url = "2"
 
