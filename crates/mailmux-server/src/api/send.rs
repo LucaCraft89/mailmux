@@ -3,11 +3,12 @@
 
 use axum::extract::State;
 use axum::Json;
+use chrono::{DateTime, Utc};
 use mail_builder::headers::address::Address;
 use mail_builder::MessageBuilder;
 use mailmux_core::{AccountId, Envelope, MessageId};
 use mailmux_store::{accounts, messages};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -15,7 +16,7 @@ use crate::api::auth::AuthUser;
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 
-#[derive(Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct SendRequest {
     pub(crate) account_id: Uuid,
     #[serde(default)]
@@ -30,6 +31,40 @@ pub struct SendRequest {
     pub(crate) text: String,
     pub(crate) html: Option<String>,
     pub(crate) in_reply_to_message: Option<Uuid>,
+}
+
+/// When to send: now (neither set), after `delay_secs` ("undo send"), or at
+/// `send_at` (scheduled).
+#[derive(Default, Deserialize)]
+pub struct SendTiming {
+    pub(crate) send_at: Option<DateTime<Utc>>,
+    pub(crate) delay_secs: Option<u32>,
+}
+
+/// Longest "undo send" window.
+pub const MAX_DELAY_SECS: u32 = 120;
+
+impl SendTiming {
+    /// `None` for an immediate send.
+    pub(crate) fn resolve(&self, now: DateTime<Utc>) -> ApiResult<Option<DateTime<Utc>>> {
+        match (self.send_at, self.delay_secs) {
+            (Some(_), Some(_)) => Err(ApiError::BadRequest("give send_at or delay_secs, not both".into())),
+            (None, None) | (None, Some(0)) => Ok(None),
+            (None, Some(d)) if d <= MAX_DELAY_SECS => Ok(Some(now + chrono::Duration::seconds(d.into()))),
+            (None, Some(_)) => Err(ApiError::BadRequest(format!("delay_secs is at most {MAX_DELAY_SECS}"))),
+            (Some(at), None) if at < now - chrono::Duration::minutes(1) => Err(ApiError::BadRequest("send_at is in the past".into())),
+            (Some(at), None) if at > now + chrono::Duration::days(366) => Err(ApiError::BadRequest("send_at is more than a year away".into())),
+            (Some(at), None) => Ok(Some(at.max(now))),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+pub struct SendBody {
+    #[serde(flatten)]
+    req: SendRequest,
+    #[serde(flatten)]
+    timing: SendTiming,
 }
 
 fn valid_addr(a: &str) -> bool {
@@ -102,13 +137,32 @@ pub(crate) fn build_message(
     b.write_to_vec().unwrap_or_default()
 }
 
-pub async fn send(State(st): State<AppState>, user: AuthUser, Json(req): Json<SendRequest>) -> ApiResult<Json<serde_json::Value>> {
-    send_mail(&st, user.id, &req).await?;
-    Ok(Json(json!({ "ok": true })))
+pub async fn send(State(st): State<AppState>, user: AuthUser, Json(body): Json<SendBody>) -> ApiResult<Json<serde_json::Value>> {
+    send_or_queue(&st, user.id, &body.req, &body.timing).await.map(Json)
 }
 
-/// Validate, build and send a message through the account's provider.
-pub(crate) async fn send_mail(st: &AppState, user_id: mailmux_core::UserId, req: &SendRequest) -> ApiResult<()> {
+/// Sends now, or validates and queues in the outbox for later.
+pub(crate) async fn send_or_queue(
+    st: &AppState,
+    user_id: mailmux_core::UserId,
+    req: &SendRequest,
+    timing: &SendTiming,
+) -> ApiResult<serde_json::Value> {
+    match timing.resolve(Utc::now())? {
+        None => {
+            send_mail(st, user_id, req).await?;
+            Ok(json!({ "ok": true }))
+        }
+        Some(at) => {
+            recipients(req)?;
+            let id = crate::outbox::queue(st, user_id, req, at).await?;
+            Ok(json!({ "ok": true, "outbox_id": id, "send_at": at }))
+        }
+    }
+}
+
+/// Validated envelope recipients (bare addresses, no duplicates).
+fn recipients(req: &SendRequest) -> ApiResult<Vec<String>> {
     let all: Vec<&String> = req.to.iter().chain(&req.cc).chain(&req.bcc).collect();
     if all.is_empty() {
         return Err(ApiError::BadRequest("no recipients".into()));
@@ -126,6 +180,12 @@ pub(crate) async fn send_mail(st: &AppState, user_id: mailmux_core::UserId, req:
     if rcpts.len() > 500 {
         return Err(ApiError::BadRequest("too many recipients".into()));
     }
+    Ok(rcpts)
+}
+
+/// Validate, build and send a message through the account's provider.
+pub(crate) async fn send_mail(st: &AppState, user_id: mailmux_core::UserId, req: &SendRequest) -> ApiResult<()> {
+    let rcpts = recipients(req)?;
 
     let mut tx = st.store.user_tx(user_id).await?;
     let acc = accounts::get_account(&mut tx, AccountId(req.account_id)).await?;
@@ -185,6 +245,23 @@ mod tests {
         assert!(!valid_addr("a@b"));
         assert!(!valid_addr("x\r\nBcc: evil@x.com"));
         assert!(!valid_addr("a b@c.it"));
+    }
+
+    #[test]
+    fn timing() {
+        let now = Utc::now();
+        let t = |send_at: Option<DateTime<Utc>>, delay_secs: Option<u32>| SendTiming { send_at, delay_secs }.resolve(now);
+        assert_eq!(t(None, None).unwrap(), None);
+        assert_eq!(t(None, Some(0)).unwrap(), None);
+        assert_eq!(t(None, Some(10)).unwrap(), Some(now + chrono::Duration::seconds(10)));
+        assert!(t(None, Some(MAX_DELAY_SECS + 1)).is_err());
+        let later = now + chrono::Duration::hours(3);
+        assert_eq!(t(Some(later), None).unwrap(), Some(later));
+        // A few seconds late (clock skew, slow submit) just sends now.
+        assert_eq!(t(Some(now - chrono::Duration::seconds(5)), None).unwrap(), Some(now));
+        assert!(t(Some(now - chrono::Duration::hours(1)), None).is_err());
+        assert!(t(Some(now + chrono::Duration::days(400)), None).is_err());
+        assert!(t(Some(later), Some(5)).is_err());
     }
 
     #[test]

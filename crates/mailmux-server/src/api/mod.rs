@@ -5,6 +5,7 @@ mod contacts;
 pub mod drafts;
 pub mod mail;
 pub mod oauth;
+mod outbox;
 pub mod push;
 pub mod send;
 
@@ -53,6 +54,9 @@ pub fn router(state: AppState) -> Router {
         .route("/send", post(send::send))
         .route("/contacts", get(contacts::suggest))
         .route("/contacts/{email}", delete(contacts::hide))
+        .route("/outbox", get(outbox::list))
+        .route("/outbox/{id}", delete(outbox::take))
+        .route("/outbox/{id}/send", post(outbox::send_now))
         .route("/drafts", get(drafts::list).post(drafts::create))
         .route("/drafts/{id}", get(drafts::get).put(drafts::update).delete(drafts::delete))
         .route("/drafts/{id}/send", post(drafts::send))

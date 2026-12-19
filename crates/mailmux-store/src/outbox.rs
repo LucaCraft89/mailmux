@@ -1,0 +1,186 @@
+//! Delayed and scheduled sends (`outbox`).
+
+use chrono::{DateTime, Utc};
+use mailmux_core::{AccountId, UserId};
+use sqlx::Row;
+use uuid::Uuid;
+
+use crate::{Result, Tx};
+
+#[derive(Debug, Clone)]
+pub struct OutboxRow {
+    pub id: Uuid,
+    pub user_id: UserId,
+    pub account_id: AccountId,
+    pub content_enc: Vec<u8>,
+    pub send_at: DateTime<Utc>,
+    pub status: String,
+    pub attempts: i32,
+    pub last_error: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+fn row(r: &sqlx::postgres::PgRow) -> OutboxRow {
+    OutboxRow {
+        id: r.get("id"),
+        user_id: UserId(r.get("user_id")),
+        account_id: AccountId(r.get("account_id")),
+        content_enc: r.get("content_enc"),
+        send_at: r.get("send_at"),
+        status: r.get("status"),
+        attempts: r.get("attempts"),
+        last_error: r.get("last_error"),
+        created_at: r.get("created_at"),
+    }
+}
+
+pub async fn insert(tx: &mut Tx, id: Uuid, user: UserId, account: AccountId, content_enc: &[u8], send_at: DateTime<Utc>) -> Result<()> {
+    sqlx::query("INSERT INTO outbox (id, user_id, account_id, content_enc, send_at) VALUES ($1, $2, $3, $4, $5)")
+        .bind(id)
+        .bind(user.0)
+        .bind(account.0)
+        .bind(content_enc)
+        .bind(send_at)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+/// The user's outbox, soonest first.
+pub async fn list(tx: &mut Tx) -> Result<Vec<OutboxRow>> {
+    let rows = sqlx::query("SELECT * FROM outbox ORDER BY send_at, id").fetch_all(&mut **tx).await?;
+    Ok(rows.iter().map(row).collect())
+}
+
+/// Takes a message back out (undo, or edit before it goes). `None` when it
+/// does not exist or is being sent right now.
+pub async fn take(tx: &mut Tx, id: Uuid) -> Result<Option<OutboxRow>> {
+    let r = sqlx::query("DELETE FROM outbox WHERE id = $1 AND status <> 'sending' RETURNING *")
+        .bind(id)
+        .fetch_optional(&mut **tx)
+        .await?;
+    Ok(r.as_ref().map(row))
+}
+
+/// Whether a row exists at all (to tell "already sending" from "unknown").
+pub async fn exists(tx: &mut Tx, id: Uuid) -> Result<bool> {
+    Ok(sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM outbox WHERE id = $1)").bind(id).fetch_one(&mut **tx).await?)
+}
+
+/// Send now: a pending or failed message becomes due immediately.
+pub async fn send_now(tx: &mut Tx, id: Uuid) -> Result<bool> {
+    let n = sqlx::query(
+        "UPDATE outbox SET status = 'pending', send_at = now(), last_error = NULL
+         WHERE id = $1 AND status <> 'sending'",
+    )
+    .bind(id)
+    .execute(&mut **tx)
+    .await?
+    .rows_affected();
+    Ok(n == 1)
+}
+
+/// Claims up to `limit` due messages of any user (system transaction).
+pub async fn claim_due(tx: &mut Tx, limit: i64) -> Result<Vec<OutboxRow>> {
+    let rows = sqlx::query(
+        "UPDATE outbox SET status = 'sending', attempts = attempts + 1
+         WHERE id IN (SELECT id FROM outbox WHERE status = 'pending' AND send_at <= now()
+                      ORDER BY send_at LIMIT $1 FOR UPDATE SKIP LOCKED)
+         RETURNING *",
+    )
+    .bind(limit)
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(rows.iter().map(row).collect())
+}
+
+pub async fn delete(tx: &mut Tx, id: Uuid) -> Result<()> {
+    sqlx::query("DELETE FROM outbox WHERE id = $1").bind(id).execute(&mut **tx).await?;
+    Ok(())
+}
+
+/// A failed attempt: try again at `retry_at`, or give up (`None`).
+pub async fn failed(tx: &mut Tx, id: Uuid, error: &str, retry_at: Option<DateTime<Utc>>) -> Result<()> {
+    sqlx::query(
+        "UPDATE outbox SET status = CASE WHEN $3::timestamptz IS NULL THEN 'failed' ELSE 'pending' END,
+                           send_at = coalesce($3, send_at), last_error = $2
+         WHERE id = $1",
+    )
+    .bind(id)
+    .bind(error)
+    .bind(retry_at)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// After a restart, messages caught mid-send may or may not have gone out:
+/// mark them failed so the user checks Sent before retrying, rather than
+/// risk sending twice. Returns the affected users.
+pub async fn recover_interrupted(tx: &mut Tx) -> Result<Vec<UserId>> {
+    let users: Vec<Uuid> = sqlx::query_scalar(
+        "UPDATE outbox SET status = 'failed', last_error = 'interrupted while sending: check Sent before retrying'
+         WHERE status = 'sending' RETURNING user_id",
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(users.into_iter().map(UserId).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::accounts;
+    use crate::users::{NewUser, Role};
+    use mailmux_core::ProviderKind;
+
+    #[tokio::test]
+    #[ignore]
+    async fn lifecycle() {
+        let store = crate::testutil::store().await;
+        let email = format!("o{}@example.com", Uuid::new_v4());
+        let u = store
+            .create_user(NewUser { id: UserId::new(), email: &email, display_name: "U", password_hash: None, role: Role::User, wrapped_dek: b"k" })
+            .await
+            .unwrap();
+        let mut tx = store.user_tx(u.id).await.unwrap();
+        let acc = accounts::create_account(&mut tx, u.id, ProviderKind::Imap, "me@example.com", "Me", b"cfg").await.unwrap();
+        let (due, later, undo) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        insert(&mut tx, due, u.id, acc.id, b"a", Utc::now() - chrono::Duration::seconds(1)).await.unwrap();
+        insert(&mut tx, later, u.id, acc.id, b"b", Utc::now() + chrono::Duration::hours(1)).await.unwrap();
+        insert(&mut tx, undo, u.id, acc.id, b"c", Utc::now() + chrono::Duration::seconds(10)).await.unwrap();
+        tx.commit().await.unwrap();
+
+        // Undo before it is due.
+        let mut tx = store.user_tx(u.id).await.unwrap();
+        assert_eq!(take(&mut tx, undo).await.unwrap().unwrap().content_enc, b"c");
+        tx.commit().await.unwrap();
+
+        // The sender claims only what is due (other users' rows may be due too).
+        let mut sys = store.system_tx().await.unwrap();
+        let claimed: Vec<Uuid> = claim_due(&mut sys, 100).await.unwrap().into_iter().map(|r| r.id).collect();
+        sys.commit().await.unwrap();
+        assert!(claimed.contains(&due) && !claimed.contains(&later));
+
+        // Being sent: cannot be taken back or re-queued.
+        let mut tx = store.user_tx(u.id).await.unwrap();
+        assert!(take(&mut tx, due).await.unwrap().is_none());
+        assert!(exists(&mut tx, due).await.unwrap());
+        assert!(!send_now(&mut tx, due).await.unwrap());
+        failed(&mut tx, due, "smtp down", None).await.unwrap();
+        let rows = list(&mut tx).await.unwrap();
+        let f = rows.iter().find(|r| r.id == due).unwrap();
+        assert_eq!((f.status.as_str(), f.attempts, f.last_error.as_deref()), ("failed", 1, Some("smtp down")));
+        assert!(send_now(&mut tx, due).await.unwrap());
+        assert!(send_now(&mut tx, later).await.unwrap());
+        tx.commit().await.unwrap();
+
+        let mut sys = store.system_tx().await.unwrap();
+        let claimed: Vec<Uuid> = claim_due(&mut sys, 100).await.unwrap().into_iter().map(|r| r.id).collect();
+        assert!(claimed.contains(&due) && claimed.contains(&later));
+        assert!(recover_interrupted(&mut sys).await.unwrap().contains(&u.id));
+        sys.commit().await.unwrap();
+        let mut tx = store.user_tx(u.id).await.unwrap();
+        assert!(list(&mut tx).await.unwrap().iter().all(|r| r.status == "failed"));
+    }
+}

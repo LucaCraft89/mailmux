@@ -1,0 +1,123 @@
+//! Delayed ("undo send") and scheduled sends: queued encrypted in `outbox`
+//! and sent by one background task when due.
+
+use std::time::Duration;
+
+use chrono::{DateTime, Utc};
+use mailmux_core::{AccountId, UserId};
+use mailmux_store::outbox::{self, OutboxRow};
+use tokio::sync::watch;
+use uuid::Uuid;
+
+use crate::api::send::{send_mail, SendRequest};
+use crate::error::{ApiError, ApiResult};
+use crate::keys::outbox_aad;
+use crate::state::{AppState, Event};
+
+/// Provider errors are retried this many times before the message is
+/// marked failed for the user to look at.
+const MAX_ATTEMPTS: i32 = 5;
+
+pub async fn queue(st: &AppState, user: UserId, req: &SendRequest, at: DateTime<Utc>) -> ApiResult<Uuid> {
+    let id = Uuid::now_v7();
+    let dek = st.keys.dek(&st.store, user).await?;
+    let plain = serde_json::to_vec(req).map_err(anyhow::Error::from)?;
+    let enc = dek.encrypt(&plain, &outbox_aad(user, id)).map_err(anyhow::Error::from)?;
+    let mut tx = st.store.user_tx(user).await?;
+    // Fails (404) for an account that is not the user's.
+    mailmux_store::accounts::get_account(&mut tx, AccountId(req.account_id)).await?;
+    outbox::insert(&mut tx, id, user, AccountId(req.account_id), &enc, at).await?;
+    tx.commit().await?;
+    st.notify(user, Event::Changed { seq_hint: None });
+    Ok(id)
+}
+
+pub async fn open(st: &AppState, row: &OutboxRow) -> ApiResult<SendRequest> {
+    let dek = st.keys.dek(&st.store, row.user_id).await?;
+    let plain = dek.decrypt(&row.content_enc, &outbox_aad(row.user_id, row.id)).map_err(anyhow::Error::from)?;
+    Ok(serde_json::from_slice(&plain).map_err(anyhow::Error::from)?)
+}
+
+fn retry_delay(attempts: i32) -> chrono::Duration {
+    chrono::Duration::seconds(match attempts {
+        ..=1 => 30,
+        2 => 120,
+        3 => 600,
+        _ => 1800,
+    })
+}
+
+/// Sends due messages until shutdown.
+pub async fn run(st: AppState, mut shutdown: watch::Receiver<bool>) {
+    match async {
+        let mut tx = st.store.system_tx().await?;
+        let users = outbox::recover_interrupted(&mut tx).await?;
+        tx.commit().await?;
+        anyhow::Ok(users)
+    }
+    .await
+    {
+        Ok(users) => {
+            for u in users {
+                tracing::warn!(user = %u, "outbox message was interrupted while sending");
+                st.notify(u, Event::Changed { seq_hint: None });
+            }
+        }
+        Err(e) => tracing::error!(error = ?e, "outbox recovery failed"),
+    }
+    let mut tick = tokio::time::interval(Duration::from_secs(1));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            _ = tick.tick() => {}
+            _ = shutdown.changed() => return,
+        }
+        let due = async {
+            let mut tx = st.store.system_tx().await?;
+            let rows = outbox::claim_due(&mut tx, 10).await?;
+            tx.commit().await?;
+            anyhow::Ok(rows)
+        }
+        .await;
+        let rows = match due {
+            Ok(r) => r,
+            Err(e) => {
+                tracing::warn!(error = ?e, "cannot read the outbox");
+                continue;
+            }
+        };
+        for row in rows {
+            deliver(&st, row).await;
+        }
+    }
+}
+
+async fn deliver(st: &AppState, row: OutboxRow) {
+    let result = match open(st, &row).await {
+        Ok(req) => send_mail(st, row.user_id, &req).await,
+        Err(e) => Err(e),
+    };
+    let next = match &result {
+        Ok(()) => None,
+        // The provider refused or was unreachable: worth another try.
+        Err(ApiError::Upstream(_)) if row.attempts < MAX_ATTEMPTS => Some(Some(Utc::now() + retry_delay(row.attempts))),
+        Err(_) => Some(None),
+    };
+    let saved = async {
+        let mut tx = st.store.user_tx(row.user_id).await?;
+        match (&result, next) {
+            (Ok(()), _) => outbox::delete(&mut tx, row.id).await?,
+            (Err(e), Some(retry_at)) => outbox::failed(&mut tx, row.id, &e.to_string(), retry_at).await?,
+            (Err(_), None) => unreachable!(),
+        }
+        tx.commit().await?;
+        anyhow::Ok(())
+    }
+    .await;
+    match (&result, saved) {
+        (_, Err(e)) => tracing::error!(error = ?e, outbox = %row.id, "cannot update outbox row"),
+        (Ok(()), Ok(())) => tracing::info!(outbox = %row.id, "queued message sent"),
+        (Err(e), Ok(())) => tracing::warn!(error = %e, outbox = %row.id, attempts = row.attempts, "queued message not sent"),
+    }
+    st.notify(row.user_id, Event::Changed { seq_hint: None });
+}

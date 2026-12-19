@@ -13,7 +13,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::api::auth::AuthUser;
-use crate::api::send::{send_mail, SendRequest};
+use crate::api::send::{send_or_queue, SendRequest, SendTiming};
 use crate::error::{ApiError, ApiResult};
 use crate::keys::draft_aad;
 use crate::state::{AppState, Event};
@@ -146,7 +146,13 @@ pub async fn delete(State(st): State<AppState>, user: AuthUser, Path(id): Path<U
 }
 
 /// Send a draft as saved, then delete it. The draft stays if sending fails.
-pub async fn send(State(st): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> ApiResult<Json<serde_json::Value>> {
+pub async fn send(
+    State(st): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+    timing: Option<Json<SendTiming>>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let timing = timing.map(|Json(t)| t).unwrap_or_default();
     let mut tx = st.store.user_tx(user.id).await?;
     let row = drafts::get(&mut tx, id).await?;
     tx.commit().await?;
@@ -163,10 +169,11 @@ pub async fn send(State(st): State<AppState>, user: AuthUser, Path(id): Path<Uui
         html: c.html,
         in_reply_to_message: c.in_reply_to_message,
     };
-    send_mail(&st, user.id, &req).await?;
+    // Queued counts as sent for the draft: undo hands the content back.
+    let out = send_or_queue(&st, user.id, &req, &timing).await?;
     let mut tx = st.store.user_tx(user.id).await?;
     drafts::delete(&mut tx, user.id, id).await?;
     tx.commit().await?;
     st.notify(user.id, Event::Changed { seq_hint: None });
-    Ok(Json(json!({ "ok": true })))
+    Ok(Json(out))
 }

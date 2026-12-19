@@ -87,13 +87,16 @@ Typical: IMAP 993 `tls`, SMTP 465 `tls` or 587 `starttls`.
 | GET | `/search` | `q` (Gmail syntax: `from:`, `to:`, `subject:`, `has:attachment`, `filename:`, `label:`, `in:`, `is:unread`, `before:`, `after:`, `larger:`, `account:`, `"phrases"`, `OR`, `-`), `limit`, `before` + `before_id` (keyset cursor: `last_date` and `id` of the last thread shown, as for `/threads`) | `{"threads":[ThreadSummary],"highlight":[string]}` |
 | GET | `/contacts` | `q` (prefix of an address or of any word of a name), `limit` (≤20, default 8) | `[{"email","name","sent_count","recv_count","last_at"}]`, people the user wrote to first |
 | DELETE | `/contacts/{email}` | | `{"ok":true}`; stops suggesting the address until the user writes to it |
-| POST | `/send` | `SendRequest` | `{"ok":true}` |
+| POST | `/send` | `SendRequest`, plus optionally `delay_secs` (≤120, "undo send") or `send_at` (RFC 3339, ≤1 year ahead) | `{"ok":true}`, or `{"ok":true,"outbox_id","send_at"}` when queued |
+| GET | `/outbox` | | `[{"id","account_id","to":[string],"subject","send_at","status":"pending"\|"sending"\|"failed","attempts","last_error"}]` |
+| DELETE | `/outbox/{id}` | | the queued `SendRequest` (undo / edit); `409 already_sending` while it is being sent |
+| POST | `/outbox/{id}/send` | | `{"ok":true}`; a pending or failed message goes now |
 | GET | `/drafts` | `limit` | `[Draft]`, newest first |
 | POST | `/drafts` | `DraftSave` | `Draft` |
 | GET | `/drafts/{id}` | | `Draft` |
 | PUT | `/drafts/{id}` | `DraftSave` with `revision` (the one you edited) | `Draft`; 409 if another device saved since |
 | DELETE | `/drafts/{id}` | | `{"ok":true}` |
-| POST | `/drafts/{id}/send` | | `{"ok":true}`; the draft is deleted after a successful send |
+| POST | `/drafts/{id}/send` | optional `{"delay_secs"}` or `{"send_at"}` as for `/send` | as `/send`; the draft is deleted once sent or queued |
 | GET | `/push/vapid-key` | | `{"public_key"}`: base64url, for `pushManager.subscribe({applicationServerKey})` |
 | GET | `/push/subscriptions` | | `[{"id","kind","device_name","created_at","last_success_at","failures"}]` |
 | POST | `/push/subscriptions` | `{"kind":"webpush"\|"unifiedpush","endpoint","keys":{"p256dh","auth"},"device_name"}` | subscription |
@@ -156,3 +159,10 @@ push service reports gone (404/410) is removed; one that fails 10 times in a row
 provider catches up in the background; the next sync is the final word. Right after an IMAP move
 the stored message reference is stale until a sync, so a follow-up action (an undo) waits up to
 ~3 s for it; accounts still not synced are listed in `skipped`.
+
+## Outbox
+
+Queued messages are encrypted with the user's data key and sent by a background task when due.
+Provider errors are retried (30 s, 2 min, 10 min, 30 min) and then marked `failed`; anything else
+fails at once. A message caught mid-send by a restart is marked `failed` ("check Sent before
+retrying") instead of being sent again, since it may already have gone out.

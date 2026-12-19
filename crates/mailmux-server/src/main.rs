@@ -4,6 +4,7 @@ mod api;
 mod config;
 mod error;
 mod keys;
+mod outbox;
 mod providers;
 mod push;
 mod ratelimit;
@@ -112,6 +113,7 @@ async fn serve() -> anyhow::Result<()> {
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let sync_task = tokio::spawn(sync_manager.run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(push_worker.run(state.clone(), shutdown_rx.clone()));
+    tokio::spawn(outbox::run(state.clone(), shutdown_rx.clone()));
 
     let app = api::router(state.clone());
     let listener = tokio::net::TcpListener::bind(cfg.listen).await?;

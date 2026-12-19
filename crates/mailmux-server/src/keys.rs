@@ -72,6 +72,10 @@ pub fn draft_aad(user: UserId, draft: uuid::Uuid) -> Vec<u8> {
     format!("mailmux:draft:{}:{}", user.0, draft).into_bytes()
 }
 
+pub fn outbox_aad(user: UserId, id: uuid::Uuid) -> Vec<u8> {
+    format!("mailmux:outbox:{}:{}", user.0, id).into_bytes()
+}
+
 pub fn account_aad(user: UserId) -> Vec<u8> {
     format!("mailmux:account-config:{}", user.0).into_bytes()
 }

@@ -11,6 +11,7 @@ pub mod blob;
 pub mod contacts;
 pub mod drafts;
 pub mod messages;
+pub mod outbox;
 pub mod push;
 pub mod sessions;
 pub mod settings;
