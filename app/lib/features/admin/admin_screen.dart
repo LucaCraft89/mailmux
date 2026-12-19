@@ -82,6 +82,22 @@ class _UsersTab extends ConsumerWidget {
                   spacing: 8,
                   children: [
                     if (u.isAdmin) Chip(label: Text(l.roleAdmin)),
+                    IconButton(
+                      key: Key('admin.setPassword.${u.id}'),
+                      tooltip: l.adminSetPassword,
+                      icon: const Icon(Icons.password),
+                      onPressed: () async {
+                        final ok = await showDialog<bool>(
+                          context: context,
+                          builder: (_) => _SetPasswordDialog(user: u),
+                        );
+                        if (ok == true && context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(l.adminSetPasswordDone)),
+                          );
+                        }
+                      },
+                    ),
                     if (u.totpEnabled) ...[
                       Chip(
                         avatar: const Icon(Icons.verified_user, size: 16),
@@ -399,5 +415,92 @@ Future<void> _resetTotp(BuildContext context, WidgetRef ref, Me u) async {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(describeError(l, e))));
     }
+  }
+}
+
+class _SetPasswordDialog extends ConsumerStatefulWidget {
+  const _SetPasswordDialog({required this.user});
+  final Me user;
+
+  @override
+  ConsumerState<_SetPasswordDialog> createState() => _SetPasswordDialogState();
+}
+
+class _SetPasswordDialogState extends ConsumerState<_SetPasswordDialog> {
+  final _form = GlobalKey<FormState>();
+  final _password = TextEditingController();
+  String? _error;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _password.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!_form.currentState!.validate()) return;
+    final l = context.l10n;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await ref
+          .read(apiProvider)
+          .adminSetPassword(widget.user.id, _password.text);
+      if (mounted) Navigator.pop(context, true);
+    } on ApiException catch (e) {
+      setState(
+        () =>
+            _error = e is BadRequestException ? e.message : describeError(l, e),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    return AlertDialog(
+      title: Text(l.adminSetPassword),
+      content: SizedBox(
+        width: 360,
+        child: Form(
+          key: _form,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(l.adminSetPasswordBody(widget.user.email)),
+              const SizedBox(height: 8),
+              TextFormField(
+                key: const Key('admin.setPassword.field'),
+                controller: _password,
+                autofocus: true,
+                decoration: InputDecoration(
+                  labelText: l.passwordNew,
+                  errorText: _error,
+                ),
+                validator: (v) =>
+                    (v ?? '').length < 12 ? l.passwordTooShort(12) : null,
+                onFieldSubmitted: (_) => _submit(),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(l.cancel),
+        ),
+        FilledButton(
+          key: const Key('admin.setPassword.confirm'),
+          onPressed: _busy ? null : _submit,
+          child: Text(l.adminSetPassword),
+        ),
+      ],
+    );
   }
 }

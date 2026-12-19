@@ -400,6 +400,72 @@ pub async fn admin_reset_totp(
     Ok(Json(json!({ "ok": true })))
 }
 
+#[derive(Deserialize)]
+pub struct ChangePassword {
+    current_password: String,
+    new_password: String,
+    /// Required when two-factor login is on.
+    #[serde(default)]
+    code: String,
+}
+
+/// Change your own password. Needs the current one (and a second-factor
+/// code when two-factor login is on); signs out every other session.
+pub async fn change_password(
+    State(st): State<AppState>,
+    user: AuthUser,
+    Json(req): Json<ChangePassword>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let u = st.store.user_by_id(user.id).await?;
+    reauth(&st, &u, &req.current_password).await?;
+    if u.totp_secret_enc.is_some() {
+        let code = req.code.trim();
+        if code.is_empty() {
+            return Err(ApiError::BadRequest("totp_required".into()));
+        }
+        check_second_factor(&st, &u, code).await?.ok_or_else(|| ApiError::BadRequest("wrong_code".into()))?;
+    }
+    if req.new_password == req.current_password {
+        return Err(ApiError::BadRequest("new password must differ from the current one".into()));
+    }
+    set_password(&st, user.id, &req.new_password).await?;
+    let revoked = st.store.revoke_other_sessions(user.id, Some(user.session_id)).await?;
+    st.store.audit(Some(user.id), "user", "password.changed", json!({ "sessions_revoked": revoked }), None).await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+pub struct AdminSetPassword {
+    new_password: String,
+}
+
+/// Admin: set a temporary password for a user who forgot theirs (there is no
+/// e-mail reset). Signs the user out everywhere; two-factor login, if on,
+/// still applies.
+pub async fn admin_set_password(
+    State(st): State<AppState>,
+    AdminUser(admin): AdminUser,
+    Path(id): Path<Uuid>,
+    Json(req): Json<AdminSetPassword>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let target = UserId(id);
+    st.store.user_by_id(target).await?;
+    set_password(&st, target, &req.new_password).await?;
+    let keep = (target == admin.id).then_some(admin.session_id);
+    st.store.revoke_other_sessions(target, keep).await?;
+    st.store.audit(Some(admin.id), "admin", "user.password_set", json!({ "user": id }), None).await?;
+    st.store.audit(Some(target), "user", "password.set_by_admin", json!({ "admin": admin.id }), None).await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn set_password(st: &AppState, id: UserId, password: &str) -> ApiResult<()> {
+    check_password_policy(password)?;
+    let pw = password.to_string();
+    let hash = tokio::task::spawn_blocking(move || hash_password(&pw)).await.map_err(anyhow::Error::from)?.map_err(anyhow::Error::from)?;
+    st.store.set_password_hash(id, &hash).await?;
+    Ok(())
+}
+
 /// Re-check the account password for a sensitive change. Wrong passwords
 /// return 400 `wrong_password` (not 401, which clients take as "session
 /// ended") and count against the login rate limit.

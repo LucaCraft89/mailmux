@@ -27,8 +27,10 @@ Times are RFC 3339 UTC strings. Ids are UUID strings.
 | DELETE | `/auth/sessions/{id}` | | `{"ok":true}` |
 | POST | `/auth/totp` | | `{"secret","otpauth_uri"}` (enrolment; show QR of `otpauth_uri`) |
 | POST | `/auth/totp/confirm` | `{"secret","code","password"}` | `{"recovery_codes":[10 × "xxxxx-xxxxx"]}`; signs out every other session |
+| POST | `/auth/password` | `{"current_password","new_password","code"?}` | `{"ok":true}`; `code` needed with two-factor login; signs out every other session |
 | POST | `/auth/totp/disable` | `{"password","code"}` | `{"ok":true}` |
 | POST | `/auth/totp/recovery-codes` | `{"password","code"}` | `{"recovery_codes":[...]}` (old codes stop working) |
+| POST | `/admin/users/{id}/password` | `{"new_password"}` | `{"ok":true}` (admin; temporary password, signs the user out everywhere) |
 | POST | `/admin/users/{id}/totp/reset` | | `{"ok":true}` (admin; signs the user out everywhere) |
 | GET | `/admin/users` | (admin) | `[Me]` |
 | POST | `/admin/users` | (admin) `{"email","password","display_name","admin":bool}` | `Me` |

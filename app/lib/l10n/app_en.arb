@@ -360,5 +360,29 @@
         "type": "String"
       }
     }
+  },
+  "password": "Password",
+  "passwordChange": "Change password",
+  "passwordChangeBody": "You will stay signed in here; every other device will be signed out.",
+  "passwordNew": "New password",
+  "passwordConfirm": "Repeat new password",
+  "passwordTooShort": "At least {min} characters",
+  "passwordChanged": "Password changed",
+  "adminSetPassword": "Set a temporary password",
+  "adminSetPasswordBody": "{email} will be signed out of every device. Give them the new password in person or over a channel you trust, and ask them to change it.",
+  "adminSetPasswordDone": "Temporary password set",
+  "@passwordTooShort": {
+    "placeholders": {
+      "min": {
+        "type": "int"
+      }
+    }
+  },
+  "@adminSetPasswordBody": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
   }
 }

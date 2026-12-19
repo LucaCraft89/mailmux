@@ -221,6 +221,27 @@ class MailmuxApi {
   static List<String> _codes(Json j) =>
       (j['recovery_codes'] as List? ?? const []).cast<String>();
 
+  /// `code` is needed when two-factor login is on.
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+    String? code,
+  }) => _json(
+    'POST',
+    '/auth/password',
+    body: {
+      'current_password': currentPassword,
+      'new_password': newPassword,
+      'code': ?code,
+    },
+  );
+
+  Future<void> adminSetPassword(String userId, String newPassword) => _json(
+    'POST',
+    '/admin/users/${Uri.encodeComponent(userId)}/password',
+    body: {'new_password': newPassword},
+  );
+
   Future<void> adminResetTotp(String userId) =>
       _json('POST', '/admin/users/${Uri.encodeComponent(userId)}/totp/reset');
 

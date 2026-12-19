@@ -232,5 +232,15 @@
   "totpCodesSaved": "Li ho salvati",
   "adminResetTotp": "Reimposta la verifica in due passaggi",
   "adminResetTotpBody": "{email} potrà accedere solo con la password e verrà disconnesso da tutti i dispositivi. Fallo solo dopo aver verificato chi lo chiede.",
-  "adminResetTotpDone": "Verifica in due passaggi reimpostata"
+  "adminResetTotpDone": "Verifica in due passaggi reimpostata",
+  "password": "Password",
+  "passwordChange": "Cambia password",
+  "passwordChangeBody": "Resterai connesso qui; tutti gli altri dispositivi verranno disconnessi.",
+  "passwordNew": "Nuova password",
+  "passwordConfirm": "Ripeti la nuova password",
+  "passwordTooShort": "Almeno {min} caratteri",
+  "passwordChanged": "Password cambiata",
+  "adminSetPassword": "Imposta una password temporanea",
+  "adminSetPasswordBody": "{email} verrà disconnesso da tutti i dispositivi. Comunicagli la nuova password di persona o tramite un canale fidato e chiedigli di cambiarla.",
+  "adminSetPasswordDone": "Password temporanea impostata"
 }
