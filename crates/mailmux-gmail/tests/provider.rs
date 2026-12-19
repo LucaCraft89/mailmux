@@ -33,6 +33,8 @@ fn config(server: &MockServer) -> GmailConfig {
     c.max_concurrency = 4;
     c.quota_units_per_sec = 0;
     c.rate_limit_retries = 0;
+    // These tests cover the spam/trash-excluding mirror (off by default now).
+    c.include_spam_trash = false;
     c
 }
 

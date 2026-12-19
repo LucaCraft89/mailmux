@@ -76,6 +76,7 @@ Typical: IMAP 993 `tls`, SMTP 465 `tls` or 587 `starttls`.
 | GET | `/threads` | `role` (`inbox`,`sent`,`drafts`,`trash`,`spam`,`archive`; omit for all), `account`, `before` + `before_id` (last_date and id of the last item, for paging), `limit` (≤200, default 50) | `[ThreadSummary]` newest first |
 | GET | `/threads/{id}` | | `[MessageRow]` oldest first |
 | POST | `/threads/{id}/flags` | `{"seen"?: bool, "flagged"?: bool}` (seen: all messages; flagged: newest message, unflag: all) | `{"ok":true,"changed":n}` |
+| POST | `/threads/actions` | `{"thread_ids":[...≤500],"op":"archive"\|"trash"\|"spam"\|"inbox"\|"move","mailbox_id"?}` | `{"changed":n,"skipped":[{"account_id","reason"}]}` |
 | GET | `/messages/{id}` | | `MessageBody` |
 | GET | `/messages/{id}/raw` | | `message/rfc822` bytes |
 | GET | `/messages/{id}/attachments/{part_index}` | | file download |
@@ -133,3 +134,20 @@ UnifiedPush distributors on Android. Payloads are content-free wake-ups:
 after an account's first import), `{"type":"account_needs_reauth","account_id"}`,
 `{"type":"test"}`. Endpoints must be https (http only for localhost). A subscription the
 push service reports gone (404/410) is removed; one that fails 10 times in a row is dropped.
+
+## Conversation actions
+
+`POST /threads/actions` applies to every message of the listed conversations, per provider copy:
+
+| op | Gmail | IMAP / Outlook |
+|---|---|---|
+| `archive` | removes the INBOX label | moves inbox copies to the Archive folder (skipped, with a reason, if the account has none) |
+| `trash` | Trash | moves to Trash; expunges where there is no Trash |
+| `spam` | Spam | moves to Spam/Junk |
+| `inbox` | back to the inbox from Trash, Spam or archive (sent mail stays out) | moves Archive/Trash/Spam copies to the inbox |
+| `move` | adds the label and leaves the inbox | moves to `mailbox_id`; copies in other accounts are skipped |
+
+`inbox` is also the undo for `archive`, `trash` and `spam`. The local state changes at once and the
+provider catches up in the background; the next sync is the final word. Right after an IMAP move
+the stored message reference is stale until a sync, so a follow-up action (an undo) waits up to
+~3 s for it; accounts still not synced are listed in `skipped`.

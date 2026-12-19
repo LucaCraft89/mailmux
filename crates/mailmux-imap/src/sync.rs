@@ -460,6 +460,8 @@ mod tests {
             crate::ImapAuth::Password { password: "p".into() },
             crate::SmtpConfig { host: "h".into(), port: 1, security: crate::Security::Tls, username: None, pinned_fingerprint: None },
         );
+        assert_eq!(sync_targets(&cfg, &boxes), vec!["INBOX", "Sent", "Work", "Junk", "Trash"]);
+        cfg.include_spam_trash = false;
         assert_eq!(sync_targets(&cfg, &boxes), vec!["INBOX", "Sent", "Work"]);
         cfg.include_spam_trash = true;
         cfg.exclude_folders = vec!["Wo*".into()];

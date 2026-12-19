@@ -1,4 +1,5 @@
 pub mod accounts;
+mod actions;
 pub mod auth;
 pub mod drafts;
 pub mod mail;
@@ -61,6 +62,7 @@ pub fn router(state: AppState) -> Router {
         .route("/oauth/{idp}/start", post(oauth::start))
         .route("/oauth/{idp}/callback", get(oauth::callback))
         .route("/admin/oauth/{idp}", get(oauth::admin_get).put(oauth::admin_put))
+        .route("/threads/actions", post(actions::thread_actions))
         .route("/changes", get(mail::changes))
         .route("/events", get(mail::events));
 

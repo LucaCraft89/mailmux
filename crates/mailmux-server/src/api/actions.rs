@@ -1,0 +1,441 @@
+//! Conversation actions: archive, trash, spam, back to inbox, move.
+//!
+//! Each message copy is planned on its own, because the same conversation can
+//! span a Gmail account (labels), an IMAP account (one folder per copy) and an
+//! Outlook account (one folder per message). The local state changes at once;
+//! the provider actions are queued and the next sync report is the final word.
+
+use std::collections::{BTreeSet, HashMap};
+
+use axum::extract::State;
+use axum::Json;
+use mailmux_core::{AccountId, MailboxId, ProviderKind, RemoteAction, ThreadId};
+use mailmux_store::accounts::{self, Mailbox};
+use mailmux_store::messages;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::api::auth::AuthUser;
+use crate::error::{ApiError, ApiResult};
+use crate::state::AppState;
+
+const MAX_THREADS: usize = 500;
+/// `plan_copy` error: the stored reference predates an unsynced move.
+const STALE: &str = "stale";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThreadOp {
+    /// Leave the inbox (Gmail: drop the INBOX label; folders: move to Archive).
+    Archive,
+    /// Move to Trash (expunge where the account has none).
+    Trash,
+    /// Move to Spam/Junk.
+    Spam,
+    /// Back to the inbox from Archive, Trash or Spam (also "undo" for the above).
+    Inbox,
+    /// Move to `mailbox_id` (copies in other accounts are skipped).
+    Move,
+}
+
+#[derive(Deserialize)]
+pub struct ThreadActionRequest {
+    thread_ids: Vec<Uuid>,
+    op: ThreadOp,
+    mailbox_id: Option<Uuid>,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Skipped {
+    account_id: AccountId,
+    reason: &'static str,
+}
+
+#[derive(Serialize)]
+pub struct ThreadActionResponse {
+    /// Messages changed (locally now, at the provider shortly).
+    changed: usize,
+    /// Accounts where the action could not apply, once each.
+    skipped: Vec<Skipped>,
+}
+
+pub async fn thread_actions(
+    State(st): State<AppState>,
+    user: AuthUser,
+    Json(req): Json<ThreadActionRequest>,
+) -> ApiResult<Json<ThreadActionResponse>> {
+    if req.thread_ids.is_empty() || req.thread_ids.len() > MAX_THREADS {
+        return Err(ApiError::BadRequest(format!("thread_ids must hold 1 to {MAX_THREADS} ids")));
+    }
+    // A copy whose stored IMAP reference predates an earlier, not yet synced
+    // move cannot be addressed. Ask for a sync and plan again for a moment
+    // (this is what makes "undo" right after "archive" work).
+    let mut attempt = 0;
+    loop {
+        let mut tx = st.store.user_tx(user.id).await?;
+        let planned = plan_threads(&mut tx, &req).await?;
+        if planned.stale.is_empty() || attempt >= STALE_RETRIES {
+            let changed = planned.apply(&mut tx, user.id).await?;
+            tx.commit().await?;
+            let mut skipped = planned.skipped;
+            for account in planned.stale {
+                skipped.insert(Skipped { account_id: account, reason: "still syncing an earlier change, try again" });
+            }
+            for (account, action) in planned.queue {
+                st.sync.enqueue_action(user.id, account, action);
+            }
+            if changed > 0 {
+                st.notify(user.id, crate::state::Event::Changed { seq_hint: None });
+            }
+            return Ok(Json(ThreadActionResponse { changed, skipped: skipped.into_iter().collect() }));
+        }
+        drop(tx);
+        for account in &planned.stale {
+            st.sync.sync_now(*account);
+        }
+        attempt += 1;
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
+}
+
+const STALE_RETRIES: u32 = 6;
+
+struct Planned {
+    /// (message, leave, join) local changes.
+    local: Vec<(mailmux_core::MessageId, Vec<MailboxId>, Vec<MailboxId>)>,
+    queue: Vec<(AccountId, RemoteAction)>,
+    skipped: BTreeSet<Skipped>,
+    stale: BTreeSet<AccountId>,
+}
+
+impl Planned {
+    async fn apply(&self, tx: &mut mailmux_store::Tx, user: mailmux_core::UserId) -> ApiResult<usize> {
+        for (msg, remove, add) in &self.local {
+            messages::move_local(tx, user, *msg, remove, None).await?;
+            for a in add {
+                messages::move_local(tx, user, *msg, &[], Some(*a)).await?;
+            }
+        }
+        Ok(self.local.len())
+    }
+}
+
+async fn plan_threads(tx: &mut mailmux_store::Tx, req: &ThreadActionRequest) -> ApiResult<Planned> {
+    let kinds: HashMap<AccountId, ProviderKind> =
+        accounts::list_accounts(tx).await?.into_iter().map(|a| (a.id, a.provider)).collect();
+    let all = accounts::list_mailboxes(tx, None).await?;
+    let target = match (req.op, req.mailbox_id) {
+        (ThreadOp::Move, Some(id)) => Some(all.iter().find(|m| m.id.0 == id).ok_or(ApiError::NotFound)?.clone()),
+        (ThreadOp::Move, None) => return Err(ApiError::BadRequest("move needs mailbox_id".into())),
+        _ => None,
+    };
+    let mut by_account: HashMap<AccountId, Vec<Mailbox>> = HashMap::new();
+    for m in all {
+        by_account.entry(m.account_id).or_default().push(m);
+    }
+    let mut out = Planned { local: Vec::new(), queue: Vec::new(), skipped: BTreeSet::new(), stale: BTreeSet::new() };
+    for tid in &req.thread_ids {
+        for msg in messages::thread_messages(tx, ThreadId(*tid)).await? {
+            let members = messages::message_mailbox_ids(tx, msg.id).await?;
+            let mut remove = Vec::new();
+            let mut add = Vec::new();
+            for (account, remote_id) in messages::message_copies(tx, msg.id).await? {
+                let Some(kind) = kinds.get(&account) else { continue };
+                let boxes = by_account.get(&account).map(Vec::as_slice).unwrap_or(&[]);
+                match plan_copy(req.op, *kind, &remote_id, boxes, &members, target.as_ref()) {
+                    Ok(p) => {
+                        out.queue.extend(p.action.map(|a| (account, a)));
+                        remove.extend(p.remove);
+                        add.extend(p.add);
+                    }
+                    Err(STALE) => {
+                        out.stale.insert(account);
+                    }
+                    Err(reason) => {
+                        out.skipped.insert(Skipped { account_id: account, reason });
+                    }
+                }
+            }
+            if !remove.is_empty() || !add.is_empty() {
+                out.local.push((msg.id, remove, add));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// What to do for one copy of a message.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct CopyPlan {
+    action: Option<RemoteAction>,
+    remove: Vec<MailboxId>,
+    add: Option<MailboxId>,
+}
+
+/// Plan one copy. `boxes` are the copy's account mailboxes; `members` the
+/// message's current memberships (any account). `Ok(default)` = nothing to do.
+pub(crate) fn plan_copy(
+    op: ThreadOp,
+    kind: ProviderKind,
+    remote_id: &str,
+    boxes: &[Mailbox],
+    members: &[MailboxId],
+    target: Option<&Mailbox>,
+) -> Result<CopyPlan, &'static str> {
+    let role = |r: &str| boxes.iter().find(|m| m.role == r);
+    let member = |m: &Mailbox| members.contains(&m.id);
+    let rid = remote_id.to_string();
+
+    if kind == ProviderKind::Gmail {
+        // Labels: membership is per message, the provider adds/removes labels.
+        let inbox = role("inbox");
+        let in_inbox = inbox.is_some_and(member);
+        return Ok(match op {
+            ThreadOp::Archive => match inbox {
+                Some(i) if in_inbox => CopyPlan {
+                    action: Some(RemoteAction::RemoveLabel { remote_id: rid, mailbox: i.remote_id.clone() }),
+                    remove: vec![i.id],
+                    add: None,
+                },
+                _ => CopyPlan::default(),
+            },
+            ThreadOp::Trash => {
+                let trash = role("trash").ok_or("no Trash label")?;
+                if member(trash) {
+                    return Ok(CopyPlan::default());
+                }
+                CopyPlan {
+                    action: Some(RemoteAction::Delete { remote_id: rid }),
+                    remove: [inbox, role("spam")].into_iter().flatten().map(|m| m.id).collect(),
+                    add: Some(trash.id),
+                }
+            }
+            ThreadOp::Spam => {
+                let spam = role("spam").ok_or("no Spam label")?;
+                if member(spam) {
+                    return Ok(CopyPlan::default());
+                }
+                CopyPlan {
+                    action: Some(RemoteAction::Move { remote_id: rid, to_mailbox: spam.remote_id.clone() }),
+                    remove: inbox.map(|m| m.id).into_iter().collect(),
+                    add: Some(spam.id),
+                }
+            }
+            ThreadOp::Inbox => {
+                let inbox = inbox.ok_or("no Inbox")?;
+                let binned: Vec<&Mailbox> = [role("trash"), role("spam")].into_iter().flatten().filter(|m| member(m)).collect();
+                // A sent or draft message that was never in the inbox stays out of it.
+                let own = [role("sent"), role("drafts")].into_iter().flatten().any(member);
+                if in_inbox || (binned.is_empty() && own) {
+                    return Ok(CopyPlan::default());
+                }
+                CopyPlan {
+                    action: Some(RemoteAction::Move { remote_id: rid, to_mailbox: inbox.remote_id.clone() }),
+                    remove: binned.iter().map(|m| m.id).collect(),
+                    add: Some(inbox.id),
+                }
+            }
+            ThreadOp::Move => {
+                let t = target.ok_or("no target")?;
+                if !boxes.iter().any(|b| b.id == t.id) {
+                    return Err("target mailbox is in another account");
+                }
+                if member(t) && !in_inbox {
+                    return Ok(CopyPlan::default());
+                }
+                CopyPlan {
+                    action: Some(RemoteAction::Move { remote_id: rid, to_mailbox: t.remote_id.clone() }),
+                    remove: inbox.map(|m| m.id).filter(|_| in_inbox).into_iter().collect(),
+                    add: Some(t.id),
+                }
+            }
+        });
+    }
+
+    // Folders: each copy sits in exactly one mailbox.
+    let current = if kind == ProviderKind::Imap {
+        let folder = remote_id.split('\u{1F}').next().unwrap_or("");
+        boxes.iter().find(|m| m.remote_id == folder)
+    } else {
+        boxes.iter().find(|m| member(m))
+    };
+    let Some(current) = current else { return Ok(CopyPlan::default()) };
+    // IMAP: the reference names the folder; if the message already left it
+    // locally, an earlier move has not been synced back yet.
+    if kind == ProviderKind::Imap && !member(current) {
+        return Err(STALE);
+    }
+    let move_to = |to: &Mailbox| CopyPlan {
+        action: Some(RemoteAction::Move { remote_id: rid.clone(), to_mailbox: to.remote_id.clone() }),
+        remove: vec![current.id],
+        add: Some(to.id),
+    };
+    Ok(match op {
+        ThreadOp::Archive => {
+            if current.role != "inbox" {
+                return Ok(CopyPlan::default());
+            }
+            move_to(role("archive").ok_or("no Archive folder")?)
+        }
+        ThreadOp::Trash => match role("trash") {
+            Some(t) if t.id == current.id => CopyPlan::default(),
+            Some(t) => CopyPlan { action: Some(RemoteAction::Delete { remote_id: rid.clone() }), ..move_to(t) },
+            // No Trash: the provider expunges.
+            None => CopyPlan { action: Some(RemoteAction::Delete { remote_id: rid }), remove: vec![current.id], add: None },
+        },
+        ThreadOp::Spam => {
+            let spam = role("spam").ok_or("no Spam folder")?;
+            if spam.id == current.id {
+                return Ok(CopyPlan::default());
+            }
+            move_to(spam)
+        }
+        ThreadOp::Inbox => {
+            if !matches!(current.role.as_str(), "archive" | "trash" | "spam" | "all") {
+                return Ok(CopyPlan::default());
+            }
+            move_to(role("inbox").ok_or("no Inbox")?)
+        }
+        ThreadOp::Move => {
+            let t = target.ok_or("no target")?;
+            if !boxes.iter().any(|b| b.id == t.id) {
+                return Err("target mailbox is in another account");
+            }
+            if t.id == current.id {
+                return Ok(CopyPlan::default());
+            }
+            move_to(t)
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mb(account: AccountId, remote: &str, role: &str) -> Mailbox {
+        Mailbox {
+            id: MailboxId::new(),
+            account_id: account,
+            remote_id: remote.into(),
+            name: remote.into(),
+            role: role.into(),
+            selectable: true,
+        }
+    }
+
+    struct Acc {
+        boxes: Vec<Mailbox>,
+    }
+    impl Acc {
+        fn new(spec: &[(&str, &str)]) -> Self {
+            let a = AccountId::new();
+            Acc { boxes: spec.iter().map(|(r, role)| mb(a, r, role)).collect() }
+        }
+        fn get(&self, role: &str) -> &Mailbox {
+            self.boxes.iter().find(|m| m.role == role).unwrap()
+        }
+    }
+
+    fn gmail() -> Acc {
+        Acc::new(&[("INBOX", "inbox"), ("TRASH", "trash"), ("SPAM", "spam"), ("SENT", "sent"), ("DRAFT", "drafts"), ("Label_1", "custom")])
+    }
+    fn imap(with_archive: bool) -> Acc {
+        let mut v = vec![("INBOX", "inbox"), ("Trash", "trash"), ("Junk", "spam"), ("Sent", "sent"), ("Work", "custom")];
+        if with_archive {
+            v.push(("Archive", "archive"));
+        }
+        Acc::new(&v)
+    }
+    fn rid(folder: &str) -> String {
+        format!("{folder}\u{1F}7\u{1F}42")
+    }
+
+    #[test]
+    fn gmail_archive_removes_inbox_label_only_when_present() {
+        let g = gmail();
+        let inbox = g.get("inbox");
+        let p = plan_copy(ThreadOp::Archive, ProviderKind::Gmail, "m1", &g.boxes, &[inbox.id], None).unwrap();
+        assert_eq!(p.action, Some(RemoteAction::RemoveLabel { remote_id: "m1".into(), mailbox: "INBOX".into() }));
+        assert_eq!(p.remove, vec![inbox.id]);
+        assert_eq!(p.add, None);
+        let sent = g.get("sent");
+        assert_eq!(plan_copy(ThreadOp::Archive, ProviderKind::Gmail, "m1", &g.boxes, &[sent.id], None).unwrap(), CopyPlan::default());
+    }
+
+    #[test]
+    fn gmail_trash_spam_and_back() {
+        let g = gmail();
+        let (inbox, trash, spam, sent) = (g.get("inbox"), g.get("trash"), g.get("spam"), g.get("sent"));
+        let p = plan_copy(ThreadOp::Trash, ProviderKind::Gmail, "m1", &g.boxes, &[inbox.id], None).unwrap();
+        assert!(matches!(p.action, Some(RemoteAction::Delete { .. })));
+        assert_eq!(p.add, Some(trash.id));
+        assert!(p.remove.contains(&inbox.id));
+
+        let p = plan_copy(ThreadOp::Spam, ProviderKind::Gmail, "m1", &g.boxes, &[inbox.id], None).unwrap();
+        assert_eq!(p.action, Some(RemoteAction::Move { remote_id: "m1".into(), to_mailbox: "SPAM".into() }));
+
+        let p = plan_copy(ThreadOp::Inbox, ProviderKind::Gmail, "m1", &g.boxes, &[trash.id], None).unwrap();
+        assert_eq!(p.action, Some(RemoteAction::Move { remote_id: "m1".into(), to_mailbox: "INBOX".into() }));
+        assert_eq!(p.remove, vec![trash.id]);
+        assert_eq!(p.add, Some(inbox.id));
+        // archived received mail comes back; a sent reply does not
+        assert!(plan_copy(ThreadOp::Inbox, ProviderKind::Gmail, "m1", &g.boxes, &[], None).unwrap().action.is_some());
+        assert_eq!(plan_copy(ThreadOp::Inbox, ProviderKind::Gmail, "m1", &g.boxes, &[sent.id], None).unwrap(), CopyPlan::default());
+        // but a trashed sent message is restored
+        assert!(plan_copy(ThreadOp::Inbox, ProviderKind::Gmail, "m1", &g.boxes, &[sent.id, trash.id], None).unwrap().action.is_some());
+        let _ = spam;
+    }
+
+    /// The memberships a synced IMAP copy in `folder` has.
+    fn at(acc: &Acc, folder: &str) -> Vec<MailboxId> {
+        vec![acc.boxes.iter().find(|m| m.remote_id == folder).unwrap().id]
+    }
+
+    #[test]
+    fn imap_archive_needs_an_archive_folder() {
+        let with = imap(true);
+        let p = plan_copy(ThreadOp::Archive, ProviderKind::Imap, &rid("INBOX"), &with.boxes, &at(&with, "INBOX"), None).unwrap();
+        assert_eq!(p.action, Some(RemoteAction::Move { remote_id: rid("INBOX"), to_mailbox: "Archive".into() }));
+        assert_eq!(p.remove, vec![with.get("inbox").id]);
+        assert_eq!(p.add, Some(with.get("archive").id));
+        // a copy in Sent is not touched by archive
+        assert_eq!(plan_copy(ThreadOp::Archive, ProviderKind::Imap, &rid("Sent"), &with.boxes, &at(&with, "Sent"), None).unwrap(), CopyPlan::default());
+        let without = imap(false);
+        assert_eq!(plan_copy(ThreadOp::Archive, ProviderKind::Imap, &rid("INBOX"), &without.boxes, &at(&without, "INBOX"), None), Err("no Archive folder"));
+    }
+
+    #[test]
+    fn imap_trash_restore_and_move() {
+        let a = imap(true);
+        let p = plan_copy(ThreadOp::Trash, ProviderKind::Imap, &rid("INBOX"), &a.boxes, &at(&a, "INBOX"), None).unwrap();
+        assert_eq!(p.action, Some(RemoteAction::Delete { remote_id: rid("INBOX") }));
+        assert_eq!(p.add, Some(a.get("trash").id));
+        let p = plan_copy(ThreadOp::Inbox, ProviderKind::Imap, &rid("Trash"), &a.boxes, &at(&a, "Trash"), None).unwrap();
+        assert_eq!(p.action, Some(RemoteAction::Move { remote_id: rid("Trash"), to_mailbox: "INBOX".into() }));
+        // restoring never pulls a Sent copy into the inbox
+        assert_eq!(plan_copy(ThreadOp::Inbox, ProviderKind::Imap, &rid("Sent"), &a.boxes, &at(&a, "Sent"), None).unwrap(), CopyPlan::default());
+        let work = a.get("custom");
+        let p = plan_copy(ThreadOp::Move, ProviderKind::Imap, &rid("INBOX"), &a.boxes, &at(&a, "INBOX"), Some(work)).unwrap();
+        assert_eq!(p.action, Some(RemoteAction::Move { remote_id: rid("INBOX"), to_mailbox: "Work".into() }));
+        let other = imap(true);
+        assert_eq!(
+            plan_copy(ThreadOp::Move, ProviderKind::Imap, &rid("INBOX"), &a.boxes, &at(&a, "INBOX"), Some(other.get("custom"))),
+            Err("target mailbox is in another account")
+        );
+    }
+
+    #[test]
+    fn imap_reference_left_behind_by_an_unsynced_move_is_stale() {
+        let a = imap(true);
+        // archived locally (now in Archive), but the copy still names INBOX
+        assert_eq!(plan_copy(ThreadOp::Inbox, ProviderKind::Imap, &rid("INBOX"), &a.boxes, &at(&a, "Archive"), None), Err(STALE));
+    }
+
+    #[test]
+    fn graph_uses_membership_for_the_current_folder() {
+        let a = Acc::new(&[("AAInbox", "inbox"), ("AAArchive", "archive"), ("AADeleted", "trash"), ("AAJunk", "spam")]);
+        let p = plan_copy(ThreadOp::Archive, ProviderKind::Graph, "msg-1", &a.boxes, &[a.get("inbox").id], None).unwrap();
+        assert_eq!(p.action, Some(RemoteAction::Move { remote_id: "msg-1".into(), to_mailbox: "AAArchive".into() }));
+    }
+}

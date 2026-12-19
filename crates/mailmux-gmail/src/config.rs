@@ -19,8 +19,9 @@ pub struct GmailConfig {
     pub client_secret: String,
     /// Long-lived refresh token obtained through [`crate::oauth`].
     pub refresh_token: String,
-    /// Also mirror messages labelled SPAM or TRASH.
-    #[serde(default)]
+    /// Also mirror messages labelled SPAM or TRASH. On by default: trash, spam and their undo need
+    /// the copies to stay visible.
+    #[serde(default = "default_true")]
     pub include_spam_trash: bool,
     /// Gmail API base URL; overridable so tests can point at a mock server.
     #[serde(default = "default_api_base")]
@@ -76,7 +77,7 @@ impl GmailConfig {
             client_id: client_id.into(),
             client_secret: client_secret.into(),
             refresh_token: refresh_token.into(),
-            include_spam_trash: false,
+            include_spam_trash: true,
             api_base: default_api_base(),
             token_url: default_token_url(),
             max_concurrency: default_max_concurrency(),
@@ -111,6 +112,10 @@ impl fmt::Debug for GmailConfig {
     }
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -125,7 +130,7 @@ mod tests {
         assert_eq!(c.token_url, DEFAULT_TOKEN_URL);
         assert_eq!(c.max_concurrency, 8);
         assert_eq!(c.batch_size, 100);
-        assert!(!c.include_spam_trash);
+        assert!(c.include_spam_trash);
         let d = format!("{c:?}");
         assert!(!d.contains("s3cret") && !d.contains("rt-xyz"), "{d}");
         assert!(d.contains("cid"));

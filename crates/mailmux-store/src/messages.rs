@@ -1,7 +1,7 @@
 //! Message ingest, provider-copy tracking, threads and the change feed.
 
 use chrono::{DateTime, Utc};
-use mailmux_core::{AccountId, BlobHash, Flags, MessageId, ThreadId, UserId};
+use mailmux_core::{AccountId, BlobHash, Flags, MailboxId, MessageId, ThreadId, UserId};
 use serde::Serialize;
 use sqlx::Row;
 use uuid::Uuid;
@@ -251,7 +251,17 @@ pub struct RemoveOutcome {
 }
 
 /// A provider copy disappeared. Deletes the message when no copy remains.
-pub async fn remove_copy(tx: &mut Tx, user: UserId, account: AccountId, remote_id: &str) -> Result<RemoveOutcome> {
+/// Remove one provider copy. With `defer_orphan`, a message left without
+/// copies is kept for now: on IMAP a copy vanishing from one folder is
+/// usually a move, and the copy in the new folder arrives later in the same
+/// sync pass (matched back by Message-ID). Run [`gc_orphans`] after the pass.
+pub async fn remove_copy(
+    tx: &mut Tx,
+    user: UserId,
+    account: AccountId,
+    remote_id: &str,
+    defer_orphan: bool,
+) -> Result<RemoveOutcome> {
     let id: Option<Uuid> =
         sqlx::query_scalar("DELETE FROM message_copies WHERE account_id = $1 AND remote_id = $2 RETURNING message_id")
             .bind(account.0)
@@ -282,6 +292,15 @@ pub async fn remove_copy(tx: &mut Tx, user: UserId, account: AccountId, remote_i
     .bind(account.0)
     .execute(&mut **tx)
     .await?;
+    if defer_orphan {
+        let thread: Option<Uuid> = sqlx::query_scalar("SELECT thread_id FROM messages WHERE id = $1")
+            .bind(id)
+            .fetch_optional(&mut **tx)
+            .await?
+            .flatten();
+        record_change(tx, user, "message", id, "upsert").await?;
+        return Ok(RemoveOutcome { deleted: None, thread: thread.map(ThreadId) });
+    }
     delete_if_orphan(tx, user, id).await
 }
 
@@ -649,6 +668,36 @@ pub async fn message_copies(tx: &mut Tx, id: MessageId) -> Result<Vec<(AccountId
     Ok(rows.iter().map(|r| (AccountId(r.get("account_id")), r.get("remote_id"))).collect())
 }
 
+/// Mailboxes the message is currently a member of (all accounts).
+pub async fn message_mailbox_ids(tx: &mut Tx, id: MessageId) -> Result<Vec<MailboxId>> {
+    let ids: Vec<Uuid> = sqlx::query_scalar("SELECT mailbox_id FROM message_mailboxes WHERE message_id = $1")
+        .bind(id.0)
+        .fetch_all(&mut **tx)
+        .await?;
+    Ok(ids.into_iter().map(MailboxId).collect())
+}
+
+/// Apply a move locally ahead of the provider: leave `remove`, join `add`.
+/// The provider's next sync report is the final word.
+pub async fn move_local(tx: &mut Tx, user: UserId, id: MessageId, remove: &[MailboxId], add: Option<MailboxId>) -> Result<()> {
+    let remove: Vec<Uuid> = remove.iter().map(|m| m.0).collect();
+    sqlx::query("DELETE FROM message_mailboxes WHERE message_id = $1 AND mailbox_id = ANY($2)")
+        .bind(id.0)
+        .bind(&remove)
+        .execute(&mut **tx)
+        .await?;
+    if let Some(add) = add {
+        sqlx::query("INSERT INTO message_mailboxes (user_id, message_id, mailbox_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING")
+            .bind(user.0)
+            .bind(id.0)
+            .bind(add.0)
+            .execute(&mut **tx)
+            .await?;
+    }
+    record_change(tx, user, "message", id.0, "upsert").await?;
+    Ok(())
+}
+
 pub async fn set_local_flags(tx: &mut Tx, user: UserId, id: MessageId, seen: Option<bool>, flagged: Option<bool>) -> Result<()> {
     sqlx::query("UPDATE messages SET is_seen = coalesce($2, is_seen), is_flagged = coalesce($3, is_flagged) WHERE id = $1")
         .bind(id.0)
@@ -783,12 +832,12 @@ mod tests {
         assert_eq!(begin_rescan(&mut tx, graph.id).await.unwrap(), 2);
         update_copy(&mut tx, u.id, graph.id, "AAMkImmutable", &["Archive".into()], &f, true).await.unwrap();
         assert_eq!(unseen_after_rescan(&mut tx, graph.id).await.unwrap(), vec!["AAMkOther".to_string()]);
-        remove_copy(&mut tx, u.id, graph.id, "AAMkOther").await.unwrap();
+        remove_copy(&mut tx, u.id, graph.id, "AAMkOther", false).await.unwrap();
         assert!(get_message(&mut tx, c.message_id).await.is_err());
 
         // The same message also arrives through IMAP; then Graph deletes its copy.
         ingest(&mut tx, u.id, imap.id, "INBOX\u{1F}1\u{1F}3", &["INBOX".into()], &f, &sample("both@x", "bb22")).await.unwrap();
-        let out = remove_copy(&mut tx, u.id, graph.id, "AAMkImmutable").await.unwrap();
+        let out = remove_copy(&mut tx, u.id, graph.id, "AAMkImmutable", false).await.unwrap();
         assert!(out.deleted.is_none());
         // Only the IMAP folder membership is left, not Graph's stale Archive.
         assert_eq!(get_message(&mut tx, a.message_id).await.unwrap().mailboxes, vec!["inbox:INBOX".to_string()]);
@@ -877,7 +926,7 @@ mod tests {
 
         // Removing the last copy deletes the message.
         let mut tx = store.user_tx(u.id).await.unwrap();
-        remove_copy(&mut tx, u.id, acc.id, "Work\u{1F}1\u{1F}9").await.unwrap();
+        remove_copy(&mut tx, u.id, acc.id, "Work\u{1F}1\u{1F}9", false).await.unwrap();
         assert!(get_message(&mut tx, a.message_id).await.is_err());
         tx.commit().await.unwrap();
     }

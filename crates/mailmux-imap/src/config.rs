@@ -72,8 +72,9 @@ pub struct ImapConfig {
     /// Folder patterns never synced; wins over `include_folders`.
     #[serde(default)]
     pub exclude_folders: Vec<String>,
-    /// Sync Spam and Trash folders too.
-    #[serde(default)]
+    /// Sync Spam and Trash folders too. On by default: trash, spam and their undo need
+    /// the copies to stay visible.
+    #[serde(default = "default_true")]
     pub include_spam_trash: bool,
     /// The SMTP server files its own Sent copy, so no IMAP APPEND after sending.
     #[serde(default)]
@@ -131,7 +132,7 @@ impl ImapConfig {
             pinned_fingerprint: None,
             include_folders: Vec::new(),
             exclude_folders: Vec::new(),
-            include_spam_trash: false,
+            include_spam_trash: true,
             smtp_saves_sent: false,
             batch_size: default_batch_size(),
             flag_rescan_interval_secs: default_flag_rescan(),
@@ -195,6 +196,10 @@ pub(crate) fn glob_match(pattern: &str, text: &str) -> bool {
     pi == p.len()
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -219,7 +224,7 @@ mod tests {
         let c: ImapConfig = serde_json::from_str(json).unwrap();
         assert_eq!(c.security, Security::Tls);
         assert_eq!(c.batch_size, 200);
-        assert!(!c.include_spam_trash);
+        assert!(c.include_spam_trash);
         assert!(format!("{:?}", c.auth).contains("redacted"));
         let back: ImapConfig = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
         assert_eq!(back, c);

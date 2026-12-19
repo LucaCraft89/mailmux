@@ -14,7 +14,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use bytes::Bytes;
 use mailmux_core::{
-    AccountId, MailProvider, ProviderError, RemoteAction, SyncCursor, SyncEvent, SyncSink, UserId,
+    AccountId, MailProvider, ProviderError, ProviderKind, RemoteAction, SyncCursor, SyncEvent, SyncSink, UserId,
 };
 use mailmux_crypto::DataKey;
 use mailmux_store::accounts::{self, Account, AccountStatus};
@@ -406,12 +406,19 @@ async fn action_loop(
 ) {
     let st = &st;
     let acc = &acc;
+    // IMAP message references name the folder and UID, so a move makes the
+    // stored reference stale until the next sync: run one as soon as the
+    // queue drains, so follow-up actions (undo, a second move) can resolve.
+    let mut refs_moved = false;
     while let Some(a) = actions.recv().await {
         let mut attempt = 0;
         loop {
             match provider.apply(&a).await {
                 Ok(()) => {
                     tracing::debug!(account = %acc.id, action = ?a, "provider action applied");
+                    if acc.provider == ProviderKind::Imap && !matches!(a, RemoteAction::SetFlags { .. }) {
+                        refs_moved = true;
+                    }
                     break;
                 }
                 Err(e) if e.is_retryable() && attempt < 3 => {
@@ -433,6 +440,10 @@ async fn action_loop(
                     break;
                 }
             }
+        }
+        if refs_moved && actions.is_empty() {
+            refs_moved = false;
+            st.sync.sync_now(acc.id);
         }
     }
 }
@@ -565,7 +576,12 @@ impl StoreSink {
             }
             SyncEvent::Remove { remote_id } => {
                 let mut tx = self.st.store.user_tx(self.user).await?;
-                let o = messages::remove_copy(&mut tx, self.user, self.account, &remote_id).await?;
+                // IMAP (non-authoritative copies): a removal may be half of a move.
+                let defer = !self.authoritative;
+                let o = messages::remove_copy(&mut tx, self.user, self.account, &remote_id, defer).await?;
+                if defer {
+                    self.needs_gc = true;
+                }
                 if let Some(id) = o.deleted {
                     threads::unthread_message(&mut tx, &self.engine, self.user, id).await?;
                 }

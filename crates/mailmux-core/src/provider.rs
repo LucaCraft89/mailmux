@@ -97,7 +97,7 @@ pub trait SyncSink: Send {
 }
 
 /// A change we push back to the provider.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum RemoteAction {
     SetFlags { remote_id: String, flags: Flags },
