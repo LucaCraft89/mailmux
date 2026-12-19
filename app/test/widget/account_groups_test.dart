@@ -1,0 +1,140 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:mailmux/features/accounts/accounts_screen.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../helpers/fakes.dart';
+
+void main() {
+  final stored = {
+    'server_url': 'https://mail.example.com',
+    'session_token': 'tok',
+  };
+  const second = '01a28a65-45b3-7668-96f1-1906008fe8c2';
+  late List<Map<String, dynamic>> groups;
+  late List<http.Request> requests;
+
+  http.Response route(http.Request req) {
+    final p = req.url.path;
+    if (p == '/api/v1/account-groups' && req.method == 'POST') {
+      final b = jsonDecode(req.body) as Map<String, dynamic>;
+      if (groups.any((g) => g['name'] == b['name'])) {
+        return jsonResponse({'error': 'group_name_taken'}, 409);
+      }
+      final g = {
+        'id': 'g${groups.length + 1}',
+        'name': b['name'],
+        'account_ids': b['account_ids'],
+      };
+      groups.add(g);
+      return jsonResponse(g);
+    }
+    if (p.startsWith('/api/v1/account-groups/') && req.method == 'DELETE') {
+      groups.removeWhere((g) => g['id'] == p.split('/').last);
+      return jsonResponse({'ok': true});
+    }
+    return switch (p) {
+      '/api/v1/setup' => jsonResponse({'needs_setup': false}),
+      '/api/v1/auth/me' => jsonResponse(meJson()),
+      '/api/v1/accounts' => jsonResponse([
+        accountJson(),
+        {
+          ...accountJson(),
+          'id': second,
+          'email': 'me@home.example',
+          'display_name': 'Home',
+        },
+      ]),
+      '/api/v1/account-groups' => jsonResponse(groups),
+      '/api/v1/threads' => jsonResponse(
+        req.url.queryParameters['group'] == 'g1'
+            ? [threadJson('t1', 'Grouped mail')]
+            : [threadJson('t0', 'Hello')],
+      ),
+      _ => jsonResponse({'error': 'not found'}, 404),
+    };
+  }
+
+  setUp(() {
+    groups = [];
+    requests = [];
+  });
+
+  testWidgets('a group made from the drawer gets its own inbox', (
+    tester,
+  ) async {
+    await pumpApp(tester, stored: stored, handler: route, requests: requests);
+    await tester.tap(find.byKey(const Key('drawer.newGroup')));
+    await settle(tester);
+
+    // Needs a name and at least one account.
+    final save = find.byKey(const Key('group.save'));
+    expect(tester.widget<FilledButton>(save).onPressed, isNull);
+    await tester.enterText(find.byKey(const Key('group.name')), 'Both');
+    await tester.tap(find.byKey(const Key('group.account.$second')));
+    await tester.tap(find.byKey(const Key('group.account.$accountId')));
+    await tester.pump();
+    await tester.tap(save);
+    await settle(tester);
+
+    // Accounts keep the drawer's order, whatever order they were ticked in.
+    final post = requests.lastWhere(
+      (r) => r.method == 'POST' && r.url.path == '/api/v1/account-groups',
+    );
+    expect(jsonDecode(post.body), {
+      'name': 'Both',
+      'account_ids': [accountId, second],
+    });
+
+    // The new group is selected: its inbox is listed and titled.
+    expect(find.byKey(const Key('drawer.group.g1')), findsOneWidget);
+    expect(find.text('Grouped mail'), findsOneWidget);
+    expect(find.text('Hello'), findsNothing);
+    expect(find.text('Both'), findsWidgets);
+    expect(
+      requests.any((r) => r.url.queryParameters['group'] == 'g1'),
+      isTrue,
+    );
+  });
+
+  testWidgets('groups are listed, refused on name clash, and deleted', (
+    tester,
+  ) async {
+    groups = [
+      {
+        'id': 'g1',
+        'name': 'Work',
+        'account_ids': [accountId, second],
+      },
+    ];
+    await pumpApp(tester, stored: stored, handler: route);
+    final nav = tester.state<NavigatorState>(find.byType(Navigator).first);
+    nav.push(MaterialPageRoute<void>(builder: (_) => const AccountsScreen()));
+    await settle(tester);
+    expect(find.byKey(const Key('group.g1')), findsOneWidget);
+    expect(find.text('Work, Home'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('groups.new')));
+    await settle(tester);
+    await tester.enterText(find.byKey(const Key('group.name')), 'Work');
+    await tester.tap(find.byKey(const Key('group.account.$second')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('group.save')));
+    await settle(tester);
+    expect(
+      find.text('You already have a group with this name'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Cancel'));
+    await settle(tester);
+
+    await tester.tap(find.byKey(const Key('group.delete.g1')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('group.confirmDelete')));
+    await settle(tester);
+    expect(find.byKey(const Key('group.g1')), findsNothing);
+    expect(groups, isEmpty);
+  });
+}

@@ -74,6 +74,8 @@ pub enum Term {
     Filename(String),
     Label(String),
     Account(String),
+    /// `group:` an account group by name.
+    Group(String),
     HasAttachment,
     In(Mailbox),
     Is(Flag),

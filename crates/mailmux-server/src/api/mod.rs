@@ -3,6 +3,7 @@ mod actions;
 pub mod auth;
 mod contacts;
 pub mod drafts;
+pub mod groups;
 pub mod mail;
 pub mod oauth;
 mod outbox;
@@ -58,6 +59,9 @@ pub fn router(state: AppState) -> Router {
             post(uploads::create).layer(axum::extract::DefaultBodyLimit::max(uploads::MAX_UPLOAD_BYTES)),
         )
         .route("/uploads/{id}", get(uploads::get))
+        .route("/account-groups", get(groups::list).post(groups::create))
+        .route("/account-groups/order", axum::routing::put(groups::reorder))
+        .route("/account-groups/{id}", axum::routing::put(groups::update).delete(groups::delete))
         .route("/contacts", get(contacts::suggest))
         .route("/contacts/{email}", delete(contacts::hide))
         .route("/outbox", get(outbox::list))

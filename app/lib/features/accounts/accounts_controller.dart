@@ -47,3 +47,66 @@ final accountByIdProvider = Provider<Map<String, Account>>((ref) {
   final list = ref.watch(accountsProvider).value ?? const [];
   return {for (final a in list) a.id: a};
 });
+
+/// The user's account groups, in drawer order.
+final accountGroupsProvider =
+    AsyncNotifierProvider<AccountGroupsController, List<AccountGroup>>(
+      AccountGroupsController.new,
+    );
+
+class AccountGroupsController extends AsyncNotifier<List<AccountGroup>> {
+  @override
+  Future<List<AccountGroup>> build() {
+    final api = ref.watch(apiProvider);
+    if (ref.watch(sessionProvider.select((s) => s.phase)) !=
+        SessionPhase.loggedIn) {
+      return Future.value(const []);
+    }
+    return api.accountGroups();
+  }
+
+  Future<AccountGroup> create(String name, List<String> accountIds) async {
+    final g = await ref.read(apiProvider).createAccountGroup(name, accountIds);
+    if (ref.mounted) state = AsyncData([...?state.value, g]);
+    return g;
+  }
+
+  Future<void> save(AccountGroup g) async {
+    final saved = await ref
+        .read(apiProvider)
+        .updateAccountGroup(g.id, g.name, g.accountIds);
+    if (!ref.mounted) return;
+    state = AsyncData([
+      for (final x in state.value ?? const <AccountGroup>[])
+        x.id == saved.id ? saved : x,
+    ]);
+  }
+
+  Future<void> delete(String id) async {
+    await ref.read(apiProvider).deleteAccountGroup(id);
+    if (!ref.mounted) return;
+    state = AsyncData([
+      for (final x in state.value ?? const <AccountGroup>[])
+        if (x.id != id) x,
+    ]);
+  }
+
+  /// Moves a group in the drawer; shows the new order at once.
+  Future<void> reorder(int from, int to) async {
+    final list = [...?state.value];
+    if (from < 0 || from >= list.length) return;
+    final g = list.removeAt(from);
+    list.insert(to.clamp(0, list.length), g);
+    state = AsyncData(list);
+    final saved = await ref.read(apiProvider).reorderAccountGroups([
+      for (final x in list) x.id,
+    ]);
+    if (ref.mounted) state = AsyncData(saved);
+  }
+}
+
+/// Lookup by id for view titles and the drafts filter.
+final accountGroupByIdProvider = Provider<Map<String, AccountGroup>>((ref) {
+  final list = ref.watch(accountGroupsProvider).value ?? const [];
+  return {for (final g in list) g.id: g};
+});

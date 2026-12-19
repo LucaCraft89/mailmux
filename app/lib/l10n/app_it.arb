@@ -325,5 +325,14 @@
   "uploading": "Caricamento…",
   "plainText": "Testo semplice",
   "fileTooLarge": "{name} supera i 25 MB",
-  "uploadFailed": "Caricamento non riuscito: {error}"
+  "uploadFailed": "Caricamento non riuscito: {error}",
+  "accountGroups": "Gruppi",
+  "newGroup": "Nuovo gruppo",
+  "editGroup": "Modifica gruppo",
+  "groupName": "Nome del gruppo",
+  "groupAccounts": "Account nel gruppo",
+  "deleteGroup": "Elimina gruppo",
+  "deleteGroupConfirm": "Eliminare il gruppo “{name}”? Gli account e la posta restano.",
+  "groupNameTaken": "Hai già un gruppo con questo nome",
+  "accountGroupsHint": "Raggruppa gli account, ad esempio quelli di lavoro, per avere un'unica posta in arrivo. Cerca con group:Nome."
 }

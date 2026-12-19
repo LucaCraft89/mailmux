@@ -191,6 +191,10 @@ impl Builder {
                 let p = self.text(contains_pattern(s));
                 format!("m.account_id IN (SELECT id FROM accounts WHERE email ILIKE {p} OR display_name ILIKE {p})")
             }
+            Term::Group(s) => {
+                let p = self.text(escape_like(s));
+                format!("m.account_id IN (SELECT unnest(account_ids) FROM account_groups WHERE name ILIKE {p})")
+            }
             Term::HasAttachment => "m.has_attachments".to_string(),
             Term::In(mb) => match mb {
                 Mailbox::Anywhere => "TRUE".to_string(),

@@ -10,6 +10,7 @@ pub mod audit;
 pub mod blob;
 pub mod contacts;
 pub mod drafts;
+pub mod groups;
 pub mod messages;
 pub mod outbox;
 pub mod push;

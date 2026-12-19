@@ -375,6 +375,7 @@ class MailmuxApi {
   Future<List<ThreadSummary>> threads({
     String? role,
     String? account,
+    String? group,
     String? mailboxId,
     String? before,
     String? beforeId,
@@ -384,12 +385,49 @@ class MailmuxApi {
     query: {
       'role': role,
       'account': account,
+      'group': group,
       'mailbox_id': mailboxId,
       'before': before,
       'before_id': beforeId,
       'limit': '$limit',
     },
   )).map(ThreadSummary.fromJson).toList();
+
+  // ---- Account groups ----
+
+  Future<List<AccountGroup>> accountGroups() async =>
+      (await _list('/account-groups')).map(AccountGroup.fromJson).toList();
+
+  Future<AccountGroup> createAccountGroup(
+    String name,
+    List<String> accountIds,
+  ) async => AccountGroup.fromJson(
+    await _obj(
+      'POST',
+      '/account-groups',
+      body: {'name': name, 'account_ids': accountIds},
+    ),
+  );
+
+  Future<AccountGroup> updateAccountGroup(
+    String id,
+    String name,
+    List<String> accountIds,
+  ) async => AccountGroup.fromJson(
+    await _obj(
+      'PUT',
+      '/account-groups/${Uri.encodeComponent(id)}',
+      body: {'name': name, 'account_ids': accountIds},
+    ),
+  );
+
+  Future<List<AccountGroup>> reorderAccountGroups(List<String> ids) async =>
+      asJsonList(
+        await _json('PUT', '/account-groups/order', body: {'ids': ids}),
+      ).map(AccountGroup.fromJson).toList();
+
+  Future<void> deleteAccountGroup(String id) =>
+      _json('DELETE', '/account-groups/${Uri.encodeComponent(id)}');
 
   Future<List<MessageRow>> thread(String id) async =>
       (await _list('/threads/${Uri.encodeComponent(id)}'))

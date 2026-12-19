@@ -76,7 +76,7 @@ Typical: IMAP 993 `tls`, SMTP 465 `tls` or 587 `starttls`.
 | Method | Path | Query/Body | Response |
 | --- | --- | --- | --- |
 | GET | `/mailboxes` | | `[{"id","account_id","remote_id","name","role","selectable"}]` |
-| GET | `/threads` | `role` (`inbox`,`sent`,`drafts`,`trash`,`spam`,`archive`; omit for all), `account`, `mailbox_id` (one folder or label, from `/mailboxes`), `before` + `before_id` (last_date and id of the last item, for paging), `limit` (≤200, default 50) | `[ThreadSummary]` newest first |
+| GET | `/threads` | `role` (`inbox`,`sent`,`drafts`,`trash`,`spam`,`archive`; omit for all), `account`, `group` (account group id), `mailbox_id` (one folder or label, from `/mailboxes`), `before` + `before_id` (last_date and id of the last item, for paging), `limit` (≤200, default 50) | `[ThreadSummary]` newest first |
 | GET | `/threads/{id}` | | `[MessageRow]` oldest first |
 | POST | `/threads/{id}/flags` | `{"seen"?: bool, "flagged"?: bool}` (seen: all messages; flagged: newest message, unflag: all) | `{"ok":true,"changed":n}` |
 | POST | `/threads/actions` | `{"thread_ids":[...≤500],"op":"archive"\|"trash"\|"spam"\|"inbox"\|"move","mailbox_id"?}` | `{"changed":n,"skipped":[{"account_id","reason"}]}` |
@@ -84,7 +84,12 @@ Typical: IMAP 993 `tls`, SMTP 465 `tls` or 587 `starttls`.
 | GET | `/messages/{id}/raw` | | `message/rfc822` bytes |
 | GET | `/messages/{id}/attachments/{part_index}` | | file download |
 | POST | `/messages/{id}/flags` | `{"seen"?: bool, "flagged"?: bool}` | `{"ok":true}` |
-| GET | `/search` | `q` (Gmail syntax: `from:`, `to:`, `subject:`, `has:attachment`, `filename:`, `label:`, `in:`, `is:unread`, `before:`, `after:`, `larger:`, `account:`, `"phrases"`, `OR`, `-`), `limit`, `before` + `before_id` (keyset cursor: `last_date` and `id` of the last thread shown, as for `/threads`) | `{"threads":[ThreadSummary],"highlight":[string]}` |
+| GET | `/search` | `q` (Gmail syntax: `from:`, `to:`, `subject:`, `has:attachment`, `filename:`, `label:`, `in:`, `is:unread`, `before:`, `after:`, `larger:`, `account:`, `group:` (account group, exact name ignoring case), `"phrases"`, `OR`, `-`), `limit`, `before` + `before_id` (keyset cursor: `last_date` and `id` of the last thread shown, as for `/threads`) | `{"threads":[ThreadSummary],"highlight":[string]}` |
+| GET | `/account-groups` | | `[AccountGroup]`, in drawer order |
+| POST | `/account-groups` | `{"name","account_ids":[uuid]}` | `AccountGroup`; `409 group_name_taken` (names are unique ignoring case), `400 invalid_group_name` (empty or over 64 characters) |
+| PUT | `/account-groups/{id}` | `{"name","account_ids"}` | `AccountGroup` |
+| PUT | `/account-groups/order` | `{"ids":[uuid]}` | `[AccountGroup]` in the new order |
+| DELETE | `/account-groups/{id}` | | `{"ok":true}`; accounts and mail are untouched |
 | GET | `/contacts` | `q` (prefix of an address or of any word of a name), `limit` (≤20, default 8) | `[{"email","name","sent_count","recv_count","last_at"}]`, people the user wrote to first |
 | DELETE | `/contacts/{email}` | | `{"ok":true}`; stops suggesting the address until the user writes to it |
 | POST | `/send` | `SendRequest`, plus optionally `delay_secs` (≤120, "undo send") or `send_at` (RFC 3339, ≤1 year ahead) | `{"ok":true}`, or `{"ok":true,"outbox_id","send_at"}` when queued |
@@ -107,6 +112,10 @@ Typical: IMAP 993 `tls`, SMTP 465 `tls` or 587 `starttls`.
 | POST | `/push/test` | | `{"delivered","failed"}` |
 | GET | `/changes` | `since` (seq), `limit` | `[{"seq","entity","entity_id","op"}]` |
 | GET | `/events` | SSE | events below |
+
+`AccountGroup = {"id","name","account_ids":[uuid]}`. Ids that are not the user's accounts are dropped on save;
+accounts deleted later are left out when groups are read. `GET /threads?group={id}` lists only messages of the
+group's accounts (404 for an unknown group).
 
 `ThreadSummary = {"id","subject","last_date","snippet","participants":[string],"message_count","unread_count","flagged","has_attachments","account_ids":[uuid]}`
 

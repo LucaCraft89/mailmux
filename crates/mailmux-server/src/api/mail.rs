@@ -12,7 +12,7 @@ use chrono::{DateTime, Utc};
 use futures::Stream;
 use mailmux_core::{AccountId, Flags, MailboxId, MessageId, RemoteAction, ThreadId};
 use mailmux_store::messages::{self, ThreadQuery, ThreadSummary};
-use mailmux_store::{accounts, actions};
+use mailmux_store::{accounts, actions, groups};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio_stream::wrappers::BroadcastStream;
@@ -36,6 +36,8 @@ pub struct ThreadListParams {
     /// Mailbox role (`inbox`, `sent`, ...). Omit for all mail.
     role: Option<String>,
     account: Option<Uuid>,
+    /// Only messages of the accounts in this group.
+    group: Option<Uuid>,
     /// Only threads with a message in this mailbox (folder or label).
     mailbox_id: Option<Uuid>,
     before: Option<DateTime<Utc>>,
@@ -50,11 +52,16 @@ pub async fn list_threads(
     Query(p): Query<ThreadListParams>,
 ) -> ApiResult<Json<Vec<ThreadSummary>>> {
     let mut tx = st.store.user_tx(user.id).await?;
+    let members = match p.group {
+        Some(id) => Some(groups::get(&mut tx, id).await?.ok_or(ApiError::NotFound)?.account_ids),
+        None => None,
+    };
     let list = messages::list_threads(
         &mut tx,
         &ThreadQuery {
             role: p.role.as_deref(),
             account: p.account.map(AccountId),
+            accounts: members.as_deref(),
             mailbox: p.mailbox_id.map(MailboxId),
             before: p.before,
             before_id: p.before_id.map(ThreadId),

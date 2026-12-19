@@ -564,5 +564,21 @@
         "type": "String"
       }
     }
-  }
+  },
+  "accountGroups": "Groups",
+  "newGroup": "New group",
+  "editGroup": "Edit group",
+  "groupName": "Group name",
+  "groupAccounts": "Accounts in this group",
+  "deleteGroup": "Delete group",
+  "deleteGroupConfirm": "Delete the group “{name}”? Its accounts and mail are kept.",
+  "@deleteGroupConfirm": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "groupNameTaken": "You already have a group with this name",
+  "accountGroupsHint": "Put accounts together, such as your work addresses, to get one inbox for them. Search with group:Name."
 }

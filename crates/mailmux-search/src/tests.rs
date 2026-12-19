@@ -213,6 +213,7 @@ fn all_simple_operators() {
     assert_eq!(p("bcc:x"), t(Term::Bcc("x".into())));
     assert_eq!(p("filename:pdf"), t(Term::Filename("pdf".into())));
     assert_eq!(p("account:work@x.it"), t(Term::Account("work@x.it".into())));
+    assert_eq!(p("group:Work"), t(Term::Group("Work".into())));
     assert_eq!(p("has:attachments"), t(Term::HasAttachment));
     for (s, m) in [
         ("inbox", Mailbox::Inbox),

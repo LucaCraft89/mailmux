@@ -137,6 +137,7 @@ class ThreadListController extends Notifier<ThreadListState> {
         final items = await api.threads(
           role: view.folder?.name,
           account: view.accountId,
+          group: view.groupId,
           mailboxId: view.mailboxId,
           limit: limit,
         );
@@ -180,6 +181,7 @@ class ThreadListController extends Notifier<ThreadListState> {
           : await api.threads(
               role: view.folder?.name,
               account: view.accountId,
+              group: view.groupId,
               mailboxId: view.mailboxId,
               before: cursor,
               beforeId: s.items.last.id,

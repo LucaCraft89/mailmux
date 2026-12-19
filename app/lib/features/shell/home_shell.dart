@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/api/models.dart';
 import '../../l10n/l10n.dart';
+import '../accounts/account_groups.dart';
 import '../accounts/accounts_controller.dart';
 import '../accounts/accounts_screen.dart';
 import '../admin/admin_screen.dart';
@@ -45,10 +46,12 @@ String folderLabel(AppLocalizations l, Folder f) => switch (f) {
 String viewTitle(
   AppLocalizations l,
   MailView v,
-  Map<String, Account> accounts,
-) {
+  Map<String, Account> accounts, [
+  Map<String, AccountGroup> groups = const {},
+]) {
   if (v.isSearch) return l.searchResultsFor(v.query!);
   if (v.isMailbox) return v.mailboxName ?? '';
+  if (v.groupId != null) return groups[v.groupId]?.name ?? l.accountGroups;
   if (v.accountId != null) return accounts[v.accountId]?.label ?? l.accounts;
   return folderLabel(l, v.folder!);
 }
@@ -293,7 +296,12 @@ class _ListPaneState extends ConsumerState<_ListPane> {
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
           child: Text(
-            viewTitle(l, widget.view, accounts),
+            viewTitle(
+              l,
+              widget.view,
+              accounts,
+              ref.watch(accountGroupByIdProvider),
+            ),
             key: const Key('list.title'),
             style: Theme.of(context).textTheme.titleMedium,
             maxLines: 1,
@@ -396,8 +404,11 @@ class MailDrawer extends ConsumerWidget {
               ? acc
               : a.name.toLowerCase().compareTo(b.name.toLowerCase());
         });
+    final groups =
+        ref.watch(accountGroupsProvider).value ?? const <AccountGroup>[];
     final views = <MailView>[
       for (final f in Folder.values) MailView.folder(f),
+      for (final g in groups) MailView.group(g.id),
       for (final a in accounts) MailView.folder(Folder.inbox, accountId: a.id),
       for (final m in folders)
         MailView.mailbox(m.id, m.name, accountId: m.accountId),
@@ -465,7 +476,7 @@ class MailDrawer extends ConsumerWidget {
             selectedIcon: Icon(folderIcon(f, selected: true)),
             label: Text(folderLabel(l, f)),
           ),
-        if (accounts.isNotEmpty) ...[
+        if (groups.isNotEmpty) ...[
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: 28),
             child: Divider(),
@@ -473,8 +484,62 @@ class MailDrawer extends ConsumerWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(28, 12, 16, 8),
             child: Text(
-              l.accounts,
+              l.accountGroups,
               style: Theme.of(context).textTheme.titleSmall,
+            ),
+          ),
+          for (final g in groups)
+            NavigationDrawerDestination(
+              key: Key('drawer.group.${g.id}'),
+              icon: AccountGroupDots(
+                colors: [
+                  for (final id in g.accountIds)
+                    if (byAccount[id] case final a?) Color(a.colorValue),
+                ],
+              ),
+              label: Flexible(
+                child: Text(g.name, overflow: TextOverflow.ellipsis),
+              ),
+            ),
+        ],
+        if (accounts.isNotEmpty) ...[
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 28),
+            child: Divider(),
+          ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              28,
+              accounts.length >= 2 ? 0 : 12,
+              16,
+              accounts.length >= 2 ? 0 : 8,
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    l.accounts,
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                ),
+                if (accounts.length >= 2)
+                  MotionIconButton(
+                    key: const Key('drawer.newGroup'),
+                    icon: Icons.add,
+                    tooltip: l.newGroup,
+                    onPressed: () async {
+                      final g = await showAccountGroupDialog(context);
+                      if (g != null) {
+                        ref
+                            .read(selectedViewProvider.notifier)
+                            .select(MailView.group(g.id));
+                        if (modal && context.mounted) {
+                          Navigator.of(context).maybePop();
+                        }
+                      }
+                    },
+                  ),
+              ],
             ),
           ),
           for (final a in accounts)

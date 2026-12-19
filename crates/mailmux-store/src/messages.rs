@@ -488,6 +488,8 @@ pub struct ThreadSummary {
 pub struct ThreadQuery<'a> {
     pub role: Option<&'a str>,
     pub account: Option<AccountId>,
+    /// Only messages of these accounts (an account group).
+    pub accounts: Option<&'a [Uuid]>,
     /// Only threads with a message in this folder/label.
     pub mailbox: Option<MailboxId>,
     pub before: Option<DateTime<Utc>>,
@@ -509,6 +511,7 @@ pub async fn list_threads(tx: &mut Tx, q: &ThreadQuery<'_>) -> Result<Vec<Thread
          FROM threads t JOIN messages m ON m.thread_id = t.id
          WHERE ($2::timestamptz IS NULL OR (t.last_date, t.id) < ($2, coalesce($5::uuid, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid)))
            AND ($3::uuid IS NULL OR m.account_id = $3)
+           AND ($7::uuid[] IS NULL OR m.account_id = ANY($7))
          GROUP BY t.id
          HAVING ($1::text IS NULL OR bool_or(EXISTS (
              SELECT 1 FROM message_mailboxes mm JOIN mailboxes mb ON mb.id = mm.mailbox_id
@@ -524,6 +527,7 @@ pub async fn list_threads(tx: &mut Tx, q: &ThreadQuery<'_>) -> Result<Vec<Thread
     .bind(q.limit.clamp(1, 200))
     .bind(q.before_id.map(|t| t.0))
     .bind(q.mailbox.map(|m| m.0))
+    .bind(q.accounts)
     .fetch_all(&mut **tx)
     .await?;
     Ok(rows.iter().map(row_to_summary).collect())
@@ -919,6 +923,11 @@ mod tests {
         assert_eq!(in_work.len(), 1);
         let in_inbox = list_threads(&mut tx, &ThreadQuery { limit: 10, mailbox: Some(id_of("INBOX")), ..Default::default() }).await.unwrap();
         assert!(in_inbox.is_empty());
+
+        // Account-set filter (groups): only the listed accounts' messages count.
+        let mine = [acc.id.0];
+        assert_eq!(list_threads(&mut tx, &ThreadQuery { limit: 10, accounts: Some(&mine), ..Default::default() }).await.unwrap().len(), 1);
+        assert!(list_threads(&mut tx, &ThreadQuery { limit: 10, accounts: Some(&[]), ..Default::default() }).await.unwrap().is_empty());
 
         // Search: filter placeholders first, then the keyset cursor.
         let first = SearchPage { next_placeholder: 3, ..Default::default() };

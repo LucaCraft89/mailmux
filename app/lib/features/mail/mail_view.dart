@@ -8,11 +8,21 @@ enum Folder { inbox, sent, drafts, archive, spam, trash }
 class MailView {
   const MailView.folder(this.folder, {this.accountId})
     : query = null,
+      groupId = null,
       mailboxId = null,
       mailboxName = null;
   const MailView.search(String this.query)
     : folder = null,
       accountId = null,
+      groupId = null,
+      mailboxId = null,
+      mailboxName = null;
+
+  /// The inbox of an account group: the accounts the user put together.
+  const MailView.group(String this.groupId)
+    : folder = Folder.inbox,
+      accountId = null,
+      query = null,
       mailboxId = null,
       mailboxName = null;
 
@@ -22,12 +32,14 @@ class MailView {
     String this.mailboxName, {
     required String this.accountId,
   }) : folder = null,
+       groupId = null,
        query = null;
 
   static const unifiedInbox = MailView.folder(Folder.inbox);
 
   final Folder? folder;
   final String? accountId;
+  final String? groupId;
   final String? query;
   final String? mailboxId;
 
@@ -42,12 +54,14 @@ class MailView {
       other is MailView &&
       other.folder == folder &&
       other.accountId == accountId &&
+      other.groupId == groupId &&
       other.query == query &&
       other.mailboxId == mailboxId;
 
   @override
-  int get hashCode => Object.hash(folder, accountId, query, mailboxId);
+  int get hashCode => Object.hash(folder, accountId, groupId, query, mailboxId);
 
   @override
-  String toString() => 'MailView($folder, $accountId, $query, $mailboxId)';
+  String toString() =>
+      'MailView($folder, $accountId, $groupId, $query, $mailboxId)';
 }

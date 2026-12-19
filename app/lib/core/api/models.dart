@@ -1,4 +1,6 @@
 // Models mirroring docs/API.md exactly. Field names follow the server's JSON.
+import 'package:flutter/foundation.dart' show immutable, listEquals;
+
 import 'json.dart';
 
 enum UserRole { admin, user }
@@ -330,6 +332,35 @@ class Mailbox {
 }
 
 /// A recipient suggestion (`GET /contacts`).
+/// A user-defined set of accounts with its own inbox (`/account-groups`).
+@immutable
+class AccountGroup {
+  const AccountGroup({
+    required this.id,
+    required this.name,
+    this.accountIds = const [],
+  });
+  final String id;
+  final String name;
+  final List<String> accountIds;
+
+  factory AccountGroup.fromJson(Json j) => AccountGroup(
+    id: jString(j, 'id'),
+    name: jString(j, 'name'),
+    accountIds: jStringList(j, 'account_ids'),
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is AccountGroup &&
+      other.id == id &&
+      other.name == name &&
+      listEquals(other.accountIds, accountIds);
+
+  @override
+  int get hashCode => Object.hash(id, name, Object.hashAll(accountIds));
+}
+
 class Contact {
   const Contact({required this.email, this.name = ''});
   final String email;

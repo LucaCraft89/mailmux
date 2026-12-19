@@ -253,6 +253,7 @@ impl Parser {
             "filename" => Term::Filename(s()),
             "label" => Term::Label(s()),
             "account" => Term::Account(s()),
+            "group" => Term::Group(s()),
             "has" => match lower.as_str() {
                 "attachment" | "attachments" => Term::HasAttachment,
                 _ => return Ok(text_term(&format!("{name}:{value}"), quoted)),

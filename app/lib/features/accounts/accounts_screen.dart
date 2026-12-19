@@ -7,6 +7,7 @@ import '../../core/api/models.dart';
 import '../../core/util/dates.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
+import 'account_groups.dart';
 import 'accounts_controller.dart';
 import 'add_account_screen.dart';
 
@@ -120,6 +121,10 @@ class AccountsScreen extends ConsumerWidget {
                       ),
                   ],
                 ),
+                if (accounts.length >= 2 ||
+                    (ref.watch(accountGroupsProvider).value?.isNotEmpty ??
+                        false))
+                  AccountGroupsSection(accounts: accounts),
               ],
             ),
           ),
