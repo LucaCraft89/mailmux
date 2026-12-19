@@ -136,21 +136,18 @@ ComposeDraft draftFromRequest(SendRequest r) => ComposeDraft(
   inReplyToMessage: r.inReplyToMessage,
 );
 
-/// Takes a queued message back and reopens it in the composer.
-///
-/// [navigator] and [messenger] are captured before the composer closed, so
-/// this works from a snackbar shown after it popped.
+/// Takes a queued message back and reopens it with [reopen] (see
+/// [composeOpener]), which works after the composer that sent it closed.
 Future<void> takeBackAndEdit(
   MailmuxApi api,
-  String outboxId,
-  NavigatorState navigator,
-  ScaffoldMessengerState messenger,
-) async {
-  final l = navigator.context.l10n;
+  String outboxId, {
+  required ComposeOpener reopen,
+  required ScaffoldMessengerState messenger,
+  required AppLocalizations l,
+}) async {
   try {
     final req = await api.takeFromOutbox(outboxId);
-    if (!navigator.mounted) return;
-    await openComposer(navigator.context, draftFromRequest(req));
+    await reopen(draftFromRequest(req));
   } on ConflictException {
     messenger.showSnackBar(SnackBar(content: Text(l.alreadySending)));
   } on NotFoundException {
@@ -165,18 +162,17 @@ Future<void> takeBackAndEdit(
 void showSentSnackBar({
   required MailmuxApi api,
   required SendResult result,
-  required NavigatorState navigator,
+  required ComposeOpener reopen,
   required ScaffoldMessengerState messenger,
+  required AppLocalizations l,
+  required String locale,
   required bool scheduled,
 }) {
-  final context = navigator.context;
-  final l = context.l10n;
   final id = result.outboxId;
   if (id == null) {
     messenger.showSnackBar(SnackBar(content: Text(l.messageSent)));
     return;
   }
-  final locale = Localizations.localeOf(context).toLanguageTag();
   final at = result.sendAt;
   final undoFor = scheduled || at == null
       ? const Duration(seconds: 8)
@@ -197,7 +193,13 @@ void showSentSnackBar({
       action: SnackBarAction(
         key: const Key('sent.undo'),
         label: l.undo,
-        onPressed: () => takeBackAndEdit(api, id, navigator, messenger),
+        onPressed: () => takeBackAndEdit(
+          api,
+          id,
+          reopen: reopen,
+          messenger: messenger,
+          l: l,
+        ),
       ),
     ),
   );
@@ -322,8 +324,9 @@ class _OutboxTile extends ConsumerWidget {
                       takeBackAndEdit(
                         ref.read(apiProvider),
                         item.id,
-                        Navigator.of(context),
-                        ScaffoldMessenger.of(context),
+                        reopen: composeOpener(context),
+                        messenger: ScaffoldMessenger.of(context),
+                        l: l,
                       ).whenComplete(
                         () => ref.read(outboxProvider.notifier).refresh(),
                       ),

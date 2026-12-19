@@ -294,5 +294,11 @@
   "tomorrowAfternoon": "Domani pomeriggio",
   "nextMondayMorning": "Lunedì mattina",
   "pickDateTime": "Scegli data e ora",
-  "scheduleInPast": "Scegli un orario futuro"
+  "scheduleInPast": "Scegli un orario futuro",
+  "newMessage": "Nuovo messaggio",
+  "minimize": "Riduci a icona",
+  "restore": "Ripristina",
+  "fullScreen": "Schermo intero",
+  "exitFullScreen": "Esci da schermo intero",
+  "saveAndClose": "Salva e chiudi"
 }

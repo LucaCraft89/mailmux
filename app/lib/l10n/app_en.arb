@@ -519,5 +519,11 @@
   "tomorrowAfternoon": "Tomorrow afternoon",
   "nextMondayMorning": "Monday morning",
   "pickDateTime": "Pick date and time",
-  "scheduleInPast": "Pick a time in the future"
+  "scheduleInPast": "Pick a time in the future",
+  "newMessage": "New message",
+  "minimize": "Minimize",
+  "restore": "Restore",
+  "fullScreen": "Full screen",
+  "exitFullScreen": "Exit full screen",
+  "saveAndClose": "Save and close"
 }

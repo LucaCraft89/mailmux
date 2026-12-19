@@ -1,4 +1,5 @@
 import '../../core/motion/motion.dart';
+import '../compose/composer_windows.dart';
 import '../compose/outbox.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -121,63 +122,64 @@ class HomeShell extends ConsumerWidget {
     final cs = Theme.of(context).colorScheme;
     final expanded = width >= kExpandedWidth;
 
-    return MailShortcuts(
-      twoPane: true,
-      child: Scaffold(
-        drawer: expanded ? null : const MailDrawer(modal: true),
-        backgroundColor: cs.surfaceContainer,
-        body: SafeArea(
-          child: Row(
-            children: [
-              if (expanded)
-                const SizedBox(width: 300, child: MailDrawer(modal: false))
-              else
-                _Rail(onCompose: () => openComposer(context)),
-              Expanded(
-                child: Column(
-                  children: [
-                    const LiveBanner(),
-                    Expanded(
-                      child: Row(
-                        children: [
-                          SizedBox(
-                            width: expanded
-                                ? 440
-                                : (width * 0.42).clamp(300, 420),
-                            child: Padding(
-                              padding: const EdgeInsets.fromLTRB(0, 8, 8, 8),
-                              child: Material(
-                                color: cs.surface,
-                                borderRadius: BorderRadius.circular(24),
-                                clipBehavior: Clip.antiAlias,
-                                child: listPane,
-                              ),
-                            ),
-                          ),
-                          Expanded(
-                            child: Padding(
-                              padding: const EdgeInsets.fromLTRB(0, 8, 8, 8),
-                              child: Material(
-                                color: cs.surface,
-                                borderRadius: BorderRadius.circular(24),
-                                clipBehavior: Clip.antiAlias,
-                                child: AnimatedSwitcher(
-                                  duration: const Duration(milliseconds: 200),
-                                  child: reading,
+    return ComposerWindows(
+      child: MailShortcuts(
+        twoPane: true,
+        child: Scaffold(
+          drawer: expanded ? null : const MailDrawer(modal: true),
+          backgroundColor: cs.surfaceContainer,
+          body: SafeArea(
+            child: Row(
+              children: [
+                if (expanded)
+                  const SizedBox(width: 300, child: MailDrawer(modal: false))
+                else
+                  const _Rail(),
+                Expanded(
+                  child: Column(
+                    children: [
+                      const LiveBanner(),
+                      Expanded(
+                        child: Row(
+                          children: [
+                            SizedBox(
+                              width: expanded
+                                  ? 440
+                                  : (width * 0.42).clamp(300, 420),
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(0, 8, 8, 8),
+                                child: Material(
+                                  color: cs.surface,
+                                  borderRadius: BorderRadius.circular(24),
+                                  clipBehavior: Clip.antiAlias,
+                                  child: listPane,
                                 ),
                               ),
                             ),
-                          ),
-                        ],
+                            Expanded(
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(0, 8, 8, 8),
+                                child: Material(
+                                  color: cs.surface,
+                                  borderRadius: BorderRadius.circular(24),
+                                  clipBehavior: Clip.antiAlias,
+                                  child: AnimatedSwitcher(
+                                    duration: const Duration(milliseconds: 200),
+                                    child: reading,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
-        floatingActionButton: expanded ? fab : null,
       ),
     );
   }
@@ -315,8 +317,7 @@ class _ListPaneState extends ConsumerState<_ListPane> {
 
 /// Compact navigation for medium widths; accounts live in the modal drawer.
 class _Rail extends ConsumerWidget {
-  const _Rail({required this.onCompose});
-  final VoidCallback onCompose;
+  const _Rail();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -344,7 +345,7 @@ class _Rail extends ConsumerWidget {
               key: const Key('rail.compose'),
               elevation: 0,
               tooltip: l.compose,
-              onPressed: onCompose,
+              onPressed: () => openComposer(context),
               child: MotionIcon(Icons.edit_outlined, t: t),
             ),
           ),
@@ -441,6 +442,23 @@ class MailDrawer extends ConsumerWidget {
             ],
           ),
         ),
+        if (!modal)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: HoverSpring(
+                builder: (context, t) => FloatingActionButton.extended(
+                  key: const Key('fab.compose'),
+                  heroTag: null,
+                  elevation: 1,
+                  onPressed: () => openComposer(context),
+                  icon: MotionIcon(Icons.edit_outlined, t: t),
+                  label: Text(l.compose),
+                ),
+              ),
+            ),
+          ),
         for (final f in Folder.values)
           NavigationDrawerDestination(
             icon: Icon(folderIcon(f)),
