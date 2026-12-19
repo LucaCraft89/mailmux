@@ -1,5 +1,6 @@
 import 'dart:js_interop';
 
+import 'package:flutter/widgets.dart' show Widget;
 import 'package:web/web.dart' as web;
 
 import 'body_editor.dart' show PickedFile, guessContentType;
@@ -73,3 +74,6 @@ Future<List<PickedFile>> _read(web.FileList list) async {
   }
   return out;
 }
+
+/// The web listens on the document instead (see [installFileIntake]).
+Widget wrapDropTarget(Widget child) => child;
