@@ -485,6 +485,8 @@ pub struct ThreadSummary {
 pub struct ThreadQuery<'a> {
     pub role: Option<&'a str>,
     pub account: Option<AccountId>,
+    /// Only threads with a message in this folder/label.
+    pub mailbox: Option<MailboxId>,
     pub before: Option<DateTime<Utc>>,
     /// Tie-breaker for `before`: id of the last thread on the previous page.
     pub before_id: Option<ThreadId>,
@@ -505,9 +507,11 @@ pub async fn list_threads(tx: &mut Tx, q: &ThreadQuery<'_>) -> Result<Vec<Thread
          WHERE ($2::timestamptz IS NULL OR (t.last_date, t.id) < ($2, coalesce($5::uuid, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid)))
            AND ($3::uuid IS NULL OR m.account_id = $3)
          GROUP BY t.id
-         HAVING $1::text IS NULL OR bool_or(EXISTS (
+         HAVING ($1::text IS NULL OR bool_or(EXISTS (
              SELECT 1 FROM message_mailboxes mm JOIN mailboxes mb ON mb.id = mm.mailbox_id
-             WHERE mm.message_id = m.id AND mb.role = $1))
+             WHERE mm.message_id = m.id AND mb.role = $1)))
+            AND ($6::uuid IS NULL OR bool_or(EXISTS (
+             SELECT 1 FROM message_mailboxes mm WHERE mm.message_id = m.id AND mm.mailbox_id = $6)))
          ORDER BY t.last_date DESC NULLS LAST, t.id DESC
          LIMIT $4",
     )
@@ -516,6 +520,7 @@ pub async fn list_threads(tx: &mut Tx, q: &ThreadQuery<'_>) -> Result<Vec<Thread
     .bind(q.account.map(|a| a.0))
     .bind(q.limit.clamp(1, 200))
     .bind(q.before_id.map(|t| t.0))
+    .bind(q.mailbox.map(|m| m.0))
     .fetch_all(&mut **tx)
     .await?;
     Ok(rows.iter().map(row_to_summary).collect())
@@ -903,6 +908,14 @@ mod tests {
         let page2 = list_threads(&mut tx, &ThreadQuery { limit: 10, before: threads[0].last_date, before_id: Some(threads[0].id), ..Default::default() }).await.unwrap();
         assert!(page2.is_empty());
         assert_eq!(threads.len(), 1);
+
+        // Folder filter: the message now lives only in Work.
+        let boxes = accounts::list_mailboxes(&mut tx, Some(acc.id)).await.unwrap();
+        let id_of = |name: &str| boxes.iter().find(|b| b.name == name).unwrap().id;
+        let in_work = list_threads(&mut tx, &ThreadQuery { limit: 10, mailbox: Some(id_of("Work")), ..Default::default() }).await.unwrap();
+        assert_eq!(in_work.len(), 1);
+        let in_inbox = list_threads(&mut tx, &ThreadQuery { limit: 10, mailbox: Some(id_of("INBOX")), ..Default::default() }).await.unwrap();
+        assert!(in_inbox.is_empty());
 
         // Search: filter placeholders first, then the keyset cursor.
         let first = SearchPage { next_placeholder: 3, ..Default::default() };

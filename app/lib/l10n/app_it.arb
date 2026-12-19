@@ -262,5 +262,6 @@
   "clearSelection": "Annulla selezione",
   "selectThread": "Seleziona",
   "moveToTitle": "Sposta in",
-  "noMoveTargets": "Nessuna cartella di destinazione"
+  "noMoveTargets": "Nessuna cartella di destinazione",
+  "foldersAndLabels": "Cartelle ed etichette"
 }

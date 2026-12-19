@@ -459,5 +459,6 @@
   "clearSelection": "Clear selection",
   "selectThread": "Select",
   "moveToTitle": "Move to",
-  "noMoveTargets": "No folders to move to"
+  "noMoveTargets": "No folders to move to",
+  "foldersAndLabels": "Folders and labels"
 }

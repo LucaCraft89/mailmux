@@ -177,4 +177,29 @@ void main() {
     expect(find.text('Subject t1'), findsNothing);
     expect(find.text('Conversation archived'), findsOneWidget);
   });
+
+  testWidgets('custom folders are listed in the drawer and open by id', (
+    tester,
+  ) async {
+    final reqs = <http.Request>[];
+    await pumpApp(tester, stored: loggedIn(), handler: route, requests: reqs);
+    // Only custom folders get their own entry.
+    expect(find.byKey(const Key('drawer.mailbox.mb-work')), findsOneWidget);
+    expect(find.byKey(const Key('drawer.mailbox.mb-trash')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('drawer.mailbox.mb-work')));
+    await settle(tester);
+    final list = reqs.lastWhere((r) => r.url.path == '/api/v1/threads');
+    expect(list.url.queryParameters['mailbox_id'], 'mb-work');
+    expect(list.url.queryParameters.containsKey('role'), isFalse);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('list.title'))).data,
+      'Work',
+    );
+    // A folder offers delete and spam, not archive.
+    await tester.tap(find.byKey(const Key('select.t0')));
+    await settle(tester, 4);
+    expect(find.byKey(const Key('bulk.trash')), findsOneWidget);
+    expect(find.byKey(const Key('bulk.archive')), findsNothing);
+  });
 }

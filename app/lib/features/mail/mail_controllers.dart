@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
+import '../accounts/accounts_controller.dart';
 import '../auth/session_controller.dart';
 import '../live/live_events.dart';
 import 'mail_view.dart';
@@ -134,8 +135,9 @@ class ThreadListController extends Notifier<ThreadListState> {
         // Keep what the user already scrolled through (up to the API max).
         final limit = state.items.length.clamp(pageSize, 200);
         final items = await api.threads(
-          role: view.folder!.name,
+          role: view.folder?.name,
           account: view.accountId,
+          mailboxId: view.mailboxId,
           limit: limit,
         );
         if (!ref.mounted || gen != _generation) return;
@@ -176,8 +178,9 @@ class ThreadListController extends Notifier<ThreadListState> {
               limit: pageSize,
             )).threads
           : await api.threads(
-              role: view.folder!.name,
+              role: view.folder?.name,
               account: view.accountId,
+              mailboxId: view.mailboxId,
               before: cursor,
               beforeId: s.items.last.id,
               limit: pageSize,
@@ -232,6 +235,13 @@ class ThreadListController extends Notifier<ThreadListState> {
 
 Future<void> setThreadStar(MailmuxApi api, String threadId, bool flagged) =>
     api.setThreadFlags(threadId, flagged: flagged);
+
+/// Every account's folders and labels (`GET /mailboxes`); refetched when
+/// the account list changes.
+final mailboxesProvider = FutureProvider.autoDispose<List<Mailbox>>((ref) {
+  ref.watch(accountsProvider);
+  return ref.watch(apiProvider).mailboxes();
+});
 
 /// Messages of a thread, oldest first.
 final threadMessagesProvider = FutureProvider.autoDispose

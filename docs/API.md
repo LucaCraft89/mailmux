@@ -73,7 +73,7 @@ Typical: IMAP 993 `tls`, SMTP 465 `tls` or 587 `starttls`.
 | Method | Path | Query/Body | Response |
 | --- | --- | --- | --- |
 | GET | `/mailboxes` | | `[{"id","account_id","remote_id","name","role","selectable"}]` |
-| GET | `/threads` | `role` (`inbox`,`sent`,`drafts`,`trash`,`spam`,`archive`; omit for all), `account`, `before` + `before_id` (last_date and id of the last item, for paging), `limit` (≤200, default 50) | `[ThreadSummary]` newest first |
+| GET | `/threads` | `role` (`inbox`,`sent`,`drafts`,`trash`,`spam`,`archive`; omit for all), `account`, `mailbox_id` (one folder or label, from `/mailboxes`), `before` + `before_id` (last_date and id of the last item, for paging), `limit` (≤200, default 50) | `[ThreadSummary]` newest first |
 | GET | `/threads/{id}` | | `[MessageRow]` oldest first |
 | POST | `/threads/{id}/flags` | `{"seen"?: bool, "flagged"?: bool}` (seen: all messages; flagged: newest message, unflag: all) | `{"ok":true,"changed":n}` |
 | POST | `/threads/actions` | `{"thread_ids":[...≤500],"op":"archive"\|"trash"\|"spam"\|"inbox"\|"move","mailbox_id"?}` | `{"changed":n,"skipped":[{"account_id","reason"}]}` |

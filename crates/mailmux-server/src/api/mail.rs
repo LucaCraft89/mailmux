@@ -9,7 +9,7 @@ use axum::response::IntoResponse;
 use axum::Json;
 use chrono::{DateTime, Utc};
 use futures::Stream;
-use mailmux_core::{AccountId, Flags, MessageId, RemoteAction, ThreadId};
+use mailmux_core::{AccountId, Flags, MailboxId, MessageId, RemoteAction, ThreadId};
 use mailmux_store::messages::{self, ThreadQuery, ThreadSummary};
 use mailmux_store::accounts;
 use serde::{Deserialize, Serialize};
@@ -35,6 +35,8 @@ pub struct ThreadListParams {
     /// Mailbox role (`inbox`, `sent`, ...). Omit for all mail.
     role: Option<String>,
     account: Option<Uuid>,
+    /// Only threads with a message in this mailbox (folder or label).
+    mailbox_id: Option<Uuid>,
     before: Option<DateTime<Utc>>,
     /// Id of the last thread of the previous page (tie-breaker for `before`).
     before_id: Option<Uuid>,
@@ -52,6 +54,7 @@ pub async fn list_threads(
         &ThreadQuery {
             role: p.role.as_deref(),
             account: p.account.map(AccountId),
+            mailbox: p.mailbox_id.map(MailboxId),
             before: p.before,
             before_id: p.before_id.map(ThreadId),
             limit: p.limit.unwrap_or(50),

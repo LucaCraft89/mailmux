@@ -348,6 +348,7 @@ class MailmuxApi {
   Future<List<ThreadSummary>> threads({
     String? role,
     String? account,
+    String? mailboxId,
     String? before,
     String? beforeId,
     int limit = 50,
@@ -356,6 +357,7 @@ class MailmuxApi {
     query: {
       'role': role,
       'account': account,
+      'mailbox_id': mailboxId,
       'before': before,
       'before_id': beforeId,
       'limit': '$limit',

@@ -11,14 +11,16 @@ import 'mail_view.dart';
 
 /// Conversation actions that make sense from [view], in toolbar order.
 /// `move` is always offered last (it opens a picker).
-List<ThreadOp> opsForView(MailView view) => switch (view.folder) {
-  Folder.inbox => const [ThreadOp.archive, ThreadOp.trash, ThreadOp.spam],
-  Folder.archive => const [ThreadOp.inbox, ThreadOp.trash, ThreadOp.spam],
-  Folder.trash => const [ThreadOp.inbox],
-  Folder.spam => const [ThreadOp.inbox, ThreadOp.trash],
-  Folder.sent || Folder.drafts => const [ThreadOp.trash],
-  null => const [ThreadOp.archive, ThreadOp.trash, ThreadOp.spam],
-};
+List<ThreadOp> opsForView(MailView view) => view.isMailbox
+    ? const [ThreadOp.trash, ThreadOp.spam]
+    : switch (view.folder) {
+        Folder.inbox => const [ThreadOp.archive, ThreadOp.trash, ThreadOp.spam],
+        Folder.archive => const [ThreadOp.inbox, ThreadOp.trash, ThreadOp.spam],
+        Folder.trash => const [ThreadOp.inbox],
+        Folder.spam => const [ThreadOp.inbox, ThreadOp.trash],
+        Folder.sent || Folder.drafts => const [ThreadOp.trash],
+        null => const [ThreadOp.archive, ThreadOp.trash, ThreadOp.spam],
+      };
 
 IconData opIcon(ThreadOp op, MailView view) => switch (op) {
   ThreadOp.archive => Icons.archive_outlined,
@@ -186,10 +188,6 @@ Future<Mailbox?> pickMoveTarget(
   builder: (_) => _MoveTargetDialog(accountIds: accountIds),
 );
 
-final _mailboxesProvider = FutureProvider.autoDispose<List<Mailbox>>(
-  (ref) => ref.watch(apiProvider).mailboxes(),
-);
-
 class _MoveTargetDialog extends ConsumerWidget {
   const _MoveTargetDialog({required this.accountIds});
   final Set<String> accountIds;
@@ -198,7 +196,7 @@ class _MoveTargetDialog extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
     final accounts = ref.watch(accountByIdProvider);
-    final async = ref.watch(_mailboxesProvider);
+    final async = ref.watch(mailboxesProvider);
     final multiAccount = accountIds.length != 1;
     return AlertDialog(
       title: Text(l.moveToTitle),

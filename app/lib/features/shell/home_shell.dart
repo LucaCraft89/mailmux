@@ -43,6 +43,7 @@ String viewTitle(
   Map<String, Account> accounts,
 ) {
   if (v.isSearch) return l.searchResultsFor(v.query!);
+  if (v.isMailbox) return v.mailboxName ?? '';
   if (v.accountId != null) return accounts[v.accountId]?.label ?? l.accounts;
   return folderLabel(l, v.folder!);
 }
@@ -304,7 +305,7 @@ class _Rail extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
     final view = ref.watch(selectedViewProvider);
-    final idx = (view.accountId == null && !view.isSearch)
+    final idx = (view.accountId == null && view.folder != null)
         ? Folder.values.indexOf(view.folder!)
         : null;
     return NavigationRail(
@@ -358,9 +359,28 @@ class MailDrawer extends ConsumerWidget {
     final accounts = ref.watch(accountsProvider).value ?? const <Account>[];
     final user = ref.watch(currentUserProvider);
 
+    final byAccount = {for (final a in accounts) a.id: a};
+    final folders =
+        [
+          for (final m
+              in ref.watch(mailboxesProvider).value ?? const <Mailbox>[])
+            if (m.role == 'custom' &&
+                m.selectable &&
+                byAccount.containsKey(m.accountId))
+              m,
+        ]..sort((a, b) {
+          final acc = accounts
+              .indexWhere((x) => x.id == a.accountId)
+              .compareTo(accounts.indexWhere((x) => x.id == b.accountId));
+          return acc != 0
+              ? acc
+              : a.name.toLowerCase().compareTo(b.name.toLowerCase());
+        });
     final views = <MailView>[
       for (final f in Folder.values) MailView.folder(f),
       for (final a in accounts) MailView.folder(Folder.inbox, accountId: a.id),
+      for (final m in folders)
+        MailView.mailbox(m.id, m.name, accountId: m.accountId),
     ];
     final selectedIndex = views.indexOf(view);
     final extraBase = views.length;
@@ -429,6 +449,33 @@ class MailDrawer extends ConsumerWidget {
               ),
               label: Flexible(
                 child: Text(a.label, overflow: TextOverflow.ellipsis),
+              ),
+            ),
+        ],
+        if (folders.isNotEmpty) ...[
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 28),
+            child: Divider(),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(28, 12, 16, 8),
+            child: Text(
+              l.foldersAndLabels,
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+          ),
+          for (final m in folders)
+            NavigationDrawerDestination(
+              key: Key('drawer.mailbox.${m.id}'),
+              icon: Icon(
+                Icons.label_outline,
+                color: accounts.length > 1
+                    ? Color(byAccount[m.accountId]!.colorValue)
+                    : null,
+              ),
+              selectedIcon: const Icon(Icons.label),
+              label: Flexible(
+                child: Text(m.name, overflow: TextOverflow.ellipsis),
               ),
             ),
         ],
