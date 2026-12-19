@@ -13,9 +13,7 @@ import '../../core/util/highlight.dart';
 import '../../l10n/l10n.dart';
 import '../accounts/accounts_controller.dart';
 import '../auth/session_controller.dart';
-import '../compose/compose_draft.dart';
-import '../compose/compose_screen.dart';
-import '../compose/format_default.dart';
+import 'compose_actions.dart';
 import 'html_view.dart';
 import 'mail_actions.dart';
 import 'mail_controllers.dart';
@@ -166,6 +164,7 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
                     if (msgs.isNotEmpty)
                       ThreadToolbar(
                         threadId: widget.threadId,
+                        latest: newestMessage(msgs),
                         accountIds: {for (final m in msgs) m.accountId},
                         starred: anyFlagged,
                         onStar: () async {
@@ -229,10 +228,14 @@ class ThreadToolbar extends ConsumerWidget {
     required this.accountIds,
     required this.starred,
     required this.onStar,
+    this.latest,
     this.onMarkedUnread,
   });
 
   final String threadId;
+
+  /// What Reply, Reply all and Forward act on.
+  final MessageRow? latest;
   final Set<String> accountIds;
   final bool starred;
   final VoidCallback onStar;
@@ -245,13 +248,15 @@ class ThreadToolbar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
     final view = ref.watch(selectedViewProvider);
+    bool usable(MailAction a) =>
+        actionApplies(a, view) && (!a.composes || latest != null);
     final chosen = [
       for (final a in ref.watch(toolbarActionsProvider))
-        if (actionApplies(a, view)) a,
+        if (usable(a)) a,
     ];
     final rest = [
       for (final a in placeableActions)
-        if (actionApplies(a, view) && !chosen.contains(a)) a,
+        if (usable(a) && !chosen.contains(a)) a,
     ];
     // Room for buttons: what is left of the window after the subject.
     final width = MediaQuery.sizeOf(context).width;
@@ -266,6 +271,20 @@ class ThreadToolbar extends ConsumerWidget {
         case MailAction.toggleRead:
           await markThreadUnread(context, ref, threadId);
           onMarkedUnread?.call();
+        case MailAction.reply || MailAction.replyAll:
+          await replyToMessage(
+            context,
+            ref,
+            latest!,
+            all: a == MailAction.replyAll,
+          );
+        case MailAction.forward || MailAction.forwardAttachment:
+          await forwardMessage(
+            context,
+            ref,
+            latest!,
+            asAttachment: a == MailAction.forwardAttachment,
+          );
         case MailAction.move:
           final target = await pickMoveTarget(context, accountIds: accountIds);
           if (target == null || !context.mounted) return;
@@ -484,27 +503,6 @@ class _MessageBodySection extends ConsumerWidget {
     }
   }
 
-  void _reply(BuildContext context, WidgetRef ref, MessageBody body, bool all) {
-    final l = context.l10n;
-    final locale = Localizations.localeOf(context).toLanguageTag();
-    final own = {
-      for (final a in ref.read(accountsProvider).value ?? const <Account>[])
-        a.email.toLowerCase(),
-    };
-    final draft = ComposeDraft.reply(
-      msg: message,
-      bodyText: body.text,
-      all: all,
-      ownAddresses: own,
-      attribution: l.replyAttribution(
-        formatFullDate(message.date, locale: locale),
-        message.fromLabel,
-      ),
-      format: ref.read(defaultBodyFormatProvider),
-    );
-    openComposer(context, draft);
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
@@ -604,16 +602,63 @@ class _MessageBodySection extends ConsumerWidget {
                   HoverSpring(
                     builder: (context, t) => OutlinedButton.icon(
                       key: Key('reply.${message.id}'),
-                      onPressed: () => _reply(context, ref, body, false),
+                      onPressed: () => replyToMessage(
+                        context,
+                        ref,
+                        message,
+                        all: false,
+                        bodyText: body.text,
+                      ),
                       icon: MotionIcon(Icons.reply, t: t),
                       label: Text(l.reply),
                     ),
                   ),
                   HoverSpring(
                     builder: (context, t) => OutlinedButton.icon(
-                      onPressed: () => _reply(context, ref, body, true),
+                      key: Key('replyAll.${message.id}'),
+                      onPressed: () => replyToMessage(
+                        context,
+                        ref,
+                        message,
+                        all: true,
+                        bodyText: body.text,
+                      ),
                       icon: MotionIcon(Icons.reply_all, t: t),
                       label: Text(l.replyAll),
+                    ),
+                  ),
+                  HoverSpring(
+                    builder: (context, t) => OutlinedButton.icon(
+                      key: Key('forward.${message.id}'),
+                      onPressed: () => forwardMessage(
+                        context,
+                        ref,
+                        message,
+                        bodyText: body.text,
+                      ),
+                      icon: MotionIcon(Icons.forward, t: t),
+                      label: Text(l.forward),
+                    ),
+                  ),
+                  MenuAnchor(
+                    menuChildren: [
+                      MenuItemButton(
+                        key: Key('forwardAttachment.${message.id}'),
+                        leadingIcon: const Icon(Icons.attach_email_outlined),
+                        onPressed: () => forwardMessage(
+                          context,
+                          ref,
+                          message,
+                          asAttachment: true,
+                        ),
+                        child: Text(l.forwardAsAttachment),
+                      ),
+                    ],
+                    builder: (context, menu, _) => IconButton(
+                      key: Key('messageMore.${message.id}'),
+                      tooltip: l.moreMessageActions,
+                      icon: const Icon(Icons.more_horiz),
+                      onPressed: () => menu.isOpen ? menu.close() : menu.open(),
                     ),
                   ),
                 ],

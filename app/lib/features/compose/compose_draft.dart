@@ -141,4 +141,49 @@ class ComposeDraft {
       inReplyToMessage: msg.id,
     );
   }
+
+  /// `Fwd:` once, case-insensitively (also recognises `Fw:`).
+  static String forwardSubject(String s) {
+    final t = s.trim();
+    if (RegExp(r'^(fwd|fw)\s*:', caseSensitive: false).hasMatch(t)) return t;
+    return 'Fwd: $t';
+  }
+
+  /// Forward of [msg], to recipients the user picks. [header] is the
+  /// localised "Forwarded message" block (separator line, then From, Date,
+  /// Subject, To lines); [bodyText] is the original's text, kept editable.
+  /// With [asAttachment] the body starts empty and [attachments] holds the
+  /// original as an `.eml`. Threading headers are kept, so the sent copy
+  /// joins the conversation.
+  factory ComposeDraft.forward({
+    required MessageRow msg,
+    required List<String> header,
+    required String bodyText,
+    required List<Attachment> attachments,
+    bool asAttachment = false,
+    BodyFormat format = BodyFormat.markdown,
+  }) {
+    final String body;
+    if (asAttachment) {
+      body = '';
+    } else if (format == BodyFormat.html) {
+      const esc = HtmlEscape(HtmlEscapeMode.element);
+      String lines(Iterable<String> ls) => ls.map(esc.convert).join('<br>\n');
+      body =
+          '<p><br></p>\n<p>${lines(header)}</p>\n'
+          '<p>${lines(bodyText.trimRight().split('\n'))}</p>\n';
+    } else {
+      // Markdown needs hard line breaks to keep the header lines apart.
+      final sep = format == BodyFormat.markdown ? '  \n' : '\n';
+      body = '\n\n${header.join(sep)}\n\n${bodyText.trimRight()}\n';
+    }
+    return ComposeDraft(
+      accountId: msg.accountId,
+      subject: forwardSubject(msg.subject),
+      body: body,
+      format: format,
+      inReplyToMessage: msg.id,
+      attachments: attachments,
+    );
+  }
 }

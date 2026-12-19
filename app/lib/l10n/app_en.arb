@@ -659,5 +659,15 @@
   "showItem": "Show",
   "hideItem": "Hide",
   "resetSection": "Reset",
-  "dragToReorder": "Drag to reorder"
+  "dragToReorder": "Drag to reorder",
+  "forward": "Forward",
+  "forwardAsAttachment": "Forward as attachment",
+  "forwardedMessage": "---------- Forwarded message ---------",
+  "forwardFrom": "From: {value}",
+  "forwardDate": "Date: {value}",
+  "forwardSubject": "Subject: {value}",
+  "forwardTo": "To: {value}",
+  "forwardCc": "Cc: {value}",
+  "forwardSkipped": "Too large to forward: {names}",
+  "moreMessageActions": "More"
 }

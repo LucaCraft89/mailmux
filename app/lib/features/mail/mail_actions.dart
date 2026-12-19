@@ -23,7 +23,21 @@ enum MailAction {
   move('move'),
   toggleRead('toggle_read'),
   star('star'),
+
+  /// Toolbar only: act on the newest message.
+  reply('reply'),
+  replyAll('reply_all'),
+  forward('forward'),
+  forwardAttachment('forward_attachment'),
   none('none');
+
+  /// Opens the composer rather than changing the conversation.
+  bool get composes => const {
+    MailAction.reply,
+    MailAction.replyAll,
+    MailAction.forward,
+    MailAction.forwardAttachment,
+  }.contains(this);
 
   const MailAction(this.id);
   final String id;
@@ -44,6 +58,10 @@ const placeableActions = [
   MailAction.move,
   MailAction.toggleRead,
   MailAction.star,
+  MailAction.reply,
+  MailAction.replyAll,
+  MailAction.forward,
+  MailAction.forwardAttachment,
 ];
 
 /// Actions a swipe can do.
@@ -76,7 +94,7 @@ const maxHoverActions = 4;
 /// Actions a user can place on rows (the star is always there).
 final hoverableActions = [
   for (final a in placeableActions)
-    if (a != MailAction.star) a,
+    if (a != MailAction.star && !a.composes) a,
 ];
 
 List<MailAction> _list(Object? v, List<MailAction> fallback) {
@@ -108,7 +126,7 @@ final hoverActionsProvider = Provider<List<MailAction>>(
   (ref) => _list(
     ref.watch(uiPrefsProvider.select((p) => p.at(['actions', 'hover']))),
     defaultHoverActions,
-  ).take(maxHoverActions).toList(),
+  ).where(hoverableActions.contains).take(maxHoverActions).toList(),
 );
 
 /// Buttons of the conversation toolbar, in order; the rest go to its menu.
@@ -151,6 +169,7 @@ ThreadOp? opFor(MailAction a, MailView view) {
 /// [a] can be used in [view].
 bool actionApplies(MailAction a, MailView view) => switch (a) {
   MailAction.toggleRead || MailAction.star => true,
+  _ when a.composes => true,
   MailAction.none => false,
   _ => opFor(a, view) != null,
 };
@@ -164,6 +183,7 @@ IconData actionIcon(
   MailAction.toggleRead =>
     unread ? Icons.mark_email_read_outlined : Icons.mark_email_unread_outlined,
   MailAction.star => starred ? Icons.star : Icons.star_border,
+  _ when a.composes => actionSettingsIcon(a),
   MailAction.none => Icons.block,
   MailAction.auto => switch (opFor(a, view)) {
     final op? => opIcon(op, view),
@@ -181,6 +201,7 @@ String actionLabel(
 }) => switch (a) {
   MailAction.toggleRead => unread ? l.actionMarkRead : l.actionMarkUnread,
   MailAction.star => starred ? l.unstar : l.star,
+  _ when a.composes => actionName(l, a),
   MailAction.none => l.actionNone,
   MailAction.auto => l.actionAuto,
   _ => opLabel(l, opFor(a, view) ?? _plainOp(a), view),
@@ -190,6 +211,10 @@ String actionLabel(
 String actionName(AppLocalizations l, MailAction a) => switch (a) {
   MailAction.toggleRead => l.actionReadUnread,
   MailAction.star => l.star,
+  MailAction.reply => l.reply,
+  MailAction.replyAll => l.replyAll,
+  MailAction.forward => l.forward,
+  MailAction.forwardAttachment => l.forwardAsAttachment,
   MailAction.none => l.actionNone,
   MailAction.auto => l.actionAuto,
   _ => opLabel(l, _plainOp(a), MailView.unifiedInbox),
@@ -198,6 +223,10 @@ String actionName(AppLocalizations l, MailAction a) => switch (a) {
 IconData actionSettingsIcon(MailAction a) => switch (a) {
   MailAction.toggleRead => Icons.mark_email_unread_outlined,
   MailAction.star => Icons.star_border,
+  MailAction.reply => Icons.reply,
+  MailAction.replyAll => Icons.reply_all,
+  MailAction.forward => Icons.forward,
+  MailAction.forwardAttachment => Icons.attach_email_outlined,
   MailAction.none => Icons.block,
   MailAction.auto => Icons.auto_awesome_outlined,
   _ => opIcon(_plainOp(a), MailView.unifiedInbox),

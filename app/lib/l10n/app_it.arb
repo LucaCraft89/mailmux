@@ -378,5 +378,15 @@
   "showItem": "Mostra",
   "hideItem": "Nascondi",
   "resetSection": "Ripristina",
-  "dragToReorder": "Trascina per riordinare"
+  "dragToReorder": "Trascina per riordinare",
+  "forward": "Inoltra",
+  "forwardAsAttachment": "Inoltra come allegato",
+  "forwardedMessage": "---------- Messaggio inoltrato ---------",
+  "forwardFrom": "Da: {value}",
+  "forwardDate": "Data: {value}",
+  "forwardSubject": "Oggetto: {value}",
+  "forwardTo": "A: {value}",
+  "forwardCc": "Cc: {value}",
+  "forwardSkipped": "Troppo grandi per l'inoltro: {names}",
+  "moreMessageActions": "Altro"
 }

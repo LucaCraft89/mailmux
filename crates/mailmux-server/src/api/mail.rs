@@ -87,7 +87,7 @@ pub async fn get_thread(
     Ok(Json(msgs))
 }
 
-async fn load_raw(st: &AppState, user: &AuthUser, id: MessageId) -> ApiResult<(messages::MessageRow, Vec<u8>)> {
+pub(crate) async fn load_raw(st: &AppState, user: &AuthUser, id: MessageId) -> ApiResult<(messages::MessageRow, Vec<u8>)> {
     let mut tx = st.store.user_tx(user.id).await?;
     let row = messages::get_message(&mut tx, id).await?;
     tx.commit().await?;

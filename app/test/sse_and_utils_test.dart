@@ -69,6 +69,78 @@ void main() {
     expect(safeFilename(''), 'attachment');
   });
 
+  group('ComposeDraft.forward', () {
+    final msg = MessageRow.fromJson({
+      'id': 'm1',
+      'account_id': 'acc',
+      'subject': 'Plans',
+      'from_addr': 'alice@x.org',
+      'from_name': 'Alice',
+      'to_addrs': ['me@example.com'],
+    });
+    const header = ['-- Forwarded --', 'From: Alice <alice@x.org>'];
+    const file = Attachment(
+      uploadId: 'u1',
+      filename: 'f.pdf',
+      contentType: 'application/pdf',
+      size: 4,
+    );
+
+    test('inline forward keeps the text under the header', () {
+      final d = ComposeDraft.forward(
+        msg: msg,
+        header: header,
+        bodyText: 'hi\nthere\n',
+        attachments: const [file],
+        format: BodyFormat.plain,
+      );
+      expect(d.to, isEmpty);
+      expect(d.subject, 'Fwd: Plans');
+      expect(
+        d.body,
+        '\n\n-- Forwarded --\nFrom: Alice <alice@x.org>\n\nhi\nthere\n',
+      );
+      expect(d.attachments.single.uploadId, 'u1');
+      expect(d.inReplyToMessage, 'm1');
+      expect(d.accountId, 'acc');
+    });
+
+    test('markdown keeps header lines apart; HTML escapes', () {
+      final md = ComposeDraft.forward(
+        msg: msg,
+        header: header,
+        bodyText: 'x',
+        attachments: const [],
+      );
+      expect(md.body, contains('-- Forwarded --  \nFrom:'));
+      final html = ComposeDraft.forward(
+        msg: msg,
+        header: header,
+        bodyText: '<b>A & B</b>',
+        attachments: const [],
+        format: BodyFormat.html,
+      );
+      expect(html.body, contains('From: Alice &lt;alice@x.org&gt;'));
+      expect(html.body, contains('&lt;b&gt;A &amp; B&lt;/b&gt;'));
+    });
+
+    test('as attachment starts empty; Fwd: is not repeated', () {
+      final d = ComposeDraft.forward(
+        msg: MessageRow.fromJson({
+          'id': 'm1',
+          'account_id': 'acc',
+          'subject': 'FW: Plans',
+        }),
+        header: header,
+        bodyText: 'ignored',
+        attachments: const [file],
+        asAttachment: true,
+      );
+      expect(d.body, isEmpty);
+      expect(d.subject, 'FW: Plans');
+    });
+  });
+
   group('ComposeDraft.reply', () {
     MessageRow row({
       String from = 'alice@x.org',

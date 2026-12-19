@@ -476,6 +476,27 @@ class MailmuxApi {
     }
   }
 
+  /// Copies [messageId]'s files (or, [asAttachment], the whole message as
+  /// an `.eml`) into new uploads for a forward. Also returns the names of
+  /// files left out for size.
+  Future<({List<Attachment> attachments, List<String> skipped})> forwardFiles(
+    String messageId, {
+    bool asAttachment = false,
+  }) async {
+    final j = await _obj(
+      'POST',
+      '/messages/${Uri.encodeComponent(messageId)}/forward-files',
+      body: {'as_attachment': asAttachment},
+    );
+    return (
+      attachments: [
+        for (final a in (j['attachments'] as List? ?? const []))
+          Attachment.fromJson(a as Json),
+      ],
+      skipped: [for (final s in (j['skipped'] as List? ?? const [])) '$s'],
+    );
+  }
+
   Future<Uint8List> uploadBytes(String uploadId) async => (await _send(
     'GET',
     '/uploads/${Uri.encodeComponent(uploadId)}',
