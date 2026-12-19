@@ -91,8 +91,11 @@ pub async fn create(
     let hash = hash_raw(&body);
     let dek = st.keys.dek(&st.store, user.id).await?;
     let ct = dek.encrypt(&body, &blob_aad(user.id, &hash)).map_err(anyhow::Error::from)?;
-    st.blobs.put(user.id, &hash, Bytes::from(ct)).await?;
+    // Under the blob lock from the write until the row is committed, so the
+    // cleanup cannot delete an identical old file in between.
     let mut tx = st.store.user_tx(user.id).await?;
+    uploads::lock_blob_write(&mut tx).await?;
+    st.blobs.put(user.id, &hash, Bytes::from(ct)).await?;
     let row = uploads::insert(&mut tx, user.id, &hash.0, &filename, &content_type, body.len() as i64).await?;
     tx.commit().await?;
     Ok(Json(row))
@@ -158,8 +161,8 @@ pub async fn load(st: &AppState, user: mailmux_core::UserId, refs: &[AttachmentR
 const UPLOAD_GRACE: chrono::Duration = chrono::Duration::days(7);
 
 /// Hourly: deletes unreferenced uploads older than [`UPLOAD_GRACE`] and their
-/// files. (A byte-identical file uploaded at the very moment its old copy is
-/// collected can lose its file; the user would re-attach it.)
+/// files. Skips a round while blob writes are in progress (see
+/// [`uploads::try_lock_blob_gc`]); the grace period makes that harmless.
 pub async fn gc_loop(st: AppState, mut shutdown: tokio::sync::watch::Receiver<bool>) {
     let mut tick = tokio::time::interval(std::time::Duration::from_secs(3600));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -176,14 +179,27 @@ pub async fn gc_loop(st: AppState, mut shutdown: tokio::sync::watch::Receiver<bo
     }
 }
 
-async fn collect_garbage(st: &AppState) -> anyhow::Result<usize> {
+pub(crate) async fn collect_garbage(st: &AppState) -> anyhow::Result<usize> {
+    // Held from choosing the files until they are gone. Its own transaction,
+    // so the rows are committed before any file is deleted.
+    let mut lock = st.store.tx().await?;
+    if !uploads::try_lock_blob_gc(&mut lock).await? {
+        tracing::debug!("blob writes in progress; upload cleanup skipped this round");
+        return Ok(0);
+    }
     let mut tx = st.store.system_tx().await?;
     let files = uploads::collect_garbage(&mut tx, chrono::Utc::now() - UPLOAD_GRACE).await?;
     tx.commit().await?;
+    let mut result = Ok(files.len());
     for (user, hash) in &files {
-        st.blobs.delete(*user, &mailmux_core::BlobHash(hash.clone())).await?;
+        if let Err(e) = st.blobs.delete(*user, &mailmux_core::BlobHash(hash.clone())).await {
+            // The row is gone: an undeleted file is only wasted space.
+            tracing::warn!(error = ?e, "could not delete an unused upload file");
+            result = Err(e.into());
+        }
     }
-    Ok(files.len())
+    lock.rollback().await?;
+    result
 }
 
 #[cfg(test)]
