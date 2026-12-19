@@ -141,6 +141,13 @@ void main() {
       ServerEvent.fromJson({'type': 'server_going_down'}),
       isA<ServerGoingDownEvent>(),
     );
+    final o = ServerEvent.fromJson({
+      'type': 'outbox_status',
+      'outbox_id': 'q1',
+      'status': 'failed',
+      'error': 'smtp down',
+    }) as OutboxStatusEvent;
+    expect((o.outboxId, o.status, o.error), ('q1', 'failed', 'smtp down'));
     expect(ServerEvent.fromJson({'type': 'future_thing'}), isNull);
   });
 

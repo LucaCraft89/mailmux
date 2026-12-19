@@ -14,6 +14,7 @@ import 'push_settings.dart';
 import 'password_settings.dart';
 import 'totp_settings.dart';
 import '../theme/theme_settings.dart';
+import '../../core/toast/toast.dart';
 
 final sessionsProvider = FutureProvider.autoDispose<List<SessionInfo>>(
   (ref) => ref.watch(apiProvider).sessions(),
@@ -260,9 +261,7 @@ class _SessionsPanel extends ConsumerWidget {
                     }
                   } on ApiException catch (e) {
                     if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(describeError(l, e))),
-                      );
+                      context.toasts.error(describeError(l, e));
                     }
                   }
                 },

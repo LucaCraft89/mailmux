@@ -8,6 +8,7 @@ import '../../core/push/device_push.dart';
 import '../../core/util/dates.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
+import '../../core/toast/toast.dart';
 
 /// Whether this device is subscribed (browser or UnifiedPush state).
 final pushEnabledProvider = FutureProvider.autoDispose<bool>(
@@ -44,7 +45,7 @@ class _NotificationsPanelState extends ConsumerState<NotificationsPanel> {
 
   void _snack(String text) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    context.toasts.show(text);
   }
 
   Future<void> _toggle(bool on) async {

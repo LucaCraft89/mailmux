@@ -14,6 +14,7 @@ import 'drafts_section.dart';
 import 'mail_controllers.dart';
 import 'mail_view.dart';
 import 'thread_actions.dart';
+import '../../core/toast/toast.dart';
 
 /// Scrollable thread list for [view] with pull-to-refresh and infinite scroll.
 class ThreadList extends ConsumerStatefulWidget {
@@ -110,9 +111,7 @@ class _ThreadListState extends ConsumerState<ThreadList> {
       await ref.read(threadListProvider(widget.view).notifier).toggleStar(t);
     } on ApiException catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(describeError(context.l10n, e))));
+        context.toasts.error(describeError(context.l10n, e));
       }
     }
   }

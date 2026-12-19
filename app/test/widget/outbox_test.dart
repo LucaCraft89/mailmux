@@ -15,6 +15,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/fakes.dart';
 
+import 'package:mailmux/core/toast/toast_host.dart';
+import 'package:mailmux/core/api/models.dart';
+import 'package:mailmux/features/compose/send_toasts.dart';
+
 Map<String, dynamic> queued(String id, {String status = 'pending'}) => {
   'id': id,
   'account_id': accountId,
@@ -97,6 +101,7 @@ void main() {
           ),
         ],
         child: MaterialApp(
+          builder: (c, child) => ToastHost(child: child!),
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: Builder(builder: home),
@@ -153,6 +158,59 @@ void main() {
     expect(find.text('Taken back'), findsOneWidget);
     expect(find.text('Body again'), findsOneWidget);
   });
+
+  testWidgets(
+    'the send toast turns green when sent, red with Retry on failure',
+    (tester) async {
+      final reqs = await pump(
+        tester,
+        opener,
+        prefsInit: cachedPrefs({
+          'sending': {'undo_secs': 20},
+        }),
+      );
+      await tester.tap(find.text('open'));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('compose.send')));
+      await settle(tester);
+      final sends = ProviderScope.containerOf(
+        tester.element(find.byType(Scaffold).first),
+      ).read(sendToastsProvider);
+
+      sends.onStatus(const OutboxStatusEvent('q9', 'sent', null));
+      await settle(tester);
+      expect(find.text('Sending…'), findsNothing);
+      expect(find.text('Message sent'), findsOneWidget);
+      expect(find.byKey(const Key('sent.view')), findsOneWidget);
+      expect(find.byKey(const Key('sent.undo')), findsNothing);
+
+      // A failure of a message nobody is watching still shows, in red.
+      sends.onStatus(const OutboxStatusEvent('q7', 'failed', 'smtp down'));
+      await settle(tester);
+      expect(find.text('Not sent: smtp down'), findsOneWidget);
+      final card = tester.widget<Material>(
+        find
+            .ancestor(
+              of: find.text('Not sent: smtp down'),
+              matching: find.byType(Material),
+            )
+            .first,
+      );
+      final cs = Theme.of(tester.element(find.text('open'))).colorScheme;
+      expect(card.color, cs.errorContainer);
+      await tester.tap(find.byKey(const Key('sent.retry')));
+      await settle(tester);
+      expect(
+        reqs.any(
+          (r) => r.method == 'POST' && r.url.path == '/api/v1/outbox/q7/send',
+        ),
+        isTrue,
+      );
+      expect(find.text('Not sent: smtp down'), findsNothing);
+      // Let the toasts' timers run out.
+      await tester.pump(const Duration(minutes: 5));
+    },
+  );
 
   testWidgets('undo off sends without a delay', (tester) async {
     final reqs = await pump(

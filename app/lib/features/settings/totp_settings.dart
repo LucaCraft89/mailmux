@@ -8,6 +8,7 @@ import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
+import '../../core/toast/toast.dart';
 
 /// Two-factor login: turn on (QR + password + code, then recovery codes),
 /// new recovery codes, turn off. Every change asks for the password again so
@@ -19,7 +20,7 @@ class TotpPanel extends ConsumerWidget {
 
   void _snack(BuildContext context, String text) {
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    context.toasts.show(text);
   }
 
   Future<void> _enroll(BuildContext context, WidgetRef ref) async {

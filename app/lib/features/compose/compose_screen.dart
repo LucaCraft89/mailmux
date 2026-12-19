@@ -19,8 +19,10 @@ import 'compose_draft.dart';
 import 'format_default.dart';
 import 'composer_windows.dart';
 import 'outbox.dart';
+import 'send_toasts.dart';
 import 'outgoing.dart';
 import 'recipient_field.dart';
+import '../../core/toast/toast.dart';
 
 /// Opens the composer: a docked window on wide layouts (see
 /// [ComposerWindows]), a full-screen page otherwise. Completes when it closes.
@@ -231,10 +233,10 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
     required bool inlineImages,
   }) async {
     final l = context.l10n;
-    final messenger = ScaffoldMessenger.of(context);
+    final toasts = context.toasts;
     for (final f in files) {
       if (f.bytes.length > 25 * 1024 * 1024) {
-        messenger.showSnackBar(SnackBar(content: Text(l.fileTooLarge(f.name))));
+        toasts.error(l.fileTooLarge(f.name));
         continue;
       }
       if (!mounted) return;
@@ -255,9 +257,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
         });
         _onEdit();
       } on ApiException catch (e) {
-        messenger.showSnackBar(
-          SnackBar(content: Text(l.uploadFailed(describeError(l, e)))),
-        );
+        toasts.error(l.uploadFailed(describeError(l, e)));
       } finally {
         if (mounted) setState(() => _uploading--);
       }
@@ -373,9 +373,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
       return _keepAsNew();
     } on ApiException catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(describeError(context.l10n, e))));
+        context.toasts.error(describeError(context.l10n, e));
       }
       return;
     }
@@ -453,10 +451,10 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
       }
     }
     if (!mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
+    final toasts = context.toasts;
     _close();
     if (id != null) {
-      messenger.showSnackBar(SnackBar(content: Text(l.draftDiscarded)));
+      toasts.show(l.draftDiscarded);
     }
   }
 
@@ -514,14 +512,12 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
       if (!mounted) return;
       if (result.outboxId != null) ref.invalidate(outboxProvider);
       final reopen = composeOpener(context);
-      final messenger = ScaffoldMessenger.of(context);
       final locale = Localizations.localeOf(context).toLanguageTag();
+      final sends = ref.read(sendToastsProvider);
       _close();
-      showSentSnackBar(
-        api: _api,
+      sends.start(
         result: result,
         reopen: reopen,
-        messenger: messenger,
         l: l,
         locale: locale,
         scheduled: at != null,

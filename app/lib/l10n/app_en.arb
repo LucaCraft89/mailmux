@@ -587,5 +587,14 @@
   "accountGroupsHint": "Put accounts together, such as your work addresses, to get one inbox for them. Search with group:Name.",
   "dropFiles": "Drop files to add them",
   "dropFilesHint": "Images go inline, other files are attached",
-  "dropFilesHintPlain": "Files are attached"
+  "dropFilesHintPlain": "Files are attached",
+  "view": "View",
+  "sendRetrying": "Not sent yet, trying again: {error}",
+  "@sendRetrying": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  }
 }

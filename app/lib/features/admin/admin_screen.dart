@@ -6,6 +6,7 @@ import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
+import '../../core/toast/toast.dart';
 
 final adminUsersProvider = FutureProvider.autoDispose<List<Me>>(
   (ref) => ref.watch(apiProvider).adminUsers(),
@@ -92,9 +93,7 @@ class _UsersTab extends ConsumerWidget {
                           builder: (_) => _SetPasswordDialog(user: u),
                         );
                         if (ok == true && context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text(l.adminSetPasswordDone)),
-                          );
+                          context.toasts.show(l.adminSetPasswordDone);
                         }
                       },
                     ),
@@ -264,13 +263,11 @@ class _OAuthTabState extends ConsumerState<_OAuthTab> {
       _secret.clear();
       ref.invalidate(adminOAuthProvider(widget.idp));
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l.saved)));
+        context.toasts.show(l.saved);
       }
     } on ApiException catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(describeError(l, e))));
+        context.toasts.error(describeError(l, e));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -407,13 +404,11 @@ Future<void> _resetTotp(BuildContext context, WidgetRef ref, Me u) async {
     await ref.read(apiProvider).adminResetTotp(u.id);
     ref.invalidate(adminUsersProvider);
     if (context.mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l.adminResetTotpDone)));
+      context.toasts.show(l.adminResetTotpDone);
     }
   } on ApiException catch (e) {
     if (context.mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(describeError(l, e))));
+      context.toasts.error(describeError(l, e));
     }
   }
 }

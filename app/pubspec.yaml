@@ -31,6 +31,8 @@ dependencies:
   flutter:
     sdk: flutter
   material_ui: ^1.1.0
+  # Pinned by the Flutter SDK; harmonises toast colours with the theme.
+  material_color_utilities: any
 
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
@@ -61,6 +63,7 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  fake_async: any
 
   # The "flutter_lints" package below contains a set of recommended lints to
   # encourage good coding practices. The lint set provided by the package is

@@ -7,6 +7,7 @@ import '../../l10n/l10n.dart';
 import '../compose/compose_screen.dart';
 import '../mail/mail_controllers.dart';
 import '../mail/thread_actions.dart';
+import '../../core/toast/toast.dart';
 
 /// Focus node of the search bar, so `/` can jump to it.
 final searchFocusProvider = Provider<FocusNode>((ref) {
@@ -139,16 +140,14 @@ class _MailShortcutsState extends ConsumerState<MailShortcuts> {
     final t = _items.where((t) => t.id == current).firstOrNull;
     if (t == null) return false;
     final view = ref.read(selectedViewProvider);
-    final messenger = ScaffoldMessenger.of(context);
+    final toasts = context.toasts;
     final l = context.l10n;
     ref
         .read(threadListProvider(view).notifier)
         .toggleStar(t)
         .then(
           (_) => ref.invalidate(threadMessagesProvider(t.id)),
-          onError: (Object e) => messenger.showSnackBar(
-            SnackBar(content: Text(describeError(l, e))),
-          ),
+          onError: (Object e) => toasts.error(describeError(l, e)),
         );
     return true;
   }

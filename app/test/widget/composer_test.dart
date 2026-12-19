@@ -15,6 +15,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/fakes.dart';
 
+import 'package:mailmux/core/toast/toast_host.dart';
+
 void main() {
   Future<List<http.Request>> pumpComposer(
     WidgetTester tester, [
@@ -54,6 +56,7 @@ void main() {
           ),
         ],
         child: MaterialApp(
+          builder: (c, child) => ToastHost(child: child!),
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: Builder(

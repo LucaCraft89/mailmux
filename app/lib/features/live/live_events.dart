@@ -10,6 +10,7 @@ import '../../core/api/models.dart';
 import '../../core/providers.dart';
 import '../../core/sse/sse_client.dart';
 import '../accounts/accounts_controller.dart';
+import '../compose/send_toasts.dart';
 import '../auth/session_controller.dart';
 
 class LiveState {
@@ -154,6 +155,8 @@ class LiveEventsController extends Notifier<LiveState> {
         state = state.copyWith(goingDown: true);
       case PrefsChangedEvent(:final revision):
         ref.read(uiPrefsProvider.notifier).onRemoteRevision(revision);
+      case OutboxStatusEvent():
+        ref.read(sendToastsProvider).onStatus(ev);
       case null:
         break;
     }

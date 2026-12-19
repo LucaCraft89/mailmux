@@ -341,5 +341,7 @@
   "accountGroupsHint": "Raggruppa gli account, ad esempio quelli di lavoro, per avere un'unica posta in arrivo. Cerca con group:Nome.",
   "dropFiles": "Rilascia i file per aggiungerli",
   "dropFilesHint": "Le immagini vanno nel testo, gli altri file in allegato",
-  "dropFilesHintPlain": "I file vengono allegati"
+  "dropFilesHintPlain": "I file vengono allegati",
+  "view": "Apri",
+  "sendRetrying": "Non ancora inviato, nuovo tentativo: {error}"
 }

@@ -862,6 +862,11 @@ sealed class ServerEvent {
     ),
     'server_going_down' => const ServerGoingDownEvent(),
     'prefs_changed' => PrefsChangedEvent(jInt(j, 'revision')),
+    'outbox_status' => OutboxStatusEvent(
+      jString(j, 'outbox_id'),
+      jString(j, 'status'),
+      jStringOrNull(j, 'error'),
+    ),
     _ => null,
   };
 }
@@ -891,6 +896,16 @@ class ServerGoingDownEvent extends ServerEvent {
 class PrefsChangedEvent extends ServerEvent {
   const PrefsChangedEvent(this.revision);
   final int revision;
+}
+
+/// A queued message was sent, will be tried again, or failed.
+class OutboxStatusEvent extends ServerEvent {
+  const OutboxStatusEvent(this.outboxId, this.status, this.error);
+  final String outboxId;
+
+  /// `sent`, `retrying` or `failed`.
+  final String status;
+  final String? error;
 }
 
 /// `GET /prefs`: the synced UI preferences document and its revision.

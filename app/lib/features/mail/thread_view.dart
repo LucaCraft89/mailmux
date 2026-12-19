@@ -19,6 +19,7 @@ import '../compose/format_default.dart';
 import 'html_view.dart';
 import 'mail_controllers.dart';
 import 'thread_actions.dart';
+import '../../core/toast/toast.dart';
 
 /// Phone layout: the thread as its own route.
 class ThreadScreen extends ConsumerWidget {
@@ -111,8 +112,7 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
     }
   }
 
-  void _snack(String s) =>
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s)));
+  void _snack(String s) => context.toasts.show(s);
 
   @override
   Widget build(BuildContext context) {
@@ -356,21 +356,17 @@ class _MessageBodySection extends ConsumerWidget {
     AttachmentInfo a,
   ) async {
     final l = context.l10n;
-    final messenger = ScaffoldMessenger.of(context);
+    final toasts = context.toasts;
     try {
       final bytes = await ref
           .read(apiProvider)
           .attachment(message.id, a.partIndex);
       final path = await saveBytes(a.filename ?? 'attachment', bytes);
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(path == null ? l.downloadStarted : l.savedTo(path)),
-        ),
-      );
+      toasts.show(path == null ? l.downloadStarted : l.savedTo(path));
     } on ApiException catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(describeError(l, e))));
+      toasts.error(describeError(l, e));
     } catch (_) {
-      messenger.showSnackBar(SnackBar(content: Text(l.errorUnexpected)));
+      toasts.error(l.errorUnexpected);
     }
   }
 
