@@ -29,6 +29,8 @@ fn config(server: &MockServer) -> GraphConfig {
     c.page_size = 2;
     c.max_concurrency = 4;
     c.requests_per_sec = 0;
+    // Most tests cover the opt-out; `include_spam_trash` below turns it on.
+    c.include_spam_trash = false;
     c.rate_limit_retries = 0;
     c
 }

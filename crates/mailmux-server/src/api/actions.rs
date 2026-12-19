@@ -144,10 +144,21 @@ async fn plan_threads(tx: &mut mailmux_store::Tx, req: &ThreadActionRequest) -> 
             let members = messages::message_mailbox_ids(tx, msg.id).await?;
             let mut remove = Vec::new();
             let mut add = Vec::new();
-            for (account, remote_id) in messages::message_copies(tx, msg.id).await? {
+            for (account, remote_id, copy_boxes) in messages::message_copies_with_mailboxes(tx, msg.id).await? {
                 let Some(kind) = kinds.get(&account) else { continue };
                 let boxes = by_account.get(&account).map(Vec::as_slice).unwrap_or(&[]);
-                match plan_copy(req.op, *kind, &remote_id, boxes, &members, target.as_ref()) {
+                // Outlook: two copies of one message (Sent Items and Inbox
+                // for mail to yourself) are planned from their own folder,
+                // so archiving the Inbox copy leaves the sent one alone.
+                let copy_members: Vec<MailboxId>;
+                let members = match (&copy_boxes, *kind) {
+                    (Some(cb), ProviderKind::Graph) => {
+                        copy_members = boxes.iter().filter(|b| cb.contains(&b.remote_id)).map(|b| b.id).collect();
+                        &copy_members
+                    }
+                    _ => &members,
+                };
+                match plan_copy(req.op, *kind, &remote_id, boxes, members, target.as_ref()) {
                     Ok(p) => {
                         out.queue.extend(p.action.map(|a| (account, a)));
                         remove.extend(p.remove);

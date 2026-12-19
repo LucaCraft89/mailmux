@@ -760,6 +760,19 @@ pub async fn message_copies(tx: &mut Tx, id: MessageId) -> Result<Vec<(AccountId
     Ok(rows.iter().map(|r| (AccountId(r.get("account_id")), r.get("remote_id"))).collect())
 }
 
+/// [`message_copies`] with the mailboxes each copy was last reported in
+/// (remote ids; `None` for copies synced before that was recorded).
+pub async fn message_copies_with_mailboxes(
+    tx: &mut Tx,
+    id: MessageId,
+) -> Result<Vec<(AccountId, String, Option<Vec<String>>)>> {
+    let rows = sqlx::query("SELECT account_id, remote_id, mailboxes FROM message_copies WHERE message_id = $1")
+        .bind(id.0)
+        .fetch_all(&mut **tx)
+        .await?;
+    Ok(rows.iter().map(|r| (AccountId(r.get("account_id")), r.get("remote_id"), r.get("mailboxes"))).collect())
+}
+
 /// Mailboxes the message is currently a member of (all accounts).
 pub async fn message_mailbox_ids(tx: &mut Tx, id: MessageId) -> Result<Vec<MailboxId>> {
     let ids: Vec<Uuid> = sqlx::query_scalar("SELECT mailbox_id FROM message_mailboxes WHERE message_id = $1")
