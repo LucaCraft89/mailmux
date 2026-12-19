@@ -472,6 +472,8 @@
   "sendingSection": "Sending",
   "undoSend": "Undo send",
   "undoSendHint": "How long a sent message can still be taken back",
+  "defaultFormat": "Default format",
+  "defaultFormatHint": "The format new messages and replies start in",
   "off": "Off",
   "secondsShort": "{n} s",
   "@secondsShort": {

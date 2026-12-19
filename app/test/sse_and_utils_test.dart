@@ -6,6 +6,7 @@ import 'package:mailmux/core/util/dates.dart';
 import 'package:mailmux/core/util/emails.dart';
 import 'package:mailmux/core/util/highlight.dart';
 import 'package:mailmux/features/compose/compose_draft.dart';
+import 'package:mailmux/features/compose/outgoing.dart';
 import 'package:mailmux/core/api/models.dart';
 import 'package:mailmux/features/theme/theme_settings.dart';
 import 'package:material_ui/material_ui.dart';
@@ -97,6 +98,22 @@ void main() {
       expect(d.body, contains('> hi\n> there'));
       expect(d.inReplyToMessage, 'm1');
       expect(d.accountId, 'acc');
+    });
+
+    test('an HTML reply quotes the original escaped', () {
+      final d = ComposeDraft.reply(
+        msg: row(),
+        bodyText: '<script>x</script>\nA & B',
+        all: false,
+        ownAddresses: {'me@example.com'},
+        attribution: 'On X, <Alice> wrote:',
+        format: BodyFormat.html,
+      );
+      expect(d.format, BodyFormat.html);
+      expect(d.body, isNot(contains('<script>')));
+      expect(d.body, contains('&lt;script&gt;x&lt;/script&gt;<br>\nA &amp; B'));
+      expect(d.body, contains('<p>On X, &lt;Alice&gt; wrote:</p>'));
+      expect(d.body, contains('<blockquote>'));
     });
 
     test('reply-all excludes own addresses', () {

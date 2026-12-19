@@ -22,8 +22,11 @@ const upId = '01a28a65-45b3-7668-96f1-1906008fe8c9';
 void main() {
   late List<http.Request> reqs;
 
-  Future<void> pump(WidgetTester tester) async {
-    SharedPreferences.setMockInitialValues({'undo_send_secs': 0});
+  Future<void> pump(WidgetTester tester, {String? defaultFormat}) async {
+    SharedPreferences.setMockInitialValues({
+      'undo_send_secs': 0,
+      'default_body_format': ?defaultFormat,
+    });
     final prefs = await SharedPreferences.getInstance();
     reqs = [];
     tester.view.physicalSize = const Size(1100, 1200);
@@ -210,6 +213,20 @@ void main() {
     ) as Map<String, dynamic>;
     expect(sent.containsKey('html'), isFalse);
     expect(sent['text'], 'a *b*');
+    expect(sent['format'], 'plain');
+  });
+
+  testWidgets('new mail starts in the default format from settings', (
+    tester,
+  ) async {
+    await pump(tester, defaultFormat: 'plain');
+    expect(find.byKey(const Key('fmt.bold')), findsNothing);
+    await tester.enterText(find.byKey(const Key('compose.body')), 'a *b*');
+    await tester.tap(find.byKey(const Key('compose.send')));
+    await settle(tester);
+    final sent = jsonDecode(
+      reqs.singleWhere((r) => r.url.path == '/api/v1/send').body,
+    ) as Map<String, dynamic>;
     expect(sent['format'], 'plain');
   });
 }

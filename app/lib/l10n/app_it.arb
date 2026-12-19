@@ -275,6 +275,8 @@
   "sendingSection": "Invio",
   "undoSend": "Annulla invio",
   "undoSendHint": "Per quanto tempo un messaggio inviato può ancora essere ritirato",
+  "defaultFormat": "Formato predefinito",
+  "defaultFormatHint": "Il formato con cui iniziano nuovi messaggi e risposte",
   "off": "Disattivato",
   "secondsShort": "{n} s",
   "sendingEllipsis": "Invio in corso…",

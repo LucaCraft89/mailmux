@@ -406,7 +406,7 @@ class _BodyEditorState extends State<BodyEditor> implements FileIntakeTarget {
                   PopupMenuItem(
                     key: Key('fmt.format.${f.name}'),
                     value: f,
-                    child: Text(_formatName(l, f)),
+                    child: Text(formatName(l, f)),
                   ),
               ],
               child: Padding(
@@ -418,7 +418,7 @@ class _BodyEditorState extends State<BodyEditor> implements FileIntakeTarget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      _formatName(l, widget.format),
+                      formatName(l, widget.format),
                       style: Theme.of(context).textTheme.labelLarge,
                     ),
                     const Icon(Icons.arrow_drop_down, size: 20),
@@ -648,7 +648,7 @@ class _BodyEditorState extends State<BodyEditor> implements FileIntakeTarget {
   }
 }
 
-String _formatName(AppLocalizations l, BodyFormat f) => switch (f) {
+String formatName(AppLocalizations l, BodyFormat f) => switch (f) {
   BodyFormat.markdown => 'Markdown',
   BodyFormat.html => 'HTML',
   BodyFormat.plain => l.plainText,

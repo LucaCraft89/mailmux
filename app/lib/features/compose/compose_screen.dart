@@ -16,6 +16,7 @@ import '../accounts/accounts_controller.dart';
 import '../auth/session_controller.dart';
 import 'body_editor.dart';
 import 'compose_draft.dart';
+import 'format_default.dart';
 import 'composer_windows.dart';
 import 'outbox.dart';
 import 'outgoing.dart';
@@ -99,7 +100,8 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
   String? _error;
 
   // ---- Body format and files ----
-  late BodyFormat _format = widget.draft.format;
+  late BodyFormat _format =
+      widget.draft.format ?? ref.read(defaultBodyFormatProvider);
   late List<Attachment> _attachments = [...widget.draft.attachments];
 
   /// Upload bytes seen this session (picked or fetched), for previews.

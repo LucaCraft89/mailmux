@@ -1,0 +1,63 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../l10n/l10n.dart';
+import '../theme/theme_controller.dart';
+import 'body_editor.dart' show formatName;
+import 'outgoing.dart';
+
+final defaultBodyFormatProvider =
+    NotifierProvider<DefaultBodyFormatController, BodyFormat>(
+      DefaultBodyFormatController.new,
+    );
+
+/// The format new messages and replies start in. Changing the format inside
+/// one composer leaves it alone.
+class DefaultBodyFormatController extends Notifier<BodyFormat> {
+  static const _key = 'default_body_format';
+
+  @override
+  BodyFormat build() {
+    final v = ref.watch(sharedPreferencesProvider).getString(_key);
+    return BodyFormat.values.firstWhere(
+      (f) => f.name == v,
+      orElse: () => BodyFormat.markdown,
+    );
+  }
+
+  Future<void> set(BodyFormat f) async {
+    state = f;
+    await ref.read(sharedPreferencesProvider).setString(_key, f.name);
+  }
+}
+
+class DefaultFormatPanel extends ConsumerWidget {
+  const DefaultFormatPanel({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = context.l10n;
+    final format = ref.watch(defaultBodyFormatProvider);
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      title: Text(l.defaultFormat),
+      subtitle: Text(l.defaultFormatHint),
+      trailing: DropdownButton<BodyFormat>(
+        key: const Key('settings.defaultFormat'),
+        value: format,
+        underline: const SizedBox.shrink(),
+        onChanged: (v) {
+          if (v != null) ref.read(defaultBodyFormatProvider.notifier).set(v);
+        },
+        items: [
+          for (final f in BodyFormat.values)
+            DropdownMenuItem(
+              key: Key('settings.defaultFormat.${f.name}'),
+              value: f,
+              child: Text(formatName(l, f)),
+            ),
+        ],
+      ),
+    );
+  }
+}

@@ -15,6 +15,7 @@ import '../accounts/accounts_controller.dart';
 import '../auth/session_controller.dart';
 import '../compose/compose_draft.dart';
 import '../compose/compose_screen.dart';
+import '../compose/format_default.dart';
 import 'html_view.dart';
 import 'mail_controllers.dart';
 import 'thread_actions.dart';
@@ -389,6 +390,7 @@ class _MessageBodySection extends ConsumerWidget {
         formatFullDate(message.date, locale: locale),
         message.fromLabel,
       ),
+      format: ref.read(defaultBodyFormatProvider),
     );
     openComposer(context, draft);
   }
