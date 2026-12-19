@@ -135,13 +135,15 @@ pub async fn ingest(
     };
 
     sqlx::query(
-        "INSERT INTO message_copies (user_id, account_id, remote_id, message_id) VALUES ($1,$2,$3,$4)
-         ON CONFLICT (account_id, remote_id) DO UPDATE SET message_id = EXCLUDED.message_id, seen_in_rescan = true",
+        "INSERT INTO message_copies (user_id, account_id, remote_id, message_id, mailboxes) VALUES ($1,$2,$3,$4,$5)
+         ON CONFLICT (account_id, remote_id)
+         DO UPDATE SET message_id = EXCLUDED.message_id, seen_in_rescan = true, mailboxes = EXCLUDED.mailboxes",
     )
     .bind(user.0)
     .bind(account.0)
     .bind(remote_id)
     .bind(id)
+    .bind(mailboxes)
     .execute(&mut **tx)
     .await?;
 
@@ -215,19 +217,40 @@ pub async fn update_copy(
     authoritative: bool,
 ) -> Result<Option<MessageId>> {
     let id: Option<Uuid> = sqlx::query_scalar(
-        "UPDATE message_copies SET seen_in_rescan = true WHERE account_id = $1 AND remote_id = $2 RETURNING message_id",
+        "UPDATE message_copies SET seen_in_rescan = true, mailboxes = $3
+         WHERE account_id = $1 AND remote_id = $2 RETURNING message_id",
     )
-        .bind(account.0)
-        .bind(remote_id)
-        .fetch_optional(&mut **tx)
-        .await?;
+    .bind(account.0)
+    .bind(remote_id)
+    .bind(mailboxes)
+    .fetch_optional(&mut **tx)
+    .await?;
     let Some(id) = id else { return Ok(None) };
-    // `authoritative`: the copy's mailbox list is the full truth for this
-    // account (Gmail labels; Graph, whose ids survive moves). Otherwise (IMAP,
-    // one copy per folder) each copy only speaks for its own folder.
-    apply_state(tx, user, account, MessageId(id), mailboxes, flags, !authoritative).await?;
+    // `authoritative`: the copy's mailbox list is the full truth for that
+    // copy (Gmail labels; Graph, whose ids survive moves), so the message is
+    // in the union of its copies' lists. Otherwise (IMAP, one copy per
+    // folder) each copy only adds its own folder.
+    if authoritative {
+        let all = copies_mailboxes(tx, id, account).await?;
+        apply_state(tx, user, account, MessageId(id), &all, flags, false).await?;
+    } else {
+        apply_state(tx, user, account, MessageId(id), mailboxes, flags, true).await?;
+    }
     record_change(tx, user, "message", id, "upsert").await?;
     Ok(Some(MessageId(id)))
+}
+
+/// Every mailbox any copy of message `id` in `account` is in, as last
+/// reported (copies from before that was recorded are left out).
+async fn copies_mailboxes(tx: &mut Tx, id: Uuid, account: AccountId) -> Result<Vec<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT DISTINCT unnest(mailboxes) FROM message_copies
+         WHERE message_id = $1 AND account_id = $2 AND mailboxes IS NOT NULL",
+    )
+    .bind(id)
+    .bind(account.0)
+    .fetch_all(&mut **tx)
+    .await?)
 }
 
 /// Start of a full re-list: clear the seen mark on every copy of the account.
@@ -268,13 +291,28 @@ pub async fn remove_copy(
     remote_id: &str,
     defer_orphan: bool,
 ) -> Result<RemoveOutcome> {
-    let id: Option<Uuid> =
-        sqlx::query_scalar("DELETE FROM message_copies WHERE account_id = $1 AND remote_id = $2 RETURNING message_id")
-            .bind(account.0)
-            .bind(remote_id)
-            .fetch_optional(&mut **tx)
-            .await?;
-    let Some(id) = id else { return Ok(RemoveOutcome::default()) };
+    let removed: Option<(Uuid, Option<Vec<String>>)> = sqlx::query_as(
+        "DELETE FROM message_copies WHERE account_id = $1 AND remote_id = $2 RETURNING message_id, mailboxes",
+    )
+    .bind(account.0)
+    .bind(remote_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some((id, copy_boxes)) = removed else { return Ok(RemoveOutcome::default()) };
+    // Drop the mailboxes the copy was in that no other copy is in.
+    if let Some(boxes) = copy_boxes {
+        sqlx::query(
+            "DELETE FROM message_mailboxes mm USING mailboxes mb
+             WHERE mm.message_id = $1 AND mb.id = mm.mailbox_id AND mb.account_id = $2 AND mb.remote_id = ANY($3)
+               AND NOT EXISTS (SELECT 1 FROM message_copies c
+                               WHERE c.message_id = $1 AND c.account_id = $2 AND mb.remote_id = ANY(c.mailboxes))",
+        )
+        .bind(id)
+        .bind(account.0)
+        .bind(&boxes)
+        .execute(&mut **tx)
+        .await?;
+    }
     // Drop the membership of the folder this copy lived in (IMAP remote ids start with the folder path).
     if let Some((folder, _)) = remote_id.split_once('\u{1F}') {
         sqlx::query(
@@ -978,6 +1016,53 @@ mod tests {
         assert!(!get_message(&mut tx, ids[1]).await.unwrap().is_seen);
         // Marking read again touches only that one.
         assert_eq!(set_thread_flags(&mut tx, u.id, t, Some(true), None).await.unwrap(), vec![ids[1]]);
+        tx.rollback().await.unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore = "needs postgres"]
+    async fn two_copies_of_one_message_keep_both_folders() {
+        // Outlook keeps mail sent to yourself as two items, Sent Items and
+        // Inbox, with one Message-ID: one message, in both folders.
+        let store = testutil::store().await;
+        let email = format!("c{}@example.com", Uuid::new_v4());
+        let u = store
+            .create_user(NewUser { id: UserId::new(), email: &email, display_name: "C", password_hash: None, role: Role::User, wrapped_dek: b"k" })
+            .await
+            .unwrap();
+        let mut tx = store.user_tx(u.id).await.unwrap();
+        let mb = |id: &str, role| RemoteMailbox { remote_id: id.into(), name: id.into(), role, delimiter: None, selectable: true };
+        let acc = accounts::create_account(&mut tx, u.id, ProviderKind::Graph, "me@outlook.example", "", b"c").await.unwrap();
+        accounts::sync_mailboxes(&mut tx, u.id, acc.id, &[mb("in", MailboxRole::Inbox), mb("sent", MailboxRole::Sent), mb("arch", MailboxRole::Archive)])
+            .await
+            .unwrap();
+        async fn boxes(tx: &mut Tx, id: MessageId) -> Vec<String> {
+            let mut v: Vec<String> = sqlx::query_scalar(
+                "SELECT mb.remote_id FROM message_mailboxes mm JOIN mailboxes mb ON mb.id = mm.mailbox_id WHERE mm.message_id = $1",
+            )
+            .bind(id.0)
+            .fetch_all(&mut **tx)
+            .await
+            .unwrap();
+            v.sort();
+            v
+        }
+        let m = sample("self@x", "hself");
+        let f = Flags::default();
+        let a = ingest(&mut tx, u.id, acc.id, "item-sent", &["sent".into()], &f, &m).await.unwrap();
+        let b = ingest(&mut tx, u.id, acc.id, "item-in", &["in".into()], &f, &m).await.unwrap();
+        assert_eq!(a.message_id, b.message_id);
+        let id = a.message_id;
+        assert_eq!(boxes(&mut tx, id).await, ["in", "sent"]);
+        // A later report of one copy (a flag change) keeps the other's folder.
+        update_copy(&mut tx, u.id, acc.id, "item-sent", &["sent".into()], &f, true).await.unwrap();
+        assert_eq!(boxes(&mut tx, id).await, ["in", "sent"]);
+        // Moving the Inbox copy to Archive moves only that one.
+        update_copy(&mut tx, u.id, acc.id, "item-in", &["arch".into()], &f, true).await.unwrap();
+        assert_eq!(boxes(&mut tx, id).await, ["arch", "sent"]);
+        // Deleting it leaves the Sent Items copy where it is.
+        remove_copy(&mut tx, u.id, acc.id, "item-in", false).await.unwrap();
+        assert_eq!(boxes(&mut tx, id).await, ["sent"]);
         tx.rollback().await.unwrap();
     }
 
