@@ -18,6 +18,8 @@ pub enum Event {
     Changed { seq_hint: Option<i64> },
     AccountStatus { account_id: uuid::Uuid, status: String },
     ImportProgress { account_id: uuid::Uuid, done: u64, total: Option<u64> },
+    /// The user's UI preferences changed (from any client).
+    PrefsChanged { revision: i64 },
     ServerGoingDown,
 }
 
