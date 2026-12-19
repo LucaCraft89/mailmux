@@ -370,6 +370,17 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
     }
   }
 
+  Future<List<Contact>> _suggest(String q) =>
+      ref.read(apiProvider).suggestContacts(q);
+
+  Future<void> _hideContact(Contact c) async {
+    try {
+      await ref.read(apiProvider).hideContact(c.email);
+    } on ApiException {
+      // Only a suggestion; nothing to tell the user.
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
@@ -498,6 +509,9 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
                 const SizedBox(height: 12),
                 RecipientField(
                   key: const Key('compose.to'),
+                  autofocus: widget.draft.to.isEmpty,
+                  suggest: _suggest,
+                  onHide: _hideContact,
                   controller: _to,
                   label: l.toLabel,
                   trailing: _showCc
@@ -511,12 +525,16 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
                   const SizedBox(height: 12),
                   RecipientField(
                     key: const Key('compose.cc'),
+                    suggest: _suggest,
+                    onHide: _hideContact,
                     controller: _cc,
                     label: l.ccLabel,
                   ),
                   const SizedBox(height: 12),
                   RecipientField(
                     key: const Key('compose.bcc'),
+                    suggest: _suggest,
+                    onHide: _hideContact,
                     controller: _bcc,
                     label: l.bccLabel,
                   ),

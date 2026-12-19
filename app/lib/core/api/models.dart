@@ -329,6 +329,23 @@ class Mailbox {
   );
 }
 
+/// A recipient suggestion (`GET /contacts`).
+class Contact {
+  const Contact({required this.email, this.name = ''});
+  final String email;
+  final String name;
+
+  factory Contact.fromJson(Json j) =>
+      Contact(email: jString(j, 'email'), name: jString(j, 'name'));
+
+  /// What goes into a recipient chip: `Name <email>` when there is a name.
+  String get recipient {
+    if (name.isEmpty) return email;
+    final n = name.replaceAll(RegExp(r'[<>"\r\n]'), '').trim();
+    return n.isEmpty ? email : '$n <$email>';
+  }
+}
+
 /// Conversation actions of `POST /threads/actions`.
 enum ThreadOp { archive, trash, spam, inbox, move }
 

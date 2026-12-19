@@ -35,7 +35,30 @@ pub struct SendRequest {
 fn valid_addr(a: &str) -> bool {
     let a = a.trim();
     let Some((local, domain)) = a.rsplit_once('@') else { return false };
-    !local.is_empty() && domain.contains('.') && !a.contains(['\r', '\n', '<', '>', ',', ' '])
+    !local.is_empty() && domain.contains('.') && !a.contains(['\r', '\n', '<', '>', ',', ' ', '"'])
+}
+
+/// `a@b.c` or `Name <a@b.c>` (name optionally quoted) as `(name, address)`.
+pub(crate) fn parse_recipient(s: &str) -> Option<(Option<String>, String)> {
+    let s = s.trim();
+    let (name, addr) = match s.strip_suffix('>').and_then(|t| t.rsplit_once('<')) {
+        Some((name, addr)) => {
+            let name = name.trim().trim_matches('"').trim();
+            (name, addr.trim())
+        }
+        None => ("", s),
+    };
+    if !valid_addr(addr) || name.contains(['\r', '\n', '<', '>', '"']) {
+        return None;
+    }
+    Some(((!name.is_empty()).then(|| name.to_string()), addr.to_string()))
+}
+
+fn header_list(list: &[String]) -> Vec<Address<'static>> {
+    list.iter()
+        .filter_map(|a| parse_recipient(a))
+        .map(|(name, addr)| Address::new_address(name, addr))
+        .collect()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -51,8 +74,8 @@ pub(crate) fn build_message(
 ) -> Vec<u8> {
     let domain = from_addr.rsplit_once('@').map(|(_, d)| d).unwrap_or("mailmux.local");
     let mid = format!("{}@{}", Uuid::now_v7().simple(), domain);
-    let to: Vec<Address> = req_to.iter().map(|a| Address::new_address(None::<String>, a.trim().to_string())).collect();
-    let cc: Vec<Address> = req_cc.iter().map(|a| Address::new_address(None::<String>, a.trim().to_string())).collect();
+    let to = header_list(req_to);
+    let cc = header_list(req_cc);
     let from = if from_name.is_empty() {
         Address::new_address(None::<String>, from_addr.to_string())
     } else {
@@ -86,12 +109,19 @@ pub async fn send(State(st): State<AppState>, user: AuthUser, Json(req): Json<Se
 
 /// Validate, build and send a message through the account's provider.
 pub(crate) async fn send_mail(st: &AppState, user_id: mailmux_core::UserId, req: &SendRequest) -> ApiResult<()> {
-    let rcpts: Vec<String> = req.to.iter().chain(&req.cc).chain(&req.bcc).map(|a| a.trim().to_string()).collect();
-    if rcpts.is_empty() {
+    let all: Vec<&String> = req.to.iter().chain(&req.cc).chain(&req.bcc).collect();
+    if all.is_empty() {
         return Err(ApiError::BadRequest("no recipients".into()));
     }
-    if let Some(bad) = rcpts.iter().find(|a| !valid_addr(a)) {
+    if let Some(bad) = all.iter().find(|a| parse_recipient(a).is_none()) {
         return Err(ApiError::BadRequest(format!("invalid address: {bad}")));
+    }
+    // The envelope carries bare addresses; names only go in the headers.
+    let mut rcpts: Vec<String> = Vec::new();
+    for (_, addr) in all.iter().filter_map(|a| parse_recipient(a)) {
+        if !rcpts.iter().any(|r| r.eq_ignore_ascii_case(&addr)) {
+            rcpts.push(addr);
+        }
     }
     if rcpts.len() > 500 {
         return Err(ApiError::BadRequest("too many recipients".into()));
@@ -155,5 +185,20 @@ mod tests {
         assert!(!valid_addr("a@b"));
         assert!(!valid_addr("x\r\nBcc: evil@x.com"));
         assert!(!valid_addr("a b@c.it"));
+    }
+
+    #[test]
+    fn named_recipients() {
+        assert_eq!(parse_recipient(" a@b.it "), Some((None, "a@b.it".into())));
+        assert_eq!(parse_recipient("Maria Bianchi <maria@b.it>"), Some((Some("Maria Bianchi".into()), "maria@b.it".into())));
+        assert_eq!(parse_recipient("\"Rossi, Mario\" <m@b.it>"), Some((Some("Rossi, Mario".into()), "m@b.it".into())));
+        assert_eq!(parse_recipient("<m@b.it>"), Some((None, "m@b.it".into())));
+        assert_eq!(parse_recipient("Evil\r\nBcc: x <m@b.it>"), None);
+        assert_eq!(parse_recipient("Name <m@b>"), None);
+
+        let raw = build_message("", "me@example.com", &["Rossi, Mario <m@b.it>".into()], &[], "s", "t", None, None);
+        let p = mailmux_mime::parse(&raw);
+        assert_eq!(p.to[0].address, "m@b.it");
+        assert_eq!(p.to[0].name.as_deref(), Some("Rossi, Mario"));
     }
 }

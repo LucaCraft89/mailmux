@@ -1,6 +1,7 @@
 pub mod accounts;
 mod actions;
 pub mod auth;
+mod contacts;
 pub mod drafts;
 pub mod mail;
 pub mod oauth;
@@ -50,6 +51,8 @@ pub fn router(state: AppState) -> Router {
         .route("/messages/{id}/flags", post(mail::update_flags))
         .route("/search", get(mail::search))
         .route("/send", post(send::send))
+        .route("/contacts", get(contacts::suggest))
+        .route("/contacts/{email}", delete(contacts::hide))
         .route("/drafts", get(drafts::list).post(drafts::create))
         .route("/drafts/{id}", get(drafts::get).put(drafts::update).delete(drafts::delete))
         .route("/drafts/{id}/send", post(drafts::send))

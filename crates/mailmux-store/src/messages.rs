@@ -29,6 +29,8 @@ pub struct NewMessage {
     pub body_text: String,
     pub has_attachments: bool,
     pub attachment_names: Vec<String>,
+    /// Display names of recipients, `(address, name)`, for the address book only.
+    pub recipient_names: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -124,6 +126,7 @@ pub async fn ingest(
             .bind(&msg.body_text)
             .execute(&mut **tx)
             .await?;
+            crate::contacts::record(tx, user, msg).await?;
             (id, true)
         }
     };

@@ -415,6 +415,17 @@ class MailmuxApi {
         body: {'seen': ?seen, 'flagged': ?flagged},
       );
 
+  /// Recipient suggestions for what the user is typing.
+  Future<List<Contact>> suggestContacts(String q, {int limit = 8}) async =>
+      (await _list(
+        '/contacts',
+        query: {'q': q, 'limit': '$limit'},
+      )).map(Contact.fromJson).toList();
+
+  /// Stop suggesting [email].
+  Future<void> hideContact(String email) =>
+      _json('DELETE', '/contacts/${Uri.encodeComponent(email)}');
+
   /// Archive/trash/spam/inbox/move whole conversations.
   Future<ThreadActionResult> threadActions(
     List<String> threadIds,

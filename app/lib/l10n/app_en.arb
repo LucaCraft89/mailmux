@@ -467,5 +467,6 @@
   "shortcutSearch": "Search",
   "shortcutEscape": "Clear selection, close the conversation",
   "passwordKeepHint": "Leave empty to keep the current password (same servers only)",
-  "passwordRequired": "Enter the password: the server settings changed"
+  "passwordRequired": "Enter the password: the server settings changed",
+  "dontSuggest": "Don't suggest"
 }

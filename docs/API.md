@@ -85,6 +85,8 @@ Typical: IMAP 993 `tls`, SMTP 465 `tls` or 587 `starttls`.
 | GET | `/messages/{id}/attachments/{part_index}` | | file download |
 | POST | `/messages/{id}/flags` | `{"seen"?: bool, "flagged"?: bool}` | `{"ok":true}` |
 | GET | `/search` | `q` (Gmail syntax: `from:`, `to:`, `subject:`, `has:attachment`, `filename:`, `label:`, `in:`, `is:unread`, `before:`, `after:`, `larger:`, `account:`, `"phrases"`, `OR`, `-`), `limit`, `before` + `before_id` (keyset cursor: `last_date` and `id` of the last thread shown, as for `/threads`) | `{"threads":[ThreadSummary],"highlight":[string]}` |
+| GET | `/contacts` | `q` (prefix of an address or of any word of a name), `limit` (≤20, default 8) | `[{"email","name","sent_count","recv_count","last_at"}]`, people the user wrote to first |
+| DELETE | `/contacts/{email}` | | `{"ok":true}`; stops suggesting the address until the user writes to it |
 | POST | `/send` | `SendRequest` | `{"ok":true}` |
 | GET | `/drafts` | `limit` | `[Draft]`, newest first |
 | POST | `/drafts` | `DraftSave` | `Draft` |
@@ -109,7 +111,7 @@ Typical: IMAP 993 `tls`, SMTP 465 `tls` or 587 `starttls`.
 `html` is already sanitised server-side (no scripts, no remote images); still render it in a sandboxed view
 with JavaScript disabled. Inline images referenced as `cid:` are replaced by `data:` URIs (raster types only; at most 5 MB each, 15 MB per message).
 
-`SendRequest = {"account_id","to":[string],"cc":[string],"bcc":[string],"subject","text","html"?,"in_reply_to_message"?: uuid}`
+`SendRequest = {"account_id","to":[string],"cc":[string],"bcc":[string],"subject","text","html"?,"in_reply_to_message"?: uuid}` (each address `a@b.c` or `Name <a@b.c>`)
 (`in_reply_to_message` sets In-Reply-To/References from that stored message.)
 
 ### SSE events (`/events`)

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -43,6 +44,10 @@ void main() {
                 '/api/v1/auth/me' => jsonResponse(meJson()),
                 '/api/v1/accounts' => jsonResponse([accountJson()]),
                 '/api/v1/send' => jsonResponse({'ok': true}),
+                '/api/v1/contacts' => jsonResponse([
+                  {'email': 'maria@example.org', 'name': 'Maria Bianchi'},
+                  {'email': 'mario@example.org', 'name': ''},
+                ]),
                 _ => jsonResponse({'error': 'not found'}, 404),
               };
             }, reqs),
@@ -129,5 +134,45 @@ void main() {
     expect(find.byKey(const Key('chip.alice@x.org')), findsOneWidget);
     expect(find.text('Re: Plans'), findsOneWidget);
     expect(find.text('Reply'), findsOneWidget);
+  });
+
+  testWidgets('typing suggests contacts; Enter and taps pick them', (
+    tester,
+  ) async {
+    final reqs = await pumpComposer(tester);
+    await tester.tap(field('compose.to'));
+    await tester.enterText(field('compose.to'), 'mar');
+    await settle(tester, 8);
+    final q = reqs.lastWhere((r) => r.url.path == '/api/v1/contacts');
+    expect(q.url.queryParameters['q'], 'mar');
+    expect(find.byKey(const Key('suggest.maria@example.org')), findsOneWidget);
+
+    // Down then Enter picks the second one.
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester, 4);
+    expect(find.byKey(const Key('chip.mario@example.org')), findsOneWidget);
+    expect(find.byKey(const Key('recipient.suggestions')), findsNothing);
+
+    // A tap picks too, with the name; no chip from the half-typed text.
+    await tester.enterText(field('compose.to'), 'mar');
+    await settle(tester, 8);
+    expect(find.byKey(const Key('suggest.mario@example.org')), findsNothing);
+    await tester.tap(find.byKey(const Key('suggest.maria@example.org')));
+    await settle(tester, 4);
+    expect(
+      find.byKey(const Key('chip.Maria Bianchi <maria@example.org>')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('chip.mar')), findsNothing);
+
+    await tester.enterText(find.byKey(const Key('compose.subject')), 'Hi');
+    await tester.tap(find.byKey(const Key('compose.send')));
+    await settle(tester);
+    final sent = reqs.singleWhere((r) => r.url.path == '/api/v1/send');
+    expect((jsonDecode(sent.body) as Map)['to'], [
+      'mario@example.org',
+      'Maria Bianchi <maria@example.org>',
+    ]);
   });
 }

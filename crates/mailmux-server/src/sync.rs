@@ -583,6 +583,13 @@ impl StoreSink {
             body_text: parsed.text_body.clone(),
             has_attachments: parsed.attachments.iter().any(|a| !a.is_inline),
             attachment_names: parsed.attachments.iter().filter_map(|a| a.filename.clone()).collect(),
+            recipient_names: parsed
+                .to
+                .iter()
+                .chain(&parsed.cc)
+                .chain(&parsed.bcc)
+                .filter_map(|a| a.name.clone().map(|n| (a.address.clone(), n)))
+                .collect(),
         };
         let out = messages::ingest(&mut tx, self.user, self.account, &message.remote_id, &message.mailboxes, &message.flags, &new)
             .await?;

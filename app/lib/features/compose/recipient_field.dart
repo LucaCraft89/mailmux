@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/api/models.dart';
 import '../../core/util/emails.dart';
 import '../../l10n/l10n.dart';
 
@@ -39,6 +42,15 @@ class RecipientController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Adds a chip (a picked suggestion) unless the address is already there.
+  void add(String item) {
+    if (!_items.any((x) => bareAddress(x) == bareAddress(item))) {
+      _items.add(item);
+    }
+    text.clear();
+    notifyListeners();
+  }
+
   void remove(String item) {
     _items.remove(item);
     notifyListeners();
@@ -54,16 +66,28 @@ class RecipientController extends ChangeNotifier {
 /// Chips input: comma, semicolon, space or Enter commits an address;
 /// Backspace on an empty field removes the last chip. Invalid addresses are
 /// shown as error chips and block sending.
+typedef ContactSuggester = Future<List<Contact>> Function(String query);
+
 class RecipientField extends StatefulWidget {
   const RecipientField({
     super.key,
     required this.controller,
     required this.label,
     this.trailing,
+    this.suggest,
+    this.onHide,
+    this.autofocus = false,
   });
+  final bool autofocus;
   final RecipientController controller;
   final String label;
   final Widget? trailing;
+
+  /// Suggestions for the text being typed (arrow keys, Enter or Tab pick).
+  final ContactSuggester? suggest;
+
+  /// "Don't suggest" on a suggestion.
+  final Future<void> Function(Contact contact)? onHide;
 
   @override
   State<RecipientField> createState() => _RecipientFieldState();
@@ -71,6 +95,10 @@ class RecipientField extends StatefulWidget {
 
 class _RecipientFieldState extends State<RecipientField> {
   final _focus = FocusNode();
+  List<Contact> _suggestions = const [];
+  int _highlight = 0;
+  Timer? _debounce;
+  int _seq = 0;
 
   RecipientController get c => widget.controller;
 
@@ -81,6 +109,26 @@ class _RecipientFieldState extends State<RecipientField> {
     c.text.addListener(_onText);
     _focus.addListener(_onFocus);
     _focus.onKeyEvent = (node, event) {
+      if (_suggestions.isNotEmpty && event is! KeyUpEvent) {
+        final k = event.logicalKey;
+        if (k == LogicalKeyboardKey.arrowDown ||
+            k == LogicalKeyboardKey.arrowUp) {
+          final d = k == LogicalKeyboardKey.arrowDown ? 1 : -1;
+          setState(() => _highlight = (_highlight + d) % _suggestions.length);
+          return KeyEventResult.handled;
+        }
+        if (event is KeyDownEvent &&
+            (k == LogicalKeyboardKey.enter ||
+                k == LogicalKeyboardKey.numpadEnter ||
+                k == LogicalKeyboardKey.tab)) {
+          _pick(_suggestions[_highlight]);
+          return KeyEventResult.handled;
+        }
+        if (event is KeyDownEvent && k == LogicalKeyboardKey.escape) {
+          setState(() => _suggestions = const []);
+          return KeyEventResult.handled;
+        }
+      }
       if (event is KeyDownEvent &&
           event.logicalKey == LogicalKeyboardKey.backspace &&
           c.text.text.isEmpty &&
@@ -93,8 +141,53 @@ class _RecipientFieldState extends State<RecipientField> {
   }
 
   void _onFocus() {
-    if (!_focus.hasFocus) c.commitPending();
+    if (!_focus.hasFocus) {
+      c.commitPending();
+      _debounce?.cancel();
+      _suggestions = const [];
+    }
     setState(() {});
+  }
+
+  void _scheduleSuggest() {
+    _debounce?.cancel();
+    final q = c.text.text.trim();
+    if (widget.suggest == null || q.isEmpty || !_focus.hasFocus) {
+      _seq++;
+      _suggestions = const [];
+      return;
+    }
+    _debounce = Timer(const Duration(milliseconds: 150), () async {
+      final seq = ++_seq;
+      try {
+        final found = await widget.suggest!(q);
+        if (!mounted || seq != _seq || c.text.text.trim() != q) return;
+        final taken = c.items.map(bareAddress).toSet();
+        setState(() {
+          _suggestions = [
+            for (final f in found)
+              if (!taken.contains(f.email.toLowerCase())) f,
+          ];
+          _highlight = 0;
+        });
+      } on Exception {
+        // Suggestions are a convenience; typing still works.
+      }
+    });
+  }
+
+  void _pick(Contact contact) {
+    _debounce?.cancel();
+    _seq++;
+    setState(() => _suggestions = const []);
+    c.add(contact.recipient);
+    _focus.requestFocus();
+  }
+
+  Future<void> _hide(Contact contact) async {
+    setState(() => _suggestions = [..._suggestions]..remove(contact));
+    _highlight = 0;
+    await widget.onHide?.call(contact);
   }
 
   void _rebuild() => setState(() {});
@@ -106,6 +199,7 @@ class _RecipientFieldState extends State<RecipientField> {
         (t.endsWith(' ') && t.trim().contains('@') && !t.contains('<'))) {
       c.commitPending();
     }
+    _scheduleSuggest();
     setState(() {});
   }
 
@@ -113,6 +207,7 @@ class _RecipientFieldState extends State<RecipientField> {
   void dispose() {
     c.removeListener(_rebuild);
     c.text.removeListener(_onText);
+    _debounce?.cancel();
     _focus.dispose();
     super.dispose();
   }
@@ -122,7 +217,7 @@ class _RecipientFieldState extends State<RecipientField> {
     final l = context.l10n;
     final cs = Theme.of(context).colorScheme;
     final invalid = !c.allValid || (c.hasPendingInvalid && !_focus.hasFocus);
-    return InputDecorator(
+    final field = InputDecorator(
       isFocused: _focus.hasFocus,
       isEmpty: c.items.isEmpty && c.text.text.isEmpty,
       decoration: InputDecoration(
@@ -156,6 +251,7 @@ class _RecipientFieldState extends State<RecipientField> {
               child: TextField(
                 controller: c.text,
                 focusNode: _focus,
+                autofocus: widget.autofocus,
                 keyboardType: TextInputType.emailAddress,
                 decoration: const InputDecoration.collapsed(hintText: ''),
                 onSubmitted: (_) {
@@ -167,6 +263,57 @@ class _RecipientFieldState extends State<RecipientField> {
           ),
         ],
       ),
+    );
+    if (_suggestions.isEmpty) return field;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        field,
+        // Taps on a suggestion count as inside the field: no unfocus, so
+        // the half-typed text is not turned into a chip first.
+        TextFieldTapRegion(
+          child: Card(
+            key: const Key('recipient.suggestions'),
+            margin: const EdgeInsets.only(top: 4),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final (i, s) in _suggestions.indexed)
+                  ListTile(
+                    key: Key('suggest.${s.email}'),
+                    dense: true,
+                    selected: i == _highlight,
+                    selectedTileColor: cs.secondaryContainer,
+                    leading: CircleAvatar(
+                      radius: 14,
+                      child: Text(
+                        (s.name.isNotEmpty ? s.name : s.email).characters.first
+                            .toUpperCase(),
+                      ),
+                    ),
+                    title: Text(
+                      s.name.isNotEmpty ? s.name : s.email,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: s.name.isNotEmpty
+                        ? Text(s.email, overflow: TextOverflow.ellipsis)
+                        : null,
+                    trailing: widget.onHide == null
+                        ? null
+                        : IconButton(
+                            tooltip: l.dontSuggest,
+                            icon: const Icon(Icons.close, size: 18),
+                            onPressed: () => _hide(s),
+                          ),
+                    onTap: () => _pick(s),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

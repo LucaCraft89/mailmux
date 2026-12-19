@@ -270,5 +270,6 @@
   "shortcutSearch": "Cerca",
   "shortcutEscape": "Annulla selezione, chiudi la conversazione",
   "passwordKeepHint": "Lascia vuoto per mantenere la password attuale (solo con gli stessi server)",
-  "passwordRequired": "Inserisci la password: le impostazioni del server sono cambiate"
+  "passwordRequired": "Inserisci la password: le impostazioni del server sono cambiate",
+  "dontSuggest": "Non suggerire"
 }
