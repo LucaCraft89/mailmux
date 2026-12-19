@@ -34,13 +34,15 @@ fn row(r: &sqlx::postgres::PgRow) -> OutboxRow {
     }
 }
 
-pub async fn insert(tx: &mut Tx, id: Uuid, user: UserId, account: AccountId, content_enc: &[u8], send_at: DateTime<Utc>) -> Result<()> {
-    sqlx::query("INSERT INTO outbox (id, user_id, account_id, content_enc, send_at) VALUES ($1, $2, $3, $4, $5)")
+/// `uploads` are the composer uploads the message attaches (kept from garbage collection).
+pub async fn insert(tx: &mut Tx, id: Uuid, user: UserId, account: AccountId, content_enc: &[u8], send_at: DateTime<Utc>, uploads: &[Uuid]) -> Result<()> {
+    sqlx::query("INSERT INTO outbox (id, user_id, account_id, content_enc, send_at, upload_ids) VALUES ($1, $2, $3, $4, $5, $6)")
         .bind(id)
         .bind(user.0)
         .bind(account.0)
         .bind(content_enc)
         .bind(send_at)
+        .bind(uploads)
         .execute(&mut **tx)
         .await?;
     Ok(())
@@ -146,9 +148,9 @@ mod tests {
         let mut tx = store.user_tx(u.id).await.unwrap();
         let acc = accounts::create_account(&mut tx, u.id, ProviderKind::Imap, "me@example.com", "Me", b"cfg").await.unwrap();
         let (due, later, undo) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
-        insert(&mut tx, due, u.id, acc.id, b"a", Utc::now() - chrono::Duration::seconds(1)).await.unwrap();
-        insert(&mut tx, later, u.id, acc.id, b"b", Utc::now() + chrono::Duration::hours(1)).await.unwrap();
-        insert(&mut tx, undo, u.id, acc.id, b"c", Utc::now() + chrono::Duration::seconds(10)).await.unwrap();
+        insert(&mut tx, due, u.id, acc.id, b"a", Utc::now() - chrono::Duration::seconds(1), &[]).await.unwrap();
+        insert(&mut tx, later, u.id, acc.id, b"b", Utc::now() + chrono::Duration::hours(1), &[]).await.unwrap();
+        insert(&mut tx, undo, u.id, acc.id, b"c", Utc::now() + chrono::Duration::seconds(10), &[]).await.unwrap();
         tx.commit().await.unwrap();
 
         // Undo before it is due.

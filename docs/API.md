@@ -136,7 +136,7 @@ with parts left out when empty.
 
 `format` (`"markdown"`, `"html"` or `"plain"`) and `source` (what the user typed) are not sent; the client
 renders `text`/`html` itself. They are kept so that a queued message or a draft reopens in the editor as written.
-Uploads are not yet garbage-collected.
+An upload that no draft or queued message refers to is deleted 7 days after it was made (sent mail keeps its own copy).
 
 ### SSE events (`/events`)
 Each `data:` line is JSON with a `type`:

@@ -26,7 +26,8 @@ pub async fn queue(st: &AppState, user: UserId, req: &SendRequest, at: DateTime<
     let mut tx = st.store.user_tx(user).await?;
     // Fails (404) for an account that is not the user's.
     mailmux_store::accounts::get_account(&mut tx, AccountId(req.account_id)).await?;
-    outbox::insert(&mut tx, id, user, AccountId(req.account_id), &enc, at).await?;
+    let uploads: Vec<Uuid> = req.attachments.iter().map(|a| a.upload_id).collect();
+    outbox::insert(&mut tx, id, user, AccountId(req.account_id), &enc, at, &uploads).await?;
     tx.commit().await?;
     st.notify(user, Event::Changed { seq_hint: None });
     Ok(id)

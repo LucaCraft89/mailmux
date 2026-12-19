@@ -114,6 +114,7 @@ async fn serve() -> anyhow::Result<()> {
     let sync_task = tokio::spawn(sync_manager.run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(push_worker.run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(outbox::run(state.clone(), shutdown_rx.clone()));
+    tokio::spawn(api::uploads::gc_loop(state.clone(), shutdown_rx.clone()));
 
     let app = api::router(state.clone());
     let listener = tokio::net::TcpListener::bind(cfg.listen).await?;

@@ -153,6 +153,39 @@ pub async fn load(st: &AppState, user: mailmux_core::UserId, refs: &[AttachmentR
     Ok(out)
 }
 
+/// Uploads nothing refers to are kept this long, for a composer that has not
+/// autosaved yet, then deleted.
+const UPLOAD_GRACE: chrono::Duration = chrono::Duration::days(7);
+
+/// Hourly: deletes unreferenced uploads older than [`UPLOAD_GRACE`] and their
+/// files. (A byte-identical file uploaded at the very moment its old copy is
+/// collected can lose its file; the user would re-attach it.)
+pub async fn gc_loop(st: AppState, mut shutdown: tokio::sync::watch::Receiver<bool>) {
+    let mut tick = tokio::time::interval(std::time::Duration::from_secs(3600));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            _ = tick.tick() => {}
+            _ = shutdown.changed() => return,
+        }
+        match collect_garbage(&st).await {
+            Ok(0) => {}
+            Ok(n) => tracing::info!(files = n, "deleted unused uploads"),
+            Err(e) => tracing::error!(error = ?e, "upload cleanup failed"),
+        }
+    }
+}
+
+async fn collect_garbage(st: &AppState) -> anyhow::Result<usize> {
+    let mut tx = st.store.system_tx().await?;
+    let files = uploads::collect_garbage(&mut tx, chrono::Utc::now() - UPLOAD_GRACE).await?;
+    tx.commit().await?;
+    for (user, hash) in &files {
+        st.blobs.delete(*user, &mailmux_core::BlobHash(hash.clone())).await?;
+    }
+    Ok(files.len())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

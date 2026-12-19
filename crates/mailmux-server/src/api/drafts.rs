@@ -38,10 +38,17 @@ pub struct DraftContent {
     /// How the client edits the body ("markdown", "html", "plain"); kept
     /// for reopening, not used when sending.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub format: Option<String>,    /// What the user typed in that format (Markdown or HTML source); `text`
+    pub format: Option<String>,
+    /// What the user typed in that format (Markdown or HTML source); `text`
     /// and `html` are what gets sent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
+}
+
+impl DraftContent {
+    pub fn upload_ids(&self) -> Vec<Uuid> {
+        self.attachments.iter().map(|a| a.upload_id).collect()
+    }
 }
 
 #[derive(Serialize)]
@@ -119,7 +126,7 @@ pub async fn create(State(st): State<AppState>, user: AuthUser, Json(req): Json<
     if let Some(a) = req.account_id {
         accounts::get_account(&mut tx, AccountId(a)).await?; // must be the caller's
     }
-    let row = drafts::create(&mut tx, user.id, id, req.account_id.map(AccountId), &enc).await?;
+    let row = drafts::create(&mut tx, user.id, id, req.account_id.map(AccountId), &enc, &req.content.upload_ids()).await?;
     tx.commit().await?;
     st.notify(user.id, Event::Changed { seq_hint: None });
     Ok(Json(open(&st, &user, row).await?))
@@ -137,7 +144,7 @@ pub async fn update(
     if let Some(a) = req.account_id {
         accounts::get_account(&mut tx, AccountId(a)).await?;
     }
-    let row = drafts::update(&mut tx, user.id, id, revision, req.account_id.map(AccountId), &enc).await?;
+    let row = drafts::update(&mut tx, user.id, id, revision, req.account_id.map(AccountId), &enc, &req.content.upload_ids()).await?;
     tx.commit().await?;
     st.notify(user.id, Event::Changed { seq_hint: None });
     Ok(Json(open(&st, &user, row).await?))

@@ -32,14 +32,16 @@ fn row(r: &sqlx::postgres::PgRow) -> DraftRow {
 }
 
 /// Create a draft with a caller-chosen id (it is part of the encryption AAD).
-pub async fn create(tx: &mut Tx, user: UserId, id: Uuid, account: Option<AccountId>, content_enc: &[u8]) -> Result<DraftRow> {
+/// `uploads` are the composer uploads the draft refers to (kept from garbage collection).
+pub async fn create(tx: &mut Tx, user: UserId, id: Uuid, account: Option<AccountId>, content_enc: &[u8], uploads: &[Uuid]) -> Result<DraftRow> {
     let r = sqlx::query(&format!(
-        "INSERT INTO drafts (id, user_id, account_id, content_enc) VALUES ($1, $2, $3, $4) RETURNING {COLS}"
+        "INSERT INTO drafts (id, user_id, account_id, content_enc, upload_ids) VALUES ($1, $2, $3, $4, $5) RETURNING {COLS}"
     ))
     .bind(id)
     .bind(user.0)
     .bind(account.map(|a| a.0))
     .bind(content_enc)
+    .bind(uploads)
     .fetch_one(&mut **tx)
     .await?;
     record_change(tx, user, "draft", id, "upsert").await?;
@@ -55,15 +57,17 @@ pub async fn update(
     expected_revision: i64,
     account: Option<AccountId>,
     content_enc: &[u8],
+    uploads: &[Uuid],
 ) -> Result<DraftRow> {
     let r = sqlx::query(&format!(
-        "UPDATE drafts SET content_enc = $3, account_id = $4, revision = revision + 1, updated_at = now()
+        "UPDATE drafts SET content_enc = $3, account_id = $4, upload_ids = $5, revision = revision + 1, updated_at = now()
          WHERE id = $1 AND revision = $2 RETURNING {COLS}"
     ))
     .bind(id)
     .bind(expected_revision)
     .bind(content_enc)
     .bind(account.map(|a| a.0))
+    .bind(uploads)
     .fetch_optional(&mut **tx)
     .await?;
     match r {

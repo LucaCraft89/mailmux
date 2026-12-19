@@ -57,6 +57,30 @@ pub async fn get_many(tx: &mut Tx, ids: &[Uuid]) -> Result<Vec<UploadRow>> {
     Ok(rows.iter().map(row).collect())
 }
 
+/// Deletes uploads created before `older_than` that no draft or queued
+/// message refers to. Returns the files (user, blob hash) that no other
+/// upload or stored message uses, for the caller to delete from the blob
+/// store after committing. Runs in a system transaction.
+pub async fn collect_garbage(tx: &mut Tx, older_than: DateTime<Utc>) -> Result<Vec<(UserId, String)>> {
+    let rows = sqlx::query(
+        "WITH gone AS (
+             DELETE FROM uploads u
+             WHERE u.created_at < $1
+               AND NOT EXISTS (SELECT 1 FROM drafts d WHERE u.id = ANY(d.upload_ids))
+               AND NOT EXISTS (SELECT 1 FROM outbox o WHERE u.id = ANY(o.upload_ids))
+             RETURNING u.id, u.user_id, u.blob_hash)
+         SELECT DISTINCT g.user_id, g.blob_hash FROM gone g
+         WHERE NOT EXISTS (SELECT 1 FROM uploads k
+                           WHERE k.user_id = g.user_id AND k.blob_hash = g.blob_hash
+                             AND k.id NOT IN (SELECT id FROM gone))
+           AND NOT EXISTS (SELECT 1 FROM blobs b WHERE b.user_id = g.user_id AND b.hash = g.blob_hash)",
+    )
+    .bind(older_than)
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(rows.iter().map(|r| (UserId(r.get("user_id")), r.get("blob_hash"))).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -84,5 +108,34 @@ mod tests {
         tx.commit().await.unwrap();
         let mut tx = store.user_tx(b).await.unwrap();
         assert!(get(&mut tx, up.id).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    #[ignore = "needs Postgres"]
+    async fn garbage_is_unreferenced_old_uploads() {
+        let store = crate::testutil::store().await;
+        let u = user(&store).await;
+        let mut tx = store.user_tx(u).await.unwrap();
+        let in_draft = insert(&mut tx, u, "h-draft", "a", "x/y", 1).await.unwrap();
+        let lone = insert(&mut tx, u, "h-lone", "b", "x/y", 1).await.unwrap();
+        // Two uploads of the same file: the file stays while one is used.
+        let twin_old = insert(&mut tx, u, "h-twin", "c", "x/y", 1).await.unwrap();
+        let twin_new = insert(&mut tx, u, "h-twin", "c", "x/y", 1).await.unwrap();
+        crate::drafts::create(&mut tx, u, Uuid::now_v7(), None, b"enc", &[in_draft.id]).await.unwrap();
+        let ids = [in_draft.id, lone.id, twin_old.id];
+        sqlx::query("UPDATE uploads SET created_at = now() - interval '30 days' WHERE id = ANY($1)").bind(&ids[..]).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+
+        let mut tx = store.system_tx().await.unwrap();
+        let files = collect_garbage(&mut tx, Utc::now() - chrono::Duration::days(7)).await.unwrap();
+        let mine: Vec<_> = files.iter().filter(|(owner, _)| *owner == u).map(|(_, h)| h.as_str()).collect();
+        assert_eq!(mine, ["h-lone"]);
+        tx.commit().await.unwrap();
+
+        let mut tx = store.user_tx(u).await.unwrap();
+        assert!(get(&mut tx, in_draft.id).await.unwrap().is_some());
+        assert!(get(&mut tx, lone.id).await.unwrap().is_none());
+        assert!(get(&mut tx, twin_old.id).await.unwrap().is_none());
+        assert!(get(&mut tx, twin_new.id).await.unwrap().is_some());
     }
 }
