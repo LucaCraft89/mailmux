@@ -33,6 +33,15 @@ pub struct DraftContent {
     pub text: String,
     pub html: Option<String>,
     pub in_reply_to_message: Option<Uuid>,
+    #[serde(default)]
+    pub attachments: Vec<crate::api::uploads::AttachmentRef>,
+    /// How the client edits the body ("markdown", "html", "plain"); kept
+    /// for reopening, not used when sending.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<String>,    /// What the user typed in that format (Markdown or HTML source); `text`
+    /// and `html` are what gets sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -168,6 +177,9 @@ pub async fn send(
         text: c.text,
         html: c.html,
         in_reply_to_message: c.in_reply_to_message,
+        attachments: c.attachments,
+        format: c.format,
+        source: c.source,
     };
     // Queued counts as sent for the draft: undo hands the content back.
     let out = send_or_queue(&st, user.id, &req, &timing).await?;

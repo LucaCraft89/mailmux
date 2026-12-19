@@ -88,6 +88,8 @@ Typical: IMAP 993 `tls`, SMTP 465 `tls` or 587 `starttls`.
 | GET | `/contacts` | `q` (prefix of an address or of any word of a name), `limit` (≤20, default 8) | `[{"email","name","sent_count","recv_count","last_at"}]`, people the user wrote to first |
 | DELETE | `/contacts/{email}` | | `{"ok":true}`; stops suggesting the address until the user writes to it |
 | POST | `/send` | `SendRequest`, plus optionally `delay_secs` (≤120, "undo send") or `send_at` (RFC 3339, ≤1 year ahead) | `{"ok":true}`, or `{"ok":true,"outbox_id","send_at"}` when queued |
+| POST | `/uploads` | raw file bytes as the body (≤25 MB), `filename` query, `Content-Type` header | `Upload = {"id","filename","content_type","size","created_at"}` |
+| GET | `/uploads/{id}` | | the uploaded bytes (`attachment` disposition) |
 | GET | `/outbox` | | `[{"id","account_id","to":[string],"subject","send_at","status":"pending"\|"sending"\|"failed","attempts","last_error"}]` |
 | DELETE | `/outbox/{id}` | | the queued `SendRequest` (undo / edit); `409 already_sending` while it is being sent |
 | POST | `/outbox/{id}/send` | | `{"ok":true}`; a pending or failed message goes now |
@@ -114,8 +116,18 @@ Typical: IMAP 993 `tls`, SMTP 465 `tls` or 587 `starttls`.
 `html` is already sanitised server-side (no scripts, no remote images); still render it in a sandboxed view
 with JavaScript disabled. Inline images referenced as `cid:` are replaced by `data:` URIs (raster types only; at most 5 MB each, 15 MB per message).
 
-`SendRequest = {"account_id","to":[string],"cc":[string],"bcc":[string],"subject","text","html"?,"in_reply_to_message"?: uuid}` (each address `a@b.c` or `Name <a@b.c>`)
+`SendRequest = {"account_id","to":[string],"cc":[string],"bcc":[string],"subject","text","html"?,"in_reply_to_message"?: uuid,"attachments"?:[AttachmentRef],"format"?,"source"?}` (each address `a@b.c` or `Name <a@b.c>`)
 (`in_reply_to_message` sets In-Reply-To/References from that stored message.)
+
+`AttachmentRef = {"upload_id","filename","content_type","size","inline"}`. Files come from `POST /uploads`
+(25 MB in total per message). An `inline` file is placed in a `multipart/related` part next to the HTML with
+Content-ID `<{upload_id}@mailmux>`, so the HTML refers to it as `cid:{upload_id}@mailmux`; without HTML,
+inline files are sent as ordinary attachments. The message is `multipart/mixed[alternative[text, related[html, inline…]], files…]`,
+with parts left out when empty.
+
+`format` (`"markdown"`, `"html"` or `"plain"`) and `source` (what the user typed) are not sent; the client
+renders `text`/`html` itself. They are kept so that a queued message or a draft reopens in the editor as written.
+Uploads are not yet garbage-collected.
 
 ### SSE events (`/events`)
 Each `data:` line is JSON with a `type`:
@@ -129,7 +141,7 @@ Each `data:` line is JSON with a `type`:
 
 ## Drafts
 
-`Draft = {"id","account_id"|null,"revision","created_at","updated_at","to":[],"cc":[],"bcc":[],"subject","text","html"|null,"in_reply_to_message"|null}`.
+`Draft = {"id","account_id"|null,"revision","created_at","updated_at","to":[],"cc":[],"bcc":[],"subject","text","html"|null,"in_reply_to_message"|null,"attachments":[AttachmentRef],"format"|null,"source"|null}`.
 `DraftSave` is the same without `id` and timestamps (`revision` only on update). Content is
 encrypted with the user's key. Drafts are kept by Mailmux and synced across its clients;
 they are not yet copied to the provider's Drafts folder.

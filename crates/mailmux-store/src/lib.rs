@@ -15,6 +15,7 @@ pub mod outbox;
 pub mod push;
 pub mod sessions;
 pub mod settings;
+pub mod uploads;
 pub mod users;
 
 use mailmux_core::UserId;

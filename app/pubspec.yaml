@@ -53,6 +53,8 @@ dependencies:
   # use (Web Push key sets, decrypted messages, VAPID) is the same.
   unifiedpush: ">=6.1.0 <6.2.0"
   flutter_local_notifications: ^23.2.0
+  markdown: ^7.4.0
+  file_picker: ^13.6.3
 
 dev_dependencies:
   flutter_test:

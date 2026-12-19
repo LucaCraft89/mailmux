@@ -1,5 +1,6 @@
 import '../../core/api/models.dart';
 import '../../core/util/emails.dart';
+import 'outgoing.dart';
 
 /// Initial composer content. Built for new mail, reply and reply-all.
 class ComposeDraft {
@@ -13,6 +14,8 @@ class ComposeDraft {
     this.inReplyToMessage,
     this.draftId,
     this.revision,
+    this.format = BodyFormat.markdown,
+    this.attachments = const [],
   });
 
   /// Reopens a saved Mailmux draft.
@@ -22,10 +25,26 @@ class ComposeDraft {
     cc: d.cc,
     bcc: d.bcc,
     subject: d.subject,
-    body: d.text,
+    body: d.source ?? d.text,
     inReplyToMessage: d.inReplyToMessage,
     draftId: d.id,
     revision: d.revision,
+    // Drafts from before formats were plain text.
+    format: BodyFormat.parse(d.format),
+    attachments: d.attachments,
+  );
+
+  /// A queued message taken back from the outbox.
+  factory ComposeDraft.fromRequest(SendRequest r) => ComposeDraft(
+    accountId: r.accountId,
+    to: r.to,
+    cc: r.cc,
+    bcc: r.bcc,
+    subject: r.subject,
+    body: r.source ?? r.text,
+    inReplyToMessage: r.inReplyToMessage,
+    format: BodyFormat.parse(r.format),
+    attachments: r.attachments,
   );
 
   final String? accountId;
@@ -39,6 +58,10 @@ class ComposeDraft {
   /// Set when editing a saved Mailmux draft, with the revision it was at.
   final String? draftId;
   final int? revision;
+
+  /// How [body] is written.
+  final BodyFormat format;
+  final List<Attachment> attachments;
 
   /// `Re:` once, case-insensitively (also recognises Italian `R:`).
   static String replySubject(String s) {

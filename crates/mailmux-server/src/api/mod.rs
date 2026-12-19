@@ -8,6 +8,7 @@ pub mod oauth;
 mod outbox;
 pub mod push;
 pub mod send;
+pub mod uploads;
 
 use axum::extract::State;
 use axum::routing::{delete, get, post};
@@ -52,6 +53,11 @@ pub fn router(state: AppState) -> Router {
         .route("/messages/{id}/flags", post(mail::update_flags))
         .route("/search", get(mail::search))
         .route("/send", post(send::send))
+        .route(
+            "/uploads",
+            post(uploads::create).layer(axum::extract::DefaultBodyLimit::max(uploads::MAX_UPLOAD_BYTES)),
+        )
+        .route("/uploads/{id}", get(uploads::get))
         .route("/contacts", get(contacts::suggest))
         .route("/contacts/{email}", delete(contacts::hide))
         .route("/outbox", get(outbox::list))

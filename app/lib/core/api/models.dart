@@ -611,6 +611,58 @@ class SearchResult {
   );
 }
 
+/// A composer upload riding along with a draft or message.
+class Attachment {
+  const Attachment({
+    required this.uploadId,
+    required this.filename,
+    required this.contentType,
+    required this.size,
+    this.inline = false,
+  });
+  final String uploadId;
+  final String filename;
+  final String contentType;
+  final int size;
+
+  /// Shown in the HTML body (`cid:`), rather than attached.
+  final bool inline;
+
+  bool get isImage => contentType.startsWith('image/');
+
+  /// From a draft or request (`upload_id`) or a fresh upload (`id`).
+  factory Attachment.fromJson(Json j) => Attachment(
+    uploadId: j['upload_id'] is String
+        ? jString(j, 'upload_id')
+        : jString(j, 'id'),
+    filename: jString(j, 'filename'),
+    contentType: jString(j, 'content_type'),
+    size: j['size'] is int ? j['size'] as int : 0,
+    inline: j['inline'] == true,
+  );
+
+  Json toJson() => {
+    'upload_id': uploadId,
+    'filename': filename,
+    'content_type': contentType,
+    'size': size,
+    'inline': inline,
+  };
+
+  Attachment copyWith({bool? inline}) => Attachment(
+    uploadId: uploadId,
+    filename: filename,
+    contentType: contentType,
+    size: size,
+    inline: inline ?? this.inline,
+  );
+
+  static List<Attachment> listFrom(Json j) => [
+    for (final a in (j['attachments'] as List?) ?? const [])
+      if (a is Map<String, dynamic>) Attachment.fromJson(a),
+  ];
+}
+
 class SendRequest {
   const SendRequest({
     required this.accountId,
@@ -621,6 +673,9 @@ class SendRequest {
     required this.text,
     this.html,
     this.inReplyToMessage,
+    this.attachments = const [],
+    this.format,
+    this.source,
   });
   final String accountId;
   final List<String> to;
@@ -630,6 +685,11 @@ class SendRequest {
   final String text;
   final String? html;
   final String? inReplyToMessage;
+  final List<Attachment> attachments;
+
+  /// Editing format and source, handed back by undo/edit.
+  final String? format;
+  final String? source;
 
   Json toJson() => {
     'account_id': accountId,
@@ -640,6 +700,10 @@ class SendRequest {
     'text': text,
     if (html != null) 'html': html,
     if (inReplyToMessage != null) 'in_reply_to_message': inReplyToMessage,
+    if (attachments.isNotEmpty)
+      'attachments': [for (final a in attachments) a.toJson()],
+    'format': ?format,
+    'source': ?source,
   };
 
   /// The content `DELETE /outbox/{id}` hands back.
@@ -652,6 +716,9 @@ class SendRequest {
     text: jString(j, 'text'),
     html: jStringOrNull(j, 'html'),
     inReplyToMessage: jStringOrNull(j, 'in_reply_to_message'),
+    attachments: Attachment.listFrom(j),
+    format: jStringOrNull(j, 'format'),
+    source: jStringOrNull(j, 'source'),
   );
 }
 
@@ -787,6 +854,9 @@ class Draft {
     this.text = '',
     this.html,
     this.inReplyToMessage,
+    this.attachments = const [],
+    this.format,
+    this.source,
   });
 
   final String id;
@@ -803,6 +873,9 @@ class Draft {
   final String text;
   final String? html;
   final String? inReplyToMessage;
+  final List<Attachment> attachments;
+  final String? format;
+  final String? source;
 
   factory Draft.fromJson(Json j) => Draft(
     id: jString(j, 'id'),
@@ -817,6 +890,9 @@ class Draft {
     text: jString(j, 'text'),
     html: jStringOrNull(j, 'html'),
     inReplyToMessage: jStringOrNull(j, 'in_reply_to_message'),
+    attachments: Attachment.listFrom(j),
+    format: jStringOrNull(j, 'format'),
+    source: jStringOrNull(j, 'source'),
   );
 
   Json toJson() => {
@@ -832,6 +908,9 @@ class Draft {
     'text': text,
     'html': html,
     'in_reply_to_message': inReplyToMessage,
+    'attachments': [for (final a in attachments) a.toJson()],
+    'format': ?format,
+    'source': ?source,
   };
 }
 
@@ -846,6 +925,9 @@ class DraftSave {
     this.text = '',
     this.html,
     this.inReplyToMessage,
+    this.attachments = const [],
+    this.format,
+    this.source,
   });
 
   final String? accountId;
@@ -856,6 +938,9 @@ class DraftSave {
   final String text;
   final String? html;
   final String? inReplyToMessage;
+  final List<Attachment> attachments;
+  final String? format;
+  final String? source;
 
   /// [revision] is the one this edit started from (updates only).
   Json toJson({int? revision}) => {
@@ -868,6 +953,9 @@ class DraftSave {
     'text': text,
     'html': html,
     'in_reply_to_message': inReplyToMessage,
+    'attachments': [for (final a in attachments) a.toJson()],
+    'format': ?format,
+    'source': ?source,
   };
 }
 

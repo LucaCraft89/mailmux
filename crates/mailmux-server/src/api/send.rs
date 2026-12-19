@@ -5,7 +5,10 @@ use axum::extract::State;
 use axum::Json;
 use chrono::{DateTime, Utc};
 use mail_builder::headers::address::Address;
+use mail_builder::mime::MimePart;
 use mail_builder::MessageBuilder;
+
+use crate::api::uploads::{AttachmentRef, OutFile};
 use mailmux_core::{AccountId, Envelope, MessageId};
 use mailmux_store::{accounts, messages};
 use serde::{Deserialize, Serialize};
@@ -31,6 +34,17 @@ pub struct SendRequest {
     pub(crate) text: String,
     pub(crate) html: Option<String>,
     pub(crate) in_reply_to_message: Option<Uuid>,
+    /// Uploaded files: attachments, and inline images the HTML refers to
+    /// as `cid:{upload_id}@mailmux`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) attachments: Vec<AttachmentRef>,
+    /// The client's editing format, handed back when a queued message is
+    /// taken back for editing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) format: Option<String>,    /// What the user typed in that format (Markdown or HTML source); `text`
+    /// and `html` are what gets sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) source: Option<String>,
 }
 
 /// When to send: now (neither set), after `delay_secs` ("undo send"), or at
@@ -106,6 +120,7 @@ pub(crate) fn build_message(
     text: &str,
     html: Option<&str>,
     reply: Option<(String, Vec<String>)>,
+    files: &[OutFile],
 ) -> Vec<u8> {
     let domain = from_addr.rsplit_once('@').map(|(_, d)| d).unwrap_or("mailmux.local");
     let mid = format!("{}@{}", Uuid::now_v7().simple(), domain);
@@ -122,12 +137,9 @@ pub(crate) fn build_message(
         .subject(subject)
         .message_id(mid)
         .header("User-Agent", mail_builder::headers::raw::Raw::new("Mailmux"))
-        .text_body(text);
+        .body(mime_body(text, html, files));
     if !cc.is_empty() {
         b = b.cc(Address::new_list(cc));
-    }
-    if let Some(h) = html {
-        b = b.html_body(h);
     }
     if let Some((parent, mut refs)) = reply {
         refs.push(parent.clone());
@@ -135,6 +147,46 @@ pub(crate) fn build_message(
     }
     // Bcc is deliberately not written into the headers; it only goes in the envelope.
     b.write_to_vec().unwrap_or_default()
+}
+
+/// mixed[ alternative[ text, related[ html, inline images ] ], attachments ],
+/// leaving out each layer that would hold a single part.
+fn mime_body<'x>(text: &'x str, html: Option<&'x str>, files: &'x [OutFile]) -> MimePart<'x> {
+    let text_part = MimePart::new("text/plain", text);
+    let (inline, attached): (Vec<&OutFile>, Vec<&OutFile>) = files.iter().partition(|f| f.cid.is_some());
+    let mut core = match html {
+        Some(h) => {
+            let html_part = MimePart::new("text/html", h);
+            let html_part = if inline.is_empty() {
+                html_part
+            } else {
+                let mut parts = vec![html_part];
+                for f in &inline {
+                    parts.push(
+                        MimePart::new(f.content_type.as_str(), f.data.as_slice())
+                            .inline()
+                            .cid(f.cid.as_deref().unwrap_or_default()),
+                    );
+                }
+                MimePart::new("multipart/related", parts)
+            };
+            MimePart::new("multipart/alternative", vec![text_part, html_part])
+        }
+        // No HTML to show them in: inline files go as attachments.
+        None => text_part,
+    };
+    let mut rest: Vec<&OutFile> = attached;
+    if html.is_none() {
+        rest.extend(inline);
+    }
+    if !rest.is_empty() {
+        let mut parts = vec![core];
+        for f in rest {
+            parts.push(MimePart::new(f.content_type.as_str(), f.data.as_slice()).attachment(f.filename.as_str()));
+        }
+        core = MimePart::new("multipart/mixed", parts);
+    }
+    core
 }
 
 pub async fn send(State(st): State<AppState>, user: AuthUser, Json(body): Json<SendBody>) -> ApiResult<Json<serde_json::Value>> {
@@ -202,7 +254,18 @@ pub(crate) async fn send_mail(st: &AppState, user_id: mailmux_core::UserId, req:
     };
     tx.commit().await?;
 
-    let raw = build_message(&acc.display_name, &acc.email, &req.to, &req.cc, &req.subject, &req.text, req.html.as_deref(), reply);
+    let files = crate::api::uploads::load(st, user_id, &req.attachments).await?;
+    let raw = build_message(
+        &acc.display_name,
+        &acc.email,
+        &req.to,
+        &req.cc,
+        &req.subject,
+        &req.text,
+        req.html.as_deref(),
+        reply,
+        &files,
+    );
     let provider = crate::sync::provider_for(st, &acc).await?;
     provider
         .send(&Envelope { from: acc.email.clone(), to: rcpts.clone() }, &raw)
@@ -230,6 +293,7 @@ mod tests {
             "Grazie",
             None,
             Some(("a1@vendor.it".into(), vec!["a0@vendor.it".into()])),
+            &[],
         );
         let p = mailmux_mime::parse(&raw);
         assert_eq!(p.in_reply_to, vec!["a1@vendor.it"]);
@@ -237,6 +301,28 @@ mod tests {
         assert_eq!(p.subject.as_deref(), Some("Re: Fattura"));
         assert!(p.message_id.unwrap().ends_with("@example.com"));
         assert!(!String::from_utf8_lossy(&raw).to_lowercase().contains("bcc"));
+    }
+
+    #[test]
+    fn inline_images_go_in_related_and_files_in_mixed() {
+        let files = [
+            OutFile { filename: "cat.png".into(), content_type: "image/png".into(), data: b"PNGDATA".to_vec(), cid: Some("u1@mailmux".into()) },
+            OutFile { filename: "notes.pdf".into(), content_type: "application/pdf".into(), data: b"%PDF".to_vec(), cid: None },
+        ];
+        let raw = build_message("", "me@example.com", &["a@b.it".into()], &[], "s", "text", Some("<p><img src=\"cid:u1@mailmux\"></p>"), None, &files);
+        let s = String::from_utf8_lossy(&raw).to_lowercase();
+        let mixed = s.find("multipart/mixed").unwrap();
+        let alt = s.find("multipart/alternative").unwrap();
+        let rel = s.find("multipart/related").unwrap();
+        assert!(mixed < alt && alt < rel, "nesting order");
+        assert!(s.contains("content-id: <u1@mailmux>"));
+        let p = mailmux_mime::parse(&raw);
+        assert!(p.attachments.iter().any(|a| a.filename.as_deref() == Some("notes.pdf")));
+
+        // Without HTML the inline image becomes a plain attachment.
+        let raw = build_message("", "me@example.com", &["a@b.it".into()], &[], "s", "text", None, None, &files[..1]);
+        let s = String::from_utf8_lossy(&raw).to_lowercase();
+        assert!(s.contains("multipart/mixed") && !s.contains("multipart/related"));
     }
 
     #[test]
@@ -273,7 +359,7 @@ mod tests {
         assert_eq!(parse_recipient("Evil\r\nBcc: x <m@b.it>"), None);
         assert_eq!(parse_recipient("Name <m@b>"), None);
 
-        let raw = build_message("", "me@example.com", &["Rossi, Mario <m@b.it>".into()], &[], "s", "t", None, None);
+        let raw = build_message("", "me@example.com", &["Rossi, Mario <m@b.it>".into()], &[], "s", "t", None, None, &[]);
         let p = mailmux_mime::parse(&raw);
         assert_eq!(p.to[0].address, "m@b.it");
         assert_eq!(p.to[0].name.as_deref(), Some("Rossi, Mario"));

@@ -525,5 +525,44 @@
   "restore": "Restore",
   "fullScreen": "Full screen",
   "exitFullScreen": "Exit full screen",
-  "saveAndClose": "Save and close"
+  "saveAndClose": "Save and close",
+  "insertLink": "Insert link",
+  "linkText": "Text",
+  "linkUrl": "Address (URL)",
+  "insert": "Insert",
+  "bodyFormat": "Body format",
+  "fmtBold": "Bold (Ctrl+B)",
+  "fmtItalic": "Italic (Ctrl+I)",
+  "fmtStrike": "Strikethrough",
+  "fmtHeading": "Heading",
+  "fmtCode": "Inline code (Ctrl+E)",
+  "fmtCodeBlock": "Code block",
+  "fmtLink": "Link (Ctrl+K)",
+  "fmtQuote": "Quote",
+  "fmtBullets": "Bulleted list",
+  "fmtNumbers": "Numbered list",
+  "fmtImage": "Insert image",
+  "attachFiles": "Attach files",
+  "fmtWrite": "Write",
+  "fmtPreview": "Preview",
+  "inlineImage": "Shown in the message",
+  "removeAttachment": "Remove",
+  "uploading": "Uploading…",
+  "plainText": "Plain text",
+  "fileTooLarge": "{name} is larger than 25 MB",
+  "@fileTooLarge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "uploadFailed": "Upload failed: {error}",
+  "@uploadFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  }
 }

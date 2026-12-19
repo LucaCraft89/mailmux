@@ -73,6 +73,8 @@ class MailmuxApi {
     String path, {
     Map<String, String?>? query,
     Object? body,
+    Uint8List? bytes,
+    String? contentType,
   }) async {
     final req = http.Request(method, uri(path, query));
     req.headers.addAll(authHeaders);
@@ -80,6 +82,9 @@ class MailmuxApi {
     if (body != null) {
       req.headers['Content-Type'] = 'application/json';
       req.body = jsonEncode(body);
+    } else if (bytes != null) {
+      req.headers['Content-Type'] = contentType ?? 'application/octet-stream';
+      req.bodyBytes = bytes;
     }
     http.Response res;
     try {
@@ -394,6 +399,27 @@ class MailmuxApi {
   Future<MessageBody> message(String id) async => MessageBody.fromJson(
     await _obj('GET', '/messages/${Uri.encodeComponent(id)}'),
   );
+
+  /// Uploads a file for a draft: an attachment or an inline image.
+  Future<Attachment> upload(
+    Uint8List bytes, {
+    required String filename,
+    required String contentType,
+  }) async {
+    final res = await _send(
+      'POST',
+      '/uploads',
+      query: {'filename': filename},
+      bytes: bytes,
+      contentType: contentType,
+    );
+    return Attachment.fromJson(jsonDecode(utf8.decode(res.bodyBytes)) as Json);
+  }
+
+  Future<Uint8List> uploadBytes(String uploadId) async => (await _send(
+    'GET',
+    '/uploads/${Uri.encodeComponent(uploadId)}',
+  )).bodyBytes;
 
   Future<Uint8List> attachment(String messageId, int partIndex) async =>
       (await _send(

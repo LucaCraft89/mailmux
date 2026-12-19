@@ -14,9 +14,11 @@ import '../../core/util/emails.dart';
 import '../../l10n/l10n.dart';
 import '../accounts/accounts_controller.dart';
 import '../auth/session_controller.dart';
+import 'body_editor.dart';
 import 'compose_draft.dart';
 import 'composer_windows.dart';
 import 'outbox.dart';
+import 'outgoing.dart';
 import 'recipient_field.dart';
 
 /// Opens the composer: a docked window on wide layouts (see
@@ -95,6 +97,14 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
   String? _accountId;
   bool _sending = false;
   String? _error;
+
+  // ---- Body format and files ----
+  late BodyFormat _format = widget.draft.format;
+  late List<Attachment> _attachments = [...widget.draft.attachments];
+
+  /// Upload bytes seen this session (picked or fetched), for previews.
+  final _bytes = <String, Uint8List>{};
+  int _uploading = 0;
 
   // ---- Draft autosave ----
   late MailmuxApi _api;
@@ -183,15 +193,88 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
       if (!c.items.contains(a)) a,
   ];
 
-  DraftSave _content() => DraftSave(
-    accountId: _accountId,
-    to: _recipients(_to),
-    cc: _recipients(_cc),
-    bcc: _recipients(_bcc),
-    subject: _subject.text,
-    text: _body.text,
-    inReplyToMessage: widget.draft.inReplyToMessage,
-  );
+  DraftSave _content() {
+    final out = renderOutgoing(_body.text, _format, _attachments);
+    return DraftSave(
+      accountId: _accountId,
+      to: _recipients(_to),
+      cc: _recipients(_cc),
+      bcc: _recipients(_bcc),
+      subject: _subject.text,
+      text: out.text,
+      html: out.html,
+      inReplyToMessage: widget.draft.inReplyToMessage,
+      attachments: out.attachments,
+      format: _format.name,
+      source: _format == BodyFormat.plain ? null : _body.text,
+    );
+  }
+
+  // ---- Files ----
+
+  Future<void> _addFiles({required bool images}) async {
+    final l = context.l10n;
+    final messenger = ScaffoldMessenger.of(context);
+    final List<PickedFile> picked;
+    try {
+      picked = await ref.read(filePickerProvider)(images: images);
+    } catch (_) {
+      return; // picker closed or unavailable
+    }
+    for (final f in picked) {
+      if (f.bytes.length > 25 * 1024 * 1024) {
+        messenger.showSnackBar(SnackBar(content: Text(l.fileTooLarge(f.name))));
+        continue;
+      }
+      if (!mounted) return;
+      setState(() => _uploading++);
+      try {
+        final a = await _api.upload(
+          f.bytes,
+          filename: f.name,
+          contentType: f.contentType,
+        );
+        _bytes[a.uploadId] = f.bytes;
+        if (!mounted) return;
+        setState(() {
+          _attachments = [..._attachments, a];
+          if (images && a.isImage && _format != BodyFormat.plain) {
+            EditCommands(_body, _format).image(f.name, a.uploadId);
+          }
+        });
+        _onEdit();
+      } on ApiException catch (e) {
+        messenger.showSnackBar(
+          SnackBar(content: Text(l.uploadFailed(describeError(l, e)))),
+        );
+      } finally {
+        if (mounted) setState(() => _uploading--);
+      }
+    }
+  }
+
+  void _removeAttachment(Attachment a) {
+    setState(() {
+      _attachments = [..._attachments.where((x) => x.uploadId != a.uploadId)];
+      // Drop the image from the body too.
+      final id = RegExp.escape(uploadRef(a.uploadId));
+      final ref = RegExp(
+        r'!\[[^\]]*\]\(' + id + r'\)|<img[^>]*' + id + r'[^>]*>',
+      );
+      _body.text = _body.text.replaceAll(ref, '');
+    });
+    _onEdit();
+  }
+
+  Future<Uint8List?> _loadBytes(String id) async {
+    final cached = _bytes[id];
+    if (cached != null) return cached;
+    try {
+      return _bytes[id] = await _api.uploadBytes(id);
+    } on ApiException {
+      return null;
+    }
+  }
 
   /// Compared to decide whether there is anything to save. The account is
   /// tracked separately: it is filled in automatically on open.
@@ -291,8 +374,10 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
     _cc.setItems(d.cc);
     _bcc.setItems(d.bcc);
     _subject.text = d.subject;
-    _body.text = d.text;
+    _body.text = d.source ?? d.text;
     setState(() {
+      _format = BodyFormat.parse(d.format);
+      _attachments = [...d.attachments];
       if (d.accountId != null) _accountId = d.accountId;
       if (d.cc.isNotEmpty || d.bcc.isNotEmpty) _showCc = true;
       _revision = d.revision;
@@ -395,6 +480,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
         if (_status == _SaveStatus.failed && err != null) throw err;
         result = await _api.sendDraft(_draftId!, delaySecs: delay, sendAt: at);
       } else {
+        final out = renderOutgoing(_body.text, _format, _attachments);
         result = await _api.send(
           SendRequest(
             accountId: _accountId!,
@@ -402,8 +488,12 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
             cc: _cc.addresses,
             bcc: _bcc.addresses,
             subject: _subject.text.trim(),
-            text: _body.text,
+            text: out.text,
+            html: out.html,
             inReplyToMessage: widget.draft.inReplyToMessage,
+            attachments: out.attachments,
+            format: _format.name,
+            source: _format == BodyFormat.plain ? null : _body.text,
           ),
           delaySecs: delay,
           sendAt: at,
@@ -645,16 +735,20 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
                     decoration: InputDecoration(labelText: l.subjectLabel),
                   ),
                   const SizedBox(height: 12),
-                  TextField(
-                    key: const Key('compose.body'),
+                  BodyEditor(
                     controller: _body,
-                    minLines: 12,
-                    maxLines: null,
-                    keyboardType: TextInputType.multiline,
-                    decoration: InputDecoration(
-                      hintText: l.bodyHint,
-                      alignLabelWithHint: true,
-                    ),
+                    format: _format,
+                    onFormat: (f) {
+                      setState(() => _format = f);
+                      _onEdit();
+                    },
+                    attachments: _attachments,
+                    uploading: _uploading,
+                    onAddFiles: _addFiles,
+                    onRemove: _removeAttachment,
+                    loadBytes: _loadBytes,
+                    hint: l.bodyHint,
+                    minLines: widget.embedded ? 8 : 12,
                   ),
                   if (_error != null) ...[
                     const SizedBox(height: 12),

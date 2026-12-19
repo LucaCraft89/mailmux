@@ -1,0 +1,674 @@
+import 'dart:async';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/api/models.dart';
+import '../../core/motion/motion.dart';
+import '../../l10n/l10n.dart';
+import '../mail/html_view.dart';
+import 'outgoing.dart';
+
+// ---- File picking (overridable in tests) ----
+
+class PickedFile {
+  const PickedFile(this.name, this.bytes, this.contentType);
+  final String name;
+  final Uint8List bytes;
+  final String contentType;
+}
+
+typedef FilePickFn = Future<List<PickedFile>> Function({required bool images});
+
+final filePickerProvider = Provider<FilePickFn>((ref) => _pickWithPlugin);
+
+Future<List<PickedFile>> _pickWithPlugin({required bool images}) async {
+  final files = await FilePicker.pickFiles(
+    type: images ? FileType.image : FileType.any,
+  );
+  return [
+    for (final f in files)
+      PickedFile(
+        f.name,
+        await f.xFile.readAsBytes(),
+        f.xFile.mimeType ?? guessContentType(f.name),
+      ),
+  ];
+}
+
+String guessContentType(String name) {
+  final ext = name.contains('.') ? name.split('.').last.toLowerCase() : '';
+  return switch (ext) {
+    'png' => 'image/png',
+    'jpg' || 'jpeg' => 'image/jpeg',
+    'gif' => 'image/gif',
+    'webp' => 'image/webp',
+    'svg' => 'image/svg+xml',
+    'heic' => 'image/heic',
+    'pdf' => 'application/pdf',
+    'txt' => 'text/plain',
+    'csv' => 'text/csv',
+    'zip' => 'application/zip',
+    'doc' => 'application/msword',
+    'docx' =>
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'xlsx' =>
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'pptx' => 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    _ => 'application/octet-stream',
+  };
+}
+
+String formatSize(int bytes) {
+  if (bytes < 1024) return '$bytes B';
+  if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(0)} KB';
+  return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+}
+
+// ---- Text editing commands ----
+
+/// Formatting edits on a plain [TextEditingController], for Markdown or HTML
+/// source. Each keeps a sensible selection so commands can be chained.
+class EditCommands {
+  EditCommands(this.c, this.format);
+  final TextEditingController c;
+  final BodyFormat format;
+
+  TextSelection get _sel {
+    final s = c.selection;
+    if (s.isValid) return s;
+    return TextSelection.collapsed(offset: c.text.length);
+  }
+
+  void _replace(int start, int end, String text, TextSelection selection) {
+    c.value = TextEditingValue(
+      text: c.text.replaceRange(start, end, text),
+      selection: selection,
+    );
+  }
+
+  /// Wraps the selection (or a placeholder) in [left] and [right]; unwraps
+  /// it when it is already wrapped.
+  void wrap(String left, String right, String placeholder) {
+    final s = _sel;
+    final text = c.text;
+    final inner = s.textInside(text);
+    final before = text.substring(0, s.start);
+    final after = text.substring(s.end);
+    if (inner.isNotEmpty && before.endsWith(left) && after.startsWith(right)) {
+      _replace(
+        s.start - left.length,
+        s.end + right.length,
+        inner,
+        TextSelection(
+          baseOffset: s.start - left.length,
+          extentOffset: s.end - left.length,
+        ),
+      );
+      return;
+    }
+    final body = inner.isEmpty ? placeholder : inner;
+    _replace(
+      s.start,
+      s.end,
+      '$left$body$right',
+      TextSelection(
+        baseOffset: s.start + left.length,
+        extentOffset: s.start + left.length + body.length,
+      ),
+    );
+  }
+
+  /// Adds [prefix] to every selected line (or removes it from all of them).
+  /// `numbered` uses 1., 2., …
+  void prefixLines(String prefix, {bool numbered = false}) {
+    final s = _sel;
+    final text = c.text;
+    final start = text.lastIndexOf('\n', s.start == 0 ? 0 : s.start - 1) + 1;
+    var end = text.indexOf('\n', s.end);
+    if (end < 0) end = text.length;
+    final lines = text.substring(start, end).split('\n');
+    final numberRe = RegExp(r'^\d+\. ');
+    final all = lines.every(
+      (l) => numbered ? numberRe.hasMatch(l) : l.startsWith(prefix),
+    );
+    final out = <String>[
+      for (var i = 0; i < lines.length; i++)
+        all
+            ? lines[i].replaceFirst(numbered ? numberRe : prefix, '')
+            : '${numbered ? '${i + 1}. ' : prefix}${lines[i]}',
+    ].join('\n');
+    _replace(
+      start,
+      end,
+      out,
+      TextSelection(baseOffset: start, extentOffset: start + out.length),
+    );
+  }
+
+  /// Inserts [block] on lines of its own at the cursor.
+  void insertBlock(String block, {int? caretInBlock}) {
+    final s = _sel;
+    final text = c.text;
+    final before = text.substring(0, s.start);
+    final pre = before.isEmpty || before.endsWith('\n') ? '' : '\n';
+    final after = text.substring(s.end);
+    final post = after.startsWith('\n') ? '' : '\n';
+    final insert = '$pre$block$post';
+    final caret = s.start + pre.length + (caretInBlock ?? block.length);
+    _replace(s.start, s.end, insert, TextSelection.collapsed(offset: caret));
+  }
+
+  void insertInline(String snippet) {
+    final s = _sel;
+    _replace(
+      s.start,
+      s.end,
+      snippet,
+      TextSelection.collapsed(offset: s.start + snippet.length),
+    );
+  }
+
+  bool get _md => format == BodyFormat.markdown;
+
+  void bold() => _md ? wrap('**', '**', 'bold') : wrap('<b>', '</b>', 'bold');
+  void italic() =>
+      _md ? wrap('_', '_', 'italic') : wrap('<i>', '</i>', 'italic');
+  void strike() => _md ? wrap('~~', '~~', 'text') : wrap('<s>', '</s>', 'text');
+  void code() =>
+      _md ? wrap('`', '`', 'code') : wrap('<code>', '</code>', 'code');
+  void codeBlock() {
+    final inner = _sel.textInside(c.text);
+    if (_md) {
+      insertBlock('```\n$inner\n```', caretInBlock: 4 + inner.length);
+    } else {
+      insertBlock(
+        '<pre><code>$inner</code></pre>',
+        caretInBlock: 11 + inner.length,
+      );
+    }
+  }
+
+  void bullets() => _md ? prefixLines('- ') : _htmlList('ul');
+  void numbers() => _md ? prefixLines('', numbered: true) : _htmlList('ol');
+  void quote() =>
+      _md ? prefixLines('> ') : wrap('<blockquote>', '</blockquote>', 'quote');
+  void heading() => _md ? prefixLines('## ') : wrap('<h2>', '</h2>', 'Heading');
+
+  void _htmlList(String tag) {
+    final lines = _sel.textInside(c.text).split('\n');
+    final items = lines.map((l) => '  <li>${l.isEmpty ? 'item' : l}</li>');
+    insertBlock('<$tag>\n${items.join('\n')}\n</$tag>');
+  }
+
+  void link(String label, String url) => insertInline(
+    _md ? '[$label]($url)' : '<a href="${_attr(url)}">$label</a>',
+  );
+
+  void image(String alt, String uploadId) => insertInline(
+    _md
+        ? '![${alt.replaceAll(']', '')}](${uploadRef(uploadId)})'
+        : '<img src="${uploadRef(uploadId)}" alt="${_attr(alt)}">',
+  );
+
+  static String _attr(String s) =>
+      s.replaceAll('&', '&amp;').replaceAll('"', '&quot;');
+}
+
+// ---- The editor ----
+
+/// The message body: a formatting toolbar, Markdown / HTML / plain source,
+/// a rendered preview, and the files that go with it.
+class BodyEditor extends StatefulWidget {
+  const BodyEditor({
+    super.key,
+    required this.controller,
+    required this.format,
+    required this.onFormat,
+    required this.attachments,
+    required this.onAddFiles,
+    required this.onRemove,
+    required this.loadBytes,
+    this.uploading = 0,
+    this.hint,
+    this.minLines = 12,
+  });
+
+  final TextEditingController controller;
+  final BodyFormat format;
+  final ValueChanged<BodyFormat> onFormat;
+  final List<Attachment> attachments;
+
+  /// Pick and upload files; `images` to insert them into the body.
+  final Future<void> Function({required bool images}) onAddFiles;
+  final ValueChanged<Attachment> onRemove;
+
+  /// Bytes of an upload, for previews (cached by the composer).
+  final Future<Uint8List?> Function(String uploadId) loadBytes;
+  final int uploading;
+  final String? hint;
+  final int minLines;
+
+  @override
+  State<BodyEditor> createState() => _BodyEditorState();
+}
+
+class _BodyEditorState extends State<BodyEditor> {
+  bool _preview = false;
+  final _focus = FocusNode();
+
+  EditCommands get _cmd => EditCommands(widget.controller, widget.format);
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _run(void Function(EditCommands) f) {
+    if (_preview) setState(() => _preview = false);
+    f(_cmd);
+    _focus.requestFocus();
+  }
+
+  Future<void> _link() async {
+    final l = context.l10n;
+    final sel = widget.controller.selection;
+    final selected = sel.isValid ? sel.textInside(widget.controller.text) : '';
+    final label = TextEditingController(text: selected);
+    final url = TextEditingController(text: 'https://');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(l.insertLink),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              key: const Key('link.text'),
+              controller: label,
+              decoration: InputDecoration(labelText: l.linkText),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const Key('link.url'),
+              controller: url,
+              autofocus: true,
+              keyboardType: TextInputType.url,
+              decoration: InputDecoration(labelText: l.linkUrl),
+              onSubmitted: (_) => Navigator.pop(c, true),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: Text(l.cancel),
+          ),
+          FilledButton(
+            key: const Key('link.insert'),
+            onPressed: () => Navigator.pop(c, true),
+            child: Text(l.insert),
+          ),
+        ],
+      ),
+    );
+    final u = url.text.trim();
+    if (ok == true && u.isNotEmpty && u != 'https://') {
+      // The dialog took focus; put the selection back before inserting.
+      widget.controller.selection = sel;
+      _run((c) => c.link(label.text.isEmpty ? u : label.text, u));
+    }
+  }
+
+  void _setFormat(BodyFormat f) {
+    if (f == widget.format) return;
+    final c = widget.controller;
+    // Carry the content over: Markdown renders to HTML; HTML flattens to text.
+    if (widget.format == BodyFormat.markdown && f == BodyFormat.html) {
+      c.text = markdownToHtml(c.text);
+    } else if (widget.format == BodyFormat.html) {
+      c.text = htmlToText(c.text);
+    }
+    if (f == BodyFormat.plain) _preview = false;
+    widget.onFormat(f);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    final cs = Theme.of(context).colorScheme;
+    final rich = widget.format != BodyFormat.plain;
+
+    Widget tool(String key, IconData icon, String tip, VoidCallback onTap) =>
+        MotionIconButton(
+          key: Key('fmt.$key'),
+          icon: icon,
+          tooltip: tip,
+          onPressed: onTap,
+        );
+
+    final toolbar = Material(
+      color: cs.surfaceContainerHigh,
+      borderRadius: BorderRadius.circular(16),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+        child: Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            PopupMenuButton<BodyFormat>(
+              key: const Key('fmt.format'),
+              tooltip: l.bodyFormat,
+              initialValue: widget.format,
+              onSelected: _setFormat,
+              itemBuilder: (_) => [
+                for (final f in BodyFormat.values)
+                  PopupMenuItem(
+                    key: Key('fmt.format.${f.name}'),
+                    value: f,
+                    child: Text(_formatName(l, f)),
+                  ),
+              ],
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      _formatName(l, widget.format),
+                      style: Theme.of(context).textTheme.labelLarge,
+                    ),
+                    const Icon(Icons.arrow_drop_down, size: 20),
+                  ],
+                ),
+              ),
+            ),
+            if (rich) ...[
+              const _ToolbarDivider(),
+              tool(
+                'bold',
+                Icons.format_bold,
+                l.fmtBold,
+                () => _run((c) => c.bold()),
+              ),
+              tool(
+                'italic',
+                Icons.format_italic,
+                l.fmtItalic,
+                () => _run((c) => c.italic()),
+              ),
+              tool(
+                'strike',
+                Icons.format_strikethrough,
+                l.fmtStrike,
+                () => _run((c) => c.strike()),
+              ),
+              tool(
+                'heading',
+                Icons.title,
+                l.fmtHeading,
+                () => _run((c) => c.heading()),
+              ),
+              const _ToolbarDivider(),
+              tool('code', Icons.code, l.fmtCode, () => _run((c) => c.code())),
+              tool(
+                'codeBlock',
+                Icons.data_object,
+                l.fmtCodeBlock,
+                () => _run((c) => c.codeBlock()),
+              ),
+              tool('link', Icons.link, l.fmtLink, _link),
+              tool(
+                'quote',
+                Icons.format_quote,
+                l.fmtQuote,
+                () => _run((c) => c.quote()),
+              ),
+              tool(
+                'bullets',
+                Icons.format_list_bulleted,
+                l.fmtBullets,
+                () => _run((c) => c.bullets()),
+              ),
+              tool(
+                'numbers',
+                Icons.format_list_numbered,
+                l.fmtNumbers,
+                () => _run((c) => c.numbers()),
+              ),
+              const _ToolbarDivider(),
+              tool(
+                'image',
+                Icons.image_outlined,
+                l.fmtImage,
+                () => widget.onAddFiles(images: true),
+              ),
+            ] else
+              const _ToolbarDivider(),
+            tool(
+              'attach',
+              Icons.attach_file,
+              l.attachFiles,
+              () => widget.onAddFiles(images: false),
+            ),
+            if (rich) ...[
+              const _ToolbarDivider(),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: SegmentedButton<bool>(
+                  key: const Key('fmt.mode'),
+                  showSelectedIcon: false,
+                  style: const ButtonStyle(
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  segments: [
+                    ButtonSegment(
+                      value: false,
+                      label: Text(l.fmtWrite),
+                      icon: const Icon(Icons.edit_note, size: 18),
+                    ),
+                    ButtonSegment(
+                      value: true,
+                      label: Text(l.fmtPreview),
+                      icon: const Icon(Icons.visibility_outlined, size: 18),
+                    ),
+                  ],
+                  selected: {_preview},
+                  onSelectionChanged: (s) => setState(() => _preview = s.first),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+
+    final editor = CallbackShortcuts(
+      bindings: rich
+          ? {
+              const SingleActivator(
+                LogicalKeyboardKey.keyB,
+                control: true,
+              ): () =>
+                  _run((c) => c.bold()),
+              const SingleActivator(
+                LogicalKeyboardKey.keyI,
+                control: true,
+              ): () =>
+                  _run((c) => c.italic()),
+              const SingleActivator(LogicalKeyboardKey.keyK, control: true):
+                  _link,
+              const SingleActivator(
+                LogicalKeyboardKey.keyE,
+                control: true,
+              ): () =>
+                  _run((c) => c.code()),
+            }
+          : const {},
+      child: TextField(
+        key: const Key('compose.body'),
+        controller: widget.controller,
+        focusNode: _focus,
+        minLines: widget.minLines,
+        maxLines: null,
+        keyboardType: TextInputType.multiline,
+        style: widget.format == BodyFormat.plain
+            ? null
+            : const TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 14,
+                height: 1.4,
+              ),
+        decoration: InputDecoration(
+          hintText: widget.hint,
+          alignLabelWithHint: true,
+        ),
+      ),
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        toolbar,
+        const SizedBox(height: 8),
+        FadeThroughBox(
+          child: _preview
+              ? _Preview(
+                  key: const Key('compose.preview'),
+                  source: widget.controller.text,
+                  format: widget.format,
+                  attachments: widget.attachments,
+                  loadBytes: widget.loadBytes,
+                  minHeight: widget.minLines * 20.0 + 32,
+                )
+              : KeyedSubtree(key: const ValueKey('write'), child: editor),
+        ),
+        if (widget.attachments.isNotEmpty || widget.uploading > 0) ...[
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final a in widget.attachments)
+                InputChip(
+                  key: Key('attachment.${a.uploadId}'),
+                  avatar: Icon(
+                    a.isImage
+                        ? Icons.image_outlined
+                        : Icons.insert_drive_file_outlined,
+                    size: 18,
+                  ),
+                  label: Text('${a.filename} · ${formatSize(a.size)}'),
+                  tooltip: a.inline ? l.inlineImage : null,
+                  onDeleted: () => widget.onRemove(a),
+                  deleteButtonTooltipMessage: l.removeAttachment,
+                ),
+              if (widget.uploading > 0)
+                Chip(
+                  key: const Key('attachment.uploading'),
+                  avatar: const SizedBox.square(
+                    dimension: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                  label: Text(l.uploading),
+                ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+String _formatName(AppLocalizations l, BodyFormat f) => switch (f) {
+  BodyFormat.markdown => 'Markdown',
+  BodyFormat.html => 'HTML',
+  BodyFormat.plain => l.plainText,
+};
+
+class _ToolbarDivider extends StatelessWidget {
+  const _ToolbarDivider();
+  @override
+  Widget build(BuildContext context) =>
+      const SizedBox(height: 24, child: VerticalDivider(width: 12));
+}
+
+/// Cross-fades between write and preview without the fade-through scale
+/// (the editor is a form field, not a page).
+class FadeThroughBox extends StatelessWidget {
+  const FadeThroughBox({super.key, required this.child});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => AnimatedSwitcher(
+    duration: reduceMotion(context) ? Duration.zero : Durations.short4,
+    child: child,
+  );
+}
+
+class _Preview extends StatefulWidget {
+  const _Preview({
+    super.key,
+    required this.source,
+    required this.format,
+    required this.attachments,
+    required this.loadBytes,
+    required this.minHeight,
+  });
+  final String source;
+  final BodyFormat format;
+  final List<Attachment> attachments;
+  final Future<Uint8List?> Function(String) loadBytes;
+  final double minHeight;
+
+  @override
+  State<_Preview> createState() => _PreviewState();
+}
+
+class _PreviewState extends State<_Preview> {
+  late Future<String> _html = _render();
+
+  Future<String> _render() async {
+    final ids = referencedUploads(widget.source);
+    final bytes = <String, Uint8List>{};
+    for (final id in ids) {
+      final b = await widget.loadBytes(id);
+      if (b != null) bytes[id] = b;
+    }
+    final types = {
+      for (final a in widget.attachments) a.uploadId: a.contentType,
+    };
+    return previewHtml(widget.source, widget.format, bytes, types);
+  }
+
+  @override
+  void didUpdateWidget(_Preview old) {
+    super.didUpdateWidget(old);
+    if (old.source != widget.source || old.format != widget.format) {
+      _html = _render();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      constraints: BoxConstraints(minHeight: widget.minHeight),
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        border: Border.all(color: cs.outline),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: FutureBuilder(
+        future: _html,
+        builder: (context, snap) => snap.hasData
+            ? MailHtmlView(html: snap.data!, text: htmlToText(snap.data!))
+            : const Center(child: CircularProgressIndicator()),
+      ),
+    );
+  }
+}

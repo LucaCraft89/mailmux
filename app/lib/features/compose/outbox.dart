@@ -126,15 +126,7 @@ class OutboxController extends AsyncNotifier<List<OutboxItem>> {
   }
 }
 
-ComposeDraft draftFromRequest(SendRequest r) => ComposeDraft(
-  accountId: r.accountId,
-  to: r.to,
-  cc: r.cc,
-  bcc: r.bcc,
-  subject: r.subject,
-  body: r.text,
-  inReplyToMessage: r.inReplyToMessage,
-);
+ComposeDraft draftFromRequest(SendRequest r) => ComposeDraft.fromRequest(r);
 
 /// Takes a queued message back and reopens it with [reopen] (see
 /// [composeOpener]), which works after the composer that sent it closed.
