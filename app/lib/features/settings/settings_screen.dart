@@ -1,7 +1,5 @@
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
@@ -10,6 +8,7 @@ import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import '../theme/theme_controller.dart';
 import 'push_settings.dart';
+import 'totp_settings.dart';
 import '../theme/theme_settings.dart';
 
 final sessionsProvider = FutureProvider.autoDispose<List<SessionInfo>>(
@@ -50,7 +49,7 @@ class SettingsScreen extends ConsumerWidget {
                 title: l.notifications,
                 child: const NotificationsPanel(),
               ),
-              _Section(title: l.security, child: const _TotpPanel()),
+              _Section(title: l.security, child: const TotpPanel()),
               _Section(title: l.sessions, child: const _SessionsPanel()),
               const SizedBox(height: 16),
               Center(
@@ -194,172 +193,6 @@ class ThemeSettingsPanel extends ConsumerWidget {
           subtitle: Text(l.expressiveStyleHint),
           value: s.expressive,
           onChanged: (v) => ctrl.update((t) => t.copyWith(expressive: v)),
-        ),
-      ],
-    );
-  }
-}
-
-class _TotpPanel extends ConsumerWidget {
-  const _TotpPanel();
-
-  Future<void> _enroll(BuildContext context, WidgetRef ref) async {
-    final l = context.l10n;
-    try {
-      final e = await ref.read(apiProvider).beginTotp();
-      if (!context.mounted) return;
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (_) => _TotpDialog(enrollment: e),
-      );
-      if (ok == true) {
-        await ref.read(sessionProvider.notifier).refreshMe();
-        if (context.mounted) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(l.totpEnabled)));
-        }
-      }
-    } on ApiException catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(describeError(l, e))));
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l = context.l10n;
-    final user = ref.watch(currentUserProvider);
-    final enabled = user?.totpEnabled ?? false;
-    return Row(
-      children: [
-        Icon(
-          enabled ? Icons.verified_user : Icons.shield_outlined,
-          color: enabled ? Theme.of(context).colorScheme.primary : null,
-        ),
-        const SizedBox(width: 16),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(l.totpTitle, style: Theme.of(context).textTheme.titleSmall),
-              Text(
-                enabled ? l.totpOn : l.totpOff,
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ],
-          ),
-        ),
-        if (!enabled)
-          FilledButton.tonal(
-            key: const Key('totp.enable'),
-            onPressed: () => _enroll(context, ref),
-            child: Text(l.totpEnable),
-          ),
-      ],
-    );
-  }
-}
-
-class _TotpDialog extends ConsumerStatefulWidget {
-  const _TotpDialog({required this.enrollment});
-  final TotpEnrollment enrollment;
-
-  @override
-  ConsumerState<_TotpDialog> createState() => _TotpDialogState();
-}
-
-class _TotpDialogState extends ConsumerState<_TotpDialog> {
-  final _code = TextEditingController();
-  String? _error;
-  bool _busy = false;
-
-  @override
-  void dispose() {
-    _code.dispose();
-    super.dispose();
-  }
-
-  Future<void> _confirm() async {
-    final l = context.l10n;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      await ref
-          .read(apiProvider)
-          .confirmTotp(
-            secret: widget.enrollment.secret,
-            code: _code.text.trim(),
-          );
-      if (mounted) Navigator.pop(context, true);
-    } on ApiException catch (e) {
-      setState(
-        () => _error = e is BadRequestException || e is UnauthorizedException
-            ? l.totpCodeInvalid
-            : describeError(l, e),
-      );
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l = context.l10n;
-    return AlertDialog(
-      title: Text(l.totpEnrollTitle),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(l.totpEnrollBody),
-            const SizedBox(height: 16),
-            Container(
-              color: Colors.white,
-              padding: const EdgeInsets.all(8),
-              child: QrImageView(
-                data: widget.enrollment.otpauthUri,
-                size: 200,
-                backgroundColor: Colors.white,
-              ),
-            ),
-            const SizedBox(height: 8),
-            SelectableText(
-              widget.enrollment.secret,
-              style: const TextStyle(fontFamily: 'monospace'),
-            ),
-            TextButton.icon(
-              onPressed: () => Clipboard.setData(
-                ClipboardData(text: widget.enrollment.secret),
-              ),
-              icon: const Icon(Icons.copy, size: 16),
-              label: Text(l.copy),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _code,
-              keyboardType: TextInputType.number,
-              maxLength: 8,
-              decoration: InputDecoration(
-                labelText: l.totpCodeLabel,
-                errorText: _error,
-              ),
-              onSubmitted: (_) => _confirm(),
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context, false),
-          child: Text(l.cancel),
-        ),
-        FilledButton(
-          onPressed: _busy ? null : _confirm,
-          child: Text(l.verifyButton),
         ),
       ],
     );

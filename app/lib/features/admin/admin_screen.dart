@@ -82,11 +82,18 @@ class _UsersTab extends ConsumerWidget {
                   spacing: 8,
                   children: [
                     if (u.isAdmin) Chip(label: Text(l.roleAdmin)),
-                    if (u.totpEnabled)
+                    if (u.totpEnabled) ...[
                       Chip(
                         avatar: const Icon(Icons.verified_user, size: 16),
                         label: Text(l.totpTitle),
                       ),
+                      IconButton(
+                        key: Key('admin.resetTotp.${u.id}'),
+                        tooltip: l.adminResetTotp,
+                        icon: const Icon(Icons.lock_reset),
+                        onPressed: () => _resetTotp(context, ref, u),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -356,5 +363,41 @@ class _OAuthTabState extends ConsumerState<_OAuthTab> {
         );
       },
     );
+  }
+}
+
+Future<void> _resetTotp(BuildContext context, WidgetRef ref, Me u) async {
+  final l = context.l10n;
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(l.adminResetTotp),
+      content: Text(l.adminResetTotpBody(u.email)),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: Text(l.cancel),
+        ),
+        FilledButton(
+          key: const Key('admin.resetTotp.confirm'),
+          onPressed: () => Navigator.pop(ctx, true),
+          child: Text(l.adminResetTotp),
+        ),
+      ],
+    ),
+  );
+  if (ok != true) return;
+  try {
+    await ref.read(apiProvider).adminResetTotp(u.id);
+    ref.invalidate(adminUsersProvider);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(l.adminResetTotpDone)));
+    }
+  } on ApiException catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(describeError(l, e))));
+    }
   }
 }

@@ -10,6 +10,7 @@ class Me {
     required this.displayName,
     required this.role,
     required this.totpEnabled,
+    this.recoveryCodesLeft = 0,
   });
 
   final String id;
@@ -17,6 +18,9 @@ class Me {
   final String displayName;
   final UserRole role;
   final bool totpEnabled;
+
+  /// Unused two-factor recovery codes (0 when two-factor login is off).
+  final int recoveryCodesLeft;
 
   bool get isAdmin => role == UserRole.admin;
 
@@ -26,6 +30,7 @@ class Me {
     displayName: jString(j, 'display_name'),
     role: jString(j, 'role') == 'admin' ? UserRole.admin : UserRole.user,
     totpEnabled: jBool(j, 'totp_enabled'),
+    recoveryCodesLeft: (j['recovery_codes_left'] as num?)?.toInt() ?? 0,
   );
 
   Json toJson() => {
@@ -34,6 +39,7 @@ class Me {
     'display_name': displayName,
     'role': role.name,
     'totp_enabled': totpEnabled,
+    'recovery_codes_left': recoveryCodesLeft,
   };
 }
 

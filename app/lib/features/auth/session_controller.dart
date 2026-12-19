@@ -183,7 +183,8 @@ class SessionController extends Notifier<SessionState> {
   }
 
   Future<void> refreshMe() async {
-    final me = await ref.read(apiProvider).me();
+    // Not apiProvider: it watches this notifier, so reading it here is a cycle.
+    final me = await _api(state.server!, state.token).me();
     state = state.copyWith(user: me);
   }
 
@@ -193,14 +194,14 @@ class SessionController extends Notifier<SessionState> {
       final push = ref.read(devicePushProvider);
       if (push.isSupported && await push.isEnabled()) {
         await push
-            .disable(ref.read(apiProvider))
+            .disable(_api(state.server!, state.token))
             .timeout(const Duration(seconds: 5));
       }
     } catch (_) {
       // Best effort: the server drops subscriptions that stop working.
     }
     try {
-      await ref.read(apiProvider).logout();
+      await _api(state.server!, state.token).logout();
     } on ApiException {
       // Already invalid or offline: forget the token locally anyway.
     }

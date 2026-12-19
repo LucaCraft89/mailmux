@@ -139,16 +139,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   key: const Key('login.totp'),
                   controller: _totp,
                   autofocus: true,
-                  keyboardType: TextInputType.number,
+                  keyboardType: TextInputType.visiblePassword,
                   autofillHints: const [AutofillHints.oneTimeCode],
-                  maxLength: 8,
+                  maxLength: 12,
                   decoration: InputDecoration(
                     labelText: l.totpCodeLabel,
+                    helperText: l.totpRecoveryHint,
                     prefixIcon: const Icon(Icons.pin_outlined),
                   ),
-                  validator: (v) => (v == null || v.trim().length < 6)
-                      ? l.totpCodeInvalid
-                      : null,
+                  validator: (v) =>
+                      isSecondFactorCode(v ?? '') ? null : l.totpCodeInvalid,
                   onFieldSubmitted: (_) => _submit(),
                 ),
               if (_error != null) ...[
@@ -190,4 +190,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       ),
     );
   }
+}
+
+/// Six digits from an authenticator app, or a 10-symbol recovery code
+/// (dashes and spaces ignored). The server decides which it is.
+bool isSecondFactorCode(String v) {
+  final t = v.trim();
+  if (RegExp(r'^\d{6}$').hasMatch(t)) return true;
+  return RegExp(r'^[A-Za-z0-9]{10}$')
+      .hasMatch(t.replaceAll(RegExp(r'[-\s]'), ''));
 }

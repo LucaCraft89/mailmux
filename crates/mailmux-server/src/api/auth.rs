@@ -102,6 +102,8 @@ pub struct MeResponse {
     display_name: String,
     role: Role,
     totp_enabled: bool,
+    /// Unused recovery codes (0 when two-factor login is off).
+    recovery_codes_left: usize,
 }
 
 fn me_of(u: &User) -> MeResponse {
@@ -111,6 +113,7 @@ fn me_of(u: &User) -> MeResponse {
         display_name: u.display_name.clone(),
         role: u.role,
         totp_enabled: u.totp_secret_enc.is_some(),
+        recovery_codes_left: u.recovery_codes_left,
     }
 }
 
@@ -207,17 +210,19 @@ pub async fn login(
         return Err(ApiError::Unauthorized);
     };
 
-    if let Some(enc) = &user.totp_secret_enc {
-        let dek = st.keys.dek(&st.store, user.id).await?;
-        let secret = TotpSecret::from_bytes(&dek.decrypt(enc, &totp_aad(user.id)).map_err(anyhow::Error::from)?)
-            .map_err(anyhow::Error::from)?;
-        let code = req.totp.as_deref().unwrap_or("");
+    let mut recovery_used = false;
+    if user.totp_secret_enc.is_some() {
+        let code = req.totp.as_deref().unwrap_or("").trim();
         if code.is_empty() {
             return Err(ApiError::BadRequest("totp_required".into()));
         }
-        if secret.verify_now(code).is_none() {
-            st.store.audit(Some(user.id), "user", "login.totp_failed", json!({}), Some(&ip)).await?;
-            return Err(ApiError::Unauthorized);
+        match check_second_factor(&st, &user, code).await? {
+            Some(Factor::Totp) => {}
+            Some(Factor::Recovery) => recovery_used = true,
+            None => {
+                st.store.audit(Some(user.id), "user", "login.totp_failed", json!({}), Some(&ip)).await?;
+                return Err(ApiError::Unauthorized);
+            }
         }
     }
 
@@ -227,8 +232,16 @@ pub async fn login(
     let device = if req.device_name.is_empty() { "unknown device".to_string() } else { req.device_name.chars().take(100).collect() };
     let sid = st.store.create_session(user.id, &token_hash(&token), &device, expires_at).await?;
     st.store
-        .audit(Some(user.id), "user", "login.success", json!({ "session": sid, "device": device }), Some(&ip))
+        .audit(
+            Some(user.id),
+            "user",
+            "login.success",
+            json!({ "session": sid, "device": device, "recovery_code": recovery_used }),
+            Some(&ip),
+        )
         .await?;
+    // Re-read so recovery_codes_left reflects a code just used.
+    let user = st.store.user_by_id(user.id).await?;
     Ok(Json(LoginResponse { token, expires_at, user: me_of(&user) }))
 }
 
@@ -283,9 +296,13 @@ pub struct TotpEnroll {
     otpauth_uri: String,
 }
 
-/// Start TOTP enrolment: returns a secret; it is stored only once confirmed.
+/// Start TOTP enrolment: returns a fresh secret. Nothing is stored until
+/// [`totp_confirm`] proves the authenticator app has it.
 pub async fn totp_begin(State(st): State<AppState>, user: AuthUser) -> ApiResult<Json<TotpEnroll>> {
     let u = st.store.user_by_id(user.id).await?;
+    if u.totp_secret_enc.is_some() {
+        return Err(ApiError::Conflict("two-factor login is already on".into()));
+    }
     let secret = TotpSecret::generate();
     Ok(Json(TotpEnroll {
         otpauth_uri: secret.otpauth_uri("Mailmux", &u.email).map_err(anyhow::Error::from)?,
@@ -297,18 +314,169 @@ pub async fn totp_begin(State(st): State<AppState>, user: AuthUser) -> ApiResult
 pub struct TotpConfirm {
     secret: String,
     code: String,
+    password: String,
 }
 
-pub async fn totp_confirm(State(st): State<AppState>, user: AuthUser, Json(req): Json<TotpConfirm>) -> ApiResult<Json<serde_json::Value>> {
+#[derive(Serialize)]
+pub struct RecoveryCodes {
+    /// Shown once; only hashes are stored.
+    recovery_codes: Vec<String>,
+}
+
+/// Turn TOTP on. Needs the account password (a stolen session alone cannot
+/// enrol its own authenticator), returns the recovery codes, and signs out
+/// every other session.
+pub async fn totp_confirm(State(st): State<AppState>, user: AuthUser, Json(req): Json<TotpConfirm>) -> ApiResult<Json<RecoveryCodes>> {
+    let u = st.store.user_by_id(user.id).await?;
+    reauth(&st, &u, &req.password).await?;
     let secret = TotpSecret::from_base32(&req.secret).map_err(|_| ApiError::BadRequest("invalid secret".into()))?;
-    if secret.verify_now(&req.code).is_none() {
-        return Err(ApiError::BadRequest("code does not match".into()));
-    }
+    let step = secret.verify_now(&req.code).ok_or_else(|| ApiError::BadRequest("wrong_code".into()))?;
     let dek = st.keys.dek(&st.store, user.id).await?;
     let enc = dek.encrypt(secret.as_bytes(), &totp_aad(user.id)).map_err(anyhow::Error::from)?;
-    st.store.set_totp(user.id, Some(&enc)).await?;
-    st.store.audit(Some(user.id), "user", "totp.enabled", json!({}), None).await?;
+    let codes = new_recovery_codes();
+    let hashes: Vec<Vec<u8>> = codes.iter().map(|c| recovery_hash(user.id, &normalize_recovery(c).expect("generated code is valid"))).collect();
+    st.store.enable_totp(user.id, &enc, step as i64, &hashes).await?;
+    let revoked = st.store.revoke_other_sessions(user.id, Some(user.session_id)).await?;
+    st.store.audit(Some(user.id), "user", "totp.enabled", json!({ "sessions_revoked": revoked }), None).await?;
+    Ok(Json(RecoveryCodes { recovery_codes: codes }))
+}
+
+#[derive(Deserialize)]
+pub struct TotpReauth {
+    password: String,
+    /// A current authenticator code or an unused recovery code.
+    code: String,
+}
+
+/// Turn TOTP off. Needs the password and a second-factor code.
+pub async fn totp_disable(State(st): State<AppState>, user: AuthUser, Json(req): Json<TotpReauth>) -> ApiResult<Json<serde_json::Value>> {
+    let u = st.store.user_by_id(user.id).await?;
+    if u.totp_secret_enc.is_none() {
+        return Err(ApiError::Conflict("two-factor login is off".into()));
+    }
+    reauth(&st, &u, &req.password).await?;
+    check_second_factor(&st, &u, req.code.trim()).await?.ok_or_else(|| ApiError::BadRequest("wrong_code".into()))?;
+    st.store.disable_totp(user.id).await?;
+    st.store.audit(Some(user.id), "user", "totp.disabled", json!({}), None).await?;
     Ok(Json(json!({ "ok": true })))
+}
+
+/// Replace the recovery codes. Needs the password and a second-factor code.
+pub async fn recovery_codes_regenerate(
+    State(st): State<AppState>,
+    user: AuthUser,
+    Json(req): Json<TotpReauth>,
+) -> ApiResult<Json<RecoveryCodes>> {
+    let u = st.store.user_by_id(user.id).await?;
+    if u.totp_secret_enc.is_none() {
+        return Err(ApiError::Conflict("two-factor login is off".into()));
+    }
+    reauth(&st, &u, &req.password).await?;
+    check_second_factor(&st, &u, req.code.trim()).await?.ok_or_else(|| ApiError::BadRequest("wrong_code".into()))?;
+    let codes = new_recovery_codes();
+    let hashes: Vec<Vec<u8>> = codes.iter().map(|c| recovery_hash(user.id, &normalize_recovery(c).expect("generated code is valid"))).collect();
+    st.store.replace_recovery_codes(user.id, &hashes).await?;
+    st.store.audit(Some(user.id), "user", "totp.recovery_codes_regenerated", json!({}), None).await?;
+    Ok(Json(RecoveryCodes { recovery_codes: codes }))
+}
+
+/// Admin: turn off two-factor login for a user who lost both their
+/// authenticator and their recovery codes. Their password still applies;
+/// their sessions are signed out so they log in again under the new state.
+pub async fn admin_reset_totp(
+    State(st): State<AppState>,
+    AdminUser(admin): AdminUser,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let target = UserId(id);
+    st.store.user_by_id(target).await?;
+    if !st.store.disable_totp(target).await? {
+        return Err(ApiError::Conflict("two-factor login is off for this user".into()));
+    }
+    let keep = (target == admin.id).then_some(admin.session_id);
+    st.store.revoke_other_sessions(target, keep).await?;
+    st.store.audit(Some(admin.id), "admin", "user.totp_reset", json!({ "user": id }), None).await?;
+    st.store.audit(Some(target), "user", "totp.reset_by_admin", json!({ "admin": admin.id }), None).await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// Re-check the account password for a sensitive change. Wrong passwords
+/// return 400 `wrong_password` (not 401, which clients take as "session
+/// ended") and count against the login rate limit.
+async fn reauth(st: &AppState, user: &User, password: &str) -> ApiResult<()> {
+    let key = format!("user:{}", user.email);
+    if !st.login_limiter.check(&key) {
+        return Err(ApiError::TooManyRequests);
+    }
+    let Some(phc) = user.password_hash.clone() else {
+        return Err(ApiError::BadRequest("wrong_password".into()));
+    };
+    let pw = password.to_string();
+    let ok = tokio::task::spawn_blocking(move || verify_password(&pw, &phc).unwrap_or(false))
+        .await
+        .map_err(anyhow::Error::from)?;
+    if !ok {
+        st.store.audit(Some(user.id), "user", "reauth.failed", json!({}), None).await?;
+        return Err(ApiError::BadRequest("wrong_password".into()));
+    }
+    Ok(())
+}
+
+enum Factor {
+    Totp,
+    Recovery,
+}
+
+/// Check a second-factor code: six digits are an authenticator code (each
+/// step usable once), anything else is tried as a recovery code (each code
+/// usable once). `None` means wrong, replayed or used up.
+async fn check_second_factor(st: &AppState, user: &User, code: &str) -> ApiResult<Option<Factor>> {
+    let Some(enc) = &user.totp_secret_enc else { return Ok(None) };
+    if code.len() == 6 && code.bytes().all(|b| b.is_ascii_digit()) {
+        let dek = st.keys.dek(&st.store, user.id).await?;
+        let secret = TotpSecret::from_bytes(&dek.decrypt(enc, &totp_aad(user.id)).map_err(anyhow::Error::from)?)
+            .map_err(anyhow::Error::from)?;
+        let Some(step) = secret.verify_now(code) else { return Ok(None) };
+        return Ok(st.store.claim_totp_step(user.id, step as i64).await?.then_some(Factor::Totp));
+    }
+    let Some(norm) = normalize_recovery(code) else { return Ok(None) };
+    if st.store.consume_recovery_code(user.id, &recovery_hash(user.id, &norm)).await? {
+        st.store.audit(Some(user.id), "user", "totp.recovery_code_used", json!({}), None).await?;
+        return Ok(Some(Factor::Recovery));
+    }
+    Ok(None)
+}
+
+const RECOVERY_CODE_COUNT: usize = 10;
+/// No 0/o, 1/l/i: codes get copied from paper. 31 symbols, 10 per code ≈ 49 bits.
+const RECOVERY_ALPHABET: &[u8] = b"23456789abcdefghjkmnpqrstuvwxyz";
+
+fn new_recovery_codes() -> Vec<String> {
+    use rand::Rng;
+    let mut rng = rand::thread_rng();
+    (0..RECOVERY_CODE_COUNT)
+        .map(|_| {
+            let c: String = (0..10).map(|_| RECOVERY_ALPHABET[rng.gen_range(0..RECOVERY_ALPHABET.len())] as char).collect();
+            format!("{}-{}", &c[..5], &c[5..])
+        })
+        .collect()
+}
+
+/// Lower-case, drop dashes and spaces; `None` unless 10 symbols of the alphabet.
+fn normalize_recovery(code: &str) -> Option<String> {
+    let n: String = code.chars().filter(|c| !matches!(c, '-' | ' ')).flat_map(char::to_lowercase).collect();
+    (n.len() == 10 && n.bytes().all(|b| RECOVERY_ALPHABET.contains(&b))).then_some(n)
+}
+
+/// Codes have ~49 bits of entropy and use is rate limited, so a keyed fast
+/// hash is enough; the user id stops one table of hashes covering everyone.
+fn recovery_hash(user: UserId, normalized: &str) -> Vec<u8> {
+    let mut h = Sha256::new();
+    h.update(b"mailmux:recovery:");
+    h.update(user.0.as_bytes());
+    h.update(b":");
+    h.update(normalized.as_bytes());
+    h.finalize().to_vec()
 }
 
 #[derive(Deserialize)]
@@ -340,6 +508,25 @@ pub async fn admin_list_users(State(st): State<AppState>, _a: AdminUser) -> ApiR
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn recovery_codes_are_unique_and_normalise() {
+        let codes = new_recovery_codes();
+        assert_eq!(codes.len(), RECOVERY_CODE_COUNT);
+        let set: std::collections::HashSet<_> = codes.iter().collect();
+        assert_eq!(set.len(), codes.len());
+        for c in &codes {
+            assert_eq!(c.len(), 11);
+            let n = normalize_recovery(c).unwrap();
+            assert_eq!(normalize_recovery(&c.to_uppercase().replace('-', " ")).as_deref(), Some(n.as_str()));
+        }
+        assert!(normalize_recovery("123456").is_none());
+        assert!(normalize_recovery("abcde-fghi0").is_none()); // 0 not in alphabet
+        let u = UserId::new();
+        assert_ne!(recovery_hash(u, "abcdefghjk"), recovery_hash(UserId::new(), "abcdefghjk"));
+    }
+
     #[test]
     fn dummy_hash_parses() {
         // verify_password must return Ok(false), not an error, so timing stays equal.

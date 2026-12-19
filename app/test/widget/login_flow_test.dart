@@ -67,7 +67,9 @@ void main() {
     expect(reqs.first.url.toString(), 'https://mail.example.com/api/v1/setup');
     expect(find.byKey(const Key('login.totp')), findsOneWidget);
     expect(
-      find.text('Enter the 6-digit code from your authenticator app'),
+      find.text(
+        'Enter the 6-digit code from your authenticator app, or a recovery code',
+      ),
       findsOneWidget,
     );
 

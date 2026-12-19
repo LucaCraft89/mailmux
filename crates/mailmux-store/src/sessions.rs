@@ -78,6 +78,16 @@ impl Store {
             .collect())
     }
 
+    /// Revoke every session of `user` except `keep`. Returns how many.
+    pub async fn revoke_other_sessions(&self, user: UserId, keep: Option<Uuid>) -> Result<u64> {
+        let r = sqlx::query("UPDATE sessions SET revoked = true WHERE user_id = $1 AND NOT revoked AND id IS DISTINCT FROM $2")
+            .bind(user.0)
+            .bind(keep)
+            .execute(self.pool())
+            .await?;
+        Ok(r.rows_affected())
+    }
+
     pub async fn revoke_session(&self, user: UserId, id: Uuid) -> Result<bool> {
         let r = sqlx::query("UPDATE sessions SET revoked = true WHERE id = $1 AND user_id = $2")
             .bind(id)

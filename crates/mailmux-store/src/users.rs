@@ -31,6 +31,8 @@ pub struct User {
     pub display_name: String,
     pub password_hash: Option<String>,
     pub totp_secret_enc: Option<Vec<u8>>,
+    /// Recovery codes not yet used (hashes only).
+    pub recovery_codes_left: usize,
     pub role: Role,
     pub wrapped_dek: Vec<u8>,
     pub disabled: bool,
@@ -54,6 +56,7 @@ fn row_to_user(r: &sqlx::postgres::PgRow) -> User {
         display_name: r.get("display_name"),
         password_hash: r.get("password_hash"),
         totp_secret_enc: r.get("totp_secret_enc"),
+        recovery_codes_left: r.get::<Vec<Vec<u8>>, _>("recovery_codes").len(),
         role: Role::parse(r.get::<&str, _>("role")),
         wrapped_dek: r.get("wrapped_dek"),
         disabled: r.get("disabled"),
@@ -105,13 +108,75 @@ impl Store {
         Ok(rows.iter().map(row_to_user).collect())
     }
 
-    pub async fn set_totp(&self, id: UserId, secret_enc: Option<&[u8]>) -> Result<()> {
-        sqlx::query("UPDATE users SET totp_secret_enc = $2 WHERE id = $1")
+    /// Turn TOTP on: store the encrypted secret, the step of the code that
+    /// confirmed it (so that code cannot be replayed at login) and the
+    /// recovery code hashes. Fails with Conflict if TOTP is already on.
+    pub async fn enable_totp(&self, id: UserId, secret_enc: &[u8], step: i64, recovery_hashes: &[Vec<u8>]) -> Result<()> {
+        let r = sqlx::query(
+            "UPDATE users SET totp_secret_enc = $2, totp_last_step = $3, recovery_codes = $4
+             WHERE id = $1 AND totp_secret_enc IS NULL",
+        )
+        .bind(id.0)
+        .bind(secret_enc)
+        .bind(step)
+        .bind(recovery_hashes)
+        .execute(self.pool())
+        .await?;
+        if r.rows_affected() == 0 {
+            return Err(StoreError::Conflict("two-factor login is already on".into()));
+        }
+        Ok(())
+    }
+
+    /// Turn TOTP off and drop the recovery codes.
+    pub async fn disable_totp(&self, id: UserId) -> Result<bool> {
+        let r = sqlx::query(
+            "UPDATE users SET totp_secret_enc = NULL, totp_last_step = NULL, recovery_codes = '{}'
+             WHERE id = $1 AND totp_secret_enc IS NOT NULL",
+        )
+        .bind(id.0)
+        .execute(self.pool())
+        .await?;
+        Ok(r.rows_affected() > 0)
+    }
+
+    /// Record a TOTP step as used. Returns false if this step or a later one
+    /// was already used (a replayed code). Atomic, so two concurrent logins
+    /// with the same code cannot both pass.
+    pub async fn claim_totp_step(&self, id: UserId, step: i64) -> Result<bool> {
+        let r = sqlx::query(
+            "UPDATE users SET totp_last_step = $2
+             WHERE id = $1 AND totp_secret_enc IS NOT NULL AND (totp_last_step IS NULL OR totp_last_step < $2)",
+        )
+        .bind(id.0)
+        .bind(step)
+        .execute(self.pool())
+        .await?;
+        Ok(r.rows_affected() > 0)
+    }
+
+    /// Consume a recovery code by hash. Returns false if it is not (or no
+    /// longer) one of the user's codes. Atomic: each code works once.
+    pub async fn consume_recovery_code(&self, id: UserId, hash: &[u8]) -> Result<bool> {
+        let r = sqlx::query(
+            "UPDATE users SET recovery_codes = array_remove(recovery_codes, $2)
+             WHERE id = $1 AND totp_secret_enc IS NOT NULL AND $2 = ANY(recovery_codes)",
+        )
+        .bind(id.0)
+        .bind(hash)
+        .execute(self.pool())
+        .await?;
+        Ok(r.rows_affected() > 0)
+    }
+
+    /// Replace the recovery codes (TOTP must be on).
+    pub async fn replace_recovery_codes(&self, id: UserId, hashes: &[Vec<u8>]) -> Result<bool> {
+        let r = sqlx::query("UPDATE users SET recovery_codes = $2 WHERE id = $1 AND totp_secret_enc IS NOT NULL")
             .bind(id.0)
-            .bind(secret_enc)
+            .bind(hashes)
             .execute(self.pool())
             .await?;
-        Ok(())
+        Ok(r.rows_affected() > 0)
     }
 
     pub async fn set_password_hash(&self, id: UserId, hash: &str) -> Result<()> {

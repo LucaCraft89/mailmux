@@ -130,7 +130,7 @@
   "loginButton": "Sign in",
   "loginSubtitle": "Sign in to your Mailmux server",
   "loginTitle": "Welcome to Mailmux",
-  "loginTotpPrompt": "Enter the 6-digit code from your authenticator app",
+  "loginTotpPrompt": "Enter the 6-digit code from your authenticator app, or a recovery code",
   "loginTotpWrong": "Wrong code. Try again.",
   "loginWrongCredentials": "Wrong email or password.",
   "logout": "Sign out",
@@ -242,7 +242,7 @@
       }
     }
   },
-  "totpCodeInvalid": "Enter the 6-digit code",
+  "totpCodeInvalid": "Enter a 6-digit code or a recovery code",
   "totpCodeLabel": "Authentication code",
   "totpEnable": "Enable",
   "totpEnabled": "Two-step verification is on",
@@ -321,5 +321,44 @@
   "pushNeedsReauth": "An account needs to be reconnected",
   "pushTestBody": "Notifications are working",
   "pushChannelName": "New mail",
-  "pushChannelDescription": "Notices about new mail, without its content"
+  "pushChannelDescription": "Notices about new mail, without its content",
+  "totpRecoveryHint": "Lost your phone? Use one of your recovery codes.",
+  "currentPassword": "Your password",
+  "wrongPassword": "Wrong password",
+  "totpNewCodes": "New recovery codes",
+  "totpNewCodesTitle": "Make new recovery codes",
+  "totpNewCodesBody": "Your old recovery codes will stop working.",
+  "totpDisable": "Turn off",
+  "totpDisableTitle": "Turn off two-step verification",
+  "totpDisableBody": "Your account will be protected only by your password.",
+  "totpDisabled": "Two-step verification is off",
+  "totpCodesLeft": "{count, plural, =1{1 recovery code left} other{{count} recovery codes left}}",
+  "totpCodesLow": "{count, plural, =0{No recovery codes left: make new ones} =1{Only 1 recovery code left: make new ones} other{Only {count} recovery codes left: make new ones}}",
+  "totpCodesTitle": "Save your recovery codes",
+  "totpCodesBody": "If you lose your phone, each of these codes lets you sign in once. Keep them somewhere safe, away from this device. They will not be shown again.",
+  "totpCodesSaved": "I saved them",
+  "adminResetTotp": "Reset two-step verification",
+  "adminResetTotpBody": "{email} will be able to sign in with only their password and will be signed out of every device. Do this only after confirming who is asking.",
+  "adminResetTotpDone": "Two-step verification reset",
+  "@totpCodesLeft": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@totpCodesLow": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@adminResetTotpBody": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
+  }
 }

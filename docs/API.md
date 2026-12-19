@@ -26,11 +26,20 @@ Times are RFC 3339 UTC strings. Ids are UUID strings.
 | GET | `/auth/sessions` | | `[{"id","device_name","created_at","last_seen","current"}]` |
 | DELETE | `/auth/sessions/{id}` | | `{"ok":true}` |
 | POST | `/auth/totp` | | `{"secret","otpauth_uri"}` (enrolment; show QR of `otpauth_uri`) |
-| POST | `/auth/totp/confirm` | `{"secret","code"}` | `{"ok":true}` |
+| POST | `/auth/totp/confirm` | `{"secret","code","password"}` | `{"recovery_codes":[10 × "xxxxx-xxxxx"]}`; signs out every other session |
+| POST | `/auth/totp/disable` | `{"password","code"}` | `{"ok":true}` |
+| POST | `/auth/totp/recovery-codes` | `{"password","code"}` | `{"recovery_codes":[...]}` (old codes stop working) |
+| POST | `/admin/users/{id}/totp/reset` | | `{"ok":true}` (admin; signs the user out everywhere) |
 | GET | `/admin/users` | (admin) | `[Me]` |
 | POST | `/admin/users` | (admin) `{"email","password","display_name","admin":bool}` | `Me` |
 
-`Me = {"id","email","display_name","role":"admin"|"user","totp_enabled":bool}`
+`Me = {"id","email","display_name","role":"admin"|"user","totp_enabled":bool,"recovery_codes_left":int}`
+
+Two-factor codes: wherever a `code` (or login's `totp`) is taken, six digits are an
+authenticator code and anything else is tried as a recovery code (case, dashes and
+spaces ignored). Each authenticator time step and each recovery code works once.
+Changes to two-factor settings answer a wrong password with `400 wrong_password` and a
+wrong code with `400 wrong_code` (not 401, so clients do not treat it as a dead session).
 
 ## Accounts
 

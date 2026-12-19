@@ -186,12 +186,43 @@ class MailmuxApi {
   Future<TotpEnrollment> beginTotp() async =>
       TotpEnrollment.fromJson(await _obj('POST', '/auth/totp'));
 
-  Future<void> confirmTotp({required String secret, required String code}) =>
+  /// Turns two-factor login on; returns the recovery codes (shown once).
+  Future<List<String>> confirmTotp({
+    required String secret,
+    required String code,
+    required String password,
+  }) async => _codes(
+    await _obj(
+      'POST',
+      '/auth/totp/confirm',
+      body: {'secret': secret, 'code': code, 'password': password},
+    ),
+  );
+
+  /// `code` is an authenticator code or an unused recovery code.
+  Future<void> disableTotp({required String password, required String code}) =>
       _json(
         'POST',
-        '/auth/totp/confirm',
-        body: {'secret': secret, 'code': code},
+        '/auth/totp/disable',
+        body: {'password': password, 'code': code},
       );
+
+  Future<List<String>> regenerateRecoveryCodes({
+    required String password,
+    required String code,
+  }) async => _codes(
+    await _obj(
+      'POST',
+      '/auth/totp/recovery-codes',
+      body: {'password': password, 'code': code},
+    ),
+  );
+
+  static List<String> _codes(Json j) =>
+      (j['recovery_codes'] as List? ?? const []).cast<String>();
+
+  Future<void> adminResetTotp(String userId) =>
+      _json('POST', '/admin/users/${Uri.encodeComponent(userId)}/totp/reset');
 
   Future<List<Me>> adminUsers() async =>
       (await _list('/admin/users')).map(Me.fromJson).toList();

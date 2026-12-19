@@ -18,12 +18,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 const accountId = '01a28a65-45b3-7668-96f1-1906008fe8c1';
 
-Map<String, dynamic> meJson({bool totp = false}) => {
+Map<String, dynamic> meJson({bool totp = false, int recoveryCodes = 0}) => {
   'id': 'u1',
   'email': 'me@example.com',
   'display_name': 'Me',
   'role': 'admin',
   'totp_enabled': totp,
+  'recovery_codes_left': recoveryCodes,
 };
 
 Map<String, dynamic> accountJson() => {
