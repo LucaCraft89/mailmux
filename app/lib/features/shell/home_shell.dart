@@ -14,6 +14,7 @@ import '../mail/mail_view.dart';
 import '../mail/thread_list.dart';
 import '../mail/thread_view.dart';
 import '../settings/settings_screen.dart';
+import 'mail_shortcuts.dart';
 
 /// Window-size breakpoints (Material 3 window size classes).
 const kExpandedWidth = 1200.0; // permanent drawer + list + reading pane
@@ -85,17 +86,20 @@ class HomeShell extends ConsumerWidget {
     );
 
     if (!twoPane) {
-      return Scaffold(
-        drawer: const MailDrawer(modal: true),
-        body: SafeArea(
-          child: Column(
-            children: [
-              const LiveBanner(),
-              Expanded(child: listPane),
-            ],
+      return MailShortcuts(
+        twoPane: false,
+        child: Scaffold(
+          drawer: const MailDrawer(modal: true),
+          body: SafeArea(
+            child: Column(
+              children: [
+                const LiveBanner(),
+                Expanded(child: listPane),
+              ],
+            ),
           ),
+          floatingActionButton: fab,
         ),
-        floatingActionButton: fab,
       );
     }
 
@@ -110,61 +114,64 @@ class HomeShell extends ConsumerWidget {
     final cs = Theme.of(context).colorScheme;
     final expanded = width >= kExpandedWidth;
 
-    return Scaffold(
-      drawer: expanded ? null : const MailDrawer(modal: true),
-      backgroundColor: cs.surfaceContainer,
-      body: SafeArea(
-        child: Row(
-          children: [
-            if (expanded)
-              const SizedBox(width: 300, child: MailDrawer(modal: false))
-            else
-              _Rail(onCompose: () => openComposer(context)),
-            Expanded(
-              child: Column(
-                children: [
-                  const LiveBanner(),
-                  Expanded(
-                    child: Row(
-                      children: [
-                        SizedBox(
-                          width: expanded
-                              ? 440
-                              : (width * 0.42).clamp(300, 420),
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(0, 8, 8, 8),
-                            child: Material(
-                              color: cs.surface,
-                              borderRadius: BorderRadius.circular(24),
-                              clipBehavior: Clip.antiAlias,
-                              child: listPane,
-                            ),
-                          ),
-                        ),
-                        Expanded(
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(0, 8, 8, 8),
-                            child: Material(
-                              color: cs.surface,
-                              borderRadius: BorderRadius.circular(24),
-                              clipBehavior: Clip.antiAlias,
-                              child: AnimatedSwitcher(
-                                duration: const Duration(milliseconds: 200),
-                                child: reading,
+    return MailShortcuts(
+      twoPane: true,
+      child: Scaffold(
+        drawer: expanded ? null : const MailDrawer(modal: true),
+        backgroundColor: cs.surfaceContainer,
+        body: SafeArea(
+          child: Row(
+            children: [
+              if (expanded)
+                const SizedBox(width: 300, child: MailDrawer(modal: false))
+              else
+                _Rail(onCompose: () => openComposer(context)),
+              Expanded(
+                child: Column(
+                  children: [
+                    const LiveBanner(),
+                    Expanded(
+                      child: Row(
+                        children: [
+                          SizedBox(
+                            width: expanded
+                                ? 440
+                                : (width * 0.42).clamp(300, 420),
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(0, 8, 8, 8),
+                              child: Material(
+                                color: cs.surface,
+                                borderRadius: BorderRadius.circular(24),
+                                clipBehavior: Clip.antiAlias,
+                                child: listPane,
                               ),
                             ),
                           ),
-                        ),
-                      ],
+                          Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(0, 8, 8, 8),
+                              child: Material(
+                                color: cs.surface,
+                                borderRadius: BorderRadius.circular(24),
+                                clipBehavior: Clip.antiAlias,
+                                child: AnimatedSwitcher(
+                                  duration: const Duration(milliseconds: 200),
+                                  child: reading,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
+        floatingActionButton: expanded ? fab : null,
       ),
-      floatingActionButton: expanded ? fab : null,
     );
   }
 }
@@ -249,6 +256,7 @@ class _ListPaneState extends ConsumerState<_ListPane> {
           child: SearchBar(
             key: const Key('search.bar'),
             controller: _search,
+            focusNode: ref.watch(searchFocusProvider),
             hintText: l.searchHint,
             elevation: const WidgetStatePropertyAll(0),
             leading: hasDrawerButton

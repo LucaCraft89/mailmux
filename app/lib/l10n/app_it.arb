@@ -263,5 +263,10 @@
   "selectThread": "Seleziona",
   "moveToTitle": "Sposta in",
   "noMoveTargets": "Nessuna cartella di destinazione",
-  "foldersAndLabels": "Cartelle ed etichette"
+  "foldersAndLabels": "Cartelle ed etichette",
+  "keyboardShortcuts": "Scorciatoie da tastiera",
+  "shortcutNextPrev": "Conversazione successiva / precedente",
+  "shortcutSelect": "Seleziona la conversazione aperta",
+  "shortcutSearch": "Cerca",
+  "shortcutEscape": "Annulla selezione, chiudi la conversazione"
 }

@@ -460,5 +460,10 @@
   "selectThread": "Select",
   "moveToTitle": "Move to",
   "noMoveTargets": "No folders to move to",
-  "foldersAndLabels": "Folders and labels"
+  "foldersAndLabels": "Folders and labels",
+  "keyboardShortcuts": "Keyboard shortcuts",
+  "shortcutNextPrev": "Next / previous conversation",
+  "shortcutSelect": "Select the open conversation",
+  "shortcutSearch": "Search",
+  "shortcutEscape": "Clear selection, close the conversation"
 }
