@@ -180,6 +180,28 @@ pub trait MailProvider: Send + Sync {
         false
     }
 
+    /// Create a webhook subscription; `None` when the provider has no webhooks.
+    async fn push_subscribe(&self, req: &PushRequest<'_>) -> Result<Option<PushSubscription>, ProviderError> {
+        let _ = req;
+        Ok(None)
+    }
+
+    /// Extend a subscription made by [`MailProvider::push_subscribe`].
+    async fn push_renew(
+        &self,
+        id: &str,
+        expires: chrono::DateTime<chrono::Utc>,
+    ) -> Result<PushSubscription, ProviderError> {
+        let _ = (id, expires);
+        Err(ProviderError::Unsupported("webhook push"))
+    }
+
+    /// Delete a subscription; one that is already gone is not an error.
+    async fn push_unsubscribe(&self, id: &str) -> Result<(), ProviderError> {
+        let _ = id;
+        Ok(())
+    }
+
     /// Largest raw message [`MailProvider::send`] accepts, for providers with
     /// a lower cap than their message size limit (Microsoft Graph). Larger
     /// messages go through [`MailProvider::send_with_files`].
@@ -198,6 +220,25 @@ pub trait MailProvider: Send + Sync {
         let _ = (envelope, core, files);
         Err(ProviderError::Unsupported("sending files separately"))
     }
+}
+
+/// A webhook subscription to ask for (Graph change notifications).
+#[derive(Debug, Clone)]
+pub struct PushRequest<'a> {
+    /// HTTPS URL the provider posts change notifications to.
+    pub notification_url: &'a str,
+    /// HTTPS URL for lifecycle events (renewal needed, subscription removed).
+    pub lifecycle_url: &'a str,
+    /// Secret the provider echoes in every notification.
+    pub client_state: &'a str,
+    pub expires: chrono::DateTime<chrono::Utc>,
+}
+
+/// A live webhook subscription.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PushSubscription {
+    pub id: String,
+    pub expires: chrono::DateTime<chrono::Utc>,
 }
 
 /// An attachment or inline image sent apart from the message body.

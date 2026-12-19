@@ -6,7 +6,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use base64::Engine;
 use mailmux_core::{
-    Envelope, Flags, MailProvider, MailboxRole, OutgoingFile, ProviderError, RemoteAction, SyncCursor, SyncEvent,
+    Envelope, Flags, MailProvider, MailboxRole, OutgoingFile, ProviderError, PushRequest, RemoteAction, SyncCursor, SyncEvent,
     SyncSink,
 };
 use mailmux_graph::{oauth, GraphConfig, GraphCursor, GraphProvider};
@@ -1223,6 +1223,62 @@ async fn failed_large_send_deletes_the_draft() {
     let files = [OutgoingFile { filename: "a.pdf".into(), content_type: "application/pdf".into(), data: b"%PDF".to_vec(), content_id: None }];
     let err = provider(&server).send_with_files(&envelope(), b"Subject: x\r\n\r\nx", &files).await.unwrap_err();
     assert!(matches!(err, ProviderError::Permanent(_)), "{err:?}");
+}
+
+#[tokio::test]
+async fn push_subscriptions_are_created_renewed_and_deleted() {
+    let server = MockServer::start().await;
+    mount_token(&server).await;
+    Mock::given(method("POST"))
+        .and(path("/v1.0/subscriptions"))
+        .and(body_json(json!({
+            "changeType": "created,updated,deleted",
+            "notificationUrl": "https://m.example/api/v1/hooks/graph",
+            "lifecycleNotificationUrl": "https://m.example/api/v1/hooks/graph/lifecycle",
+            "resource": "me/messages",
+            "expirationDateTime": "2026-12-25T10:00:00Z",
+            "clientState": "abc",
+        })))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({
+            "id": "sub-1", "expirationDateTime": "2026-12-25T10:00:00.1234567Z"})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("PATCH"))
+        .and(path("/v1.0/subscriptions/sub-1"))
+        .and(body_json(json!({"expirationDateTime": "2026-12-28T10:00:00Z"})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "sub-1", "expirationDateTime": "2026-12-28T10:00:00Z"})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/v1.0/subscriptions/sub-1"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/v1.0/subscriptions/gone"))
+        .respond_with(not_found())
+        .expect(1)
+        .mount(&server)
+        .await;
+    let p = provider(&server);
+    let at = |s: &str| chrono::DateTime::parse_from_rfc3339(s).unwrap().with_timezone(&chrono::Utc);
+    let req = PushRequest {
+        notification_url: "https://m.example/api/v1/hooks/graph",
+        lifecycle_url: "https://m.example/api/v1/hooks/graph/lifecycle",
+        client_state: "abc",
+        expires: at("2026-12-25T10:00:00Z"),
+    };
+    let sub = p.push_subscribe(&req).await.unwrap().unwrap();
+    assert_eq!(sub.id, "sub-1");
+    assert_eq!(sub.expires.timestamp(), at("2026-12-25T10:00:00Z").timestamp());
+    let r = p.push_renew("sub-1", at("2026-12-28T10:00:00Z")).await.unwrap();
+    assert_eq!(r.expires, at("2026-12-28T10:00:00Z"));
+    p.push_unsubscribe("sub-1").await.unwrap();
+    p.push_unsubscribe("gone").await.unwrap();
 }
 
 #[tokio::test]

@@ -40,6 +40,16 @@ Users then add accounts from **Accounts → Add Outlook account**.
   so deleted mail is in Mailmux's Trash and a delete can be undone. Deleted
   contacts and calendar entries, which Outlook also keeps in Deleted Items,
   are skipped.
+- New mail and changes arrive at once when `MAILMUX_PUBLIC_URL` is an
+  `https://` address Microsoft can reach: Mailmux subscribes to change
+  notifications for each Outlook account, renews the subscription every few
+  days, and still checks every 15 minutes in case a notification is lost.
+  A reverse proxy in front of Mailmux must pass `POST /api/v1/hooks/graph`
+  and `/api/v1/hooks/graph/lifecycle` through without authentication (each
+  notification is checked against a per-subscription secret). With an
+  `http://` address, or one Microsoft cannot reach, Mailmux polls every
+  `MAILMUX_POLL_INTERVAL_SECS` (default 60) instead; the log says
+  "Outlook push unavailable" with Microsoft's reason.
 - Outlook categories are labels. A category appears once a message carries
   it (listing the mailbox's categories would need another permission). "Move
   to" a category adds it and leaves the conversation in its folder; open the

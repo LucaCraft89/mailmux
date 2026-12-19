@@ -18,8 +18,8 @@
 //! - per-folder delta queries, checkpointed per page, restarted when Graph
 //!   expires the delta state (410 Gone / `syncStateNotFound`); see [`sync`] for
 //!   the cursor format and event semantics;
-//! - change detection by polling (the trait default; Graph change
-//!   notifications need a public webhook endpoint and are future work);
+//! - change detection by change notifications ([`push`]) when the server has
+//!   a public HTTPS address, by polling otherwise;
 //! - flags via `PATCH`, moves via `/move`, deletes to Deleted Items (and a
 //!   real `DELETE` once there), sending raw MIME via `/me/sendMail` so
 //!   Exchange keeps the Sent copy;
@@ -31,6 +31,7 @@ pub mod config;
 pub mod error;
 pub mod folders;
 pub mod oauth;
+pub mod push;
 pub mod sync;
 
 use std::collections::HashMap;
@@ -224,7 +225,8 @@ impl MailProvider for GraphProvider {
             native_scheduled_send: false,
             folders: true,
             saves_sent_copy: true,
-            push: false,
+            // Change notifications, when the server has a public HTTPS address.
+            push: true,
         }
     }
 
@@ -305,6 +307,25 @@ impl MailProvider for GraphProvider {
 
     fn recipients_from_headers(&self) -> bool {
         true
+    }
+
+    async fn push_subscribe(
+        &self,
+        req: &mailmux_core::PushRequest<'_>,
+    ) -> Result<Option<mailmux_core::PushSubscription>, ProviderError> {
+        Ok(Some(self.subscribe(req).await?))
+    }
+
+    async fn push_renew(
+        &self,
+        id: &str,
+        expires: chrono::DateTime<chrono::Utc>,
+    ) -> Result<mailmux_core::PushSubscription, ProviderError> {
+        Ok(self.renew(id, expires).await?)
+    }
+
+    async fn push_unsubscribe(&self, id: &str) -> Result<(), ProviderError> {
+        Ok(self.unsubscribe(id).await?)
     }
 
     fn max_send_size(&self) -> Option<usize> {

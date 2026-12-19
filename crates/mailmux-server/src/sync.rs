@@ -279,6 +279,7 @@ async fn worker(
     let mut failures: u32 = 0;
     let mut imported = acc.import_done;
     let poll = Duration::from_secs(st.config.poll_interval_secs.max(10));
+    let mut pushing;
 
     loop {
         if *shutdown.borrow() {
@@ -325,6 +326,7 @@ async fn worker(
                 }
                 acc.status = AccountStatus::Active;
                 failures = 0;
+                pushing = crate::graph_push::ensure(&st, &acc, provider.as_ref()).await;
                 // Push only for mail that arrives after the first import.
                 if imported {
                     st.push.new_mail(acc.user_id, sink.new_unread);
@@ -393,7 +395,8 @@ async fn worker(
         // Wait for a change signal, a command or shutdown.
         let c = cursor.clone().unwrap_or_default();
         tokio::select! {
-            r = provider.wait_for_change(&c, poll) => {
+            // With push, notifications wake the worker; polling is a fallback.
+            r = provider.wait_for_change(&c, if pushing { poll.max(crate::graph_push::SAFETY_POLL) } else { poll }) => {
                 if let Err(e) = r { tracing::debug!(error = %e, "wait_for_change ended with error"); }
             }
             cmd = cmds.recv() => match cmd {
