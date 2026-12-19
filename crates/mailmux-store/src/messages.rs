@@ -31,6 +31,8 @@ pub struct NewMessage {
     pub attachment_names: Vec<String>,
     /// Display names of recipients, `(address, name)`, for the address book only.
     pub recipient_names: Vec<(String, String)>,
+    /// The receiving server reported a DMARC pass for the From domain.
+    pub sender_verified: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -97,8 +99,8 @@ pub async fn ingest(
             sqlx::query(
                 "INSERT INTO messages (id, user_id, account_id, blob_hash, message_id_hdr, in_reply_to, references_hdr,
                     subject, normalized_subject, from_addr, from_name, to_addrs, cc_addrs, bcc_addrs, date, size,
-                    snippet, has_attachments, attachment_names, search_tsv)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,lower($10),$11,$12,$13,$14,$15,$16,$17,$18,$19,
+                    snippet, has_attachments, attachment_names, sender_verified, search_tsv)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,lower($10),$11,$12,$13,$14,$15,$16,$17,$18,$19,$21,
                     setweight(to_tsvector('simple', unaccent(coalesce($8,''))), 'A') ||
                     setweight(to_tsvector('simple', unaccent($11 || ' ' || $10)), 'B') ||
                     setweight(to_tsvector('simple', unaccent(array_to_string($19, ' '))), 'C') ||
@@ -124,6 +126,7 @@ pub async fn ingest(
             .bind(msg.has_attachments)
             .bind(&msg.attachment_names)
             .bind(&msg.body_text)
+            .bind(msg.sender_verified)
             .execute(&mut **tx)
             .await?;
             crate::contacts::record(tx, user, msg).await?;
@@ -484,6 +487,8 @@ pub struct ThreadSummary {
     pub avatar_addr: String,
     /// That sender's display name (may be empty).
     pub avatar_name: String,
+    /// That message passed DMARC, so a brand logo may be shown for it.
+    pub avatar_verified: bool,
 }
 
 /// Filter for thread listing. `where_sql` comes from mailmux-search and must use
@@ -504,14 +509,30 @@ pub struct ThreadQuery<'a> {
 
 /// The address (and name) a thread's picture is for: its latest sender that
 /// is not one of the user's accounts, else its latest sender.
-const AVATAR_ADDR: &str = "coalesce(
-    (array_agg(m.from_addr ORDER BY m.date DESC NULLS LAST)
-        FILTER (WHERE lower(m.from_addr) <> ALL(coalesce((SELECT array_agg(lower(a.email)) FROM accounts a), '{}'))))[1],
-    (array_agg(m.from_addr ORDER BY m.date DESC NULLS LAST))[1], '') AS avatar_addr,
-  coalesce(
-    (array_agg(m.from_name ORDER BY m.date DESC NULLS LAST)
-        FILTER (WHERE lower(m.from_addr) <> ALL(coalesce((SELECT array_agg(lower(a.email)) FROM accounts a), '{}'))))[1],
-    (array_agg(m.from_name ORDER BY m.date DESC NULLS LAST))[1], '') AS avatar_name";
+/// SQL filter: the message was not sent by one of the user's accounts.
+macro_rules! not_self {
+    () => {
+        "lower(m.from_addr) <> ALL(coalesce((SELECT array_agg(lower(a.email)) FROM accounts a), '{}'))"
+    };
+}
+
+/// The latest of `col` over the thread's messages from others, else over all.
+macro_rules! latest_other {
+    ($col:literal, $default:literal, $alias:literal) => {
+        concat!(
+            "coalesce((array_agg(", $col, " ORDER BY m.date DESC NULLS LAST) FILTER (WHERE ", not_self!(), "))[1], ",
+            "(array_agg(", $col, " ORDER BY m.date DESC NULLS LAST))[1], ", $default, ") AS ", $alias
+        )
+    };
+}
+
+const AVATAR_ADDR: &str = concat!(
+    latest_other!("m.from_addr", "''", "avatar_addr"),
+    ", ",
+    latest_other!("m.from_name", "''", "avatar_name"),
+    ", ",
+    latest_other!("m.sender_verified", "false", "avatar_verified"),
+);
 
 pub async fn list_threads(tx: &mut Tx, q: &ThreadQuery<'_>) -> Result<Vec<ThreadSummary>> {
     let sql = format!(
@@ -564,6 +585,7 @@ fn row_to_summary(r: &sqlx::postgres::PgRow) -> ThreadSummary {
         account_ids: r.get("account_ids"),
         avatar_addr: r.get("avatar_addr"),
         avatar_name: r.get("avatar_name"),
+        avatar_verified: r.get("avatar_verified"),
     }
 }
 
@@ -940,12 +962,15 @@ mod tests {
         // A later reply from the user's own account keeps the other person's picture.
         let mut mine = sample("reply@y", "cc33");
         mine.from_addr = "ME@example.com".into();
+        mine.sender_verified = true;
         mine.date = Some(chrono::Utc::now());
         let r = ingest(&mut tx, u.id, acc.id, "Work\u{1F}1\u{1F}10", &["Work".into()], &flags, &mine).await.unwrap();
         assign_thread(&mut tx, u.id, r.message_id, t).await.unwrap();
         refresh_thread(&mut tx, u.id, t).await.unwrap();
         let threads = list_threads(&mut tx, &ThreadQuery { limit: 10, ..Default::default() }).await.unwrap();
         assert_eq!(threads[0].avatar_addr, "mario@example.com");
+        // Verification follows the pictured message, not the user's own reply.
+        assert!(!threads[0].avatar_verified);
 
         // Folder filter: the message now lives only in Work.
         let boxes = accounts::list_mailboxes(&mut tx, Some(acc.id)).await.unwrap();

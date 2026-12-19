@@ -584,6 +584,7 @@ impl StoreSink {
             snippet: parsed.snippet.clone(),
             body_text: parsed.text_body.clone(),
             has_attachments: parsed.attachments.iter().any(|a| !a.is_inline),
+            sender_verified: parsed.dmarc_pass(),
             attachment_names: parsed.attachments.iter().filter_map(|a| a.filename.clone()).collect(),
             recipient_names: parsed
                 .to

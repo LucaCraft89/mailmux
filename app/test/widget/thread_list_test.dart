@@ -159,11 +159,18 @@ void main() {
         'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUAAAAABJRU5ErkJggg==',
       ),
     );
+    final asked = <Map<String, String>>[];
     await pumpApp(
       tester,
       stored: loggedIn(),
-      handler: (r) => route(r, twoAccounts: true, picture: png),
+      handler: (r) {
+        if (r.url.path == '/api/v1/avatars') asked.add(r.url.queryParameters);
+        return route(r, twoAccounts: true, picture: png);
+      },
     );
+    // Not DMARC-verified: no brand pictures asked for.
+    expect(asked, isNotEmpty);
+    expect(asked.every((q) => !q.containsKey('verified')), isTrue);
     final avatar = find.byKey(const Key('avatar.t0'));
     expect(tester.widget<SenderAvatar>(avatar).badge, isNotNull);
     expect(

@@ -500,6 +500,7 @@ class ThreadTile extends ConsumerWidget {
                           key: Key('avatar.${thread.id}'),
                           address: thread.avatarAddr,
                           name: thread.avatarName,
+                          verified: thread.avatarVerified,
                           selected: checked,
                           badge: badge,
                           badgeBorder: background,

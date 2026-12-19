@@ -7,15 +7,17 @@ import 'package:material_ui/material_ui.dart';
 import '../../features/auth/session_controller.dart';
 import '../motion/motion.dart';
 
-/// Sender pictures from the server, kept for the session. Null (or an error)
-/// means the letter circle.
-final avatarProvider = FutureProvider.family<Uint8List?, String>((
-  ref,
-  email,
-) async {
-  ref.keepAlive();
-  return ref.read(apiProvider).avatar(email);
-});
+/// Sender pictures from the server, kept for the session, by address and
+/// whether brand pictures are allowed. Null (or an error) means the letter
+/// circle.
+final avatarProvider =
+    FutureProvider.family<Uint8List?, ({String email, bool verified})>((
+      ref,
+      key,
+    ) async {
+      ref.keepAlive();
+      return ref.read(apiProvider).avatar(key.email, verified: key.verified);
+    });
 
 /// Hues the letter circles are drawn from; each becomes a tonal pair from
 /// the current theme brightness, so they sit well in light and dark.
@@ -60,6 +62,7 @@ class SenderAvatar extends ConsumerWidget {
     super.key,
     required this.address,
     this.name = '',
+    this.verified = false,
     this.size = 40,
     this.selected = false,
     this.badge,
@@ -68,6 +71,9 @@ class SenderAvatar extends ConsumerWidget {
 
   final String address;
   final String name;
+
+  /// The sender passed DMARC, so a brand logo or site icon may be shown.
+  final bool verified;
   final double size;
   final bool selected;
   final Color? badge;
@@ -79,7 +85,9 @@ class SenderAvatar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final cs = Theme.of(context).colorScheme;
     final addr = address.trim().toLowerCase();
-    final image = addr.isEmpty ? null : ref.watch(avatarProvider(addr)).value;
+    final image = addr.isEmpty
+        ? null
+        : ref.watch(avatarProvider((email: addr, verified: verified))).value;
     final (bg, fg) = letterColors(addr, Theme.of(context).brightness);
     final letter = Container(
       key: const ValueKey('letter'),

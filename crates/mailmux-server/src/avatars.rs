@@ -73,12 +73,14 @@ impl Avatars {
         Self { up, locks: (0..64).map(|_| tokio::sync::Mutex::new(())).collect() }
     }
 
-    /// The picture for `email`, if any source has one.
-    pub async fn lookup(&self, store: &Store, email: &str) -> anyhow::Result<Option<Vec<u8>>> {
+    /// The picture for `email`, if any source has one. Brand pictures (BIMI
+    /// logo, site icon) only when `verified`: the message passed DMARC, so a
+    /// forged sender can't borrow a brand's look.
+    pub async fn lookup(&self, store: &Store, email: &str, verified: bool) -> anyhow::Result<Option<Vec<u8>>> {
         let Some((email, domain)) = normalize(email) else { return Ok(None) };
         let org = psl::domain_str(&domain).unwrap_or(&domain).to_string();
-        let free = FREE_MAIL.contains(&org.as_str());
-        if !free {
+        let brand = verified && !FREE_MAIL.contains(&org.as_str());
+        if brand {
             if let Some(p) = self.cached(store, &format!("bimi:{domain}"), Source::Bimi, || self.bimi(&domain, &org)).await? {
                 return Ok(Some(p));
             }
@@ -87,7 +89,7 @@ impl Avatars {
         if let Some(p) = self.cached(store, &format!("gravatar:{hash}"), Source::Gravatar, || self.gravatar(&hash)).await? {
             return Ok(Some(p));
         }
-        if !free {
+        if brand {
             return self.cached(store, &format!("icon:{org}"), Source::Icon, || self.icon(&org)).await;
         }
         Ok(None)
@@ -461,16 +463,20 @@ mod tests {
         let (a, store) = avatars(f).await;
 
         // BIMI wins (a subdomain sender finds the organisation's record).
-        assert!(a.lookup(&store, &format!("news@mail.{brand}")).await.unwrap().is_some());
+        assert!(a.lookup(&store, &format!("news@mail.{brand}"), true).await.unwrap().is_some());
         // Gravatar for the person; site icon for the shop.
-        assert!(a.lookup(&store, &person).await.unwrap().is_some());
-        assert!(a.lookup(&store, &format!("orders@{icon_only}")).await.unwrap().is_some());
+        assert!(a.lookup(&store, &person, true).await.unwrap().is_some());
+        assert!(a.lookup(&store, &format!("orders@{icon_only}"), true).await.unwrap().is_some());
+        // An unverified sender gets no brand picture, only the person's own.
+        assert!(a.lookup(&store, &format!("news@mail.{brand}"), false).await.unwrap().is_none());
+        assert!(a.lookup(&store, &format!("orders@{icon_only}"), false).await.unwrap().is_none());
+        assert!(a.lookup(&store, &person, false).await.unwrap().is_some());
         // Nothing anywhere: the letter circle, and the miss is remembered.
         let nobody = format!("x@{d}-none.net");
-        assert!(a.lookup(&store, &nobody).await.unwrap().is_none());
+        assert!(a.lookup(&store, &nobody, true).await.unwrap().is_none());
         let before = fetched.lock().unwrap().len();
-        assert!(a.lookup(&store, &nobody).await.unwrap().is_none());
-        assert!(a.lookup(&store, &format!("news@mail.{brand}")).await.unwrap().is_some());
+        assert!(a.lookup(&store, &nobody, true).await.unwrap().is_none());
+        assert!(a.lookup(&store, &format!("news@mail.{brand}"), true).await.unwrap().is_some());
         assert_eq!(fetched.lock().unwrap().len(), before, "cached lookups fetch nothing");
     }
 
@@ -483,6 +489,6 @@ mod tests {
         f.files.insert("https://gmail.com/apple-touch-icon.png".into(), png(180, 180));
         let (a, store) = avatars(f).await;
         let who = format!("{}@gmail.com", uuid::Uuid::new_v4().simple());
-        assert!(a.lookup(&store, &who).await.unwrap().is_none());
+        assert!(a.lookup(&store, &who, true).await.unwrap().is_none());
     }
 }

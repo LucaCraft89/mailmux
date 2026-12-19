@@ -463,12 +463,13 @@ class MailmuxApi {
   }
 
   /// The sender picture for [email] (a PNG), or null for the letter circle.
-  Future<Uint8List?> avatar(String email) async {
+  /// Brand logos and site icons only when [verified] (the sender passed DMARC).
+  Future<Uint8List?> avatar(String email, {bool verified = false}) async {
     try {
       return (await _send(
         'GET',
         '/avatars',
-        query: {'email': email},
+        query: {'email': email, if (verified) 'verified': 'true'},
       )).bodyBytes;
     } on NotFoundException {
       return null;

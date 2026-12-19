@@ -1,5 +1,7 @@
-//! `GET /avatars?email=…`: the sender's picture as a PNG, or 404 for the
-//! letter circle. Lookups that take too long answer 404 this time.
+//! `GET /avatars?email=…[&verified=true]`: the sender's picture as a PNG, or
+//! 404 for the letter circle. `verified` (the thread summary's
+//! `avatar_verified`) allows brand logos and site icons. Lookups that take
+//! too long answer 404 this time.
 
 use std::time::Duration;
 
@@ -15,11 +17,13 @@ use crate::state::AppState;
 #[derive(Deserialize)]
 pub struct AvatarQuery {
     email: String,
+    #[serde(default)]
+    verified: bool,
 }
 
 pub async fn get(State(st): State<AppState>, _user: AuthUser, Query(q): Query<AvatarQuery>) -> ApiResult<impl IntoResponse> {
     let avatars = st.avatars.as_ref().ok_or(ApiError::NotFound)?;
-    let png = match tokio::time::timeout(Duration::from_secs(10), avatars.lookup(&st.store, &q.email)).await {
+    let png = match tokio::time::timeout(Duration::from_secs(10), avatars.lookup(&st.store, &q.email, q.verified)).await {
         Ok(r) => r?.ok_or(ApiError::NotFound)?,
         Err(_) => return Err(ApiError::NotFound),
     };

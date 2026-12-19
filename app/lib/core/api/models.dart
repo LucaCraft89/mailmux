@@ -420,6 +420,7 @@ class ThreadSummary {
     this.lastDateRaw,
     this.avatarAddr = '',
     this.avatarName = '',
+    this.avatarVerified = false,
   });
 
   final String id;
@@ -441,6 +442,9 @@ class ThreadSummary {
   final String avatarAddr;
   final String avatarName;
 
+  /// The pictured message passed DMARC: brand logos may be shown.
+  final bool avatarVerified;
+
   bool get unread => unreadCount > 0;
 
   ThreadSummary copyWith({bool? flagged, int? unreadCount}) => ThreadSummary(
@@ -457,6 +461,7 @@ class ThreadSummary {
     lastDateRaw: lastDateRaw,
     avatarAddr: avatarAddr,
     avatarName: avatarName,
+    avatarVerified: avatarVerified,
   );
 
   factory ThreadSummary.fromJson(Json j) => ThreadSummary(
@@ -473,6 +478,7 @@ class ThreadSummary {
     lastDateRaw: jStringOrNull(j, 'last_date'),
     avatarAddr: jString(j, 'avatar_addr'),
     avatarName: jString(j, 'avatar_name'),
+    avatarVerified: jBool(j, 'avatar_verified'),
   );
 }
 

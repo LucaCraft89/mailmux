@@ -90,6 +90,29 @@ pub struct ParsedMessage {
 }
 
 impl ParsedMessage {
+    /// Did the receiving server report a DMARC pass for the From domain?
+    ///
+    /// Only the topmost `Authentication-Results` header counts: the receiving
+    /// server adds its own above everything the sender wrote, so headers
+    /// further down may be forged. Fails closed when the header is missing,
+    /// does not say `dmarc=pass`, or names another `header.from` domain.
+    pub fn dmarc_pass(&self) -> bool {
+        let Some(domain) = self.from.as_ref().and_then(|f| f.address.rsplit_once('@')).map(|(_, d)| d.trim()) else {
+            return false;
+        };
+        let Some(top) = self.authentication_results.first() else { return false };
+        strip_comments(top).split(';').any(|entry| {
+            let mut words = entry.split_whitespace();
+            let Some(result) = words.next() else { return false };
+            result.eq_ignore_ascii_case("dmarc=pass")
+                && words.any(|w| {
+                    w.split_once('=').is_some_and(|(k, v)| {
+                        k.eq_ignore_ascii_case("header.from") && v.trim_matches('"').eq_ignore_ascii_case(domain)
+                    })
+                })
+        })
+    }
+
     /// Lowercased addresses of From, Sender, Reply-To, To, Cc and Bcc.
     pub fn participants(&self) -> BTreeSet<String> {
         self.from
@@ -389,6 +412,24 @@ fn raw_headers(msg: &Message<'_>, name: &str) -> Vec<String> {
         .collect()
 }
 
+/// Drops RFC 5322 comments (nested parentheses), which may hold any text.
+fn strip_comments(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut depth = 0usize;
+    let mut escaped = false;
+    for c in s.chars() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' if depth > 0 => escaped = true,
+            '(' => depth += 1,
+            ')' if depth > 0 => depth -= 1,
+            _ if depth == 0 => out.push(c),
+            _ => {}
+        }
+    }
+    out
+}
+
 fn raw_header(msg: &Message<'_>, name: &str) -> Option<String> {
     raw_headers(msg, name).into_iter().next()
 }
@@ -407,6 +448,32 @@ fn make_snippet(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    fn with_auth(from: &str, headers: &[&str]) -> ParsedMessage {
+        let mut raw = String::new();
+        for h in headers {
+            raw.push_str(&format!("Authentication-Results: {h}\r\n"));
+        }
+        raw.push_str(&format!("From: {from}\r\nSubject: x\r\n\r\nbody\r\n"));
+        super::parse(raw.as_bytes())
+    }
+
+    #[test]
+    fn dmarc_pass_reads_only_the_topmost_header() {
+        let gmail = "mx.google.com; dkim=pass header.i=@amazon.it; spf=pass smtp.mailfrom=amazon.it; dmarc=pass (p=QUARANTINE sp=QUARANTINE dis=NONE) header.from=amazon.it";
+        assert!(with_auth("Amazon <ship@amazon.it>", &[gmail]).dmarc_pass());
+        // Outlook writes no authserv-id.
+        let outlook = "spf=pass (sender IP is 1.2.3.4) smtp.mailfrom=Amazon.it; dkim=pass (signature was verified) header.d=amazon.it;dmarc=pass action=none header.from=amazon.it;compauth=pass reason=100";
+        assert!(with_auth("ship@AMAZON.it", &[outlook]).dmarc_pass());
+        // A forged pass below the receiver's own failing header is ignored.
+        let fail = "mx.example.net; dmarc=fail (p=REJECT) header.from=amazon.it";
+        assert!(!with_auth("ship@amazon.it", &[fail, gmail]).dmarc_pass());
+        // Pass for another domain, a pass only inside a comment, none at all.
+        assert!(!with_auth("ship@amazon.it", &["mx.x; dmarc=pass header.from=evil.example"]).dmarc_pass());
+        assert!(!with_auth("ship@amazon.it", &["mx.x; dmarc=none (dmarc=pass header.from=amazon.it) header.from=amazon.it"]).dmarc_pass());
+        assert!(!with_auth("ship@amazon.it", &[]).dmarc_pass());
+        assert!(!with_auth("ship@amazon.it", &["mx.x; dmarc=pass"]).dmarc_pass());
+    }
+
     use super::*;
 
     #[test]
