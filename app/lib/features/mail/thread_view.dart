@@ -17,7 +17,9 @@ import '../compose/compose_draft.dart';
 import '../compose/compose_screen.dart';
 import '../compose/format_default.dart';
 import 'html_view.dart';
+import 'mail_actions.dart';
 import 'mail_controllers.dart';
+import 'mail_view.dart';
 import 'thread_actions.dart';
 import '../../core/toast/toast.dart';
 
@@ -162,26 +164,11 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
                       ),
                     ),
                     if (msgs.isNotEmpty)
-                      ...threadActionButtons(
-                        context,
-                        ref,
-                        view: ref.watch(selectedViewProvider),
-                        threadIds: [widget.threadId],
+                      ThreadToolbar(
+                        threadId: widget.threadId,
                         accountIds: {for (final m in msgs) m.accountId},
-                      ),
-                    if (msgs.isNotEmpty)
-                      IconButton(
-                        tooltip: anyFlagged ? l.unstar : l.star,
-                        isSelected: anyFlagged,
-                        icon: PopOnChange(
-                          value: anyFlagged,
-                          child: const Icon(Icons.star_border),
-                        ),
-                        selectedIcon: PopOnChange(
-                          value: anyFlagged,
-                          child: Icon(Icons.star, color: Colors.amber.shade700),
-                        ),
-                        onPressed: () async {
+                        starred: anyFlagged,
+                        onStar: () async {
                           try {
                             await setThreadStar(
                               ref.read(apiProvider),
@@ -195,6 +182,7 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
                             if (context.mounted) _snack(describeError(l, e));
                           }
                         },
+                        onMarkedUnread: widget.onClose,
                       ),
                     if (widget.onClose != null)
                       MotionIconButton(
@@ -230,6 +218,127 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
       },
     );
   }
+}
+
+/// The conversation's action buttons, as picked in Customize: the ones that
+/// fit are buttons, the rest (and any the user left out) are in a menu.
+class ThreadToolbar extends ConsumerWidget {
+  const ThreadToolbar({
+    super.key,
+    required this.threadId,
+    required this.accountIds,
+    required this.starred,
+    required this.onStar,
+    this.onMarkedUnread,
+  });
+
+  final String threadId;
+  final Set<String> accountIds;
+  final bool starred;
+  final VoidCallback onStar;
+
+  /// Called after "Mark as unread" (the pane should close, or it would mark
+  /// the conversation read again).
+  final VoidCallback? onMarkedUnread;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = context.l10n;
+    final view = ref.watch(selectedViewProvider);
+    final chosen = [
+      for (final a in ref.watch(toolbarActionsProvider))
+        if (actionApplies(a, view)) a,
+    ];
+    final rest = [
+      for (final a in placeableActions)
+        if (actionApplies(a, view) && !chosen.contains(a)) a,
+    ];
+    // Room for buttons: what is left of the window after the subject.
+    final width = MediaQuery.sizeOf(context).width;
+    final fit = width < 600 ? 3 : (width < 1000 ? 4 : chosen.length);
+    final shown = chosen.take(fit).toList();
+    final menu = [...chosen.skip(fit), ...rest];
+
+    Future<void> run(MailAction a) async {
+      switch (a) {
+        case MailAction.star:
+          onStar();
+        case MailAction.toggleRead:
+          await markThreadUnread(context, ref, threadId);
+          onMarkedUnread?.call();
+        case MailAction.move:
+          final target = await pickMoveTarget(context, accountIds: accountIds);
+          if (target == null || !context.mounted) return;
+          await runThreadAction(
+            context,
+            ref,
+            threadIds: [threadId],
+            op: ThreadOp.move,
+            target: target,
+          );
+        default:
+          final op = opFor(a, view);
+          if (op == null) return;
+          await runThreadAction(context, ref, threadIds: [threadId], op: op);
+      }
+    }
+
+    // In an open conversation everything has been read: offer "unread".
+    IconData icon(MailAction a) => actionIcon(a, view, starred: starred);
+    String label(MailAction a) => actionLabel(l, a, view, starred: starred);
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final a in shown)
+          if (a == MailAction.star)
+            IconButton(
+              key: const Key('action.star'),
+              tooltip: label(a),
+              isSelected: starred,
+              icon: PopOnChange(
+                value: starred,
+                child: const Icon(Icons.star_border),
+              ),
+              selectedIcon: PopOnChange(
+                value: starred,
+                child: Icon(Icons.star, color: Colors.amber.shade700),
+              ),
+              onPressed: onStar,
+            )
+          else
+            MotionIconButton(
+              key: Key('action.${_key(a, view)}'),
+              tooltip: label(a),
+              icon: icon(a),
+              onPressed: () => run(a),
+            ),
+        if (menu.isNotEmpty)
+          PopupMenuButton<MailAction>(
+            key: const Key('action.more'),
+            tooltip: l.moreActions,
+            icon: const Icon(Icons.more_vert),
+            onSelected: run,
+            itemBuilder: (_) => [
+              for (final a in menu)
+                PopupMenuItem(
+                  key: Key('menu.${_key(a, view)}'),
+                  value: a,
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(icon(a)),
+                    title: Text(label(a)),
+                  ),
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+
+  /// Test keys follow what the button does (`inbox` for Archive in Trash).
+  static String _key(MailAction a, MailView view) =>
+      opFor(a, view)?.name ?? a.id;
 }
 
 class MessageCard extends ConsumerWidget {

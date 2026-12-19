@@ -247,6 +247,27 @@ class ThreadListController extends Notifier<ThreadListState> {
   void markReadLocally(String id) =>
       _replace(id, (t) => t.copyWith(unreadCount: 0));
 
+  /// The thread was marked unread elsewhere (the reading pane).
+  void setUnreadLocally(String id) => _replace(
+    id,
+    (t) => t.copyWith(unreadCount: t.unreadCount > 0 ? t.unreadCount : 1),
+  );
+
+  /// Marks a read thread unread (its newest message), or an unread one read.
+  Future<void> toggleRead(ThreadSummary thread) async {
+    final before = thread.unreadCount;
+    final seen = thread.unread;
+    _replace(thread.id, (t) => t.copyWith(unreadCount: seen ? 0 : 1));
+    try {
+      await ref.read(apiProvider).setThreadFlags(thread.id, seen: seen);
+    } on ApiException {
+      if (ref.mounted) {
+        _replace(thread.id, (t) => t.copyWith(unreadCount: before));
+      }
+      rethrow;
+    }
+  }
+
   /// Stars or unstars a whole thread (server flags the newest message, or
   /// clears every flagged one).
   Future<void> toggleStar(ThreadSummary thread) async {

@@ -15,6 +15,7 @@ import '../admin/admin_screen.dart';
 import '../auth/session_controller.dart';
 import '../compose/compose_screen.dart';
 import '../live/live_banner.dart';
+import '../mail/mail_actions.dart';
 import '../mail/mail_controllers.dart';
 import '../mail/mail_view.dart';
 import '../mail/thread_list.dart';
@@ -523,9 +524,13 @@ class _Rail extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
     final view = ref.watch(selectedViewProvider);
-    final idx = view.folder != null
-        ? Folder.values.indexOf(view.folder!)
-        : null;
+    final nav = ref.watch(navPrefsProvider);
+    final railFolders = [
+      for (final f in nav.folders)
+        if (!nav.folderHidden(f)) f,
+    ];
+    final i = view.folder != null ? railFolders.indexOf(view.folder!) : -1;
+    final idx = i < 0 ? null : i;
     return NavigationRail(
       backgroundColor: Colors.transparent,
       labelType: NavigationRailLabelType.all,
@@ -556,18 +561,26 @@ class _Rail extends ConsumerWidget {
         ],
       ),
       destinations: [
-        for (final f in Folder.values)
+        for (final f in railFolders)
           NavigationRailDestination(
             icon: Icon(folderIcon(f)),
             selectedIcon: Icon(folderIcon(f, selected: true)),
             label: Text(f == Folder.inbox ? l.folderInbox : folderLabel(l, f)),
           ),
       ],
-      onDestinationSelected: (i) => ref
-          .read(selectedViewProvider.notifier)
-          .selectFolder(Folder.values[i]),
+      onDestinationSelected: (i) =>
+          ref.read(selectedViewProvider.notifier).selectFolder(railFolders[i]),
     );
   }
+}
+
+/// The drawer's "More" section (hidden folders and labels) is open.
+final drawerMoreOpenProvider = NotifierProvider<_Toggle, bool>(_Toggle.new);
+
+class _Toggle extends Notifier<bool> {
+  @override
+  bool build() => false;
+  void toggle() => state = !state;
 }
 
 /// Folders, per-account inboxes, then Accounts / Settings / Admin.
@@ -602,15 +615,70 @@ class MailDrawer extends ConsumerWidget {
               ? acc
               : a.name.toLowerCase().compareTo(b.name.toLowerCase());
         });
+    final nav = ref.watch(navPrefsProvider);
+    final labels = nav.orderLabels(folders);
+    MailView folderView(Folder f) =>
+        MailView.folder(f, accountId: scope.accountId, groupId: scope.groupId);
+    MailView labelView(Mailbox m) =>
+        MailView.mailbox(m.id, m.name, accountId: m.accountId);
+    final shownFolders = [
+      for (final f in nav.folders)
+        if (!nav.folderHidden(f)) f,
+    ];
+    final shownLabels = [
+      for (final m in labels)
+        if (!nav.labelHidden(m.id)) m,
+    ];
+    final hiddenFolders = [
+      for (final f in nav.folders)
+        if (nav.folderHidden(f)) f,
+    ];
+    final hiddenLabels = [
+      for (final m in labels)
+        if (nav.labelHidden(m.id)) m,
+    ];
+    final anyHidden = hiddenFolders.isNotEmpty || hiddenLabels.isNotEmpty;
+    // Hidden entries open under "More"; one that is selected keeps it open.
+    final moreOpen =
+        anyHidden &&
+        (ref.watch(drawerMoreOpenProvider) ||
+            hiddenFolders.map(folderView).contains(view) ||
+            hiddenLabels.map(labelView).contains(view));
     final views = <MailView>[
-      for (final f in Folder.values)
-        MailView.folder(f, accountId: scope.accountId, groupId: scope.groupId),
-      for (final m in folders)
-        MailView.mailbox(m.id, m.name, accountId: m.accountId),
+      ...shownFolders.map(folderView),
+      ...shownLabels.map(labelView),
+      if (moreOpen) ...[
+        ...hiddenFolders.map(folderView),
+        ...hiddenLabels.map(labelView),
+      ],
     ];
     final selectedIndex = views.indexOf(view);
     final extraBase = views.length;
     final outboxCount = ref.watch(outboxProvider).value?.length ?? 0;
+
+    NavigationDrawerDestination folderDest(Folder f) =>
+        NavigationDrawerDestination(
+          key: Key('drawer.folder.${f.name}'),
+          icon: Icon(folderIcon(f)),
+          selectedIcon: Icon(folderIcon(f, selected: true)),
+          label: Text(
+            f == Folder.inbox && !scope.isAll
+                ? l.folderInbox
+                : folderLabel(l, f),
+          ),
+        );
+    NavigationDrawerDestination labelDest(Mailbox m) =>
+        NavigationDrawerDestination(
+          key: Key('drawer.mailbox.${m.id}'),
+          icon: Icon(
+            Icons.label_outline,
+            color: accounts.length > 1 && (inScope?.length ?? 2) > 1
+                ? Color(byAccount[m.accountId]!.colorValue)
+                : null,
+          ),
+          selectedIcon: const Icon(Icons.label),
+          label: Flexible(child: Text(m.name, overflow: TextOverflow.ellipsis)),
+        );
 
     void push(Widget page) {
       if (modal) Navigator.of(context).pop();
@@ -678,17 +746,8 @@ class MailDrawer extends ConsumerWidget {
               ),
             ),
           ),
-        for (final f in Folder.values)
-          NavigationDrawerDestination(
-            icon: Icon(folderIcon(f)),
-            selectedIcon: Icon(folderIcon(f, selected: true)),
-            label: Text(
-              f == Folder.inbox && !scope.isAll
-                  ? l.folderInbox
-                  : folderLabel(l, f),
-            ),
-          ),
-        if (folders.isNotEmpty) ...[
+        ...shownFolders.map(folderDest),
+        if (shownLabels.isNotEmpty) ...[
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: 28),
             child: Divider(),
@@ -700,20 +759,38 @@ class MailDrawer extends ConsumerWidget {
               style: Theme.of(context).textTheme.titleSmall,
             ),
           ),
-          for (final m in folders)
-            NavigationDrawerDestination(
-              key: Key('drawer.mailbox.${m.id}'),
-              icon: Icon(
-                Icons.label_outline,
-                color: accounts.length > 1 && (inScope?.length ?? 2) > 1
-                    ? Color(byAccount[m.accountId]!.colorValue)
-                    : null,
-              ),
-              selectedIcon: const Icon(Icons.label),
-              label: Flexible(
-                child: Text(m.name, overflow: TextOverflow.ellipsis),
+          ...shownLabels.map(labelDest),
+        ],
+        if (anyHidden)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: InkWell(
+              key: const Key('drawer.more'),
+              borderRadius: BorderRadius.circular(28),
+              onTap: () => ref.read(drawerMoreOpenProvider.notifier).toggle(),
+              child: SizedBox(
+                height: 56,
+                child: Row(
+                  children: [
+                    const SizedBox(width: 16),
+                    AnimatedRotation(
+                      turns: moreOpen ? 0.5 : 0,
+                      duration: Durations.medium2,
+                      child: const Icon(Icons.expand_more),
+                    ),
+                    const SizedBox(width: 12),
+                    Text(
+                      l.foldersAndLabelsHidden,
+                      style: Theme.of(context).textTheme.labelLarge,
+                    ),
+                  ],
+                ),
               ),
             ),
+          ),
+        if (moreOpen) ...[
+          ...hiddenFolders.map(folderDest),
+          ...hiddenLabels.map(labelDest),
         ],
         const Padding(
           padding: EdgeInsets.symmetric(horizontal: 28, vertical: 4),

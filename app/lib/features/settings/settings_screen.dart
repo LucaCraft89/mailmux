@@ -16,6 +16,7 @@ import 'totp_settings.dart';
 import '../theme/theme_settings.dart';
 import '../../core/toast/toast.dart';
 import '../shell/layout_prefs.dart';
+import 'customize_screen.dart';
 
 final sessionsProvider = FutureProvider.autoDispose<List<SessionInfo>>(
   (ref) => ref.watch(apiProvider).sessions(),
@@ -51,6 +52,24 @@ class SettingsScreen extends ConsumerWidget {
                   subtitle: Text(user.email),
                 ),
               _Section(title: l.appearance, child: const ThemeSettingsPanel()),
+              Padding(
+                padding: const EdgeInsets.only(top: 16),
+                child: Card.outlined(
+                  clipBehavior: Clip.antiAlias,
+                  child: ListTile(
+                    key: const Key('settings.customize'),
+                    leading: const Icon(Icons.tune),
+                    title: Text(l.customize),
+                    subtitle: Text(l.customizeHint),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const CustomizeScreen(),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
               _Section(
                 title: l.sendingSection,
                 child: const Column(

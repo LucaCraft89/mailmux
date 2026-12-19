@@ -12,6 +12,7 @@ import '../../l10n/l10n.dart';
 import '../accounts/accounts_controller.dart';
 import 'drafts_section.dart';
 import 'mail_controllers.dart';
+import 'mail_actions.dart';
 import 'mail_view.dart';
 import 'thread_actions.dart';
 import '../theme/theme_controller.dart';
@@ -169,7 +170,12 @@ class _ThreadListState extends ConsumerState<ThreadList> {
     final mixesAccounts =
         widget.view.accountId == null &&
         (ref.watch(accountsProvider).value?.length ?? 0) > 1;
-    final ops = opsForView(v);
+    final swipes = ref.watch(swipeActionsProvider);
+    final hover = [
+      for (final a in ref.watch(hoverActionsProvider))
+        // The row's star is always there.
+        if (a != MailAction.star && actionApplies(a, v)) a,
+    ];
     final rows = _rows(s.items);
     final list = RefreshIndicator(
       onRefresh: () async {
@@ -247,6 +253,9 @@ class _ThreadListState extends ConsumerState<ThreadList> {
                   onToggleSelect: () => sel.toggle(t.id),
                   onStar: () => _toggleStar(t),
                   showAccount: mixesAccounts,
+                  view: v,
+                  hoverActions: hover,
+                  onAction: (a) => runRowAction(context, ref, a, t, v),
                 );
                 final entering = _entering.remove(t.id);
                 Widget wrap(Widget w) => SizeFade(
@@ -254,27 +263,56 @@ class _ThreadListState extends ConsumerState<ThreadList> {
                   appear: entering,
                   child: w,
                 );
-                if (selecting || ops.isEmpty || v.isSearch) return wrap(tile);
-                // Swipe either way for the view's main action (archive in
-                // the inbox, restore in Trash, ...).
+                if (selecting || v.isSearch) return wrap(tile);
+                // Swipe right and left run the actions picked in Customize.
+                final startOk = actionApplies(swipes.start, v);
+                final endOk = actionApplies(swipes.end, v);
+                if (!startOk && !endOk) return wrap(tile);
+                Mailbox? moveTarget;
                 return Dismissible(
                   key: ValueKey('swipe.${t.id}'),
+                  direction: startOk && endOk
+                      ? DismissDirection.horizontal
+                      : startOk
+                      ? DismissDirection.startToEnd
+                      : DismissDirection.endToStart,
                   background: _SwipeBackground(
-                    icon: opIcon(ops.first, v),
+                    action: swipes.start,
+                    thread: t,
+                    view: v,
                     alignment: Alignment.centerLeft,
                   ),
                   secondaryBackground: _SwipeBackground(
-                    icon: opIcon(ops.first, v),
+                    action: swipes.end,
+                    thread: t,
+                    view: v,
                     alignment: Alignment.centerRight,
                   ),
-                  onDismissed: (_) {
+                  confirmDismiss: (dir) async {
+                    final a = dir == DismissDirection.startToEnd
+                        ? swipes.start
+                        : swipes.end;
+                    switch (a) {
+                      // Flags: run now, the row springs back.
+                      case MailAction.toggleRead || MailAction.star:
+                        await runRowAction(context, ref, a, t, v);
+                        return false;
+                      case MailAction.move:
+                        moveTarget = await pickMoveTarget(
+                          context,
+                          accountIds: {...t.accountIds},
+                        );
+                        return moveTarget != null;
+                      default:
+                        return true;
+                    }
+                  },
+                  onDismissed: (dir) {
                     _dismissed.add(t.id);
-                    runThreadAction(
-                      context,
-                      ref,
-                      threadIds: [t.id],
-                      op: ops.first,
-                    );
+                    final a = dir == DismissDirection.startToEnd
+                        ? swipes.start
+                        : swipes.end;
+                    runRowAction(context, ref, a, t, v, target: moveTarget);
                   },
                   child: wrap(tile),
                 );
@@ -361,20 +399,44 @@ class _ThreadListState extends ConsumerState<ThreadList> {
 }
 
 class _SwipeBackground extends StatelessWidget {
-  const _SwipeBackground({required this.icon, required this.alignment});
-  final IconData icon;
+  const _SwipeBackground({
+    required this.action,
+    required this.thread,
+    required this.view,
+    required this.alignment,
+  });
+  final MailAction action;
+  final ThreadSummary thread;
+  final MailView view;
   final Alignment alignment;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final (bg, fg) = actionColors(cs, action, view);
+    final l = context.l10n;
+    final unread = thread.unread, starred = thread.flagged;
+    final start = alignment == Alignment.centerLeft;
+    final icon = Icon(
+      actionIcon(action, view, unread: unread, starred: starred),
+      color: fg,
+    );
+    final label = Text(
+      actionLabel(l, action, view, unread: unread, starred: starred),
+      style: Theme.of(context).textTheme.labelLarge?.copyWith(color: fg),
+    );
     return ColoredBox(
-      color: cs.primaryContainer,
+      color: bg,
       child: Align(
         alignment: alignment,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: Icon(icon, color: cs.onPrimaryContainer),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: start
+                ? [icon, const SizedBox(width: 12), label]
+                : [label, const SizedBox(width: 12), icon],
+          ),
         ),
       ),
     );
@@ -425,6 +487,9 @@ class ThreadTile extends ConsumerWidget {
     this.selecting = false,
     this.checked = false,
     this.showAccount = false,
+    this.view,
+    this.hoverActions = const [],
+    this.onAction,
   });
 
   final ThreadSummary thread;
@@ -441,6 +506,13 @@ class ThreadTile extends ConsumerWidget {
   /// The view mixes accounts: badge the picture with the account colour.
   final bool showAccount;
 
+  /// The list this row is in (for what the hover buttons do there).
+  final MailView? view;
+
+  /// Buttons shown over the date while a pointer hovers the row.
+  final List<MailAction> hoverActions;
+  final void Function(MailAction)? onAction;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
@@ -455,6 +527,7 @@ class ThreadTile extends ConsumerWidget {
       backgroundColor: cs.tertiaryContainer,
       color: cs.onTertiaryContainer,
     );
+    final hoverTint = cs.onSurface.withValues(alpha: 0.06);
     final background = selected || checked
         ? cs.secondaryContainer
         : unread
@@ -556,8 +629,8 @@ class ThreadTile extends ConsumerWidget {
       color: cs.onSurfaceVariant,
     );
     // In one-line rows the star must not set the row's height.
-    Widget star({bool tight = false}) => IconButton(
-      key: Key('star.${thread.id}'),
+    Widget star({bool tight = false, String key = 'star'}) => IconButton(
+      key: Key('$key.${thread.id}'),
       tooltip: thread.flagged ? l.unstar : l.star,
       isSelected: thread.flagged,
       visualDensity: tight || density == AppDensity.compact
@@ -689,9 +762,40 @@ class ThreadTile extends ConsumerWidget {
           child: InkWell(
             onTap: onTap,
             onLongPress: onToggleSelect,
-            child: LayoutBuilder(
-              builder: (context, box) =>
-                  box.maxWidth >= wideRowWidth ? wide() : stacked(),
+            hoverColor: hoverTint,
+            child: _HoverButtons(
+              enabled:
+                  hoverActions.isNotEmpty && onAction != null && !selecting,
+              background: Color.alphaBlend(hoverTint, background),
+              buttons: [
+                for (final a in hoverActions)
+                  IconButton(
+                    key: Key('hover.${a.id}.${thread.id}'),
+                    visualDensity: VisualDensity.compact,
+                    iconSize: 20,
+                    tooltip: actionLabel(
+                      l,
+                      a,
+                      view ?? MailView.unifiedInbox,
+                      unread: unread,
+                      starred: thread.flagged,
+                    ),
+                    icon: Icon(
+                      actionIcon(
+                        a,
+                        view ?? MailView.unifiedInbox,
+                        unread: unread,
+                        starred: thread.flagged,
+                      ),
+                    ),
+                    onPressed: () => onAction!(a),
+                  ),
+                star(tight: true, key: 'hover.star'),
+              ],
+              child: LayoutBuilder(
+                builder: (context, box) =>
+                    box.maxWidth >= wideRowWidth ? wide() : stacked(),
+              ),
             ),
           ),
         ),
@@ -702,3 +806,81 @@ class ThreadTile extends ConsumerWidget {
 
 /// Rows at least this wide put sender, subject and snippet on one line.
 const wideRowWidth = 720.0;
+
+/// Shows [buttons] over the right end of [child] while a mouse pointer is
+/// over it (touch screens never hover, so phones keep the plain row).
+class _HoverButtons extends StatefulWidget {
+  const _HoverButtons({
+    required this.enabled,
+    required this.background,
+    required this.buttons,
+    required this.child,
+  });
+  final bool enabled;
+  final Color background;
+  final List<Widget> buttons;
+  final Widget child;
+
+  @override
+  State<_HoverButtons> createState() => _HoverButtonsState();
+}
+
+class _HoverButtonsState extends State<_HoverButtons> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.enabled) return widget.child;
+    final show = _hover;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: Stack(
+        children: [
+          widget.child,
+          Positioned(
+            top: 0,
+            bottom: 0,
+            right: 0,
+            child: IgnorePointer(
+              ignoring: !show,
+              child: AnimatedOpacity(
+                opacity: show ? 1 : 0,
+                duration: reduceMotion(context)
+                    ? Duration.zero
+                    : Durations.short4,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Soft edge over the text the buttons cover.
+                    Container(
+                      width: 24,
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [
+                            widget.background.withValues(alpha: 0),
+                            widget.background,
+                          ],
+                        ),
+                      ),
+                    ),
+                    ColoredBox(
+                      color: widget.background,
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 4),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: widget.buttons,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

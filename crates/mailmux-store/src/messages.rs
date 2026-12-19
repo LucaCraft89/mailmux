@@ -781,13 +781,23 @@ pub async fn set_thread_flags(
         return Err(StoreError::NotFound);
     }
     let mut touched = std::collections::BTreeSet::new();
-    if let Some(seen) = seen {
-        let changed: Vec<Uuid> = sqlx::query_scalar("UPDATE messages SET is_seen = $2 WHERE thread_id = $1 AND is_seen <> $2 RETURNING id")
-            .bind(thread.0)
-            .bind(seen)
-            .fetch_all(&mut **tx)
-            .await?;
-        touched.extend(changed);
+    match seen {
+        Some(true) => {
+            let changed: Vec<Uuid> = sqlx::query_scalar("UPDATE messages SET is_seen = true WHERE thread_id = $1 AND NOT is_seen RETURNING id")
+                .bind(thread.0)
+                .fetch_all(&mut **tx)
+                .await?;
+            touched.extend(changed);
+        }
+        // Like Gmail: marking a conversation unread marks its newest message.
+        Some(false) => {
+            let last = *ids.last().unwrap();
+            let r = sqlx::query("UPDATE messages SET is_seen = false WHERE id = $1 AND is_seen").bind(last).execute(&mut **tx).await?;
+            if r.rows_affected() > 0 {
+                touched.insert(last);
+            }
+        }
+        None => {}
     }
     match flagged {
         Some(true) => {
@@ -937,6 +947,37 @@ mod tests {
         assert_eq!(c.accounts.get(&b.id.0), Some(&1));
         assert_eq!(c.groups.get(&g.id), Some(&3));
         assert_eq!(c.groups.get(&only_b.id), Some(&1));
+        tx.rollback().await.unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore = "needs postgres"]
+    async fn marking_a_thread_unread_marks_its_newest_message() {
+        let store = testutil::store().await;
+        let email = format!("r{}@example.com", Uuid::new_v4());
+        let u = store
+            .create_user(NewUser { id: UserId::new(), email: &email, display_name: "R", password_hash: None, role: Role::User, wrapped_dek: b"k" })
+            .await
+            .unwrap();
+        let mut tx = store.user_tx(u.id).await.unwrap();
+        let acc = accounts::create_account(&mut tx, u.id, ProviderKind::Imap, "r@x.example", "", b"c").await.unwrap();
+        accounts::sync_mailboxes(&mut tx, u.id, acc.id, &[RemoteMailbox { remote_id: "INBOX".into(), name: "INBOX".into(), role: MailboxRole::Inbox, delimiter: None, selectable: true }]).await.unwrap();
+        let seen = Flags { seen: true, ..Default::default() };
+        let t = ThreadId::new();
+        let mut ids = vec![];
+        for (i, mid) in ["old@x", "new@x"].iter().enumerate() {
+            let mut m = sample(mid, &format!("hh{i}"));
+            m.date = Some(Utc::now() + chrono::Duration::minutes(i as i64));
+            let r = ingest(&mut tx, u.id, acc.id, &format!("INBOX\u{1F}1\u{1F}{i}"), &["INBOX".into()], &seen, &m).await.unwrap();
+            assign_thread(&mut tx, u.id, r.message_id, t).await.unwrap();
+            ids.push(r.message_id);
+        }
+        let touched = set_thread_flags(&mut tx, u.id, t, Some(false), None).await.unwrap();
+        assert_eq!(touched, vec![ids[1]]);
+        assert!(get_message(&mut tx, ids[0]).await.unwrap().is_seen);
+        assert!(!get_message(&mut tx, ids[1]).await.unwrap().is_seen);
+        // Marking read again touches only that one.
+        assert_eq!(set_thread_flags(&mut tx, u.id, t, Some(true), None).await.unwrap(), vec![ids[1]]);
         tx.rollback().await.unwrap();
     }
 

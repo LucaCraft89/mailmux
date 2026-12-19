@@ -630,5 +630,34 @@
         "type": "int"
       }
     }
-  }
+  },
+  "actionMarkRead": "Mark as read",
+  "actionMarkUnread": "Mark as unread",
+  "actionReadUnread": "Read / unread",
+  "actionNone": "Nothing",
+  "actionAuto": "Folder's main action",
+  "customize": "Customize",
+  "customizeHint": "Swipes, row and toolbar buttons, and the navigation list",
+  "swipeActions": "Swipe actions",
+  "swipeRight": "Swipe right",
+  "swipeLeft": "Swipe left",
+  "swipeHint": "Where an action does not apply (Archive inside Trash becomes Move to inbox; Delete inside Trash does nothing), that swipe is off in that folder.",
+  "hoverActions": "Row buttons",
+  "hoverHint": "Shown in place of the date while the pointer is over a conversation (up to {max}). Touch screens keep the star only.",
+  "@hoverHint": {
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "toolbarActions": "Conversation toolbar",
+  "toolbarHint": "Switched on: shown as buttons, in this order. The rest are in the More actions menu. Narrow windows show fewer buttons.",
+  "navigationList": "Navigation",
+  "navigationHint": "Drag to reorder. Hidden items stay under More.",
+  "foldersAndLabelsHidden": "More",
+  "showItem": "Show",
+  "hideItem": "Hide",
+  "resetSection": "Reset",
+  "dragToReorder": "Drag to reorder"
 }
