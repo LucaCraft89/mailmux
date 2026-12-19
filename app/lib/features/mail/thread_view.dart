@@ -30,8 +30,8 @@ class ThreadScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final view = ref.watch(selectedViewProvider);
     final msgs = ref.watch(threadMessagesProvider(threadId)).value;
+    final starred = msgs?.any((m) => m.isFlagged) ?? false;
     return Scaffold(
       appBar: AppBar(
         title: Text(
@@ -41,12 +41,27 @@ class ThreadScreen extends ConsumerWidget {
         ),
         actions: [
           if (msgs != null && msgs.isNotEmpty)
-            ...threadActionButtons(
-              context,
-              ref,
-              view: view,
-              threadIds: [threadId],
+            ThreadToolbar(
+              threadId: threadId,
+              latest: newestMessage(msgs),
               accountIds: {for (final m in msgs) m.accountId},
+              starred: starred,
+              onStar: () async {
+                Haptics.tick(ref);
+                try {
+                  await setThreadStar(
+                    ref.read(apiProvider),
+                    threadId,
+                    !starred,
+                  );
+                  ref.invalidate(threadMessagesProvider(threadId));
+                } on ApiException catch (e) {
+                  if (context.mounted) {
+                    context.toasts.error(describeError(context.l10n, e));
+                  }
+                }
+              },
+              onMarkedUnread: () => Navigator.of(context).maybePop(),
               onDone: () => Navigator.of(context).maybePop(),
             ),
         ],
@@ -233,6 +248,7 @@ class ThreadToolbar extends ConsumerWidget {
     required this.onStar,
     this.latest,
     this.onMarkedUnread,
+    this.onDone,
   });
 
   final String threadId;
@@ -246,6 +262,10 @@ class ThreadToolbar extends ConsumerWidget {
   /// Called after "Mark as unread" (the pane should close, or it would mark
   /// the conversation read again).
   final VoidCallback? onMarkedUnread;
+
+  /// Called after an action that takes the conversation out of the folder
+  /// (the phone screen goes back to the list).
+  final VoidCallback? onDone;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -298,10 +318,12 @@ class ThreadToolbar extends ConsumerWidget {
             op: ThreadOp.move,
             target: target,
           );
+          onDone?.call();
         default:
           final op = opFor(a, view);
           if (op == null) return;
           await runThreadAction(context, ref, threadIds: [threadId], op: op);
+          onDone?.call();
       }
     }
 

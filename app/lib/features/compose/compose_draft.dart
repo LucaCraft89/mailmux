@@ -142,6 +142,12 @@ class ComposeDraft {
     );
   }
 
+  /// A forward (also when reopened from a saved draft): threaded to the
+  /// original, with a `Fwd:` subject.
+  bool get isForward =>
+      inReplyToMessage != null &&
+      RegExp(r'^(fwd|fw)\s*:', caseSensitive: false).hasMatch(subject.trim());
+
   /// `Fwd:` once, case-insensitively (also recognises `Fw:`).
   static String forwardSubject(String s) {
     final t = s.trim();

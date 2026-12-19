@@ -80,13 +80,17 @@ void main() {
     };
   }
 
-  Future<void> open(WidgetTester tester, Map<String, dynamic> doc) async {
+  Future<void> open(
+    WidgetTester tester,
+    Map<String, dynamic> doc, {
+    Size size = const Size(1400, 900),
+  }) async {
     prefs = doc;
     await pumpApp(
       tester,
       stored: loggedIn,
       handler: route,
-      size: const Size(1400, 900),
+      size: size,
       initialPrefs: cachedPrefs(doc),
     );
     await tester.tap(find.text('Subject t0').first);
@@ -146,5 +150,25 @@ void main() {
     await tester.tap(find.byKey(const Key('menu.forward')));
     await settle(tester);
     expect(forwards.single, {'as_attachment': false});
+  });
+
+  testWidgets('phones use the customised toolbar too', (tester) async {
+    await open(tester, {
+      'actions': {
+        'toolbar': ['forward', 'trash'],
+      },
+    }, size: const Size(390, 844));
+    expect(find.byKey(const Key('action.forward')), findsOneWidget);
+    expect(find.byKey(const Key('action.archive')), findsNothing);
+    await tester.tap(find.byKey(const Key('action.more')));
+    await settle(tester);
+    expect(find.byKey(const Key('menu.archive')), findsOneWidget);
+    await tester.tapAt(const Offset(10, 800)); // close the menu
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('action.forward')));
+    await settle(tester);
+    // The full-screen composer is titled Forward, not Reply.
+    expect(find.text('Forward'), findsWidgets);
+    expect(find.text('Reply'), findsNothing);
   });
 }

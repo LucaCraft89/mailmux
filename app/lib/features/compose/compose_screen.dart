@@ -622,7 +622,11 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
             ? null
             : AppBar(
                 title: Text(
-                  widget.draft.inReplyToMessage != null ? l.reply : l.compose,
+                  widget.draft.isForward
+                      ? l.forward
+                      : widget.draft.inReplyToMessage != null
+                      ? l.reply
+                      : l.compose,
                 ),
                 actions: [
                   ?status,
