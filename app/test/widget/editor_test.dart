@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:mailmux/core/prefs/ui_prefs.dart';
 import 'package:mailmux/core/providers.dart';
 import 'package:mailmux/core/storage/credential_store.dart';
 import 'package:mailmux/features/compose/body_editor.dart';
@@ -23,10 +24,11 @@ void main() {
   late List<http.Request> reqs;
 
   Future<void> pump(WidgetTester tester, {String? defaultFormat}) async {
-    SharedPreferences.setMockInitialValues({
-      'undo_send_secs': 0,
-      'default_body_format': ?defaultFormat,
-    });
+    SharedPreferences.setMockInitialValues(
+      cachedPrefs({
+        'sending': {'undo_secs': 0, 'format': ?defaultFormat},
+      }),
+    );
     final prefs = await SharedPreferences.getInstance();
     reqs = [];
     tester.view.physicalSize = const Size(1100, 1200);
@@ -77,18 +79,26 @@ void main() {
         child: MaterialApp(
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          home: Builder(
-            builder: (c) => Scaffold(
-              body: Center(
-                child: FilledButton(
-                  onPressed: () => openComposer(
-                    c,
-                    const ComposeDraft(to: ['bob@example.org'], subject: 'Hi'),
+          // Watching the synced prefs signs in and loads them, as the app
+          // shell does before any composer opens.
+          home: Consumer(
+            builder: (c, ref, _) {
+              ref.watch(uiPrefsProvider);
+              return Scaffold(
+                body: Center(
+                  child: FilledButton(
+                    onPressed: () => openComposer(
+                      c,
+                      const ComposeDraft(
+                        to: ['bob@example.org'],
+                        subject: 'Hi',
+                      ),
+                    ),
+                    child: const Text('open'),
                   ),
-                  child: const Text('open'),
                 ),
-              ),
-            ),
+              );
+            },
           ),
         ),
       ),

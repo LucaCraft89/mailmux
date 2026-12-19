@@ -7,12 +7,12 @@ import '../../core/api/api_client.dart';
 import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
 import '../../core/motion/motion.dart';
+import '../../core/prefs/ui_prefs.dart';
 import '../../core/util/dates.dart';
 import '../../l10n/l10n.dart';
 import '../accounts/accounts_controller.dart';
 import '../auth/session_controller.dart';
 import '../live/live_events.dart';
-import '../theme/theme_controller.dart';
 import 'compose_draft.dart';
 import 'compose_screen.dart';
 
@@ -25,19 +25,20 @@ final undoSendSecsProvider = NotifierProvider<UndoSendController, int>(
 );
 
 /// Seconds a sent message waits in the outbox so it can be taken back.
+/// Synced across the user's clients (`sending.undo_secs`).
 class UndoSendController extends Notifier<int> {
-  static const _key = 'undo_send_secs';
+  static const _path = ['sending', 'undo_secs'];
   static const defaultSecs = 10;
 
   @override
   int build() {
-    final v = ref.watch(sharedPreferencesProvider).getInt(_key);
-    return v != null && undoSendChoices.contains(v) ? v : defaultSecs;
+    final v = ref.watch(uiPrefsProvider.select((p) => p.at(_path)));
+    return v is int && undoSendChoices.contains(v) ? v : defaultSecs;
   }
 
   Future<void> set(int secs) async {
     state = secs;
-    await ref.read(sharedPreferencesProvider).setInt(_key, secs);
+    await ref.read(uiPrefsProvider.notifier).set(_path, secs);
   }
 }
 

@@ -212,6 +212,14 @@ class ThemeSettingsPanel extends ConsumerWidget {
           value: s.expressive,
           onChanged: (v) => ctrl.update((t) => t.copyWith(expressive: v)),
         ),
+        SwitchListTile(
+          key: const Key('theme.sync'),
+          contentPadding: EdgeInsets.zero,
+          title: Text(l.appearanceSync),
+          subtitle: Text(l.appearanceSyncHint),
+          value: ref.watch(appearanceSyncProvider),
+          onChanged: (v) => ctrl.setSync(v),
+        ),
       ],
     );
   }

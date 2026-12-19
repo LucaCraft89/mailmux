@@ -2,7 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n.dart';
-import '../theme/theme_controller.dart';
+import '../../core/prefs/ui_prefs.dart';
 import 'body_editor.dart' show formatName;
 import 'outgoing.dart';
 
@@ -12,13 +12,13 @@ final defaultBodyFormatProvider =
     );
 
 /// The format new messages and replies start in. Changing the format inside
-/// one composer leaves it alone.
+/// one composer leaves it alone. Synced (`sending.format`).
 class DefaultBodyFormatController extends Notifier<BodyFormat> {
-  static const _key = 'default_body_format';
+  static const _path = ['sending', 'format'];
 
   @override
   BodyFormat build() {
-    final v = ref.watch(sharedPreferencesProvider).getString(_key);
+    final v = ref.watch(uiPrefsProvider.select((p) => p.at(_path)));
     return BodyFormat.values.firstWhere(
       (f) => f.name == v,
       orElse: () => BodyFormat.markdown,
@@ -27,7 +27,7 @@ class DefaultBodyFormatController extends Notifier<BodyFormat> {
 
   Future<void> set(BodyFormat f) async {
     state = f;
-    await ref.read(sharedPreferencesProvider).setString(_key, f.name);
+    await ref.read(uiPrefsProvider.notifier).set(_path, f.name);
   }
 }
 

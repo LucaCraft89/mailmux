@@ -845,6 +845,7 @@ sealed class ServerEvent {
       ImportProgress(done: jInt(j, 'done'), total: jIntOrNull(j, 'total')),
     ),
     'server_going_down' => const ServerGoingDownEvent(),
+    'prefs_changed' => PrefsChangedEvent(jInt(j, 'revision')),
     _ => null,
   };
 }
@@ -868,6 +869,24 @@ class ImportProgressEvent extends ServerEvent {
 
 class ServerGoingDownEvent extends ServerEvent {
   const ServerGoingDownEvent();
+}
+
+/// Another client (or this one) changed the synced UI preferences.
+class PrefsChangedEvent extends ServerEvent {
+  const PrefsChangedEvent(this.revision);
+  final int revision;
+}
+
+/// `GET /prefs`: the synced UI preferences document and its revision.
+class UiPrefsDoc {
+  const UiPrefsDoc(this.revision, this.doc);
+  final int revision;
+  final Json doc;
+
+  factory UiPrefsDoc.fromJson(Json j) => UiPrefsDoc(
+    jInt(j, 'revision'),
+    j['doc'] is Map<String, dynamic> ? j['doc'] as Json : <String, dynamic>{},
+  );
 }
 
 /// A draft kept by Mailmux (`/drafts`), synced across its clients.

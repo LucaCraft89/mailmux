@@ -73,6 +73,8 @@
   },
   "expressiveStyle": "Expressive style",
   "expressiveStyleHint": "Material 3 Expressive shapes, motion and type",
+  "appearanceSync": "Same appearance on all devices",
+  "appearanceSyncHint": "Off: this device keeps its own theme",
   "featureNotOnServer": "This server version does not support this feature yet.",
   "fieldRequired": "Required",
   "folderArchive": "Archive",

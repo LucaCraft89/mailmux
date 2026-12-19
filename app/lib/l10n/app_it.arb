@@ -59,6 +59,8 @@
   "errorUpstream": "Il provider di posta ha rifiutato: {detail}",
   "expressiveStyle": "Stile Expressive",
   "expressiveStyleHint": "Forme, animazioni e caratteri Material 3 Expressive",
+  "appearanceSync": "Stesso aspetto su tutti i dispositivi",
+  "appearanceSyncHint": "Se disattivato, questo dispositivo mantiene il proprio tema",
   "featureNotOnServer": "Questa versione del server non supporta ancora questa funzione.",
   "fieldRequired": "Obbligatorio",
   "folderArchive": "Archivio",

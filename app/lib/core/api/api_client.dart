@@ -395,6 +395,14 @@ class MailmuxApi {
 
   // ---- Account groups ----
 
+  /// The user's synced UI preferences.
+  Future<UiPrefsDoc> prefs() async =>
+      UiPrefsDoc.fromJson(await _obj('GET', '/prefs'));
+
+  /// Merges [patch] (RFC 7396: null removes a key) into the preferences.
+  Future<UiPrefsDoc> patchPrefs(Json patch) async =>
+      UiPrefsDoc.fromJson(await _obj('PATCH', '/prefs', body: patch));
+
   Future<List<AccountGroup>> accountGroups() async =>
       (await _list('/account-groups')).map(AccountGroup.fromJson).toList();
 

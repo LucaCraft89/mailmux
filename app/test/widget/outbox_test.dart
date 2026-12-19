@@ -124,7 +124,13 @@ void main() {
   testWidgets('send waits the undo delay; Undo reopens the composer', (
     tester,
   ) async {
-    final reqs = await pump(tester, opener, prefsInit: {'undo_send_secs': 20});
+    final reqs = await pump(
+      tester,
+      opener,
+      prefsInit: cachedPrefs({
+        'sending': {'undo_secs': 20},
+      }),
+    );
     await tester.tap(find.text('open'));
     await settle(tester);
     await tester.tap(find.byKey(const Key('compose.send')));
@@ -149,7 +155,13 @@ void main() {
   });
 
   testWidgets('undo off sends without a delay', (tester) async {
-    final reqs = await pump(tester, opener, prefsInit: {'undo_send_secs': 0});
+    final reqs = await pump(
+      tester,
+      opener,
+      prefsInit: cachedPrefs({
+        'sending': {'undo_secs': 0},
+      }),
+    );
     await tester.tap(find.text('open'));
     await settle(tester);
     await tester.tap(find.byKey(const Key('compose.send')));

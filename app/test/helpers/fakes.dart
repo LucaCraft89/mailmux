@@ -191,3 +191,9 @@ class FakeDevicePush implements DevicePush {
     enabled = false;
   }
 }
+
+/// SharedPreferences entries that hold [doc] as the signed-in test user's
+/// cached synced preferences (`meJson()` is user u1).
+Map<String, Object> cachedPrefs(Map<String, dynamic> doc) => {
+  'ui_prefs_cache:u1': jsonEncode({'revision': 1, 'doc': doc}),
+};
