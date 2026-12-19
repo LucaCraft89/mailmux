@@ -585,5 +585,7 @@
   },
   "groupNameTaken": "You already have a group with this name",
   "accountGroupsHint": "Put accounts together, such as your work addresses, to get one inbox for them. Search with group:Name.",
-  "dropFiles": "Drop files to add them"
+  "dropFiles": "Drop files to add them",
+  "dropFilesHint": "Images go inline, other files are attached",
+  "dropFilesHintPlain": "Files are attached"
 }
