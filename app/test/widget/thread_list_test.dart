@@ -1,5 +1,9 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:mailmux/core/widgets/sender_avatar.dart';
 import 'package:mailmux/features/mail/thread_list.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -11,14 +15,27 @@ void main() {
     'session_token': 'tok',
   };
 
-  http.Response route(http.Request req, {List<Map<String, dynamic>>? page2}) {
+  http.Response route(
+    http.Request req, {
+    List<Map<String, dynamic>>? page2,
+    bool twoAccounts = false,
+    Uint8List? picture,
+  }) {
     switch (req.url.path) {
+      case '/api/v1/avatars':
+        return picture == null
+            ? jsonResponse({'error': 'not found'}, 404)
+            : http.Response.bytes(picture, 200);
       case '/api/v1/setup':
         return jsonResponse({'needs_setup': false});
       case '/api/v1/auth/me':
         return jsonResponse(meJson());
       case '/api/v1/accounts':
-        return jsonResponse([accountJson()]);
+        return jsonResponse([
+          accountJson(),
+          if (twoAccounts)
+            {...accountJson(), 'id': 'acc2', 'email': 'other@example.com'},
+        ]);
       case '/api/v1/threads':
         if (req.url.queryParameters['before'] != null) {
           return jsonResponse(page2 ?? []);
@@ -38,7 +55,7 @@ void main() {
     return jsonResponse({'error': 'not found'}, 404);
   }
 
-  testWidgets('renders participants, unread bold, star and account dot', (
+  testWidgets('renders participants, unread bold and dotted, star', (
     tester,
   ) async {
     await pumpApp(tester, stored: loggedIn(), handler: (r) => route(r));
@@ -69,7 +86,20 @@ void main() {
       find.descendant(of: tiles.first, matching: find.text('Alice Rossi, Bob')),
       findsOneWidget,
     );
-    expect(find.byKey(const Key('dot.$accountId')), findsWidgets);
+    // Unread dot on the unread row only; letter avatar; one account: no badge.
+    expect(find.byKey(const Key('unread.t0')), findsOneWidget);
+    expect(find.byKey(const Key('unread.t1')), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('avatar.t0')),
+        matching: find.text('A'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      tester.widget<SenderAvatar>(find.byKey(const Key('avatar.t0'))).badge,
+      isNull,
+    );
     final star = tester.widget<IconButton>(find.byKey(const Key('star.t0')));
     expect(star.isSelected, isTrue);
   });
@@ -119,5 +149,34 @@ void main() {
     );
     await settle(tester);
     expect(textContaining('Older thread'), findsWidgets);
+  });
+
+  testWidgets('pictures load, mixed views badge the account, avatar selects', (
+    tester,
+  ) async {
+    final png = Uint8List.fromList(
+      base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUAAAAABJRU5ErkJggg==',
+      ),
+    );
+    await pumpApp(
+      tester,
+      stored: loggedIn(),
+      handler: (r) => route(r, twoAccounts: true, picture: png),
+    );
+    final avatar = find.byKey(const Key('avatar.t0'));
+    expect(tester.widget<SenderAvatar>(avatar).badge, isNotNull);
+    expect(
+      find.descendant(of: avatar, matching: find.byType(Image)),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const Key('select.t0')));
+    await settle(tester);
+    expect(tester.widget<SenderAvatar>(avatar).selected, isTrue);
+    expect(
+      find.descendant(of: avatar, matching: find.byIcon(Icons.check)),
+      findsOneWidget,
+    );
   });
 }

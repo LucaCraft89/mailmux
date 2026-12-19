@@ -58,6 +58,8 @@ Map<String, dynamic> threadJson(
   'flagged': flagged,
   'has_attachments': false,
   'account_ids': [accountId],
+  'avatar_addr': 'alice@example.org',
+  'avatar_name': 'Alice Rossi',
 };
 
 http.Response jsonResponse(Object body, [int status = 200]) => http.Response(

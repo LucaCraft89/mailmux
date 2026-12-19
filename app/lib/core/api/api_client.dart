@@ -462,6 +462,19 @@ class MailmuxApi {
     return Attachment.fromJson(jsonDecode(utf8.decode(res.bodyBytes)) as Json);
   }
 
+  /// The sender picture for [email] (a PNG), or null for the letter circle.
+  Future<Uint8List?> avatar(String email) async {
+    try {
+      return (await _send(
+        'GET',
+        '/avatars',
+        query: {'email': email},
+      )).bodyBytes;
+    } on NotFoundException {
+      return null;
+    }
+  }
+
   Future<Uint8List> uploadBytes(String uploadId) async => (await _send(
     'GET',
     '/uploads/${Uri.encodeComponent(uploadId)}',

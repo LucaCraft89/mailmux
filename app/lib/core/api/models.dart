@@ -418,6 +418,8 @@ class ThreadSummary {
     required this.hasAttachments,
     required this.accountIds,
     this.lastDateRaw,
+    this.avatarAddr = '',
+    this.avatarName = '',
   });
 
   final String id;
@@ -435,6 +437,10 @@ class ThreadSummary {
   final bool hasAttachments;
   final List<String> accountIds;
 
+  /// Whose picture the row shows: the latest sender who is not the user.
+  final String avatarAddr;
+  final String avatarName;
+
   bool get unread => unreadCount > 0;
 
   ThreadSummary copyWith({bool? flagged, int? unreadCount}) => ThreadSummary(
@@ -449,6 +455,8 @@ class ThreadSummary {
     hasAttachments: hasAttachments,
     accountIds: accountIds,
     lastDateRaw: lastDateRaw,
+    avatarAddr: avatarAddr,
+    avatarName: avatarName,
   );
 
   factory ThreadSummary.fromJson(Json j) => ThreadSummary(
@@ -463,6 +471,8 @@ class ThreadSummary {
     hasAttachments: jBool(j, 'has_attachments'),
     accountIds: jStringList(j, 'account_ids'),
     lastDateRaw: jStringOrNull(j, 'last_date'),
+    avatarAddr: jString(j, 'avatar_addr'),
+    avatarName: jString(j, 'avatar_name'),
   );
 }
 

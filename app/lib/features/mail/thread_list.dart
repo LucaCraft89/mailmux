@@ -1,4 +1,5 @@
 import '../../core/motion/motion.dart';
+import '../../core/widgets/sender_avatar.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -158,6 +159,10 @@ class _ThreadListState extends ConsumerState<ThreadList> {
 
     final selection = ref.watch(threadSelectionProvider);
     final selecting = selection.isNotEmpty;
+    // Unified and group views mix accounts: rows then carry an account badge.
+    final mixesAccounts =
+        widget.view.accountId == null &&
+        (ref.watch(accountsProvider).value?.length ?? 0) > 1;
     final ops = opsForView(v);
     final rows = _rows(s.items);
     final list = RefreshIndicator(
@@ -235,6 +240,7 @@ class _ThreadListState extends ConsumerState<ThreadList> {
                       : () => widget.onOpen(t),
                   onToggleSelect: () => sel.toggle(t.id),
                   onStar: () => _toggleStar(t),
+                  showAccount: mixesAccounts,
                 );
                 final entering = _entering.remove(t.id);
                 Widget wrap(Widget w) => SizeFade(
@@ -399,7 +405,8 @@ class _Message extends StatelessWidget {
   }
 }
 
-/// One row: account dots, participants, subject + snippet, date, star.
+/// One row: sender picture, sender, subject, snippet, date and star. Unread
+/// rows are tinted, bold and marked with a dot; read ones are muted.
 class ThreadTile extends ConsumerWidget {
   const ThreadTile({
     super.key,
@@ -411,6 +418,7 @@ class ThreadTile extends ConsumerWidget {
     this.selected = false,
     this.selecting = false,
     this.checked = false,
+    this.showAccount = false,
   });
 
   final ThreadSummary thread;
@@ -420,23 +428,38 @@ class ThreadTile extends ConsumerWidget {
   final List<String> highlight;
   final bool selected;
 
-  /// Some thread is ticked: show checkboxes, taps toggle.
+  /// Some thread is ticked: taps toggle.
   final bool selecting;
   final bool checked;
+
+  /// The view mixes accounts: badge the picture with the account colour.
+  final bool showAccount;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final accounts = ref.watch(accountByIdProvider);
     final locale = Localizations.localeOf(context).toLanguageTag();
     final unread = thread.unread;
     final weight = unread ? FontWeight.w700 : FontWeight.w400;
+    final strong = unread ? cs.onSurface : cs.onSurfaceVariant;
     final hl = TextStyle(
       backgroundColor: cs.tertiaryContainer,
       color: cs.onTertiaryContainer,
     );
+    final background = selected || checked
+        ? cs.secondaryContainer
+        : unread
+        ? Color.alphaBlend(cs.primary.withValues(alpha: 0.07), cs.surface)
+        : cs.surface;
+
+    Color? badge;
+    if (showAccount && thread.accountIds.isNotEmpty) {
+      final id = thread.accountIds.first;
+      final acc = ref.watch(accountByIdProvider)[id];
+      badge = Color(acc?.colorValue ?? colorForId(id));
+    }
 
     final who = thread.participants.isEmpty
         ? l.noSender
@@ -446,165 +469,162 @@ class ThreadTile extends ConsumerWidget {
     return Semantics(
       selected: selected || checked,
       label: unread ? l.unreadThreadLabel : null,
-      child: Material(
-        color: selected || checked ? cs.secondaryContainer : Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          onLongPress: onToggleSelect,
-          child: Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: 12,
-              vertical: 10 + theme.visualDensity.vertical * 2,
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                AnimatedSwitcher(
-                  duration: Durations.short4,
-                  transitionBuilder: (child, a) => ScaleTransition(
-                    scale: a,
-                    child: FadeTransition(opacity: a, child: child),
+      child: AnimatedContainer(
+        duration: Durations.medium2,
+        curve: Curves.easeOutCubic,
+        color: background,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: onTap,
+            onLongPress: onToggleSelect,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                12,
+                10 + theme.visualDensity.vertical * 2,
+                4,
+                10 + theme.visualDensity.vertical * 2,
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Tooltip(
+                    message: l.selectThread,
+                    child: InkResponse(
+                      key: Key('select.${thread.id}'),
+                      onTap: onToggleSelect,
+                      radius: 26,
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 2, right: 12),
+                        child: SenderAvatar(
+                          key: Key('avatar.${thread.id}'),
+                          address: thread.avatarAddr,
+                          name: thread.avatarName,
+                          selected: checked,
+                          badge: badge,
+                          badgeBorder: background,
+                        ),
+                      ),
+                    ),
                   ),
-                  child: selecting
-                      ? Padding(
-                          key: const ValueKey('checkbox'),
-                          padding: const EdgeInsets.only(right: 2),
-                          child: Checkbox(
-                            key: Key('select.${thread.id}'),
-                            value: checked,
-                            onChanged: (_) => onToggleSelect?.call(),
-                          ),
-                        )
-                      : Tooltip(
-                          key: const ValueKey('dots'),
-                          message: l.selectThread,
-                          child: InkWell(
-                            key: Key('select.${thread.id}'),
-                            onTap: onToggleSelect,
-                            customBorder: const CircleBorder(),
-                            child: Padding(
-                              padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
-                              child: Padding(
-                                padding: const EdgeInsets.only(
-                                  top: 6,
-                                  right: 10,
-                                ),
-                                child: Column(
-                                  children: [
-                                    for (final id in thread.accountIds.take(3))
-                                      Padding(
-                                        padding: const EdgeInsets.only(
-                                          bottom: 3,
-                                        ),
-                                        child: Tooltip(
-                                          message: accounts[id]?.label ?? '',
-                                          child: Container(
-                                            key: Key('dot.$id'),
-                                            width: 8,
-                                            height: 8,
-                                            decoration: BoxDecoration(
-                                              color: Color(
-                                                accounts[id]?.colorValue ??
-                                                    colorForId(id),
-                                              ),
-                                              shape: BoxShape.circle,
-                                            ),
-                                          ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            AnimatedSize(
+                              duration: Durations.short4,
+                              curve: Curves.easeOutBack,
+                              child: unread
+                                  ? Padding(
+                                      key: Key('unread.${thread.id}'),
+                                      padding: const EdgeInsets.only(right: 6),
+                                      child: Container(
+                                        width: 8,
+                                        height: 8,
+                                        decoration: BoxDecoration(
+                                          color: cs.primary,
+                                          shape: BoxShape.circle,
                                         ),
                                       ),
-                                  ],
+                                    )
+                                  : const SizedBox.shrink(),
+                            ),
+                            Expanded(
+                              child: Text(
+                                who,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  fontWeight: weight,
+                                  color: strong,
                                 ),
                               ),
                             ),
-                          ),
-                        ),
-                ),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              who,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.titleSmall?.copyWith(
+                            if (thread.messageCount > 1)
+                              Padding(
+                                padding: const EdgeInsets.only(left: 4),
+                                child: Text(
+                                  '${thread.messageCount}',
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: cs.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                            if (thread.hasAttachments)
+                              Padding(
+                                padding: const EdgeInsets.only(left: 4),
+                                child: Icon(
+                                  Icons.attach_file,
+                                  size: 16,
+                                  color: cs.onSurfaceVariant,
+                                  semanticLabel: l.hasAttachments,
+                                ),
+                              ),
+                            const SizedBox(width: 8),
+                            Text(
+                              formatRelativeDate(
+                                thread.lastDate,
+                                locale: locale,
+                              ),
+                              style: theme.textTheme.labelMedium?.copyWith(
                                 fontWeight: weight,
+                                color: unread
+                                    ? cs.primary
+                                    : cs.onSurfaceVariant,
                               ),
                             ),
-                          ),
-                          if (thread.messageCount > 1)
-                            Padding(
-                              padding: const EdgeInsets.only(left: 4),
-                              child: Text(
-                                '${thread.messageCount}',
-                                style: theme.textTheme.labelSmall,
-                              ),
-                            ),
-                          if (thread.hasAttachments)
-                            Padding(
-                              padding: const EdgeInsets.only(left: 4),
-                              child: Icon(
-                                Icons.attach_file,
-                                size: 16,
-                                semanticLabel: l.hasAttachments,
-                              ),
-                            ),
-                          const SizedBox(width: 8),
-                          Text(
-                            formatRelativeDate(thread.lastDate, locale: locale),
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              fontWeight: weight,
-                              color: unread ? cs.primary : cs.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 2),
-                      Text.rich(
-                        TextSpan(
-                          children: highlightSpans(subject, highlight, hl),
+                          ],
                         ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          fontWeight: weight,
-                        ),
-                      ),
-                      Text.rich(
-                        TextSpan(
-                          children: highlightSpans(
-                            thread.snippet,
-                            highlight,
-                            hl,
+                        const SizedBox(height: 2),
+                        Text.rich(
+                          TextSpan(
+                            children: highlightSpans(subject, highlight, hl),
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            fontWeight: weight,
+                            color: strong,
                           ),
                         ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: cs.onSurfaceVariant,
+                        Text.rich(
+                          TextSpan(
+                            children: highlightSpans(
+                              thread.snippet,
+                              highlight,
+                              hl,
+                            ),
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: cs.onSurfaceVariant,
+                          ),
                         ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    key: Key('star.${thread.id}'),
+                    tooltip: thread.flagged ? l.unstar : l.star,
+                    isSelected: thread.flagged,
+                    icon: PopOnChange(
+                      value: thread.flagged,
+                      child: Icon(
+                        Icons.star_border,
+                        color: cs.onSurfaceVariant,
                       ),
-                    ],
+                    ),
+                    selectedIcon: PopOnChange(
+                      value: thread.flagged,
+                      child: Icon(Icons.star, color: Colors.amber.shade700),
+                    ),
+                    onPressed: onStar,
                   ),
-                ),
-                IconButton(
-                  key: Key('star.${thread.id}'),
-                  tooltip: thread.flagged ? l.unstar : l.star,
-                  isSelected: thread.flagged,
-                  icon: PopOnChange(
-                    value: thread.flagged,
-                    child: const Icon(Icons.star_border),
-                  ),
-                  selectedIcon: PopOnChange(
-                    value: thread.flagged,
-                    child: Icon(Icons.star, color: Colors.amber.shade700),
-                  ),
-                  onPressed: onStar,
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
