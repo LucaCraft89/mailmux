@@ -9,6 +9,7 @@ import '../../core/api/models.dart';
 import '../../core/motion/motion.dart';
 import '../../l10n/l10n.dart';
 import '../mail/html_view.dart';
+import 'file_intake.dart';
 import 'outgoing.dart';
 
 // ---- File picking (overridable in tests) ----
@@ -231,10 +232,14 @@ class BodyEditor extends StatefulWidget {
     required this.onAddFiles,
     required this.onRemove,
     required this.loadBytes,
+    this.onFilesArrived,
     this.uploading = 0,
     this.hint,
     this.minLines = 12,
   });
+
+  /// Files pasted or dropped onto the page, or images a keyboard inserts.
+  final ValueChanged<List<PickedFile>>? onFilesArrived;
 
   final TextEditingController controller;
   final BodyFormat format;
@@ -255,14 +260,47 @@ class BodyEditor extends StatefulWidget {
   State<BodyEditor> createState() => _BodyEditorState();
 }
 
-class _BodyEditorState extends State<BodyEditor> {
+class _BodyEditorState extends State<BodyEditor> implements FileIntakeTarget {
   bool _preview = false;
+  bool _dragging = false;
   final _focus = FocusNode();
 
   EditCommands get _cmd => EditCommands(widget.controller, widget.format);
 
   @override
+  void initState() {
+    super.initState();
+    // The newest composer takes pasted and dropped files until another
+    // one's body is focused.
+    if (widget.onFilesArrived != null) FileIntake.instance.activate(this);
+    _focus.addListener(() {
+      if (_focus.hasFocus && widget.onFilesArrived != null) {
+        FileIntake.instance.activate(this);
+      }
+    });
+  }
+
+  @override
+  void onFilesArrived(List<PickedFile> files) =>
+      widget.onFilesArrived?.call(files);
+
+  @override
+  void onDragging(bool dragging) {
+    if (mounted) setState(() => _dragging = dragging);
+  }
+
+  void _inserted(KeyboardInsertedContent c) {
+    final data = c.data;
+    if (data == null) return;
+    final ext = c.mimeType.split('/').last;
+    final last = Uri.tryParse(c.uri)?.pathSegments.lastOrNull ?? 'image';
+    final name = last.contains('.') ? last : '$last.$ext';
+    widget.onFilesArrived?.call([PickedFile(name, data, c.mimeType)]);
+  }
+
+  @override
   void dispose() {
+    FileIntake.instance.remove(this);
     _focus.dispose();
     super.dispose();
   }
@@ -514,6 +552,17 @@ class _BodyEditorState extends State<BodyEditor> {
         key: const Key('compose.body'),
         controller: widget.controller,
         focusNode: _focus,
+        contentInsertionConfiguration: widget.onFilesArrived == null
+            ? null
+            : ContentInsertionConfiguration(
+                allowedMimeTypes: const [
+                  'image/png',
+                  'image/jpeg',
+                  'image/gif',
+                  'image/webp',
+                ],
+                onContentInserted: _inserted,
+              ),
         minLines: widget.minLines,
         maxLines: null,
         keyboardType: TextInputType.multiline,
@@ -536,17 +585,31 @@ class _BodyEditorState extends State<BodyEditor> {
       children: [
         toolbar,
         const SizedBox(height: 8),
-        FadeThroughBox(
-          child: _preview
-              ? _Preview(
-                  key: const Key('compose.preview'),
-                  source: widget.controller.text,
-                  format: widget.format,
-                  attachments: widget.attachments,
-                  loadBytes: widget.loadBytes,
-                  minHeight: widget.minLines * 20.0 + 32,
-                )
-              : KeyedSubtree(key: const ValueKey('write'), child: editor),
+        Stack(
+          children: [
+            FadeThroughBox(
+              child: _preview
+                  ? _Preview(
+                      key: const Key('compose.preview'),
+                      source: widget.controller.text,
+                      format: widget.format,
+                      attachments: widget.attachments,
+                      loadBytes: widget.loadBytes,
+                      minHeight: widget.minLines * 20.0 + 32,
+                    )
+                  : KeyedSubtree(key: const ValueKey('write'), child: editor),
+            ),
+            Positioned.fill(
+              child: IgnorePointer(
+                child: AnimatedOpacity(
+                  key: const Key('compose.dropZone'),
+                  opacity: _dragging ? 1 : 0,
+                  duration: const Duration(milliseconds: 150),
+                  child: _DropZone(label: l.dropFiles),
+                ),
+              ),
+            ),
+          ],
         ),
         if (widget.attachments.isNotEmpty || widget.uploading > 0) ...[
           const SizedBox(height: 8),
@@ -608,6 +671,37 @@ class FadeThroughBox extends StatelessWidget {
     duration: reduceMotion(context) ? Duration.zero : Durations.short4,
     child: child,
   );
+}
+
+class _DropZone extends StatelessWidget {
+  const _DropZone({required this.label});
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: cs.primaryContainer.withValues(alpha: 0.85),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: cs.primary, width: 2),
+      ),
+      child: Center(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.file_download_outlined, color: cs.onPrimaryContainer),
+            const SizedBox(width: 8),
+            Text(
+              label,
+              style: Theme.of(context).textTheme.titleMedium
+                  ?.copyWith(color: cs.onPrimaryContainer),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _Preview extends StatefulWidget {

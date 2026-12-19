@@ -9,6 +9,7 @@ import 'package:mailmux/core/storage/credential_store.dart';
 import 'package:mailmux/features/compose/body_editor.dart';
 import 'package:mailmux/features/compose/compose_draft.dart';
 import 'package:mailmux/features/compose/compose_screen.dart';
+import 'package:mailmux/features/compose/file_intake.dart';
 import 'package:mailmux/features/theme/theme_controller.dart';
 import 'package:mailmux/l10n/l10n.dart';
 import 'package:material_ui/material_ui.dart';
@@ -167,6 +168,30 @@ void main() {
     await settle(tester);
     expect(body(tester).controller!.text, isNot(contains('upload:')));
     expect(find.byKey(const Key('attachment.$upId')), findsNothing);
+  });
+
+  testWidgets('pasted or dropped files: images inline, others attached', (
+    tester,
+  ) async {
+    await pump(tester);
+    double dropOpacity() => tester
+        .widget<AnimatedOpacity>(find.byKey(const Key('compose.dropZone')))
+        .opacity;
+    expect(dropOpacity(), 0);
+    FileIntake.instance.dragging(true);
+    await tester.pump();
+    expect(dropOpacity(), 1);
+
+    FileIntake.instance.deliver([
+      PickedFile('cat.png', Uint8List.fromList([1]), 'image/png'),
+      PickedFile('notes.pdf', Uint8List.fromList([2]), 'application/pdf'),
+    ]);
+    await settle(tester);
+    expect(dropOpacity(), 0);
+    expect(body(tester).controller!.text, contains('![cat.png](upload:$upId)'));
+    expect(body(tester).controller!.text, isNot(contains('notes.pdf')));
+    expect(find.byKey(const Key('attachment.$upId')), findsOneWidget);
+    expect(textContaining('notes.pdf'), findsWidgets);
   });
 
   testWidgets('plain text hides formatting and sends no HTML', (tester) async {

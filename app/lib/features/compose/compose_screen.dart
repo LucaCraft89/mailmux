@@ -213,15 +213,24 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
   // ---- Files ----
 
   Future<void> _addFiles({required bool images}) async {
-    final l = context.l10n;
-    final messenger = ScaffoldMessenger.of(context);
     final List<PickedFile> picked;
     try {
       picked = await ref.read(filePickerProvider)(images: images);
     } catch (_) {
       return; // picker closed or unavailable
     }
-    for (final f in picked) {
+    await _ingest(picked, inlineImages: images);
+  }
+
+  /// Uploads [files]; images go into the body when [inlineImages] (and the
+  /// format can show them), everything else becomes an attachment.
+  Future<void> _ingest(
+    List<PickedFile> files, {
+    required bool inlineImages,
+  }) async {
+    final l = context.l10n;
+    final messenger = ScaffoldMessenger.of(context);
+    for (final f in files) {
       if (f.bytes.length > 25 * 1024 * 1024) {
         messenger.showSnackBar(SnackBar(content: Text(l.fileTooLarge(f.name))));
         continue;
@@ -238,7 +247,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
         if (!mounted) return;
         setState(() {
           _attachments = [..._attachments, a];
-          if (images && a.isImage && _format != BodyFormat.plain) {
+          if (inlineImages && a.isImage && _format != BodyFormat.plain) {
             EditCommands(_body, _format).image(f.name, a.uploadId);
           }
         });
@@ -745,6 +754,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
                     attachments: _attachments,
                     uploading: _uploading,
                     onAddFiles: _addFiles,
+                    onFilesArrived: (f) => _ingest(f, inlineImages: true),
                     onRemove: _removeAttachment,
                     loadBytes: _loadBytes,
                     hint: l.bodyHint,

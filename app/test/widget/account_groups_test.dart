@@ -93,10 +93,7 @@ void main() {
     expect(find.text('Grouped mail'), findsOneWidget);
     expect(find.text('Hello'), findsNothing);
     expect(find.text('Both'), findsWidgets);
-    expect(
-      requests.any((r) => r.url.queryParameters['group'] == 'g1'),
-      isTrue,
-    );
+    expect(requests.any((r) => r.url.queryParameters['group'] == 'g1'), isTrue);
   });
 
   testWidgets('groups are listed, refused on name clash, and deleted', (
