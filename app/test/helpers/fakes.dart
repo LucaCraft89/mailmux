@@ -98,8 +98,9 @@ Future<void> pumpApp(
   Size size = const Size(1400, 900),
   List<Override> overrides = const [],
   SilentSse? sse,
+  Map<String, Object> initialPrefs = const {},
 }) async {
-  SharedPreferences.setMockInitialValues({});
+  SharedPreferences.setMockInitialValues(initialPrefs);
   final prefs = await SharedPreferences.getInstance();
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;

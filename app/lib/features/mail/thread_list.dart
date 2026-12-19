@@ -14,6 +14,8 @@ import 'drafts_section.dart';
 import 'mail_controllers.dart';
 import 'mail_view.dart';
 import 'thread_actions.dart';
+import '../theme/theme_controller.dart';
+import '../theme/theme_settings.dart';
 import '../../core/toast/toast.dart';
 
 /// Scrollable thread list for [view] with pull-to-refresh and infinite scroll.
@@ -440,6 +442,7 @@ class ThreadTile extends ConsumerWidget {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final locale = Localizations.localeOf(context).toLanguageTag();
+    final density = ref.watch(themeSettingsProvider.select((s) => s.density));
     final unread = thread.unread;
     final weight = unread ? FontWeight.w700 : FontWeight.w400;
     final strong = unread ? cs.onSurface : cs.onSurfaceVariant;
@@ -465,6 +468,210 @@ class ThreadTile extends ConsumerWidget {
         : thread.participants.join(', ');
     final subject = thread.subject.isEmpty ? l.noSubject : thread.subject;
 
+    Widget avatar(double size) => Tooltip(
+      message: l.selectThread,
+      child: InkResponse(
+        key: Key('select.${thread.id}'),
+        onTap: onToggleSelect,
+        radius: size * 0.65,
+        child: SenderAvatar(
+          key: Key('avatar.${thread.id}'),
+          address: thread.avatarAddr,
+          name: thread.avatarName,
+          verified: thread.avatarVerified,
+          size: size,
+          selected: checked,
+          badge: badge,
+          badgeBorder: background,
+        ),
+      ),
+    );
+
+    final dot = AnimatedSize(
+      duration: Durations.short4,
+      curve: Curves.easeOutBack,
+      child: unread
+          ? Padding(
+              key: Key('unread.${thread.id}'),
+              padding: const EdgeInsets.only(right: 6),
+              child: Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  color: cs.primary,
+                  shape: BoxShape.circle,
+                ),
+              ),
+            )
+          : const SizedBox.shrink(),
+    );
+    final sender = Text(
+      who,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: theme.textTheme.titleSmall?.copyWith(
+        fontWeight: weight,
+        color: strong,
+      ),
+    );
+    final meta = [
+      if (thread.messageCount > 1)
+        Padding(
+          padding: const EdgeInsets.only(left: 4),
+          child: Text(
+            '${thread.messageCount}',
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: cs.onSurfaceVariant,
+            ),
+          ),
+        ),
+      if (thread.hasAttachments)
+        Padding(
+          padding: const EdgeInsets.only(left: 4),
+          child: Icon(
+            Icons.attach_file,
+            size: 16,
+            color: cs.onSurfaceVariant,
+            semanticLabel: l.hasAttachments,
+          ),
+        ),
+    ];
+    final date = Text(
+      formatRelativeDate(thread.lastDate, locale: locale),
+      style: theme.textTheme.labelMedium?.copyWith(
+        fontWeight: weight,
+        color: unread ? cs.primary : cs.onSurfaceVariant,
+      ),
+    );
+    final subjectStyle = theme.textTheme.bodyMedium?.copyWith(
+      fontWeight: weight,
+      color: strong,
+    );
+    final snippetStyle = theme.textTheme.bodySmall?.copyWith(
+      color: cs.onSurfaceVariant,
+    );
+    // In one-line rows the star must not set the row's height.
+    Widget star({bool tight = false}) => IconButton(
+      key: Key('star.${thread.id}'),
+      tooltip: thread.flagged ? l.unstar : l.star,
+      isSelected: thread.flagged,
+      visualDensity: tight || density == AppDensity.compact
+          ? VisualDensity.compact
+          : null,
+      icon: PopOnChange(
+        value: thread.flagged,
+        child: Icon(Icons.star_border, color: cs.onSurfaceVariant),
+      ),
+      selectedIcon: PopOnChange(
+        value: thread.flagged,
+        child: Icon(Icons.star, color: Colors.amber.shade700),
+      ),
+      onPressed: onStar,
+    );
+
+    // Two or three lines in a narrow list; one line across a wide one.
+    Widget stacked() {
+      final pad = switch (density) {
+        AppDensity.comfortable => 14.0,
+        AppDensity.standard => 10.0,
+        AppDensity.compact => 6.0,
+      };
+      return Padding(
+        padding: EdgeInsets.fromLTRB(12, pad, 4, pad),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 2, right: 12),
+              child: avatar(density == AppDensity.compact ? 32 : 40),
+            ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      dot,
+                      Expanded(child: sender),
+                      ...meta,
+                      const SizedBox(width: 8),
+                      date,
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text.rich(
+                    TextSpan(children: highlightSpans(subject, highlight, hl)),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: subjectStyle,
+                  ),
+                  if (density != AppDensity.compact)
+                    Text.rich(
+                      TextSpan(
+                        children: highlightSpans(thread.snippet, highlight, hl),
+                      ),
+                      maxLines: density == AppDensity.comfortable ? 2 : 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: snippetStyle,
+                    ),
+                ],
+              ),
+            ),
+            star(),
+          ],
+        ),
+      );
+    }
+
+    Widget wide() {
+      final pad = switch (density) {
+        AppDensity.comfortable => 12.0,
+        AppDensity.standard => 6.0,
+        AppDensity.compact => 0.0,
+      };
+      return Padding(
+        padding: EdgeInsets.fromLTRB(12, pad, 12, pad),
+        child: Row(
+          children: [
+            avatar(density == AppDensity.comfortable ? 36 : 28),
+            const SizedBox(width: 12),
+            SizedBox(
+              width: 200,
+              child: Row(
+                children: [
+                  dot,
+                  Expanded(child: sender),
+                  ...meta,
+                ],
+              ),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Text.rich(
+                TextSpan(
+                  children: [
+                    ...highlightSpans(subject, highlight, hl),
+                    if (thread.snippet.isNotEmpty)
+                      TextSpan(text: '  —  ', style: snippetStyle),
+                    TextSpan(
+                      style: snippetStyle,
+                      children: highlightSpans(thread.snippet, highlight, hl),
+                    ),
+                  ],
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: subjectStyle,
+              ),
+            ),
+            const SizedBox(width: 12),
+            date,
+            star(tight: true),
+          ],
+        ),
+      );
+    }
+
     return Semantics(
       selected: selected || checked,
       label: unread ? l.unreadThreadLabel : null,
@@ -477,154 +684,9 @@ class ThreadTile extends ConsumerWidget {
           child: InkWell(
             onTap: onTap,
             onLongPress: onToggleSelect,
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(
-                12,
-                10 + theme.visualDensity.vertical * 2,
-                4,
-                10 + theme.visualDensity.vertical * 2,
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Tooltip(
-                    message: l.selectThread,
-                    child: InkResponse(
-                      key: Key('select.${thread.id}'),
-                      onTap: onToggleSelect,
-                      radius: 26,
-                      child: Padding(
-                        padding: const EdgeInsets.only(top: 2, right: 12),
-                        child: SenderAvatar(
-                          key: Key('avatar.${thread.id}'),
-                          address: thread.avatarAddr,
-                          name: thread.avatarName,
-                          verified: thread.avatarVerified,
-                          selected: checked,
-                          badge: badge,
-                          badgeBorder: background,
-                        ),
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            AnimatedSize(
-                              duration: Durations.short4,
-                              curve: Curves.easeOutBack,
-                              child: unread
-                                  ? Padding(
-                                      key: Key('unread.${thread.id}'),
-                                      padding: const EdgeInsets.only(right: 6),
-                                      child: Container(
-                                        width: 8,
-                                        height: 8,
-                                        decoration: BoxDecoration(
-                                          color: cs.primary,
-                                          shape: BoxShape.circle,
-                                        ),
-                                      ),
-                                    )
-                                  : const SizedBox.shrink(),
-                            ),
-                            Expanded(
-                              child: Text(
-                                who,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.titleSmall?.copyWith(
-                                  fontWeight: weight,
-                                  color: strong,
-                                ),
-                              ),
-                            ),
-                            if (thread.messageCount > 1)
-                              Padding(
-                                padding: const EdgeInsets.only(left: 4),
-                                child: Text(
-                                  '${thread.messageCount}',
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    color: cs.onSurfaceVariant,
-                                  ),
-                                ),
-                              ),
-                            if (thread.hasAttachments)
-                              Padding(
-                                padding: const EdgeInsets.only(left: 4),
-                                child: Icon(
-                                  Icons.attach_file,
-                                  size: 16,
-                                  color: cs.onSurfaceVariant,
-                                  semanticLabel: l.hasAttachments,
-                                ),
-                              ),
-                            const SizedBox(width: 8),
-                            Text(
-                              formatRelativeDate(
-                                thread.lastDate,
-                                locale: locale,
-                              ),
-                              style: theme.textTheme.labelMedium?.copyWith(
-                                fontWeight: weight,
-                                color: unread
-                                    ? cs.primary
-                                    : cs.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 2),
-                        Text.rich(
-                          TextSpan(
-                            children: highlightSpans(subject, highlight, hl),
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            fontWeight: weight,
-                            color: strong,
-                          ),
-                        ),
-                        Text.rich(
-                          TextSpan(
-                            children: highlightSpans(
-                              thread.snippet,
-                              highlight,
-                              hl,
-                            ),
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: cs.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    key: Key('star.${thread.id}'),
-                    tooltip: thread.flagged ? l.unstar : l.star,
-                    isSelected: thread.flagged,
-                    icon: PopOnChange(
-                      value: thread.flagged,
-                      child: Icon(
-                        Icons.star_border,
-                        color: cs.onSurfaceVariant,
-                      ),
-                    ),
-                    selectedIcon: PopOnChange(
-                      value: thread.flagged,
-                      child: Icon(Icons.star, color: Colors.amber.shade700),
-                    ),
-                    onPressed: onStar,
-                  ),
-                ],
-              ),
+            child: LayoutBuilder(
+              builder: (context, box) =>
+                  box.maxWidth >= wideRowWidth ? wide() : stacked(),
             ),
           ),
         ),
@@ -632,3 +694,6 @@ class ThreadTile extends ConsumerWidget {
     );
   }
 }
+
+/// Rows at least this wide put sender, subject and snippet on one line.
+const wideRowWidth = 720.0;

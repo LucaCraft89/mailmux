@@ -62,10 +62,14 @@ class ThreadView extends ConsumerStatefulWidget {
     required this.threadId,
     this.showHeader = true,
     this.onClose,
+    this.closeIcon = Icons.close,
   });
   final String threadId;
   final bool showHeader;
   final VoidCallback? onClose;
+
+  /// A back arrow when the conversation took the list's place.
+  final IconData closeIcon;
 
   @override
   ConsumerState<ThreadView> createState() => _ThreadViewState();
@@ -194,8 +198,9 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
                       ),
                     if (widget.onClose != null)
                       MotionIconButton(
+                        key: const Key('thread.close'),
                         tooltip: l.close,
-                        icon: Icons.close,
+                        icon: widget.closeIcon,
                         onPressed: widget.onClose,
                       ),
                   ],

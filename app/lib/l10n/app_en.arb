@@ -596,5 +596,11 @@
         "type": "String"
       }
     }
-  }
+  },
+  "collapseNavigation": "Collapse navigation",
+  "readingPane": "Reading pane",
+  "readingPaneRight": "Right",
+  "readingPaneBelow": "Below",
+  "readingPaneNone": "Off",
+  "readingPaneHint": "Wide windows only. Drag the gap between list and conversation to resize it; double-click it to reset."
 }

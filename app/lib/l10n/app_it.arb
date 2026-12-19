@@ -343,5 +343,11 @@
   "dropFilesHint": "Le immagini vanno nel testo, gli altri file in allegato",
   "dropFilesHintPlain": "I file vengono allegati",
   "view": "Apri",
-  "sendRetrying": "Non ancora inviato, nuovo tentativo: {error}"
+  "sendRetrying": "Non ancora inviato, nuovo tentativo: {error}",
+  "collapseNavigation": "Comprimi navigazione",
+  "readingPane": "Riquadro di lettura",
+  "readingPaneRight": "A destra",
+  "readingPaneBelow": "Sotto",
+  "readingPaneNone": "No",
+  "readingPaneHint": "Solo su finestre larghe. Trascina lo spazio tra elenco e conversazione per ridimensionarlo; doppio clic per ripristinarlo."
 }

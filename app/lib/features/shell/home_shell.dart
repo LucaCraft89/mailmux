@@ -19,6 +19,7 @@ import '../mail/mail_view.dart';
 import '../mail/thread_list.dart';
 import '../mail/thread_view.dart';
 import '../settings/settings_screen.dart';
+import 'layout_prefs.dart';
 import 'mail_shortcuts.dart';
 
 /// Window-size breakpoints (Material 3 window size classes).
@@ -112,68 +113,121 @@ class HomeShell extends ConsumerWidget {
       );
     }
 
+    final mode = ref.watch(readingPaneProvider);
+    final sizes = ref.watch(paneSizesProvider);
+    final cs = Theme.of(context).colorScheme;
+    final expanded = width >= kExpandedWidth;
+    final drawerOpen = expanded && !sizes.drawerCollapsed;
+    void close() => ref.read(selectedThreadProvider.notifier).select(null);
+
+    Widget pane(Widget child, {Key? key}) => Material(
+      key: key,
+      color: cs.surface,
+      borderRadius: BorderRadius.circular(24),
+      clipBehavior: Clip.antiAlias,
+      child: child,
+    );
+
     final reading = FadeThrough(
       child: selectedThread == null
           ? const _EmptyReadingPane(key: ValueKey('empty'))
           : ThreadView(
               key: ValueKey(selectedThread),
               threadId: selectedThread,
-              onClose: () =>
-                  ref.read(selectedThreadProvider.notifier).select(null),
+              onClose: close,
+              closeIcon: mode == ReadingPane.none
+                  ? Icons.arrow_back
+                  : Icons.close,
             ),
     );
-    final cs = Theme.of(context).colorScheme;
-    final expanded = width >= kExpandedWidth;
+
+    final Widget panes = switch (mode) {
+      ReadingPane.right => LayoutBuilder(
+        builder: (context, box) {
+          final w = clampListWidth(sizes.listWidth, box.maxWidth);
+          return Row(
+            children: [
+              SizedBox(width: w, child: pane(listPane)),
+              PaneHandle(
+                axis: Axis.horizontal,
+                onDrag: (d) => ref
+                    .read(paneSizesProvider.notifier)
+                    .preview(listWidth: clampListWidth(w + d, box.maxWidth)),
+                onEnd: () => ref.read(paneSizesProvider.notifier).save(),
+                onReset: () => ref.read(paneSizesProvider.notifier).reset(),
+              ),
+              Expanded(child: pane(reading)),
+            ],
+          );
+        },
+      ),
+      ReadingPane.below => LayoutBuilder(
+        builder: (context, box) {
+          final share = sizes.listShare.clamp(0.2, 0.8);
+          final h = (box.maxHeight - PaneHandle.thickness) * share;
+          return Column(
+            children: [
+              SizedBox(height: h, child: pane(listPane)),
+              PaneHandle(
+                axis: Axis.vertical,
+                onDrag: (d) => ref
+                    .read(paneSizesProvider.notifier)
+                    .preview(
+                      listShare:
+                          ((h + d) / (box.maxHeight - PaneHandle.thickness))
+                              .clamp(0.2, 0.8),
+                    ),
+                onEnd: () => ref.read(paneSizesProvider.notifier).save(),
+                onReset: () => ref.read(paneSizesProvider.notifier).reset(),
+              ),
+              Expanded(child: pane(reading)),
+            ],
+          );
+        },
+      ),
+      // The list across the width; an open conversation takes its place.
+      ReadingPane.none => FadeThrough(
+        child: selectedThread == null
+            ? pane(listPane, key: const ValueKey('list'))
+            : pane(reading, key: ValueKey('read.$selectedThread')),
+      ),
+    };
 
     return ComposerWindows(
       child: MailShortcuts(
         twoPane: true,
         child: Scaffold(
-          drawer: expanded ? null : const MailDrawer(modal: true),
+          drawer: drawerOpen ? null : const MailDrawer(modal: true),
           backgroundColor: cs.surfaceContainer,
           body: SafeArea(
             child: Row(
               children: [
-                if (expanded)
-                  const SizedBox(width: 300, child: MailDrawer(modal: false))
-                else
-                  const _Rail(),
+                AnimatedSwitcher(
+                  duration: Durations.medium2,
+                  switchInCurve: Easing.emphasizedDecelerate,
+                  switchOutCurve: Easing.emphasizedAccelerate,
+                  transitionBuilder: (child, a) => SizeTransition(
+                    sizeFactor: a,
+                    axis: Axis.horizontal,
+                    alignment: AlignmentDirectional.centerStart,
+                    child: FadeTransition(opacity: a, child: child),
+                  ),
+                  child: drawerOpen
+                      ? const SizedBox(
+                          key: ValueKey('drawer'),
+                          width: 300,
+                          child: MailDrawer(modal: false),
+                        )
+                      : _Rail(key: const ValueKey('rail'), canExpand: expanded),
+                ),
                 Expanded(
                   child: Column(
                     children: [
                       const LiveBanner(),
                       Expanded(
-                        child: Row(
-                          children: [
-                            SizedBox(
-                              width: expanded
-                                  ? 440
-                                  : (width * 0.42).clamp(300, 420),
-                              child: Padding(
-                                padding: const EdgeInsets.fromLTRB(0, 8, 8, 8),
-                                child: Material(
-                                  color: cs.surface,
-                                  borderRadius: BorderRadius.circular(24),
-                                  clipBehavior: Clip.antiAlias,
-                                  child: listPane,
-                                ),
-                              ),
-                            ),
-                            Expanded(
-                              child: Padding(
-                                padding: const EdgeInsets.fromLTRB(0, 8, 8, 8),
-                                child: Material(
-                                  color: cs.surface,
-                                  borderRadius: BorderRadius.circular(24),
-                                  clipBehavior: Clip.antiAlias,
-                                  child: AnimatedSwitcher(
-                                    duration: const Duration(milliseconds: 200),
-                                    child: reading,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(0, 8, 8, 8),
+                          child: panes,
                         ),
                       ),
                     ],
@@ -185,6 +239,94 @@ class HomeShell extends ConsumerWidget {
         ),
       ),
     );
+  }
+}
+
+/// Keeps the list between 300 px and what leaves the reading pane 360 px.
+double clampListWidth(double w, double total) {
+  final max = total - PaneHandle.thickness - 360;
+  return max < 300 ? 300 : w.clamp(300, max);
+}
+
+/// The gap between two panes, which can be dragged to resize them. A pill
+/// grows in it on hover; a double click puts the default size back.
+class PaneHandle extends StatefulWidget {
+  const PaneHandle({
+    super.key,
+    required this.axis,
+    required this.onDrag,
+    required this.onEnd,
+    required this.onReset,
+  });
+
+  static const thickness = 8.0;
+
+  /// [Axis.horizontal]: panes side by side, the handle is dragged sideways.
+  final Axis axis;
+  final ValueChanged<double> onDrag;
+  final VoidCallback onEnd;
+  final VoidCallback onReset;
+
+  @override
+  State<PaneHandle> createState() => _PaneHandleState();
+}
+
+class _PaneHandleState extends State<PaneHandle> {
+  var _hover = false;
+  var _drag = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final side = widget.axis == Axis.horizontal;
+    final cs = Theme.of(context).colorScheme;
+    final active = _hover || _drag;
+    return MouseRegion(
+      cursor: side
+          ? SystemMouseCursors.resizeColumn
+          : SystemMouseCursors.resizeRow,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: GestureDetector(
+        key: const Key('pane.handle'),
+        behavior: HitTestBehavior.opaque,
+        onDoubleTap: widget.onReset,
+        onHorizontalDragStart: side
+            ? (_) => setState(() => _drag = true)
+            : null,
+        onHorizontalDragUpdate: side ? (d) => widget.onDrag(d.delta.dx) : null,
+        onHorizontalDragEnd: side ? (_) => _end() : null,
+        onVerticalDragStart: side ? null : (_) => setState(() => _drag = true),
+        onVerticalDragUpdate: side ? null : (d) => widget.onDrag(d.delta.dy),
+        onVerticalDragEnd: side ? null : (_) => _end(),
+        child: SizedBox(
+          width: side ? PaneHandle.thickness : null,
+          height: side ? null : PaneHandle.thickness,
+          child: Center(
+            child: SpringBuilder(
+              target: active ? 1 : 0,
+              builder: (context, t, _) {
+                final len = 24 + 24 * t;
+                return Container(
+                  width: side ? 4 : len,
+                  height: side ? len : 4,
+                  decoration: BoxDecoration(
+                    color: (_drag ? cs.primary : cs.outline).withValues(
+                      alpha: (0.25 + 0.75 * t).clamp(0, 1),
+                    ),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _end() {
+    setState(() => _drag = false);
+    widget.onEnd();
   }
 }
 
@@ -256,7 +398,10 @@ class _ListPaneState extends ConsumerState<_ListPane> {
   Widget build(BuildContext context) {
     final l = context.l10n;
     final accounts = ref.watch(accountByIdProvider);
-    final hasDrawerButton = Scaffold.maybeOf(context)?.hasDrawer ?? false;
+    // Two panes always show the drawer or a rail with its own menu button.
+    final hasDrawerButton =
+        (Scaffold.maybeOf(context)?.hasDrawer ?? false) &&
+        MediaQuery.sizeOf(context).width < kMediumWidth;
     ref.listen(selectedViewProvider, (_, v) {
       if (!v.isSearch && _search.text.isNotEmpty) _search.clear();
     });
@@ -325,7 +470,11 @@ class _ListPaneState extends ConsumerState<_ListPane> {
 
 /// Compact navigation for medium widths; accounts live in the modal drawer.
 class _Rail extends ConsumerWidget {
-  const _Rail();
+  const _Rail({super.key, this.canExpand = false});
+
+  /// Wide enough for the full drawer: the menu button unfolds it here
+  /// instead of opening it over the content.
+  final bool canExpand;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -342,9 +491,12 @@ class _Rail extends ConsumerWidget {
         children: [
           Builder(
             builder: (ctx) => IconButton(
+              key: const Key('rail.menu'),
               tooltip: l.openNavigation,
               icon: const Icon(Icons.menu),
-              onPressed: () => Scaffold.of(ctx).openDrawer(),
+              onPressed: canExpand
+                  ? () => ref.read(paneSizesProvider.notifier).toggleDrawer()
+                  : () => Scaffold.of(ctx).openDrawer(),
             ),
           ),
           const SizedBox(height: 8),
@@ -449,7 +601,20 @@ class MailDrawer extends ConsumerWidget {
                 color: Theme.of(context).colorScheme.primary,
               ),
               const SizedBox(width: 12),
-              Text('Mailmux', style: Theme.of(context).textTheme.titleLarge),
+              Expanded(
+                child: Text(
+                  'Mailmux',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+              ),
+              if (!modal)
+                IconButton(
+                  key: const Key('drawer.collapse'),
+                  tooltip: l.collapseNavigation,
+                  icon: const Icon(Icons.menu_open),
+                  onPressed: () =>
+                      ref.read(paneSizesProvider.notifier).toggleDrawer(),
+                ),
             ],
           ),
         ),

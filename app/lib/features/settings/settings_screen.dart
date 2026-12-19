@@ -15,6 +15,7 @@ import 'password_settings.dart';
 import 'totp_settings.dart';
 import '../theme/theme_settings.dart';
 import '../../core/toast/toast.dart';
+import '../shell/layout_prefs.dart';
 
 final sessionsProvider = FutureProvider.autoDispose<List<SessionInfo>>(
   (ref) => ref.watch(apiProvider).sessions(),
@@ -204,6 +205,41 @@ class ThemeSettingsPanel extends ConsumerWidget {
           selected: {s.density},
           onSelectionChanged: (v) =>
               ctrl.update((t) => t.copyWith(density: v.first)),
+        ),
+        const SizedBox(height: 16),
+        Text(l.readingPane, style: Theme.of(context).textTheme.labelLarge),
+        const SizedBox(height: 8),
+        Consumer(
+          builder: (context, ref, _) => SegmentedButton<ReadingPane>(
+            key: const Key('layout.readingPane'),
+            showSelectedIcon: false,
+            segments: [
+              ButtonSegment(
+                value: ReadingPane.right,
+                icon: const Icon(Icons.vertical_split_outlined),
+                label: _oneLine(l.readingPaneRight),
+              ),
+              ButtonSegment(
+                value: ReadingPane.below,
+                icon: const Icon(Icons.horizontal_split_outlined),
+                label: _oneLine(l.readingPaneBelow),
+              ),
+              ButtonSegment(
+                value: ReadingPane.none,
+                icon: const Icon(Icons.view_list_outlined),
+                label: _oneLine(l.readingPaneNone),
+              ),
+            ],
+            selected: {ref.watch(readingPaneProvider)},
+            onSelectionChanged: (v) =>
+                ref.read(readingPaneProvider.notifier).set(v.first),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          l.readingPaneHint,
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
         ),
         const SizedBox(height: 8),
         SwitchListTile(
