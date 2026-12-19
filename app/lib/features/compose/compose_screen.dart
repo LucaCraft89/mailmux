@@ -13,6 +13,7 @@ import '../../l10n/l10n.dart';
 import '../accounts/accounts_controller.dart';
 import '../auth/session_controller.dart';
 import 'compose_draft.dart';
+import 'outbox.dart';
 import 'recipient_field.dart';
 
 Future<void> openComposer(
@@ -320,7 +321,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
       _to.addresses.isNotEmpty &&
       [_to, _cc, _bcc].every((c) => c.allValid && !c.hasPendingInvalid);
 
-  Future<void> _send() async {
+  Future<void> _send({DateTime? at}) async {
     for (final c in [_to, _cc, _bcc]) {
       c.commitPending();
     }
@@ -333,6 +334,8 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
       _error = null;
     });
     final l = context.l10n;
+    final delay = at == null ? ref.read(undoSendSecsProvider) : null;
+    late SendResult result;
     try {
       _timer?.cancel();
       await _chain; // let a save in flight finish (it may create the draft)
@@ -342,9 +345,9 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
         if (_conflict) return; // the banner explains; nothing was sent
         final err = _saveError;
         if (_status == _SaveStatus.failed && err != null) throw err;
-        await _api.sendDraft(_draftId!);
+        result = await _api.sendDraft(_draftId!, delaySecs: delay, sendAt: at);
       } else {
-        await _api.send(
+        result = await _api.send(
           SendRequest(
             accountId: _accountId!,
             to: _to.addresses,
@@ -354,13 +357,23 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
             text: _body.text,
             inReplyToMessage: widget.draft.inReplyToMessage,
           ),
+          delaySecs: delay,
+          sendAt: at,
         );
       }
       _finished = true;
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l.messageSent)));
-      Navigator.of(context).pop();
+      if (result.outboxId != null) ref.invalidate(outboxProvider);
+      final navigator = Navigator.of(context);
+      final messenger = ScaffoldMessenger.of(context);
+      navigator.pop();
+      showSentSnackBar(
+        api: _api,
+        result: result,
+        navigator: navigator,
+        messenger: messenger,
+        scheduled: at != null,
+      );
     } on NotFoundException {
       setState(() => _error = l.sendNotSupported);
     } on ApiException catch (e) {
@@ -368,6 +381,16 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
     } finally {
       if (mounted) setState(() => _sending = false);
     }
+  }
+
+  Future<void> _schedule() async {
+    final at = await pickScheduleTime(context);
+    if (at == null || !mounted) return;
+    if (!at.isAfter(DateTime.now())) {
+      setState(() => _error = context.l10n.scheduleInPast);
+      return;
+    }
+    await _send(at: at);
   }
 
   Future<List<Contact>> _suggest(String q) =>
@@ -430,11 +453,17 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
               onPressed: _sending ? null : _discard,
               icon: const Icon(Icons.delete_outline),
             ),
+            IconButton(
+              key: const Key('compose.schedule'),
+              tooltip: l.scheduleSend,
+              onPressed: _sending || !_valid ? null : _schedule,
+              icon: const Icon(Icons.schedule_send_outlined),
+            ),
             Padding(
               padding: const EdgeInsets.only(right: 12),
               child: FilledButton.icon(
                 key: const Key('compose.send'),
-                onPressed: _sending || !_valid ? null : _send,
+                onPressed: _sending || !_valid ? null : () => _send(),
                 icon: _sending
                     ? const SizedBox.square(
                         dimension: 18,

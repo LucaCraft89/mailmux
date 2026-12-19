@@ -1,3 +1,5 @@
+import '../compose/outbox.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -46,6 +48,7 @@ class SettingsScreen extends ConsumerWidget {
                   subtitle: Text(user.email),
                 ),
               _Section(title: l.appearance, child: const ThemeSettingsPanel()),
+              _Section(title: l.sendingSection, child: const UndoSendPanel()),
               _Section(
                 title: l.notifications,
                 child: const NotificationsPanel(),

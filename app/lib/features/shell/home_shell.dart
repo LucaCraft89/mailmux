@@ -1,3 +1,5 @@
+import '../compose/outbox.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -392,6 +394,7 @@ class MailDrawer extends ConsumerWidget {
     ];
     final selectedIndex = views.indexOf(view);
     final extraBase = views.length;
+    final outboxCount = ref.watch(outboxProvider).value?.length ?? 0;
 
     void push(Widget page) {
       if (modal) Navigator.of(context).pop();
@@ -407,14 +410,13 @@ class MailDrawer extends ConsumerWidget {
           if (modal) Navigator.of(context).pop();
           return;
         }
-        switch (i - extraBase) {
-          case 0:
-            push(const AccountsScreen());
-          case 1:
-            push(const SettingsScreen());
-          case 2:
-            push(const AdminScreen());
-        }
+        final extras = [
+          if (outboxCount > 0) const OutboxScreen(),
+          const AccountsScreen(),
+          const SettingsScreen(),
+          const AdminScreen(),
+        ];
+        push(extras[i - extraBase]);
       },
       children: [
         Padding(
@@ -491,6 +493,15 @@ class MailDrawer extends ConsumerWidget {
           padding: EdgeInsets.symmetric(horizontal: 28, vertical: 4),
           child: Divider(),
         ),
+        if (outboxCount > 0)
+          NavigationDrawerDestination(
+            key: const Key('drawer.outbox'),
+            icon: Badge.count(
+              count: outboxCount,
+              child: const Icon(Icons.outbox_outlined),
+            ),
+            label: Text(l.outbox),
+          ),
         NavigationDrawerDestination(
           icon: const Icon(Icons.manage_accounts_outlined),
           label: Text(l.manageAccounts),

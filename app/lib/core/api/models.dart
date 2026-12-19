@@ -641,6 +641,64 @@ class SendRequest {
     if (html != null) 'html': html,
     if (inReplyToMessage != null) 'in_reply_to_message': inReplyToMessage,
   };
+
+  /// The content `DELETE /outbox/{id}` hands back.
+  factory SendRequest.fromJson(Json j) => SendRequest(
+    accountId: jString(j, 'account_id'),
+    to: jStringList(j, 'to'),
+    cc: jStringList(j, 'cc'),
+    bcc: jStringList(j, 'bcc'),
+    subject: jString(j, 'subject'),
+    text: jString(j, 'text'),
+    html: jStringOrNull(j, 'html'),
+    inReplyToMessage: jStringOrNull(j, 'in_reply_to_message'),
+  );
+}
+
+/// What `/send` answered: queued messages have an outbox id.
+class SendResult {
+  const SendResult({this.outboxId, this.sendAt});
+  final String? outboxId;
+  final DateTime? sendAt;
+
+  factory SendResult.fromJson(Json j) => SendResult(
+    outboxId: jStringOrNull(j, 'outbox_id'),
+    sendAt: jDate(j, 'send_at'),
+  );
+}
+
+enum OutboxStatus { pending, sending, failed }
+
+class OutboxItem {
+  const OutboxItem({
+    required this.id,
+    required this.accountId,
+    required this.to,
+    required this.subject,
+    required this.sendAt,
+    required this.status,
+    this.lastError,
+  });
+  final String id;
+  final String accountId;
+  final List<String> to;
+  final String subject;
+  final DateTime? sendAt;
+  final OutboxStatus status;
+  final String? lastError;
+
+  factory OutboxItem.fromJson(Json j) => OutboxItem(
+    id: jString(j, 'id'),
+    accountId: jString(j, 'account_id'),
+    to: jStringList(j, 'to'),
+    subject: jString(j, 'subject'),
+    sendAt: jDate(j, 'send_at'),
+    status: OutboxStatus.values.firstWhere(
+      (s) => s.name == jString(j, 'status'),
+      orElse: () => OutboxStatus.pending,
+    ),
+    lastError: jStringOrNull(j, 'last_error'),
+  );
 }
 
 /// Identity providers the server can connect mailboxes through.

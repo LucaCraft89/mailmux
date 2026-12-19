@@ -468,5 +468,56 @@
   "shortcutEscape": "Clear selection, close the conversation",
   "passwordKeepHint": "Leave empty to keep the current password (same servers only)",
   "passwordRequired": "Enter the password: the server settings changed",
-  "dontSuggest": "Don't suggest"
+  "dontSuggest": "Don't suggest",
+  "sendingSection": "Sending",
+  "undoSend": "Undo send",
+  "undoSendHint": "How long a sent message can still be taken back",
+  "off": "Off",
+  "secondsShort": "{n} s",
+  "@secondsShort": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "sendingEllipsis": "Sending…",
+  "scheduledFor": "Scheduled for {when}",
+  "@scheduledFor": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "alreadySending": "Already being sent",
+  "alreadySent": "Already sent",
+  "outbox": "Outbox",
+  "outboxEmpty": "Nothing waiting to be sent",
+  "outboxSending": "Sending now",
+  "outboxFailed": "Not sent: {error}",
+  "@outboxFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "outboxRetrying": "Will retry: {error}",
+  "@outboxRetrying": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "sendNow": "Send now",
+  "edit": "Edit",
+  "deleteQueuedConfirm": "Delete this message? It will not be sent.",
+  "scheduleSend": "Schedule send",
+  "tomorrowMorning": "Tomorrow morning",
+  "tomorrowAfternoon": "Tomorrow afternoon",
+  "nextMondayMorning": "Monday morning",
+  "pickDateTime": "Pick date and time",
+  "scheduleInPast": "Pick a time in the future"
 }

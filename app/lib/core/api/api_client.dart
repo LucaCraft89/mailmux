@@ -459,8 +459,40 @@ class MailmuxApi {
     ),
   );
 
-  Future<void> send(SendRequest req) =>
-      _json('POST', '/send', body: req.toJson());
+  /// Sends now, after [delaySecs] (undo window) or at [sendAt].
+  Future<SendResult> send(
+    SendRequest req, {
+    int? delaySecs,
+    DateTime? sendAt,
+  }) async => _sendResult(
+    await _json(
+      'POST',
+      '/send',
+      body: {...req.toJson(), ..._timing(delaySecs, sendAt)},
+    ),
+  );
+
+  static Json _timing(int? delaySecs, DateTime? sendAt) => {
+    if (sendAt != null) 'send_at': sendAt.toUtc().toIso8601String(),
+    if (sendAt == null && delaySecs != null && delaySecs > 0)
+      'delay_secs': delaySecs,
+  };
+
+  static SendResult _sendResult(Object? j) =>
+      j is Map<String, dynamic> ? SendResult.fromJson(j) : const SendResult();
+
+  // ---- Outbox ----
+
+  Future<List<OutboxItem>> outbox() async =>
+      (await _list('/outbox')).map(OutboxItem.fromJson).toList();
+
+  /// Takes a queued message back (undo / edit) and returns its content.
+  Future<SendRequest> takeFromOutbox(String id) async => SendRequest.fromJson(
+    await _obj('DELETE', '/outbox/${Uri.encodeComponent(id)}'),
+  );
+
+  Future<void> sendOutboxNow(String id) =>
+      _json('POST', '/outbox/${Uri.encodeComponent(id)}/send');
 
   // ---- Drafts ----
 
@@ -492,7 +524,20 @@ class MailmuxApi {
   Future<void> deleteDraft(String id) => _json('DELETE', _draftPath(id));
 
   /// Sends the draft as saved; the server deletes it after a successful send.
-  Future<void> sendDraft(String id) => _json('POST', '${_draftPath(id)}/send');
+  Future<SendResult> sendDraft(
+    String id, {
+    int? delaySecs,
+    DateTime? sendAt,
+  }) async {
+    final timing = _timing(delaySecs, sendAt);
+    return _sendResult(
+      await _json(
+        'POST',
+        '${_draftPath(id)}/send',
+        body: timing.isEmpty ? null : timing,
+      ),
+    );
+  }
 
   // ---- Push ----
 
