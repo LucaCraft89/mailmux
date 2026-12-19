@@ -307,6 +307,34 @@ class Mailbox {
   );
 }
 
+/// Conversation actions of `POST /threads/actions`.
+enum ThreadOp { archive, trash, spam, inbox, move }
+
+class SkippedAccount {
+  const SkippedAccount({required this.accountId, required this.reason});
+  final String accountId;
+  final String reason;
+
+  factory SkippedAccount.fromJson(Json j) => SkippedAccount(
+    accountId: jString(j, 'account_id'),
+    reason: jString(j, 'reason'),
+  );
+}
+
+class ThreadActionResult {
+  const ThreadActionResult({required this.changed, this.skipped = const []});
+  final int changed;
+  final List<SkippedAccount> skipped;
+
+  factory ThreadActionResult.fromJson(Json j) => ThreadActionResult(
+    changed: jInt(j, 'changed'),
+    skipped: [
+      for (final s in (j['skipped'] as List? ?? const []))
+        if (s is Map<String, dynamic>) SkippedAccount.fromJson(s),
+    ],
+  );
+}
+
 class ThreadSummary {
   const ThreadSummary({
     required this.id,

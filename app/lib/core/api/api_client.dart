@@ -391,6 +391,19 @@ class MailmuxApi {
         body: {'seen': ?seen, 'flagged': ?flagged},
       );
 
+  /// Archive/trash/spam/inbox/move whole conversations.
+  Future<ThreadActionResult> threadActions(
+    List<String> threadIds,
+    ThreadOp op, {
+    String? mailboxId,
+  }) async => ThreadActionResult.fromJson(
+    await _obj(
+      'POST',
+      '/threads/actions',
+      body: {'thread_ids': threadIds, 'op': op.name, 'mailbox_id': ?mailboxId},
+    ),
+  );
+
   /// Gmail-syntax search, newest first. Page with the `lastDateRaw` and `id`
   /// of the last thread already shown, like [threads].
   Future<SearchResult> search(

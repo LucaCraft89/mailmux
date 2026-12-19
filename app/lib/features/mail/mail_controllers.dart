@@ -36,6 +36,26 @@ class SelectedThread extends Notifier<String?> {
   void select(String? id) => state = id;
 }
 
+/// Threads ticked for a bulk action in the list. Switching views clears it.
+final threadSelectionProvider = NotifierProvider<ThreadSelection, Set<String>>(
+  ThreadSelection.new,
+);
+
+class ThreadSelection extends Notifier<Set<String>> {
+  @override
+  Set<String> build() {
+    ref.watch(selectedViewProvider);
+    return const {};
+  }
+
+  void toggle(String id) =>
+      state = state.contains(id) ? ({...state}..remove(id)) : {...state, id};
+
+  void setAll(Iterable<String> ids) => state = {...ids};
+
+  void clear() => state = const {};
+}
+
 class ThreadListState {
   const ThreadListState({
     this.items = const [],
@@ -178,6 +198,17 @@ class ThreadListController extends Notifier<ThreadListState> {
   void _replace(String id, ThreadSummary Function(ThreadSummary) f) {
     state = state.copyWith(
       items: [for (final t in state.items) t.id == id ? f(t) : t],
+    );
+  }
+
+  /// Optimistically drops threads that an action moved out of this view.
+  void removeLocally(Set<String> ids) {
+    _generation++; // an in-flight refresh would bring them back
+    state = state.copyWith(
+      items: [
+        for (final t in state.items)
+          if (!ids.contains(t.id)) t,
+      ],
     );
   }
 

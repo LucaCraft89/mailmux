@@ -15,20 +15,40 @@ import '../compose/compose_draft.dart';
 import '../compose/compose_screen.dart';
 import 'html_view.dart';
 import 'mail_controllers.dart';
+import 'thread_actions.dart';
 
 /// Phone layout: the thread as its own route.
-class ThreadScreen extends StatelessWidget {
+class ThreadScreen extends ConsumerWidget {
   const ThreadScreen({super.key, required this.threadId, this.subject});
   final String threadId;
   final String? subject;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: Text(subject ?? '', maxLines: 1, overflow: TextOverflow.ellipsis),
-    ),
-    body: ThreadView(threadId: threadId, showHeader: false),
-  );
+  Widget build(BuildContext context, WidgetRef ref) {
+    final view = ref.watch(selectedViewProvider);
+    final msgs = ref.watch(threadMessagesProvider(threadId)).value;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          subject ?? '',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        actions: [
+          if (msgs != null && msgs.isNotEmpty)
+            ...threadActionButtons(
+              context,
+              ref,
+              view: view,
+              threadIds: [threadId],
+              accountIds: {for (final m in msgs) m.accountId},
+              onDone: () => Navigator.of(context).maybePop(),
+            ),
+        ],
+      ),
+      body: ThreadView(threadId: threadId, showHeader: false),
+    );
+  }
 }
 
 /// Messages of one thread; newest (and unread) expanded, marks read on open.
@@ -134,6 +154,14 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
+                    if (msgs.isNotEmpty)
+                      ...threadActionButtons(
+                        context,
+                        ref,
+                        view: ref.watch(selectedViewProvider),
+                        threadIds: [widget.threadId],
+                        accountIds: {for (final m in msgs) m.accountId},
+                      ),
                     if (msgs.isNotEmpty)
                       IconButton(
                         tooltip: anyFlagged ? l.unstar : l.star,

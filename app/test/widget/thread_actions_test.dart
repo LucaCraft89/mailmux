@@ -1,0 +1,180 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:mailmux/features/mail/thread_list.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../helpers/fakes.dart';
+
+void main() {
+  Map<String, String> loggedIn() => {
+    'server_url': 'https://mail.example.com',
+    'session_token': 'tok',
+  };
+
+  /// A tiny server: three inbox threads; an action removes them unless the
+  /// test says the account was skipped.
+  late Set<String> inbox;
+  late List<Map<String, dynamic>> actions;
+  late List<Map<String, dynamic>> skipped;
+
+  setUp(() {
+    inbox = {'t0', 't1', 't2'};
+    actions = [];
+    skipped = [];
+  });
+
+  http.Response route(http.Request req) {
+    final p = req.url.path;
+    switch (p) {
+      case '/api/v1/setup':
+        return jsonResponse({'needs_setup': false});
+      case '/api/v1/auth/me':
+        return jsonResponse(meJson());
+      case '/api/v1/accounts':
+        return jsonResponse([accountJson()]);
+      case '/api/v1/mailboxes':
+        return jsonResponse([
+          for (final (id, name, role) in [
+            ('mb-in', 'INBOX', 'inbox'),
+            ('mb-trash', 'Trash', 'trash'),
+            ('mb-work', 'Work', 'custom'),
+            ('mb-all', 'All', 'all'),
+          ])
+            {
+              'id': id,
+              'account_id': accountId,
+              'remote_id': name,
+              'name': name,
+              'role': role,
+              'selectable': true,
+            },
+        ]);
+      case '/api/v1/threads':
+        return jsonResponse([
+          for (final id in ['t0', 't1', 't2'])
+            if (inbox.contains(id)) threadJson(id, 'Subject $id'),
+        ]);
+      case '/api/v1/threads/actions':
+        final body = jsonDecode(req.body) as Map<String, dynamic>;
+        actions.add(body);
+        final ids = (body['thread_ids'] as List).cast<String>();
+        if (skipped.isNotEmpty) {
+          return jsonResponse({'changed': 0, 'skipped': skipped});
+        }
+        if (body['op'] == 'inbox') {
+          inbox.addAll(ids);
+        } else {
+          inbox.removeAll(ids);
+        }
+        return jsonResponse({'changed': ids.length, 'skipped': []});
+      case '/api/v1/threads/t0':
+        return jsonResponse([
+          {
+            'id': 'm0',
+            'account_id': accountId,
+            'thread_id': 't0',
+            'subject': 'Subject t0',
+            'from_addr': 'alice@example.com',
+            'from_name': 'Alice',
+            'to_addrs': ['me@example.com'],
+            'date': '2026-12-18T09:00:00Z',
+            'snippet': 'hi',
+            'is_seen': true,
+            'mailboxes': ['INBOX'],
+          },
+        ]);
+    }
+    return jsonResponse({'error': 'not found'}, 404);
+  }
+
+  testWidgets('bulk archive removes the threads and Undo restores them', (
+    tester,
+  ) async {
+    await pumpApp(tester, stored: loggedIn(), handler: route);
+    expect(find.byType(ThreadTile), findsNWidgets(3));
+    expect(find.byKey(const Key('bulkBar')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('select.t1')));
+    await settle(tester, 4);
+    expect(find.byKey(const Key('bulkBar')), findsOneWidget);
+    expect(find.text('1 selected'), findsOneWidget);
+    // While selecting, tapping a row ticks it instead of opening it.
+    await tester.tap(find.text('Subject t2'));
+    await settle(tester, 4);
+    expect(find.text('2 selected'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('bulk.archive')));
+    await settle(tester);
+    expect(actions.single, {
+      'thread_ids': ['t1', 't2'],
+      'op': 'archive',
+    });
+    expect(find.byType(ThreadTile), findsOneWidget);
+    expect(find.byKey(const Key('bulkBar')), findsNothing);
+    expect(find.text('2 conversations archived'), findsOneWidget);
+
+    await tester.tap(find.text('Undo'));
+    await settle(tester);
+    expect(actions.last['op'], 'inbox');
+    expect(actions.last['thread_ids'], ['t1', 't2']);
+    expect(find.byType(ThreadTile), findsNWidgets(3));
+  });
+
+  testWidgets('skipped accounts are explained and the thread comes back', (
+    tester,
+  ) async {
+    skipped = [
+      {'account_id': accountId, 'reason': 'no Archive folder'},
+    ];
+    await pumpApp(tester, stored: loggedIn(), handler: route);
+    await tester.tap(find.byKey(const Key('select.t0')));
+    await settle(tester, 4);
+    await tester.tap(find.byKey(const Key('bulk.archive')));
+    await settle(tester);
+    expect(textContaining('Nothing changed'), findsWidgets);
+    expect(textContaining('Work: no Archive folder'), findsWidgets);
+    expect(find.text('Undo'), findsNothing);
+    expect(find.byType(ThreadTile), findsNWidgets(3));
+  });
+
+  testWidgets('Move to… from the reading pane picks a folder and closes it', (
+    tester,
+  ) async {
+    await pumpApp(tester, stored: loggedIn(), handler: route);
+    await tester.tap(find.text('Subject t0'));
+    await settle(tester);
+    expect(find.byKey(const Key('action.move')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('action.move')));
+    await settle(tester);
+    // Inbox and custom folders only; trash/all have their own actions.
+    expect(find.byKey(const Key('moveTarget.mb-in')), findsOneWidget);
+    expect(find.byKey(const Key('moveTarget.mb-trash')), findsNothing);
+    expect(find.byKey(const Key('moveTarget.mb-all')), findsNothing);
+    await tester.tap(find.byKey(const Key('moveTarget.mb-work')));
+    await settle(tester);
+
+    expect(actions.single, {
+      'thread_ids': ['t0'],
+      'op': 'move',
+      'mailbox_id': 'mb-work',
+    });
+    expect(find.text('Conversation moved to Work'), findsOneWidget);
+    expect(find.byKey(const Key('action.move')), findsNothing);
+    expect(find.byType(ThreadTile), findsNWidgets(2));
+  });
+
+  testWidgets('swiping a row archives it', (tester) async {
+    await pumpApp(tester, stored: loggedIn(), handler: route);
+    await tester.drag(find.text('Subject t1'), const Offset(-600, 0));
+    await settle(tester);
+    expect(actions.single, {
+      'thread_ids': ['t1'],
+      'op': 'archive',
+    });
+    expect(find.text('Subject t1'), findsNothing);
+    expect(find.text('Conversation archived'), findsOneWidget);
+  });
+}

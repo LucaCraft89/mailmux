@@ -384,5 +384,80 @@
         "type": "String"
       }
     }
-  }
+  },
+  "actionArchive": "Archive",
+  "actionTrash": "Delete",
+  "actionSpam": "Report spam",
+  "actionNotSpam": "Not spam",
+  "actionRestore": "Move to inbox",
+  "actionMoveTo": "Move to…",
+  "undo": "Undo",
+  "threadsArchived": "{count, plural, =1{Conversation archived} other{{count} conversations archived}}",
+  "@threadsArchived": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "threadsTrashed": "{count, plural, =1{Conversation moved to Trash} other{{count} conversations moved to Trash}}",
+  "@threadsTrashed": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "threadsSpammed": "{count, plural, =1{Conversation marked as spam} other{{count} conversations marked as spam}}",
+  "@threadsSpammed": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "threadsRestored": "{count, plural, =1{Conversation moved to the inbox} other{{count} conversations moved to the inbox}}",
+  "@threadsRestored": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "threadsMoved": "{count, plural, =1{Conversation moved to {mailbox}} other{{count} conversations moved to {mailbox}}}",
+  "@threadsMoved": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "mailbox": {
+        "type": "String"
+      }
+    }
+  },
+  "actionNothingChanged": "Nothing changed",
+  "actionSkipped": "{account}: {reason}",
+  "@actionSkipped": {
+    "placeholders": {
+      "account": {
+        "type": "String"
+      },
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "selectedCount": "{count} selected",
+  "@selectedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "selectAll": "Select all",
+  "clearSelection": "Clear selection",
+  "selectThread": "Select",
+  "moveToTitle": "Move to",
+  "noMoveTargets": "No folders to move to"
 }
