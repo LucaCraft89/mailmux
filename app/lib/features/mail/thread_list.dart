@@ -126,11 +126,16 @@ class _ThreadListState extends ConsumerState<ThreadList> {
 
     // Drafts folder: Mailmux drafts first, then the providers' drafts.
     final v = widget.view;
+    final groupMembers = v.groupId == null
+        ? null
+        : ref.watch(accountGroupByIdProvider)[v.groupId]?.accountIds;
     final drafts = !v.isSearch && v.folder == Folder.drafts
         ? [
             for (final d
                 in ref.watch(mailmuxDraftsProvider).value ?? const <Draft>[])
-              if (v.accountId == null || d.accountId == v.accountId) d,
+              if ((v.accountId == null || d.accountId == v.accountId) &&
+                  (groupMembers?.contains(d.accountId) ?? true))
+                d,
           ]
         : const <Draft>[];
     final header = <Widget>[

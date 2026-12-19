@@ -349,5 +349,12 @@
   "readingPaneRight": "A destra",
   "readingPaneBelow": "Sotto",
   "readingPaneNone": "No",
-  "readingPaneHint": "Solo su finestre larghe. Trascina lo spazio tra elenco e conversazione per ridimensionarlo; doppio clic per ripristinarlo."
+  "readingPaneHint": "Solo su finestre larghe. Trascina lo spazio tra elenco e conversazione per ridimensionarlo; doppio clic per ripristinarlo.",
+  "switchAccount": "Cambia account",
+  "allAccounts": "Tutti gli account",
+  "accountCount": "{count, plural, =1{1 account} other{{count} account}}",
+  "addAnotherAccount": "Aggiungi un altro account",
+  "searchScoped": "Ricerca in {name}",
+  "searchEverywhere": "Cerca in tutti gli account",
+  "unreadCount": "{count} da leggere"
 }

@@ -62,11 +62,13 @@ void main() {
     requests = [];
   });
 
-  testWidgets('a group made from the drawer gets its own inbox', (
+  testWidgets('a group made from the account switcher becomes the scope', (
     tester,
   ) async {
     await pumpApp(tester, stored: stored, handler: route, requests: requests);
-    await tester.tap(find.byKey(const Key('drawer.newGroup')));
+    await tester.tap(find.byKey(const Key('scope.button')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('scope.newGroup')));
     await settle(tester);
 
     // Needs a name and at least one account.
@@ -88,11 +90,10 @@ void main() {
       'account_ids': [accountId, second],
     });
 
-    // The new group is selected: its inbox is listed and titled.
-    expect(find.byKey(const Key('drawer.group.g1')), findsOneWidget);
+    // The new group is picked: the switcher closes and lists its inbox.
+    expect(find.byKey(const Key('scope.group:g1')), findsNothing);
     expect(find.text('Grouped mail'), findsOneWidget);
     expect(find.text('Hello'), findsNothing);
-    expect(find.text('Both'), findsWidgets);
     expect(requests.any((r) => r.url.queryParameters['group'] == 'g1'), isTrue);
   });
 

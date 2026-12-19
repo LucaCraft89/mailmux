@@ -532,6 +532,8 @@ class MailmuxApi {
     int limit = 50,
     String? before,
     String? beforeId,
+    String? account,
+    String? group,
   }) async => SearchResult.fromJson(
     await _obj(
       'GET',
@@ -541,9 +543,15 @@ class MailmuxApi {
         'limit': '$limit',
         'before': ?before,
         'before_id': ?beforeId,
+        'account': ?account,
+        'group': ?group,
       },
     ),
   );
+
+  /// Unread inbox conversations per account and group.
+  Future<UnreadCounts> unread() async =>
+      UnreadCounts.fromJson(await _obj('GET', '/unread'));
 
   /// Sends now, after [delaySecs] (undo window) or at [sendAt].
   Future<SendResult> send(

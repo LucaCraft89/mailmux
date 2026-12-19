@@ -3,26 +3,57 @@ import 'package:flutter/foundation.dart';
 /// Mailbox roles understood by `GET /threads?role=`.
 enum Folder { inbox, sent, drafts, archive, spam, trash }
 
-/// What the list pane shows: a folder (optionally one account) or a search.
+/// Which accounts the app shows: all of them, one, or a group the user made.
+/// Picked in the account switcher; every folder and search follows it.
+@immutable
+class AccountScope {
+  const AccountScope.account(String this.accountId) : groupId = null;
+  const AccountScope.group(String this.groupId) : accountId = null;
+  const AccountScope._all() : accountId = null, groupId = null;
+
+  static const all = AccountScope._all();
+
+  final String? accountId;
+  final String? groupId;
+
+  bool get isAll => accountId == null && groupId == null;
+
+  /// Stored form: `all`, `account:<id>` or `group:<id>`.
+  String encode() => accountId != null
+      ? 'account:$accountId'
+      : groupId != null
+      ? 'group:$groupId'
+      : 'all';
+
+  static AccountScope decode(String? s) {
+    if (s == null) return all;
+    if (s.startsWith('account:')) return AccountScope.account(s.substring(8));
+    if (s.startsWith('group:')) return AccountScope.group(s.substring(6));
+    return all;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is AccountScope &&
+      other.accountId == accountId &&
+      other.groupId == groupId;
+
+  @override
+  int get hashCode => Object.hash(accountId, groupId);
+
+  @override
+  String toString() => 'AccountScope(${encode()})';
+}
+
+/// What the list pane shows: a folder or a search, within an account scope.
 @immutable
 class MailView {
-  const MailView.folder(this.folder, {this.accountId})
+  const MailView.folder(this.folder, {this.accountId, this.groupId})
     : query = null,
-      groupId = null,
       mailboxId = null,
       mailboxName = null;
-  const MailView.search(String this.query)
+  const MailView.search(String this.query, {this.accountId, this.groupId})
     : folder = null,
-      accountId = null,
-      groupId = null,
-      mailboxId = null,
-      mailboxName = null;
-
-  /// The inbox of an account group: the accounts the user put together.
-  const MailView.group(String this.groupId)
-    : folder = Folder.inbox,
-      accountId = null,
-      query = null,
       mailboxId = null,
       mailboxName = null;
 
@@ -34,6 +65,26 @@ class MailView {
   }) : folder = null,
        groupId = null,
        query = null;
+
+  /// The same place seen through [scope]. A folder or label of one account
+  /// becomes the scope's inbox.
+  MailView withScope(AccountScope scope) {
+    if (isSearch) {
+      return MailView.search(
+        query!,
+        accountId: scope.accountId,
+        groupId: scope.groupId,
+      );
+    }
+    return MailView.folder(
+      isMailbox ? Folder.inbox : folder!,
+      accountId: scope.accountId,
+      groupId: scope.groupId,
+    );
+  }
+
+  /// A search not limited to any account.
+  bool get isUnscoped => accountId == null && groupId == null;
 
   static const unifiedInbox = MailView.folder(Folder.inbox);
 

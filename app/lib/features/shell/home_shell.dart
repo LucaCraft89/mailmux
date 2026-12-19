@@ -7,7 +7,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/api/models.dart';
 import '../../l10n/l10n.dart';
-import '../accounts/account_groups.dart';
+import '../accounts/account_scope.dart';
+import '../accounts/account_switcher.dart';
 import '../accounts/accounts_controller.dart';
 import '../accounts/accounts_screen.dart';
 import '../admin/admin_screen.dart';
@@ -52,8 +53,7 @@ String viewTitle(
 ]) {
   if (v.isSearch) return l.searchResultsFor(v.query!);
   if (v.isMailbox) return v.mailboxName ?? '';
-  if (v.groupId != null) return groups[v.groupId]?.name ?? l.accountGroups;
-  if (v.accountId != null) return accounts[v.accountId]?.label ?? l.accounts;
+  if (v.folder == Folder.inbox && !v.isUnscoped) return l.folderInbox;
   return folderLabel(l, v.folder!);
 }
 
@@ -384,14 +384,21 @@ class _ListPaneState extends ConsumerState<_ListPane> {
     if (query.isEmpty) return _clear();
     final current = ref.read(selectedViewProvider);
     if (!current.isSearch) _beforeSearch = current;
-    ref.read(selectedViewProvider.notifier).select(MailView.search(query));
+    ref.read(selectedViewProvider.notifier).search(query);
   }
 
   void _clear() {
     _search.clear();
-    ref
-        .read(selectedViewProvider.notifier)
-        .select(_beforeSearch ?? MailView.unifiedInbox);
+    final back = _beforeSearch;
+    final views = ref.read(selectedViewProvider.notifier);
+    if (back == null) {
+      views.selectFolder(Folder.inbox);
+    } else {
+      // The account may have changed while searching.
+      views.select(
+        back.isMailbox ? back : back.withScope(ref.read(accountScopeProvider)),
+      );
+    }
   }
 
   @override
@@ -433,6 +440,7 @@ class _ListPaneState extends ConsumerState<_ListPane> {
                   icon: const Icon(Icons.close),
                   onPressed: _clear,
                 ),
+              const AccountSwitcherButton(),
             ],
             onSubmitted: _submit,
             textInputAction: TextInputAction.search,
@@ -452,6 +460,41 @@ class _ListPaneState extends ConsumerState<_ListPane> {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
+        ),
+        AnimatedSize(
+          duration: Durations.medium2,
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: !(widget.view.isSearch && !widget.view.isUnscoped)
+              ? const SizedBox(width: double.infinity)
+              : Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                  child: Wrap(
+                    spacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        l.searchScoped(
+                          scopeName(
+                            l,
+                            ref.watch(accountScopeProvider),
+                            accounts,
+                            ref.watch(accountGroupByIdProvider),
+                          ),
+                        ),
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      ActionChip(
+                        key: const Key('search.everywhere'),
+                        avatar: const Icon(Icons.all_inbox_rounded, size: 18),
+                        label: Text(l.searchEverywhere),
+                        onPressed: () => ref
+                            .read(selectedViewProvider.notifier)
+                            .search(widget.view.query!, everywhere: true),
+                      ),
+                    ],
+                  ),
+                ),
         ),
         Expanded(
           child: FadeThrough(
@@ -480,7 +523,7 @@ class _Rail extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
     final view = ref.watch(selectedViewProvider);
-    final idx = (view.accountId == null && view.folder != null)
+    final idx = view.folder != null
         ? Folder.values.indexOf(view.folder!)
         : null;
     return NavigationRail(
@@ -522,7 +565,7 @@ class _Rail extends ConsumerWidget {
       ],
       onDestinationSelected: (i) => ref
           .read(selectedViewProvider.notifier)
-          .select(MailView.folder(Folder.values[i])),
+          .selectFolder(Folder.values[i]),
     );
   }
 }
@@ -540,13 +583,16 @@ class MailDrawer extends ConsumerWidget {
     final user = ref.watch(currentUserProvider);
 
     final byAccount = {for (final a in accounts) a.id: a};
+    final scope = ref.watch(accountScopeProvider);
+    final inScope = scopeAccountIds(scope, ref.watch(accountGroupByIdProvider));
     final folders =
         [
           for (final m
               in ref.watch(mailboxesProvider).value ?? const <Mailbox>[])
             if (m.role == 'custom' &&
                 m.selectable &&
-                byAccount.containsKey(m.accountId))
+                byAccount.containsKey(m.accountId) &&
+                (inScope?.contains(m.accountId) ?? true))
               m,
         ]..sort((a, b) {
           final acc = accounts
@@ -556,12 +602,9 @@ class MailDrawer extends ConsumerWidget {
               ? acc
               : a.name.toLowerCase().compareTo(b.name.toLowerCase());
         });
-    final groups =
-        ref.watch(accountGroupsProvider).value ?? const <AccountGroup>[];
     final views = <MailView>[
-      for (final f in Folder.values) MailView.folder(f),
-      for (final g in groups) MailView.group(g.id),
-      for (final a in accounts) MailView.folder(Folder.inbox, accountId: a.id),
+      for (final f in Folder.values)
+        MailView.folder(f, accountId: scope.accountId, groupId: scope.groupId),
       for (final m in folders)
         MailView.mailbox(m.id, m.name, accountId: m.accountId),
     ];
@@ -639,86 +682,12 @@ class MailDrawer extends ConsumerWidget {
           NavigationDrawerDestination(
             icon: Icon(folderIcon(f)),
             selectedIcon: Icon(folderIcon(f, selected: true)),
-            label: Text(folderLabel(l, f)),
-          ),
-        if (groups.isNotEmpty) ...[
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 28),
-            child: Divider(),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(28, 12, 16, 8),
-            child: Text(
-              l.accountGroups,
-              style: Theme.of(context).textTheme.titleSmall,
+            label: Text(
+              f == Folder.inbox && !scope.isAll
+                  ? l.folderInbox
+                  : folderLabel(l, f),
             ),
           ),
-          for (final g in groups)
-            NavigationDrawerDestination(
-              key: Key('drawer.group.${g.id}'),
-              icon: AccountGroupDots(
-                colors: [
-                  for (final id in g.accountIds)
-                    if (byAccount[id] case final a?) Color(a.colorValue),
-                ],
-              ),
-              label: Flexible(
-                child: Text(g.name, overflow: TextOverflow.ellipsis),
-              ),
-            ),
-        ],
-        if (accounts.isNotEmpty) ...[
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 28),
-            child: Divider(),
-          ),
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              28,
-              accounts.length >= 2 ? 0 : 12,
-              16,
-              accounts.length >= 2 ? 0 : 8,
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    l.accounts,
-                    style: Theme.of(context).textTheme.titleSmall,
-                  ),
-                ),
-                if (accounts.length >= 2)
-                  MotionIconButton(
-                    key: const Key('drawer.newGroup'),
-                    icon: Icons.add,
-                    tooltip: l.newGroup,
-                    onPressed: () async {
-                      final g = await showAccountGroupDialog(context);
-                      if (g != null) {
-                        ref
-                            .read(selectedViewProvider.notifier)
-                            .select(MailView.group(g.id));
-                        if (modal && context.mounted) {
-                          Navigator.of(context).maybePop();
-                        }
-                      }
-                    },
-                  ),
-              ],
-            ),
-          ),
-          for (final a in accounts)
-            NavigationDrawerDestination(
-              icon: Badge(
-                isLabelVisible: a.status == AccountStatus.needsReauth,
-                smallSize: 8,
-                child: Icon(Icons.circle, size: 14, color: Color(a.colorValue)),
-              ),
-              label: Flexible(
-                child: Text(a.label, overflow: TextOverflow.ellipsis),
-              ),
-            ),
-        ],
         if (folders.isNotEmpty) ...[
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: 28),
@@ -736,7 +705,7 @@ class MailDrawer extends ConsumerWidget {
               key: Key('drawer.mailbox.${m.id}'),
               icon: Icon(
                 Icons.label_outline,
-                color: accounts.length > 1
+                color: accounts.length > 1 && (inScope?.length ?? 2) > 1
                     ? Color(byAccount[m.accountId]!.colorValue)
                     : null,
               ),

@@ -268,9 +268,7 @@ class SendToasts {
   ToastAction _viewSent(AppLocalizations l) =>
       ToastAction(l.view, key: const Key('sent.view'), () {
         _ref.read(selectedThreadProvider.notifier).select(null);
-        _ref
-            .read(selectedViewProvider.notifier)
-            .select(const MailView.folder(Folder.sent));
+        _ref.read(selectedViewProvider.notifier).selectFolder(Folder.sent);
       });
 
   void _forget(String id) => _tracked.remove(id)?.check?.cancel();

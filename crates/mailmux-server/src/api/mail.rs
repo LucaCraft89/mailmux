@@ -251,6 +251,9 @@ pub struct SearchParams {
     /// Keyset cursor: `last_date` and `id` of the last thread already shown.
     before: Option<DateTime<Utc>>,
     before_id: Option<Uuid>,
+    /// Only messages of this account, or of the accounts in this group.
+    account: Option<Uuid>,
+    group: Option<Uuid>,
 }
 
 #[derive(Serialize)]
@@ -270,13 +273,24 @@ pub async fn search(State(st): State<AppState>, user: AuthUser, Query(p): Query<
                WHERE mmx.message_id = m.id AND mbx.role IN ('trash', 'spam'))",
         );
     }
+    let mut tx = st.store.user_tx(user.id).await?;
+    let scope = match (p.account, p.group) {
+        (Some(a), _) => Some(vec![a]),
+        (None, Some(g)) => Some(groups::get(&mut tx, g).await?.ok_or(ApiError::NotFound)?.account_ids),
+        (None, None) => None,
+    };
+    if let Some(ids) = scope {
+        // Uuids print as plain hex and dashes, so they are safe to inline;
+        // binding them would shift the filter's numbered placeholders.
+        let list = ids.iter().map(|id| format!("'{id}'::uuid")).collect::<Vec<_>>().join(",");
+        where_sql.push_str(&format!(" AND m.account_id = ANY(ARRAY[{list}]::uuid[])"));
+    }
     let page = messages::SearchPage {
         before: p.before,
         before_id: p.before_id.map(ThreadId),
         next_placeholder: 2 + filter.params.len(),
     };
     let params = filter.params.clone();
-    let mut tx = st.store.user_tx(user.id).await?;
     let threads = messages::search_threads(
         &mut tx,
         &where_sql,
@@ -297,6 +311,14 @@ pub async fn search(State(st): State<AppState>, user: AuthUser, Query(p): Query<
     .await?;
     tx.commit().await?;
     Ok(Json(SearchResponse { threads, highlight: mailmux_search::highlight_terms(&node) }))
+}
+
+/// Unread inbox conversations per account and group, for the switcher.
+pub async fn unread(State(st): State<AppState>, user: AuthUser) -> ApiResult<Json<messages::UnreadCounts>> {
+    let mut tx = st.store.user_tx(user.id).await?;
+    let c = messages::unread_counts(&mut tx).await?;
+    tx.commit().await?;
+    Ok(Json(c))
 }
 
 #[derive(Deserialize)]

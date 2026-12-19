@@ -602,5 +602,33 @@
   "readingPaneRight": "Right",
   "readingPaneBelow": "Below",
   "readingPaneNone": "Off",
-  "readingPaneHint": "Wide windows only. Drag the gap between list and conversation to resize it; double-click it to reset."
+  "readingPaneHint": "Wide windows only. Drag the gap between list and conversation to resize it; double-click it to reset.",
+  "switchAccount": "Switch account",
+  "allAccounts": "All accounts",
+  "accountCount": "{count, plural, =1{1 account} other{{count} accounts}}",
+  "@accountCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "addAnotherAccount": "Add another account",
+  "searchScoped": "Searching {name}",
+  "@searchScoped": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "searchEverywhere": "Search all accounts",
+  "unreadCount": "{count} unread",
+  "@unreadCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

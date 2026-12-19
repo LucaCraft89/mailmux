@@ -55,6 +55,7 @@ pub fn router(state: AppState) -> Router {
         .route("/messages/{id}/attachments/{part}", get(mail::get_attachment))
         .route("/messages/{id}/flags", post(mail::update_flags))
         .route("/search", get(mail::search))
+        .route("/unread", get(mail::unread))
         .route("/send", post(send::send))
         .route(
             "/uploads",

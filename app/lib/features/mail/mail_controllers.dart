@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
+import '../accounts/account_scope.dart';
 import '../accounts/accounts_controller.dart';
 import '../auth/session_controller.dart';
 import '../live/live_events.dart';
@@ -17,9 +18,27 @@ final selectedViewProvider = NotifierProvider<SelectedView, MailView>(
 
 class SelectedView extends Notifier<MailView> {
   @override
-  MailView build() => MailView.unifiedInbox;
+  MailView build() {
+    // Switching accounts keeps the folder (or search) and changes its scope.
+    ref.listen(accountScopeProvider, (prev, next) {
+      if (prev != next) state = state.withScope(next);
+    });
+    return MailView.unifiedInbox.withScope(ref.read(accountScopeProvider));
+  }
 
   void select(MailView v) => state = v;
+
+  /// [f] within the accounts picked in the switcher.
+  void selectFolder(Folder f) {
+    final s = ref.read(accountScopeProvider);
+    state = MailView.folder(f, accountId: s.accountId, groupId: s.groupId);
+  }
+
+  /// Searches [query] within the picked accounts, or everywhere.
+  void search(String query, {bool everywhere = false}) {
+    final s = everywhere ? AccountScope.all : ref.read(accountScopeProvider);
+    state = MailView.search(query, accountId: s.accountId, groupId: s.groupId);
+  }
 }
 
 /// The thread open in the reading pane (wide layouts).
@@ -123,7 +142,12 @@ class ThreadListController extends Notifier<ThreadListState> {
     try {
       if (view.isSearch) {
         final limit = state.items.length.clamp(pageSize, 200);
-        final r = await api.search(view.query!, limit: limit);
+        final r = await api.search(
+          view.query!,
+          limit: limit,
+          account: view.accountId,
+          group: view.groupId,
+        );
         if (!ref.mounted || gen != _generation) return;
         state = ThreadListState(
           items: r.threads,
@@ -177,6 +201,8 @@ class ThreadListController extends Notifier<ThreadListState> {
               before: cursor,
               beforeId: s.items.last.id,
               limit: pageSize,
+              account: view.accountId,
+              group: view.groupId,
             )).threads
           : await api.threads(
               role: view.folder?.name,

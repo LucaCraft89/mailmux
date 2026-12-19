@@ -836,6 +836,47 @@ pub async fn changes_since(tx: &mut Tx, since: i64, limit: i64) -> Result<Vec<Ch
         .collect())
 }
 
+/// Unread inbox conversations per account, per account group and overall,
+/// for the account switcher.
+#[derive(Debug, Default, Clone, serde::Serialize, PartialEq)]
+pub struct UnreadCounts {
+    pub total: i64,
+    pub accounts: std::collections::BTreeMap<Uuid, i64>,
+    pub groups: std::collections::BTreeMap<Uuid, i64>,
+}
+
+pub async fn unread_counts(tx: &mut Tx) -> Result<UnreadCounts> {
+    let rows: Vec<(String, Option<Uuid>, i64)> = sqlx::query_as(
+        "WITH u AS (
+             SELECT DISTINCT m.account_id, m.thread_id
+             FROM messages m
+             JOIN message_mailboxes mm ON mm.message_id = m.id
+             JOIN mailboxes mb ON mb.id = mm.mailbox_id
+             WHERE mb.role = 'inbox' AND NOT m.is_seen AND m.thread_id IS NOT NULL)
+         SELECT 'a', account_id, count(*) FROM u GROUP BY account_id
+         UNION ALL
+         SELECT 'g', g.id, count(DISTINCT u.thread_id)
+           FROM account_groups g JOIN u ON u.account_id = ANY(g.account_ids) GROUP BY g.id
+         UNION ALL
+         SELECT 't', NULL, count(DISTINCT thread_id) FROM u",
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    let mut out = UnreadCounts::default();
+    for (kind, id, n) in rows {
+        match (kind.as_str(), id) {
+            ("a", Some(id)) => {
+                out.accounts.insert(id, n);
+            }
+            ("g", Some(id)) => {
+                out.groups.insert(id, n);
+            }
+            _ => out.total = n,
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -857,6 +898,46 @@ mod tests {
             date: Some(Utc::now()),
             ..Default::default()
         }
+    }
+
+    #[tokio::test]
+    #[ignore = "needs postgres"]
+    async fn unread_counts_per_account_and_group() {
+        let store = testutil::store().await;
+        let email = format!("c{}@example.com", Uuid::new_v4());
+        let u = store
+            .create_user(NewUser { id: UserId::new(), email: &email, display_name: "C", password_hash: None, role: Role::User, wrapped_dek: b"k" })
+            .await
+            .unwrap();
+        let mut tx = store.user_tx(u.id).await.unwrap();
+        let mb = |id: &str, role| RemoteMailbox { remote_id: id.into(), name: id.into(), role, delimiter: None, selectable: true };
+        let a = accounts::create_account(&mut tx, u.id, ProviderKind::Imap, "a@x.example", "", b"c").await.unwrap();
+        let b = accounts::create_account(&mut tx, u.id, ProviderKind::Imap, "b@x.example", "", b"c").await.unwrap();
+        for acc in [a.id, b.id] {
+            accounts::sync_mailboxes(&mut tx, u.id, acc, &[mb("INBOX", MailboxRole::Inbox), mb("Archive", MailboxRole::Archive)]).await.unwrap();
+        }
+        let unseen = Flags::default();
+        let seen = Flags { seen: true, ..Default::default() };
+        let mut put = async |acc: AccountId, rid: &str, folder: &str, f: &Flags, mid: &str| {
+            let r = ingest(&mut tx, u.id, acc, rid, &[folder.into()], f, &sample(mid, &format!("h{mid}"))).await.unwrap();
+            let t = ThreadId::new();
+            assign_thread(&mut tx, u.id, r.message_id, t).await.unwrap();
+        };
+        put(a.id, "1", "INBOX", &unseen, "a1").await;
+        put(a.id, "2", "INBOX", &unseen, "a2").await;
+        put(a.id, "3", "INBOX", &seen, "a3").await;
+        put(a.id, "4", "Archive", &unseen, "a4").await; // not in the inbox
+        put(b.id, "1", "INBOX", &unseen, "b1").await;
+        let g = crate::groups::create(&mut tx, u.id, "Both", &[a.id.0, b.id.0]).await.unwrap();
+        let only_b = crate::groups::create(&mut tx, u.id, "B", &[b.id.0]).await.unwrap();
+
+        let c = unread_counts(&mut tx).await.unwrap();
+        assert_eq!(c.total, 3);
+        assert_eq!(c.accounts.get(&a.id.0), Some(&2));
+        assert_eq!(c.accounts.get(&b.id.0), Some(&1));
+        assert_eq!(c.groups.get(&g.id), Some(&3));
+        assert_eq!(c.groups.get(&only_b.id), Some(&1));
+        tx.rollback().await.unwrap();
     }
 
     #[tokio::test]

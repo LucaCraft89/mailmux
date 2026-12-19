@@ -1119,3 +1119,29 @@ class PushTestResult {
     failed: jInt(j, 'failed'),
   );
 }
+
+/// Unread inbox conversations per account and group (`GET /unread`).
+@immutable
+class UnreadCounts {
+  const UnreadCounts({
+    this.total = 0,
+    this.accounts = const {},
+    this.groups = const {},
+  });
+
+  factory UnreadCounts.fromJson(Json j) {
+    Map<String, int> counts(String key) => {
+      for (final e in jMap(j, key).entries)
+        if (e.value is num) e.key: (e.value as num).toInt(),
+    };
+    return UnreadCounts(
+      total: jInt(j, 'total'),
+      accounts: counts('accounts'),
+      groups: counts('groups'),
+    );
+  }
+
+  final int total;
+  final Map<String, int> accounts;
+  final Map<String, int> groups;
+}
