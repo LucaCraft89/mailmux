@@ -76,13 +76,18 @@ pub async fn thread_actions(
         let planned = plan_threads(&mut tx, &req).await?;
         if planned.stale.is_empty() || attempt >= STALE_RETRIES {
             let changed = planned.apply(&mut tx, user.id).await?;
+            let mut touched = BTreeSet::new();
+            for (account, action) in &planned.queue {
+                mailmux_store::actions::enqueue(&mut tx, user.id, *account, action).await?;
+                touched.insert(*account);
+            }
             tx.commit().await?;
             let mut skipped = planned.skipped;
             for account in planned.stale {
                 skipped.insert(Skipped { account_id: account, reason: "still syncing an earlier change, try again" });
             }
-            for (account, action) in planned.queue {
-                st.sync.enqueue_action(user.id, account, action);
+            for account in touched {
+                st.sync.actions_queued(account);
             }
             if changed > 0 {
                 st.notify(user.id, crate::state::Event::Changed { seq_hint: None });

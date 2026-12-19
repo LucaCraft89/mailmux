@@ -18,6 +18,7 @@ use mailmux_core::{
 };
 use mailmux_crypto::DataKey;
 use mailmux_store::accounts::{self, Account, AccountStatus};
+use mailmux_store::actions;
 use mailmux_store::blob::hash_raw;
 use mailmux_store::messages::{self, NewMessage};
 use rand::Rng;
@@ -32,7 +33,8 @@ enum Command {
     /// (Re)start workers for all syncable accounts, or for one user's accounts.
     Reload,
     SyncNow(AccountId),
-    Action { user: UserId, account: AccountId, action: RemoteAction },
+    /// New rows in `pending_actions` for this account.
+    Actions(AccountId),
     Stop(AccountId),
 }
 
@@ -57,8 +59,9 @@ impl SyncHandle {
     pub fn stop(&self, account: AccountId) {
         let _ = self.tx.send(Command::Stop(account));
     }
-    pub fn enqueue_action(&self, user: UserId, account: AccountId, action: RemoteAction) {
-        let _ = self.tx.send(Command::Action { user, account, action });
+    /// Wakes the account's action loop after `actions::enqueue` committed.
+    pub fn actions_queued(&self, account: AccountId) {
+        let _ = self.tx.send(Command::Actions(account));
     }
 }
 
@@ -66,7 +69,7 @@ struct WorkerHandle {
     cmds: mpsc::UnboundedSender<WorkerCmd>,
     /// Actions get their own queue and task, so a long import does not hold
     /// back a user's star or move until it finishes.
-    actions: mpsc::UnboundedSender<RemoteAction>,
+    actions: mpsc::UnboundedSender<()>,
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -112,12 +115,13 @@ impl SyncManager {
                         let _ = st.sync.tx.send(Command::Reload);
                     }
                 }
-                Command::Action { user, account, action } => match workers.get(&account) {
-                    Some(w) => {
-                        let _ = w.actions.send(action);
+                // Without a worker (account paused or needing sign-in) the
+                // rows wait; a worker drains them when it starts.
+                Command::Actions(account) => {
+                    if let Some(w) = workers.get(&account) {
+                        let _ = w.actions.send(());
                     }
-                    None => tracing::warn!(%user, %account, "action dropped: account has no running worker"),
-                },
+                }
                 Command::Stop(id) => {
                     if let Some(w) = workers.remove(&id) {
                         w.task.abort();
@@ -249,7 +253,7 @@ async fn worker(
     threader: Threader,
     mut acc: Account,
     mut cmds: mpsc::UnboundedReceiver<WorkerCmd>,
-    actions: mpsc::UnboundedReceiver<RemoteAction>,
+    actions: mpsc::UnboundedReceiver<()>,
     mut shutdown: watch::Receiver<bool>,
 ) {
     let span = tracing::info_span!("sync", account = %acc.id, provider = ?acc.provider);
@@ -396,37 +400,73 @@ impl Drop for AbortOnDrop {
     }
 }
 
-/// Apply queued actions at the provider, in order, concurrently with sync.
+/// Give up on an action after this many transient failures (with backoff,
+/// several hours): the provider never took it, and the next sync shows that.
+const MAX_ACTION_ATTEMPTS: i32 = 12;
+
+/// Apply queued actions (`pending_actions`) at the provider, oldest first,
+/// concurrently with sync. Drains on start and whenever woken.
 /// The local state was already updated; the next sync reconciles either way.
-async fn action_loop(
-    st: AppState,
-    acc: Account,
-    provider: Arc<dyn MailProvider>,
-    mut actions: mpsc::UnboundedReceiver<RemoteAction>,
-) {
+async fn action_loop(st: AppState, acc: Account, provider: Arc<dyn MailProvider>, mut wake: mpsc::UnboundedReceiver<()>) {
     let st = &st;
     let acc = &acc;
     // IMAP message references name the folder and UID, so a move makes the
     // stored reference stale until the next sync: run one as soon as the
     // queue drains, so follow-up actions (undo, a second move) can resolve.
     let mut refs_moved = false;
-    while let Some(a) = actions.recv().await {
-        let mut attempt = 0;
+    loop {
         loop {
-            match provider.apply(&a).await {
-                Ok(()) => {
-                    tracing::debug!(account = %acc.id, action = ?a, "provider action applied");
-                    if acc.provider == ProviderKind::Imap && !matches!(a, RemoteAction::SetFlags { .. }) {
-                        refs_moved = true;
-                    }
-                    break;
-                }
-                Err(e) if e.is_retryable() && attempt < 3 => {
-                    attempt += 1;
-                    tokio::time::sleep(backoff(attempt)).await;
-                }
+            let next = async {
+                let mut tx = st.store.user_tx(acc.user_id).await?;
+                let n = actions::next(&mut tx, acc.id).await?;
+                tx.commit().await?;
+                anyhow::Ok(n)
+            }
+            .await;
+            let p = match next {
+                Ok(Some(p)) => p,
+                Ok(None) => break,
                 Err(e) => {
-                    tracing::warn!(error = %e, action = ?a, "provider action failed");
+                    tracing::warn!(error = ?e, "cannot read pending actions");
+                    tokio::time::sleep(backoff(2)).await;
+                    continue;
+                }
+            };
+            let outcome = provider.apply(&p.action).await;
+            let res = async {
+                let mut tx = st.store.user_tx(acc.user_id).await?;
+                let retry = match &outcome {
+                    Ok(()) => {
+                        tracing::debug!(action = ?p.action, "provider action applied");
+                        if acc.provider == ProviderKind::Imap && !matches!(p.action, RemoteAction::SetFlags { .. }) {
+                            refs_moved = true;
+                        }
+                        actions::done(&mut tx, p.id).await?;
+                        None
+                    }
+                    Err(e) if e.is_retryable() => {
+                        let n = actions::failed(&mut tx, p.id, &e.to_string()).await?;
+                        if n >= MAX_ACTION_ATTEMPTS {
+                            actions::done(&mut tx, p.id).await?;
+                            Some(Err(e))
+                        } else {
+                            Some(Ok(n))
+                        }
+                    }
+                    Err(e) => {
+                        actions::done(&mut tx, p.id).await?;
+                        Some(Err(e))
+                    }
+                };
+                tx.commit().await?;
+                anyhow::Ok(retry)
+            }
+            .await;
+            match res {
+                Ok(None) => {}
+                Ok(Some(Ok(n))) => tokio::time::sleep(backoff(n as u32)).await,
+                Ok(Some(Err(e))) => {
+                    tracing::warn!(error = %e, action = ?p.action, "provider action failed");
                     let _ = st
                         .store
                         .audit(
@@ -437,14 +477,21 @@ async fn action_loop(
                             None,
                         )
                         .await;
-                    break;
+                }
+                Err(e) => {
+                    tracing::warn!(error = ?e, "cannot update pending action");
+                    tokio::time::sleep(backoff(2)).await;
                 }
             }
         }
-        if refs_moved && actions.is_empty() {
+        if refs_moved {
             refs_moved = false;
             st.sync.sync_now(acc.id);
         }
+        if wake.recv().await.is_none() {
+            return;
+        }
+        while wake.try_recv().is_ok() {}
     }
 }
 

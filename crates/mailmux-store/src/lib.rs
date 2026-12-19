@@ -5,6 +5,7 @@
 //! plaintext credentials or raw mail: callers encrypt before handing bytes over.
 
 pub mod accounts;
+pub mod actions;
 pub mod audit;
 pub mod blob;
 pub mod drafts;

@@ -1,5 +1,6 @@
 //! Mail endpoints: mailboxes, threads, messages, search, change feed, live events.
 
+use std::collections::BTreeSet;
 use std::convert::Infallible;
 
 use axum::extract::{Path, Query, State};
@@ -11,7 +12,7 @@ use chrono::{DateTime, Utc};
 use futures::Stream;
 use mailmux_core::{AccountId, Flags, MailboxId, MessageId, RemoteAction, ThreadId};
 use mailmux_store::messages::{self, ThreadQuery, ThreadSummary};
-use mailmux_store::accounts;
+use mailmux_store::{accounts, actions};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio_stream::wrappers::BroadcastStream;
@@ -194,17 +195,18 @@ pub async fn update_thread_flags(
 ) -> ApiResult<Json<serde_json::Value>> {
     let mut tx = st.store.user_tx(user.id).await?;
     let changed = messages::set_thread_flags(&mut tx, user.id, ThreadId(id), req.seen, req.flagged).await?;
-    let mut pushes = Vec::new();
+    let mut touched = BTreeSet::new();
     for mid in &changed {
         let row = messages::get_message(&mut tx, *mid).await?;
         let flags = Flags { seen: row.is_seen, flagged: row.is_flagged, answered: row.is_answered, draft: row.is_draft, keywords: vec![] };
         for (account, remote_id) in messages::message_copies(&mut tx, *mid).await? {
-            pushes.push((account, RemoteAction::SetFlags { remote_id, flags: flags.clone() }));
+            actions::enqueue(&mut tx, user.id, account, &RemoteAction::SetFlags { remote_id, flags: flags.clone() }).await?;
+            touched.insert(account);
         }
     }
     tx.commit().await?;
-    for (account, action) in pushes {
-        st.sync.enqueue_action(user.id, account, action);
+    for account in touched {
+        st.sync.actions_queued(account);
     }
     st.notify(user.id, crate::state::Event::Changed { seq_hint: None });
     Ok(Json(json!({ "ok": true, "changed": changed.len() })))
@@ -221,11 +223,15 @@ pub async fn update_flags(
     let mut tx = st.store.user_tx(user.id).await?;
     messages::set_local_flags(&mut tx, user.id, id, req.seen, req.flagged).await?;
     let row = messages::get_message(&mut tx, id).await?;
-    let copies = messages::message_copies(&mut tx, id).await?;
-    tx.commit().await?;
     let flags = Flags { seen: row.is_seen, flagged: row.is_flagged, answered: row.is_answered, draft: row.is_draft, keywords: vec![] };
-    for (account, remote_id) in copies {
-        st.sync.enqueue_action(user.id, account, RemoteAction::SetFlags { remote_id, flags: flags.clone() });
+    let mut touched = BTreeSet::new();
+    for (account, remote_id) in messages::message_copies(&mut tx, id).await? {
+        actions::enqueue(&mut tx, user.id, account, &RemoteAction::SetFlags { remote_id, flags: flags.clone() }).await?;
+        touched.insert(account);
+    }
+    tx.commit().await?;
+    for account in touched {
+        st.sync.actions_queued(account);
     }
     st.notify(user.id, crate::state::Event::Changed { seq_hint: None });
     Ok(Json(json!({ "ok": true })))
