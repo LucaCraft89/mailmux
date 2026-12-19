@@ -669,5 +669,7 @@
   "forwardTo": "To: {value}",
   "forwardCc": "Cc: {value}",
   "forwardSkipped": "Too large to forward: {names}",
-  "moreMessageActions": "More"
+  "moreMessageActions": "More",
+  "hapticFeedback": "Haptic feedback",
+  "hapticFeedbackHint": "Subtle vibrations for swipes and taps"
 }

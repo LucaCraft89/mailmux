@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
+import '../../core/haptics.dart';
 import '../../core/util/dates.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
@@ -268,6 +269,15 @@ class ThemeSettingsPanel extends ConsumerWidget {
           value: s.expressive,
           onChanged: (v) => ctrl.update((t) => t.copyWith(expressive: v)),
         ),
+        if (hapticsSupported)
+          SwitchListTile(
+            key: const Key('haptics.switch'),
+            contentPadding: EdgeInsets.zero,
+            title: Text(l.hapticFeedback),
+            subtitle: Text(l.hapticFeedbackHint),
+            value: ref.watch(hapticsEnabledProvider),
+            onChanged: ref.read(hapticsEnabledProvider.notifier).set,
+          ),
         SwitchListTile(
           key: const Key('theme.sync'),
           contentPadding: EdgeInsets.zero,

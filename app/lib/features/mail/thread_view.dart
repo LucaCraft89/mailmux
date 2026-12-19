@@ -1,3 +1,4 @@
+import '../../core/haptics.dart';
 import '../../core/motion/motion.dart';
 
 import 'dart:async';
@@ -108,6 +109,7 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
   }
 
   Future<void> _toggleMessageStar(MessageRow m) async {
+    Haptics.tick(ref);
     try {
       await ref.read(apiProvider).setFlags(m.id, flagged: !m.isFlagged);
       ref.invalidate(threadMessagesProvider(widget.threadId));
@@ -168,6 +170,7 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
                         accountIds: {for (final m in msgs) m.accountId},
                         starred: anyFlagged,
                         onStar: () async {
+                          Haptics.tick(ref);
                           try {
                             await setThreadStar(
                               ref.read(apiProvider),
