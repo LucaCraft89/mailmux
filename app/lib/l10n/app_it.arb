@@ -378,5 +378,7 @@
   "showItem": "Mostra",
   "hideItem": "Nascondi",
   "resetSection": "Ripristina",
+  "hapticFeedback": "Vibrazione al tocco",
+  "hapticFeedbackHint": "Vibrazioni leggere per swipe e tocchi",
   "dragToReorder": "Trascina per riordinare"
 }

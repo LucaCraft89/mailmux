@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/haptics.dart';
 import '../../core/api/models.dart';
 import '../../l10n/l10n.dart';
 import '../accounts/accounts_controller.dart';
@@ -333,7 +334,7 @@ class _NavPanel extends ConsumerWidget {
 }
 
 /// A short list with drag handles and an on/off switch per entry.
-class _ReorderList<T> extends StatelessWidget {
+class _ReorderList<T> extends ConsumerWidget {
   const _ReorderList({
     required this.keyPrefix,
     required this.items,
@@ -355,10 +356,12 @@ class _ReorderList<T> extends StatelessWidget {
   final void Function(List<T>) onReorder;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
     final cs = Theme.of(context).colorScheme;
     return ReorderableListView.builder(
+      onReorderStart: (_) => Haptics.light(ref),
+      onReorderEnd: (_) => Haptics.tick(ref),
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
       buildDefaultDragHandles: false,

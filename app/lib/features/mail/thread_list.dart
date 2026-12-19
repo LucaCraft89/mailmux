@@ -1,3 +1,4 @@
+import '../../core/haptics.dart';
 import '../../core/motion/motion.dart';
 import '../../core/widgets/sender_avatar.dart';
 
@@ -110,6 +111,7 @@ class _ThreadListState extends ConsumerState<ThreadList> {
   }
 
   Future<void> _toggleStar(ThreadSummary t) async {
+    Haptics.tick(ref);
     try {
       await ref.read(threadListProvider(widget.view).notifier).toggleStar(t);
     } on ApiException catch (e) {
@@ -179,6 +181,7 @@ class _ThreadListState extends ConsumerState<ThreadList> {
     final rows = _rows(s.items);
     final list = RefreshIndicator(
       onRefresh: () async {
+        Haptics.light(ref);
         if (header.isNotEmpty) ref.invalidate(mailmuxDraftsProvider);
         await ctrl.refresh();
       },
@@ -288,10 +291,16 @@ class _ThreadListState extends ConsumerState<ThreadList> {
                     view: v,
                     alignment: Alignment.centerRight,
                   ),
+                  onUpdate: (d) {
+                    // A tick when the drag crosses the action threshold, and
+                    // again when it goes back under.
+                    if (d.reached != d.previousReached) Haptics.tick(ref);
+                  },
                   confirmDismiss: (dir) async {
                     final a = dir == DismissDirection.startToEnd
                         ? swipes.start
                         : swipes.end;
+                    Haptics.light(ref);
                     switch (a) {
                       // Flags: run now, the row springs back.
                       case MailAction.toggleRead || MailAction.star:

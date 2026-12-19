@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
+import '../../core/haptics.dart';
 import '../../core/toast/toast.dart';
 import '../../core/util/dates.dart';
 import '../../l10n/l10n.dart';
@@ -65,6 +66,7 @@ class SendToasts {
     final id = result.outboxId;
     if (id == null) {
       // Sent straight away (no undo delay).
+      Haptics.light(_ref);
       _toasts.show(
         l.messageSent,
         tone: ToastTone.success,
@@ -159,6 +161,7 @@ class SendToasts {
       case 'sent':
         if (t == null) return;
         _forget(e.outboxId);
+        Haptics.light(_ref);
         _toasts.update(
           t.toast,
           (o) => o.copyWith(
@@ -192,6 +195,7 @@ class SendToasts {
 
   void _failed(OutboxStatusEvent e, AppLocalizations l, int? toast) {
     late final int shown;
+    Haptics.medium(_ref);
     final retry = ToastAction(
       l.retry,
       key: const Key('sent.retry'),
@@ -241,6 +245,7 @@ class SendToasts {
     try {
       await _api.sendOutboxNow(id);
     } on ApiException catch (e) {
+      Haptics.medium(_ref);
       toasts.update(
         toast,
         (o) => o.copyWith(

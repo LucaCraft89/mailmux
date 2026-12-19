@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/api/models.dart';
+import '../../core/haptics.dart';
 import '../../core/motion/motion.dart';
 import '../../core/widgets/sender_avatar.dart';
 import '../../l10n/l10n.dart';
@@ -99,9 +100,13 @@ class AccountSwitcherButton extends ConsumerWidget {
                   )?.contains(e.key) ??
                   true),
         );
-    void step(int by) => ref
-        .read(accountScopeProvider.notifier)
-        .step(ref.read(scopeChoicesProvider), by: by);
+    void step(int by) {
+      final before = ref.read(accountScopeProvider);
+      final c = ref.read(accountScopeProvider.notifier);
+      c.step(ref.read(scopeChoicesProvider), by: by);
+      if (ref.read(accountScopeProvider) != before) Haptics.tick(ref);
+    }
+
     return GestureDetector(
       onVerticalDragEnd: (d) {
         final v = d.primaryVelocity ?? 0;

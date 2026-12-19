@@ -659,5 +659,7 @@
   "showItem": "Show",
   "hideItem": "Hide",
   "resetSection": "Reset",
+  "hapticFeedback": "Haptic feedback",
+  "hapticFeedbackHint": "Subtle vibrations for swipes and taps",
   "dragToReorder": "Drag to reorder"
 }
