@@ -23,6 +23,7 @@ import '../mail/thread_view.dart';
 import '../settings/settings_screen.dart';
 import 'layout_prefs.dart';
 import 'mail_shortcuts.dart';
+import '../accounts/reconnect.dart';
 
 /// Window-size breakpoints (Material 3 window size classes).
 const kExpandedWidth = 1200.0; // permanent drawer + list + reading pane
@@ -107,6 +108,7 @@ class HomeShell extends ConsumerWidget {
             child: Column(
               children: [
                 const LiveBanner(),
+                const ReauthBanner(),
                 Expanded(child: listPane),
               ],
             ),
@@ -227,6 +229,7 @@ class HomeShell extends ConsumerWidget {
                   child: Column(
                     children: [
                       const LiveBanner(),
+                      const ReauthBanner(),
                       Expanded(
                         child: Padding(
                           padding: const EdgeInsets.fromLTRB(0, 8, 8, 8),

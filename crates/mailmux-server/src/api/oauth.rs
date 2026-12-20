@@ -192,6 +192,9 @@ pub async fn admin_put(
 #[derive(Deserialize)]
 pub struct StartRequest {
     redirect_after: Option<String>,
+    /// Reconnecting: the account's address, so the provider preselects it.
+    #[serde(default)]
+    login_hint: Option<String>,
 }
 
 /// Begin connecting an account: returns the provider's consent URL.
@@ -228,7 +231,23 @@ pub async fn start(
             &pkce.challenge,
         ),
     };
+    let url = with_login_hint(&url, req.login_hint.as_deref());
     Ok(Json(json!({ "auth_url": url })))
+}
+
+/// Adds `login_hint` (understood by Google and Microsoft) when it looks like
+/// an address.
+fn with_login_hint(url: &str, hint: Option<&str>) -> String {
+    let Some(hint) = hint.map(str::trim).filter(|h| h.contains('@') && h.len() <= 320) else {
+        return url.to_string();
+    };
+    match reqwest::Url::parse(url) {
+        Ok(mut u) => {
+            u.query_pairs_mut().append_pair("login_hint", hint);
+            u.to_string()
+        }
+        Err(_) => url.to_string(),
+    }
 }
 
 #[derive(Deserialize)]
@@ -341,6 +360,14 @@ async fn finish(st: &AppState, idp: Idp, q: CallbackQuery) -> anyhow::Result<(St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn login_hint_is_appended_only_for_addresses() {
+        let base = "https://accounts.example.com/auth?client_id=x";
+        assert_eq!(with_login_hint(base, None), base);
+        assert_eq!(with_login_hint(base, Some("nope")), base);
+        assert_eq!(with_login_hint(base, Some(" me+a@x.org ")), format!("{base}&login_hint=me%2Ba%40x.org"));
+    }
 
     #[test]
     fn tenants_and_ids() {

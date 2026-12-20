@@ -1,6 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
@@ -10,6 +9,7 @@ import '../auth/session_controller.dart';
 import 'account_groups.dart';
 import 'accounts_controller.dart';
 import 'add_account_screen.dart';
+import 'reconnect.dart';
 import '../../core/toast/toast.dart';
 
 final oauthConfiguredProvider = FutureProvider.autoDispose
@@ -23,32 +23,6 @@ final oauthConfiguredProvider = FutureProvider.autoDispose
 
 class AccountsScreen extends ConsumerWidget {
   const AccountsScreen({super.key});
-
-  Future<void> _addOAuth(
-    BuildContext context,
-    WidgetRef ref,
-    OAuthIdp idp,
-  ) async {
-    final l = context.l10n;
-    final toasts = context.toasts;
-    try {
-      final url = await ref.read(apiProvider).startOAuth(idp);
-      final ok = await launchUrl(url, mode: LaunchMode.externalApplication);
-      if (!ok) {
-        toasts.error(l.errorUnexpected);
-        return;
-      }
-      toasts.show(
-        idp == OAuthIdp.google
-            ? l.gmailContinueInBrowser
-            : l.outlookContinueInBrowser,
-        icon: Icons.open_in_browser,
-        duration: const Duration(seconds: 8),
-      );
-    } on ApiException catch (e) {
-      toasts.error(describeError(l, e));
-    }
-  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -105,7 +79,7 @@ class AccountsScreen extends ConsumerWidget {
                       FilledButton.tonalIcon(
                         key: const Key('accounts.addGmail'),
                         onPressed: () =>
-                            _addOAuth(context, ref, OAuthIdp.google),
+                            connectOAuth(context, ref, OAuthIdp.google),
                         icon: const Icon(Icons.mail_outline),
                         label: Text(l.addGmailAccount),
                       ),
@@ -113,7 +87,7 @@ class AccountsScreen extends ConsumerWidget {
                       FilledButton.tonalIcon(
                         key: const Key('accounts.addOutlook'),
                         onPressed: () =>
-                            _addOAuth(context, ref, OAuthIdp.microsoft),
+                            connectOAuth(context, ref, OAuthIdp.microsoft),
                         icon: const Icon(Icons.business_center_outlined),
                         label: Text(l.addOutlookAccount),
                       ),
@@ -246,24 +220,21 @@ class _AccountCard extends ConsumerWidget {
                       case 'sync':
                         _sync(context, ref);
                       case 'reauth':
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) =>
-                                AddAccountScreen(reauthFor: account),
-                          ),
-                        );
+                        reconnectAccount(context, ref, account);
                       case 'delete':
                         _delete(context, ref);
                     }
                   },
                   itemBuilder: (_) => [
                     PopupMenuItem(value: 'sync', child: Text(l.syncNow)),
-                    if (account.provider == 'imap' ||
-                        account.provider == 'pop3')
-                      PopupMenuItem(
-                        value: 'reauth',
-                        child: Text(l.updateCredentials),
+                    PopupMenuItem(
+                      value: 'reauth',
+                      child: Text(
+                        idpFor(account.provider) != null
+                            ? l.reconnect
+                            : l.updateCredentials,
                       ),
+                    ),
                     PopupMenuItem(value: 'delete', child: Text(l.delete)),
                   ],
                 ),
@@ -273,15 +244,15 @@ class _AccountCard extends ConsumerWidget {
               const SizedBox(height: 8),
               Text(l.reauthHint, style: TextStyle(color: cs.onErrorContainer)),
               const SizedBox(height: 8),
-              if (account.provider == 'imap' || account.provider == 'pop3')
-                FilledButton(
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => AddAccountScreen(reauthFor: account),
-                    ),
-                  ),
-                  child: Text(l.updateCredentials),
+              FilledButton(
+                key: Key('account.${account.id}.reconnect'),
+                onPressed: () => reconnectAccount(context, ref, account),
+                child: Text(
+                  idpFor(account.provider) != null
+                      ? l.reconnect
+                      : l.updateCredentials,
                 ),
+              ),
             ],
             if (account.statusDetail != null &&
                 account.statusDetail!.isNotEmpty) ...[

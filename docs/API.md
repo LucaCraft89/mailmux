@@ -56,7 +56,7 @@ wrong code with `400 wrong_code` (not 401, so clients do not treat it as a dead 
 | PUT | `/accounts/{id}/config` | `ImapConfig` (reconnect). An empty or missing password keeps the stored one while `host` and `smtp.host` are unchanged, else `400 password_required` | `{"ok":true}` |
 | POST | `/accounts/{id}/sync` | | `{"ok":true}` |
 | GET | `/oauth/{idp}/status` | | `{"configured": bool}` (admin has set up that OAuth client) |
-| POST | `/oauth/{idp}/start` | `{"redirect_after"?: string}` | `{"auth_url"}`: open it in a browser |
+| POST | `/oauth/{idp}/start` | `{"redirect_after"?: string, "login_hint"?: email}` (reconnecting an account: the provider preselects it) | `{"auth_url"}`: open it in a browser |
 | GET | `/oauth/{idp}/callback` | (the provider redirects here) | HTML page "account added, you can close this window" |
 | GET | `/admin/oauth/{idp}` | (admin) | `{"client_id","configured","redirect_uri","tenant"?}` |
 | PUT | `/admin/oauth/{idp}` | (admin) `{"client_id","client_secret","tenant"?}` | `{"ok":true}` |

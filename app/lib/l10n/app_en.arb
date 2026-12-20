@@ -745,5 +745,23 @@
         "type": "int"
       }
     }
+  },
+  "reconnect": "Reconnect",
+  "later": "Later",
+  "bannerReauthOne": "{email} needs to be reconnected. Its mail stays readable, but nothing new arrives.",
+  "bannerReauthMany": "{count} accounts need to be reconnected",
+  "@bannerReauthOne": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
+  },
+  "@bannerReauthMany": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   }
 }

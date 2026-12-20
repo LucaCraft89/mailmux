@@ -413,5 +413,9 @@
   "threadsSnoozed": "{count, plural, =1{Conversazione posticipata a {when}} other{{count} conversazioni posticipate a {when}}}",
   "threadsUnsnoozed": "{count, plural, =1{Conversazione di nuovo in Posta in arrivo} other{{count} conversazioni di nuovo in Posta in arrivo}}",
   "snoozedUntil": "Posticipato a {when}",
-  "pushSnoozeEnded": "{count, plural, =1{È tornata una conversazione posticipata} other{Sono tornate {count} conversazioni posticipate}}"
+  "pushSnoozeEnded": "{count, plural, =1{È tornata una conversazione posticipata} other{Sono tornate {count} conversazioni posticipate}}",
+  "reconnect": "Riconnetti",
+  "later": "Più tardi",
+  "bannerReauthOne": "{email} deve essere ricollegato. La posta resta leggibile, ma non ne arriva di nuova.",
+  "bannerReauthMany": "{count} account devono essere ricollegati"
 }
