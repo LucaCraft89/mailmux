@@ -346,6 +346,98 @@ class Mailbox {
   );
 }
 
+/// What a rule does to matching mail (`RuleAction` in docs/API.md).
+@immutable
+class RuleAction {
+  const RuleAction(this.type, {this.mailboxId});
+  static const archive = RuleAction('archive');
+  static const markRead = RuleAction('mark_read');
+  static const star = RuleAction('star');
+  static const trash = RuleAction('trash');
+  static const spam = RuleAction('spam');
+  const RuleAction.label(String this.mailboxId) : type = 'label';
+
+  final String type;
+
+  /// For `label`: the folder or label to put the mail in.
+  final String? mailboxId;
+
+  Json toJson() => {'type': type, 'mailbox_id': ?mailboxId};
+
+  factory RuleAction.fromJson(Json j) =>
+      RuleAction(jString(j, 'type'), mailboxId: jStringOrNull(j, 'mailbox_id'));
+
+  @override
+  bool operator ==(Object other) =>
+      other is RuleAction && other.type == type && other.mailboxId == mailboxId;
+
+  @override
+  int get hashCode => Object.hash(type, mailboxId);
+}
+
+/// A mail rule: a search query and what to do with new mail matching it.
+@immutable
+class MailRule {
+  const MailRule({
+    required this.id,
+    required this.name,
+    required this.enabled,
+    required this.query,
+    required this.actions,
+    this.accountId,
+    this.hits = 0,
+    this.lastHitAt,
+  });
+  final String id;
+  final String name;
+  final bool enabled;
+  final String query;
+
+  /// Only this account's mail; null for every account.
+  final String? accountId;
+  final List<RuleAction> actions;
+  final int hits;
+  final DateTime? lastHitAt;
+
+  /// The body of `POST /rules` and `PUT /rules/{id}`.
+  static Json input({
+    required String name,
+    required bool enabled,
+    required String query,
+    required String? accountId,
+    required List<RuleAction> actions,
+  }) => {
+    'name': name,
+    'enabled': enabled,
+    'query': query,
+    'account_id': accountId,
+    'actions': [for (final a in actions) a.toJson()],
+  };
+
+  Json toInput({bool? enabled}) => input(
+    name: name,
+    enabled: enabled ?? this.enabled,
+    query: query,
+    accountId: accountId,
+    actions: actions,
+  );
+
+  factory MailRule.fromJson(Json j) => MailRule(
+    id: jString(j, 'id'),
+    name: jString(j, 'name'),
+    enabled: jBool(j, 'enabled', true),
+    query: jString(j, 'query'),
+    accountId: jStringOrNull(j, 'account_id'),
+    actions: [
+      if (j['actions'] case final List<Object?> list)
+        for (final a in list)
+          if (a is Map<String, dynamic>) RuleAction.fromJson(a),
+    ],
+    hits: jInt(j, 'hits'),
+    lastHitAt: jDate(j, 'last_hit_at'),
+  );
+}
+
 /// A recipient suggestion (`GET /contacts`).
 /// A user-defined set of accounts with its own inbox (`/account-groups`).
 @immutable

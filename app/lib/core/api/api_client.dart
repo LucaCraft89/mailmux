@@ -407,6 +407,27 @@ class MailmuxApi {
   Future<UiPrefsDoc> patchPrefs(Json patch) async =>
       UiPrefsDoc.fromJson(await _obj('PATCH', '/prefs', body: patch));
 
+  // ---- Rules ----
+
+  Future<List<MailRule>> rules() async =>
+      (await _list('/rules')).map(MailRule.fromJson).toList();
+
+  Future<MailRule> createRule(Json input) async =>
+      MailRule.fromJson(await _obj('POST', '/rules', body: input));
+
+  Future<MailRule> updateRule(String id, Json input) async => MailRule.fromJson(
+    await _obj('PUT', '/rules/${Uri.encodeComponent(id)}', body: input),
+  );
+
+  Future<void> deleteRule(String id) =>
+      _json('DELETE', '/rules/${Uri.encodeComponent(id)}');
+
+  /// Runs a rule over the mail already there; returns how many messages matched.
+  Future<int> applyRule(String id) async => jInt(
+    await _obj('POST', '/rules/${Uri.encodeComponent(id)}/apply'),
+    'matched',
+  );
+
   Future<List<AccountGroup>> accountGroups() async =>
       (await _list('/account-groups')).map(AccountGroup.fromJson).toList();
 

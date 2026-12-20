@@ -1,0 +1,308 @@
+//! Mail rules: a search query (the search bar's language) and actions.
+//! They run on new incoming mail as it syncs, and on request over the mail
+//! already there. Actions go through the same planner as conversation
+//! actions, so providers see ordinary moves, labels and flags.
+
+use std::collections::{BTreeSet, HashMap};
+
+use axum::extract::{Path, State};
+use axum::Json;
+use mailmux_core::{AccountId, Flags, MessageId, ProviderKind, RemoteAction, UserId};
+use mailmux_store::rules::{self, Rule, RuleAction, RuleInput};
+use mailmux_store::{accounts, actions as queue, messages, Tx};
+use serde::Deserialize;
+use serde_json::json;
+use uuid::Uuid;
+
+use crate::api::actions::{plan_messages, ThreadOp};
+use crate::api::auth::AuthUser;
+use crate::error::{ApiError, ApiResult};
+use crate::state::{AppState, Event};
+
+/// Most rules a user can have, and most messages one "apply now" touches.
+const MAX_RULES: usize = 200;
+const MAX_APPLY: i64 = 2000;
+
+fn validate(input: &RuleInput) -> ApiResult<()> {
+    if input.name.trim().is_empty() || input.name.len() > 200 {
+        return Err(ApiError::BadRequest("name: 1 to 200 characters".into()));
+    }
+    if input.query.trim().is_empty() || input.query.len() > 2000 {
+        return Err(ApiError::BadRequest("query: 1 to 2000 characters".into()));
+    }
+    let node = mailmux_search::parse(&input.query).map_err(|e| ApiError::BadRequest(format!("query: {e}")))?;
+    if matches_everything(&node) {
+        return Err(ApiError::BadRequest("query: it would match every message".into()));
+    }
+    if input.actions.is_empty() || input.actions.len() > 10 {
+        return Err(ApiError::BadRequest("actions: 1 to 10".into()));
+    }
+    Ok(())
+}
+
+/// A query with nothing to filter on (`""`, `from:`) matches all mail.
+fn matches_everything(node: &mailmux_search::Node) -> bool {
+    mailmux_search::build_where(node, 2).sql.trim() == "TRUE"
+}
+
+async fn check_refs(tx: &mut Tx, input: &RuleInput) -> ApiResult<()> {
+    if let Some(a) = input.account_id {
+        if accounts::get_account(tx, AccountId(a)).await.is_err() {
+            return Err(ApiError::BadRequest("unknown account_id".into()));
+        }
+    }
+    let boxes = accounts::list_mailboxes(tx, None).await?;
+    for a in &input.actions {
+        if let RuleAction::Label { mailbox_id } = a {
+            let Some(m) = boxes.iter().find(|b| b.id.0 == *mailbox_id) else {
+                return Err(ApiError::BadRequest("unknown mailbox_id".into()));
+            };
+            if input.account_id.is_some_and(|acc| acc != m.account_id.0) {
+                return Err(ApiError::BadRequest("mailbox_id belongs to another account".into()));
+            }
+        }
+    }
+    Ok(())
+}
+
+pub async fn list(State(st): State<AppState>, user: AuthUser) -> ApiResult<Json<Vec<Rule>>> {
+    let mut tx = st.store.user_tx(user.id).await?;
+    let out = rules::list(&mut tx).await?;
+    tx.commit().await?;
+    Ok(Json(out))
+}
+
+pub async fn create(State(st): State<AppState>, user: AuthUser, Json(input): Json<RuleInput>) -> ApiResult<Json<Rule>> {
+    validate(&input)?;
+    let mut tx = st.store.user_tx(user.id).await?;
+    if rules::list(&mut tx).await?.len() >= MAX_RULES {
+        return Err(ApiError::BadRequest(format!("at most {MAX_RULES} rules")));
+    }
+    check_refs(&mut tx, &input).await?;
+    let r = rules::create(&mut tx, user.id, &input).await?;
+    tx.commit().await?;
+    Ok(Json(r))
+}
+
+pub async fn update(
+    State(st): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+    Json(input): Json<RuleInput>,
+) -> ApiResult<Json<Rule>> {
+    validate(&input)?;
+    let mut tx = st.store.user_tx(user.id).await?;
+    check_refs(&mut tx, &input).await?;
+    let r = rules::update(&mut tx, id, &input).await?.ok_or(ApiError::NotFound)?;
+    tx.commit().await?;
+    Ok(Json(r))
+}
+
+pub async fn delete(State(st): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> ApiResult<Json<serde_json::Value>> {
+    let mut tx = st.store.user_tx(user.id).await?;
+    if !rules::delete(&mut tx, id).await? {
+        return Err(ApiError::NotFound);
+    }
+    tx.commit().await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+pub struct Reorder {
+    ids: Vec<Uuid>,
+}
+
+pub async fn reorder(State(st): State<AppState>, user: AuthUser, Json(req): Json<Reorder>) -> ApiResult<Json<Vec<Rule>>> {
+    let mut tx = st.store.user_tx(user.id).await?;
+    rules::reorder(&mut tx, &req.ids).await?;
+    let out = rules::list(&mut tx).await?;
+    tx.commit().await?;
+    Ok(Json(out))
+}
+
+/// Run one rule over the mail already there (newest first, up to
+/// `MAX_APPLY` messages; trash and spam left alone).
+pub async fn apply_now(State(st): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> ApiResult<Json<serde_json::Value>> {
+    let mut tx = st.store.user_tx(user.id).await?;
+    let rule = rules::get(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT m.id FROM messages m
+         WHERE ($1::uuid IS NULL OR m.account_id = $1)
+           AND NOT EXISTS (SELECT 1 FROM message_mailboxes mm JOIN mailboxes mb ON mb.id = mm.mailbox_id
+                           WHERE mm.message_id = m.id AND mb.role IN ('trash', 'spam'))
+         ORDER BY m.date DESC NULLS LAST LIMIT $2",
+    )
+    .bind(rule.account_id)
+    .bind(MAX_APPLY)
+    .fetch_all(&mut *tx)
+    .await?;
+    let mut run = Run::default();
+    let matched = run.rule(&mut tx, user.id, &rule, &ids).await?;
+    tx.commit().await?;
+    run.finish(&st, user.id);
+    Ok(Json(json!({ "matched": matched })))
+}
+
+/// Run every enabled rule on newly synced messages; only those that
+/// arrived in an inbox count (not sent mail, not drafts).
+pub async fn run_on_new(st: &AppState, user: UserId, ids: &[MessageId]) -> anyhow::Result<()> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let mut tx = st.store.user_tx(user).await?;
+    let list: Vec<Rule> = rules::list(&mut tx).await?.into_iter().filter(|r| r.enabled).collect();
+    if list.is_empty() {
+        return Ok(());
+    }
+    let raw: Vec<Uuid> = ids.iter().map(|m| m.0).collect();
+    let incoming: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT m.id FROM messages m WHERE m.id = ANY($1)
+           AND EXISTS (SELECT 1 FROM message_mailboxes mm JOIN mailboxes mb ON mb.id = mm.mailbox_id
+                       WHERE mm.message_id = m.id AND mb.role = 'inbox')",
+    )
+    .bind(&raw)
+    .fetch_all(&mut *tx)
+    .await?;
+    if incoming.is_empty() {
+        return Ok(());
+    }
+    let mut run = Run::default();
+    for rule in &list {
+        if let Err(e) = run.rule(&mut tx, user, rule, &incoming).await {
+            tracing::warn!(rule = %rule.id, error = %e, "rule failed");
+        }
+    }
+    tx.commit().await?;
+    run.finish(st, user);
+    Ok(())
+}
+
+/// Accounts with queued provider actions, and whether anything changed.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_queries_are_refused() {
+        for q in ["", "from:", "from:(", "   "] {
+            assert!(matches_everything(&mailmux_search::parse(q).unwrap()), "{q:?}");
+        }
+        for q in ["hello", "from:a@b.c", "-from:x", "is:unread"] {
+            assert!(!matches_everything(&mailmux_search::parse(q).unwrap()), "{q:?}");
+        }
+    }
+}
+
+#[derive(Default)]
+struct Run {
+    touched: BTreeSet<AccountId>,
+    changed: bool,
+}
+
+impl Run {
+    /// Match `rule` against `ids` and act on the matches. Returns how many matched.
+    async fn rule(&mut self, tx: &mut Tx, user: UserId, rule: &Rule, ids: &[Uuid]) -> ApiResult<usize> {
+        let node = mailmux_search::parse(&rule.query).map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        if matches_everything(&node) {
+            return Ok(0);
+        }
+        let filter = mailmux_search::build_where(&node, 2);
+        let mut where_sql = filter.sql.clone();
+        if let Some(a) = rule.account_id {
+            // A Uuid prints as hex and dashes: safe to inline.
+            where_sql.push_str(&format!(" AND m.account_id = '{a}'::uuid"));
+        }
+        let params = filter.params.clone();
+        let hits = rules::matching(
+            tx,
+            &where_sql,
+            move |mut q| {
+                for p in params {
+                    q = match p {
+                        mailmux_search::SqlParam::Text(s) => q.bind(s),
+                        mailmux_search::SqlParam::Int4(i) => q.bind(i),
+                        mailmux_search::SqlParam::Int8(i) => q.bind(i),
+                        mailmux_search::SqlParam::Date(d) => q.bind(d),
+                    };
+                }
+                q
+            },
+            ids,
+        )
+        .await?;
+        if hits.is_empty() {
+            return Ok(0);
+        }
+        let msgs: Vec<MessageId> = hits.iter().copied().map(MessageId).collect();
+        for action in &rule.actions {
+            self.act(tx, user, action, &msgs).await?;
+        }
+        rules::record_hits(tx, rule.id, hits.len() as i64).await?;
+        self.changed = true;
+        Ok(hits.len())
+    }
+
+    async fn act(&mut self, tx: &mut Tx, user: UserId, action: &RuleAction, msgs: &[MessageId]) -> ApiResult<()> {
+        let (op, target) = match action {
+            RuleAction::MarkRead => return self.flags(tx, user, msgs, Some(true), None).await,
+            RuleAction::Star => return self.flags(tx, user, msgs, None, Some(true)).await,
+            RuleAction::Archive => (ThreadOp::Archive, None),
+            RuleAction::Trash => (ThreadOp::Trash, None),
+            RuleAction::Spam => (ThreadOp::Spam, None),
+            RuleAction::Label { mailbox_id } => (ThreadOp::Move, Some(*mailbox_id)),
+        };
+        let kinds: HashMap<AccountId, ProviderKind> =
+            accounts::list_accounts(tx).await?.into_iter().map(|a| (a.id, a.provider)).collect();
+        let all = accounts::list_mailboxes(tx, None).await?;
+        let target = match target {
+            Some(id) => match all.iter().find(|m| m.id.0 == id) {
+                Some(m) => Some(m.clone()),
+                // The mailbox went away since the rule was made.
+                None => return Ok(()),
+            },
+            None => None,
+        };
+        let planned = plan_messages(tx, op, target.as_ref(), &kinds, all, msgs).await?;
+        planned.apply(tx, user).await?;
+        for (account, action) in &planned.queue {
+            queue::enqueue(tx, user, *account, action).await?;
+            self.touched.insert(*account);
+        }
+        Ok(())
+    }
+
+    async fn flags(
+        &mut self,
+        tx: &mut Tx,
+        user: UserId,
+        msgs: &[MessageId],
+        seen: Option<bool>,
+        flagged: Option<bool>,
+    ) -> ApiResult<()> {
+        for &id in msgs {
+            messages::set_local_flags(tx, user, id, seen, flagged).await?;
+            let row = messages::get_message(tx, id).await?;
+            let flags = Flags {
+                seen: row.is_seen,
+                flagged: row.is_flagged,
+                answered: row.is_answered,
+                draft: row.is_draft,
+                keywords: vec![],
+            };
+            for (account, remote_id) in messages::message_copies(tx, id).await? {
+                queue::enqueue(tx, user, account, &RemoteAction::SetFlags { remote_id, flags: flags.clone() }).await?;
+                self.touched.insert(account);
+            }
+        }
+        Ok(())
+    }
+
+    fn finish(self, st: &AppState, user: UserId) {
+        for account in self.touched {
+            st.sync.actions_queued(account);
+        }
+        if self.changed {
+            st.notify(user, Event::Changed { seq_hint: None });
+        }
+    }
+}

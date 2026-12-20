@@ -168,6 +168,23 @@ conversations came back), `{"type":"account_needs_reauth","account_id"}`,
 `{"type":"test"}`. Endpoints must be https (http only for localhost). A subscription the
 push service reports gone (404/410) is removed; one that fails 10 times in a row is dropped.
 
+## Rules
+
+A rule is a search query (the same language as `/search`) plus actions. Enabled rules run, in order, on new mail that arrives in an inbox after an account's first import, including mail that arrived while the server was down. They do not run on mail you send. A query that would match every message (`""`, `from:`) is refused. Actions go through the same planner as conversation actions, so providers see ordinary moves, labels and flag changes.
+
+| Method | Path | Body | Returns |
+| --- | --- | --- | --- |
+| GET | `/rules` | | `[Rule]` in running order |
+| POST | `/rules` | `RuleInput` (at most 200 rules) | `Rule` |
+| PUT | `/rules/{id}` | `RuleInput` | `Rule` |
+| DELETE | `/rules/{id}` | | `{"ok":true}` |
+| PUT | `/rules/order` | `{"ids":[...]}` | `[Rule]` |
+| POST | `/rules/{id}/apply` | | `{"matched":n}`: runs the rule over the newest 2000 messages already there (trash and spam left alone) |
+
+- `RuleInput = {"name","enabled"?: bool (default true),"query","account_id"?: uuid|null,"actions":[RuleAction] (1 to 10)}`
+- `Rule = RuleInput + {"id","hits","last_hit_at"}`
+- `RuleAction = {"type":"archive"|"mark_read"|"star"|"trash"|"spam"} | {"type":"label","mailbox_id"}`. `label` adds a Gmail label or Outlook category, or moves to an IMAP folder; with `account_id` set, the mailbox must belong to that account.
+
 ## Conversation actions
 
 `POST /threads/actions` applies to every message of the listed conversations, per provider copy:

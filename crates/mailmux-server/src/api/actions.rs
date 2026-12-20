@@ -109,16 +109,16 @@ pub async fn thread_actions(
 
 const STALE_RETRIES: u32 = 6;
 
-struct Planned {
+pub(crate) struct Planned {
     /// (message, leave, join) local changes.
     local: Vec<(mailmux_core::MessageId, Vec<MailboxId>, Vec<MailboxId>)>,
-    queue: Vec<(AccountId, RemoteAction)>,
+    pub(crate) queue: Vec<(AccountId, RemoteAction)>,
     skipped: BTreeSet<Skipped>,
     stale: BTreeSet<AccountId>,
 }
 
 impl Planned {
-    async fn apply(&self, tx: &mut mailmux_store::Tx, user: mailmux_core::UserId) -> ApiResult<usize> {
+    pub(crate) async fn apply(&self, tx: &mut mailmux_store::Tx, user: mailmux_core::UserId) -> ApiResult<usize> {
         for (msg, remove, add) in &self.local {
             messages::move_local(tx, user, *msg, remove, None).await?;
             for a in add {
@@ -141,17 +141,33 @@ async fn plan_threads(tx: &mut mailmux_store::Tx, req: &ThreadActionRequest) -> 
         }
         _ => None,
     };
+    let mut msgs = Vec::new();
+    for tid in &req.thread_ids {
+        msgs.extend(messages::thread_messages(tx, ThreadId(*tid)).await?.into_iter().map(|m| m.id));
+    }
+    plan_messages(tx, req.op, target.as_ref(), &kinds, all, &msgs).await
+}
+
+/// Plan `op` for each of `msgs`, copy by copy.
+pub(crate) async fn plan_messages(
+    tx: &mut mailmux_store::Tx,
+    op: ThreadOp,
+    target: Option<&Mailbox>,
+    kinds: &HashMap<AccountId, ProviderKind>,
+    all: Vec<Mailbox>,
+    msgs: &[mailmux_core::MessageId],
+) -> ApiResult<Planned> {
     let mut by_account: HashMap<AccountId, Vec<Mailbox>> = HashMap::new();
     for m in all {
         by_account.entry(m.account_id).or_default().push(m);
     }
     let mut out = Planned { local: Vec::new(), queue: Vec::new(), skipped: BTreeSet::new(), stale: BTreeSet::new() };
-    for tid in &req.thread_ids {
-        for msg in messages::thread_messages(tx, ThreadId(*tid)).await? {
-            let members = messages::message_mailbox_ids(tx, msg.id).await?;
+    {
+        for &msg_id in msgs {
+            let members = messages::message_mailbox_ids(tx, msg_id).await?;
             let mut remove = Vec::new();
             let mut add = Vec::new();
-            for (account, remote_id, copy_boxes) in messages::message_copies_with_mailboxes(tx, msg.id).await? {
+            for (account, remote_id, copy_boxes) in messages::message_copies_with_mailboxes(tx, msg_id).await? {
                 let Some(kind) = kinds.get(&account) else { continue };
                 let boxes = by_account.get(&account).map(Vec::as_slice).unwrap_or(&[]);
                 // Outlook: two copies of one message (Sent Items and Inbox
@@ -165,7 +181,7 @@ async fn plan_threads(tx: &mut mailmux_store::Tx, req: &ThreadActionRequest) -> 
                     }
                     _ => &members,
                 };
-                match plan_copy(req.op, *kind, &remote_id, boxes, members, target.as_ref()) {
+                match plan_copy(op, *kind, &remote_id, boxes, members, target) {
                     Ok(p) => {
                         out.queue.extend(p.action.map(|a| (account, a)));
                         remove.extend(p.remove);
@@ -180,7 +196,7 @@ async fn plan_threads(tx: &mut mailmux_store::Tx, req: &ThreadActionRequest) -> 
                 }
             }
             if !remove.is_empty() || !add.is_empty() {
-                out.local.push((msg.id, remove, add));
+                out.local.push((msg_id, remove, add));
             }
         }
     }
