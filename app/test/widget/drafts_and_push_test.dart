@@ -143,6 +143,8 @@ void main() {
       await settle(tester);
       expect(find.text('Test sent: 1 delivered, 0 failed'), findsOneWidget);
 
+      await tester.ensureVisible(find.byKey(const Key('push.remove.s1')));
+      await settle(tester);
       await tester.tap(find.byKey(const Key('push.remove.s1')));
       await settle(tester);
       expect(

@@ -10,6 +10,7 @@ import '../accounts/accounts_controller.dart';
 import '../auth/session_controller.dart';
 import '../live/live_events.dart';
 import 'mail_view.dart';
+import 'inbox_tabs.dart';
 
 /// The view selected in the navigation drawer/rail or by searching.
 final selectedViewProvider = NotifierProvider<SelectedView, MailView>(
@@ -126,9 +127,19 @@ class ThreadListController extends Notifier<ThreadListState> {
   static const pageSize = 50;
   int _generation = 0;
 
+  /// The inbox tab to fetch: the view's, else Primary while tabs are on.
+  String? get _category =>
+      view.category ??
+      (view.folder == Folder.inbox &&
+              !view.isSearch &&
+              ref.read(inboxTabsProvider)
+          ? 'primary'
+          : null);
+
   @override
   ThreadListState build() {
     ref.watch(apiProvider);
+    if (view.folder == Folder.inbox) ref.watch(inboxTabsProvider);
     ref.listen(liveEventsProvider.select((s) => s.revision), (prev, next) {
       if (prev != next) unawaited(refresh());
     });
@@ -163,6 +174,7 @@ class ThreadListController extends Notifier<ThreadListState> {
           account: view.accountId,
           group: view.groupId,
           mailboxId: view.mailboxId,
+          category: _category,
           limit: limit,
         );
         if (!ref.mounted || gen != _generation) return;
@@ -209,6 +221,7 @@ class ThreadListController extends Notifier<ThreadListState> {
               account: view.accountId,
               group: view.groupId,
               mailboxId: view.mailboxId,
+              category: _category,
               before: cursor,
               beforeId: s.items.last.id,
               limit: pageSize,

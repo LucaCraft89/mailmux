@@ -1240,6 +1240,7 @@ class UnreadCounts {
     this.total = 0,
     this.accounts = const {},
     this.groups = const {},
+    this.categories = const {},
   });
 
   factory UnreadCounts.fromJson(Json j) {
@@ -1251,12 +1252,16 @@ class UnreadCounts {
       total: jInt(j, 'total'),
       accounts: counts('accounts'),
       groups: counts('groups'),
+      categories: counts('categories'),
     );
   }
 
   final int total;
   final Map<String, int> accounts;
   final Map<String, int> groups;
+
+  /// Unread conversations per inbox tab, over all accounts.
+  final Map<String, int> categories;
 }
 
 /// What `POST /rules/import` did: rules made, filters left out and why,
