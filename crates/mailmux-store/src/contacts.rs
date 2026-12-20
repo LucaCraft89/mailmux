@@ -15,6 +15,9 @@ pub struct Contact {
     pub sent_count: i32,
     pub recv_count: i32,
     pub last_at: Option<DateTime<Utc>>,
+    /// In the address book (added, edited or imported by the user), not
+    /// only picked up from mail.
+    pub saved: bool,
 }
 
 /// Counts a newly imported message: its recipients when the user sent it,
@@ -48,7 +51,8 @@ async fn bump(tx: &mut Tx, user: UserId, email: &str, name: &str, sent: bool, at
              sent_count = contacts.sent_count + $4::int,
              recv_count = contacts.recv_count + 1 - $4::int,
              -- The newest non-empty display name wins.
-             name = CASE WHEN $3 <> '' AND (contacts.last_at IS NULL OR $5 IS NULL OR $5 >= contacts.last_at)
+             name = CASE WHEN NOT contacts.name_locked AND $3 <> ''
+                          AND (contacts.last_at IS NULL OR $5 IS NULL OR $5 >= contacts.last_at)
                          THEN $3 ELSE contacts.name END,
              last_at = greatest(contacts.last_at, $5),
              -- Writing to a hidden address brings it back.
@@ -74,11 +78,11 @@ pub async fn suggest(tx: &mut Tx, q: &str, limit: i64) -> Result<Vec<Contact>> {
     }
     let pat: String = q.chars().flat_map(|c| if matches!(c, '%' | '_' | '\\') { vec!['\\', c] } else { vec![c] }).collect();
     let rows = sqlx::query(
-        "SELECT email, name, sent_count, recv_count, last_at FROM contacts
+        "SELECT email, name, sent_count, recv_count, last_at, saved FROM contacts
          WHERE NOT hidden
            AND (email LIKE $1 || '%' OR (' ' || lower(unaccent(name))) LIKE '% ' || unaccent($1) || '%')
-           AND (sent_count > 0 OR email !~ '^(no-?reply|do-?not-?reply|notifications?|mailer-daemon|bounces?)[@+.-]')
-         ORDER BY sent_count > 0 DESC,
+           AND (sent_count > 0 OR saved OR email !~ '^(no-?reply|do-?not-?reply|notifications?|mailer-daemon|bounces?)[@+.-]')
+         ORDER BY sent_count > 0 OR saved DESC,
                   ln(1 + 5 * sent_count + recv_count)
                     - extract(epoch FROM now() - coalesce(last_at, now() - interval '5 years')) / (180 * 86400) DESC,
                   email
@@ -88,23 +92,69 @@ pub async fn suggest(tx: &mut Tx, q: &str, limit: i64) -> Result<Vec<Contact>> {
     .bind(limit.clamp(1, 20))
     .fetch_all(&mut **tx)
     .await?;
-    Ok(rows
-        .iter()
-        .map(|r| Contact {
-            email: r.get("email"),
-            name: r.get("name"),
-            sent_count: r.get("sent_count"),
-            recv_count: r.get("recv_count"),
-            last_at: r.get("last_at"),
-        })
-        .collect())
+    Ok(rows.iter().map(row_to_contact).collect())
 }
 
-/// Stops suggesting `email` (it may come back only if the user writes to it).
+fn row_to_contact(r: &sqlx::postgres::PgRow) -> Contact {
+    Contact {
+        email: r.get("email"),
+        name: r.get("name"),
+        sent_count: r.get("sent_count"),
+        recv_count: r.get("recv_count"),
+        last_at: r.get("last_at"),
+        saved: r.get("saved"),
+    }
+}
+
+/// One page of the address book: saved contacts only, or everyone the user
+/// wrote to or heard from (hidden ones left out), matching `q` in the
+/// address or name. Saved and written-to first, then by name.
+pub async fn book(tx: &mut Tx, q: &str, saved_only: bool, limit: i64, offset: i64) -> Result<Vec<Contact>> {
+    let q = q.trim().to_lowercase();
+    let pat: String = q.chars().flat_map(|c| if matches!(c, '%' | '_' | '\\') { vec!['\\', c] } else { vec![c] }).collect();
+    let rows = sqlx::query(
+        "SELECT email, name, sent_count, recv_count, last_at, saved FROM contacts
+         WHERE NOT hidden AND (saved OR NOT $2)
+           AND ($1 = '' OR email LIKE '%' || $1 || '%' OR lower(unaccent(name)) LIKE '%' || unaccent($1) || '%')
+         ORDER BY saved OR sent_count > 0 DESC, lower(coalesce(nullif(name, ''), email)), email
+         LIMIT $3 OFFSET $4",
+    )
+    .bind(&pat)
+    .bind(saved_only)
+    .bind(limit.clamp(1, 500))
+    .bind(offset.max(0))
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(rows.iter().map(row_to_contact).collect())
+}
+
+/// Adds an address to the address book, or renames it. A non-empty `name`
+/// is kept against display names in later mail; an empty one hands the
+/// name back to mail. Brings a hidden address back.
+pub async fn save(tx: &mut Tx, user: UserId, email: &str, name: &str) -> Result<Contact> {
+    let email = email.trim().to_lowercase();
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    let r = sqlx::query(
+        "INSERT INTO contacts (user_id, email, name, saved, name_locked) VALUES ($1, $2, $3, true, $3 <> '')
+         ON CONFLICT (user_id, email) DO UPDATE SET
+             name = CASE WHEN $3 <> '' THEN $3 ELSE contacts.name END,
+             name_locked = $3 <> '', saved = true, hidden = false
+         RETURNING email, name, sent_count, recv_count, last_at, saved",
+    )
+    .bind(user.0)
+    .bind(&email)
+    .bind(&name)
+    .fetch_one(&mut **tx)
+    .await?;
+    Ok(row_to_contact(&r))
+}
+
+/// Takes an address out of the address book and suggestions (the counts
+/// stay, so writing to it again brings it back).
 pub async fn hide(tx: &mut Tx, user: UserId, email: &str) -> Result<()> {
     sqlx::query(
         "INSERT INTO contacts (user_id, email, hidden) VALUES ($1, lower($2), true)
-         ON CONFLICT (user_id, email) DO UPDATE SET hidden = true",
+         ON CONFLICT (user_id, email) DO UPDATE SET hidden = true, saved = false, name_locked = false",
     )
     .bind(user.0)
     .bind(email.trim())
@@ -273,6 +323,27 @@ mod tests {
 
         hide(&mut tx, u.id, "Marta@example.org").await.unwrap();
         assert_eq!(suggest(&mut tx, "mar", 10).await.unwrap().len(), 2);
+
+        // The address book: saving names a contact for good, later mail
+        // does not rename it; an empty name hands it back to mail.
+        let c = save(&mut tx, u.id, " Mario@Example.org ", "  Zio   Mario ").await.unwrap();
+        assert_eq!((c.email.as_str(), c.name.as_str(), c.saved, c.sent_count), ("mario@example.org", "Zio Mario", true, 1));
+        let later = put("mario@example.org", "Mario R.", &[me.as_str()], &[]);
+        ingest(&mut tx, u.id, acc.id, "INBOX\u{1F}1\u{1F}50", &[], &Flags::default(), &later).await.unwrap();
+        let book_all = book(&mut tx, "", false, 100, 0).await.unwrap();
+        assert_eq!(book_all.iter().find(|c| c.email == "mario@example.org").unwrap().name, "Zio Mario");
+        assert!(book_all.iter().all(|c| c.email != "marta@example.org"), "hidden stays out");
+        // A new address, saved only; search by name ignores accents and case.
+        save(&mut tx, u.id, "nicolo@example.net", "Nicolò Ferri").await.unwrap();
+        let saved: Vec<String> = book(&mut tx, "", true, 100, 0).await.unwrap().into_iter().map(|c| c.email).collect();
+        assert_eq!(saved, ["nicolo@example.net", "mario@example.org"]);
+        assert_eq!(book(&mut tx, "NICOLO", false, 100, 0).await.unwrap()[0].email, "nicolo@example.net");
+        assert_eq!(suggest(&mut tx, "nic", 10).await.unwrap()[0].name, "Nicolò Ferri");
+        // Saving a hidden address brings it back; hiding drops it from the book.
+        save(&mut tx, u.id, "marta@example.org", "").await.unwrap();
+        assert!(book(&mut tx, "marta", true, 10, 0).await.unwrap()[0].saved);
+        hide(&mut tx, u.id, "nicolo@example.net").await.unwrap();
+        assert!(book(&mut tx, "nicolo", false, 10, 0).await.unwrap().is_empty());
     }
 }
 

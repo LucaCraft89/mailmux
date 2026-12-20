@@ -1,0 +1,192 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:mailmux/features/compose/body_editor.dart';
+import 'package:mailmux/features/settings/contacts_screen.dart';
+import 'package:mailmux/features/shell/home_shell.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../helpers/fakes.dart';
+
+void main() {
+  late List<http.Request> writes;
+  late List<Map<String, dynamic>> book;
+  late List<Uri> queries;
+
+  setUp(() {
+    writes = [];
+    queries = [];
+    book = [
+      {
+        'email': 'anna@example.com',
+        'name': 'Anna Rossi',
+        'sent_count': 4,
+        'recv_count': 7,
+        'saved': true,
+      },
+      {
+        'email': 'news@shop.example',
+        'name': '',
+        'sent_count': 0,
+        'recv_count': 12,
+        'saved': false,
+      },
+    ];
+  });
+
+  http.Response route(http.Request req) {
+    final p = req.url.path;
+    if (req.method != 'GET') writes.add(req);
+    if (p == '/api/v1/contacts/book') {
+      queries.add(req.url);
+      final q = req.url.queryParameters['q'] ?? '';
+      final saved = req.url.queryParameters['saved'] == 'true';
+      return jsonResponse(
+        book
+            .where((c) => !saved || c['saved'] == true)
+            .where(
+              (c) =>
+                  q.isEmpty ||
+                  '${c['email']} ${c['name']}'.toLowerCase().contains(q),
+            )
+            .toList(),
+      );
+    }
+    if (p == '/api/v1/contacts/import') {
+      return jsonResponse({'imported': 2, 'duplicates': 0});
+    }
+    if (p.startsWith('/api/v1/contacts/')) {
+      final email = Uri.decodeComponent(p.split('/').last);
+      if (req.method == 'DELETE') {
+        book.removeWhere((c) => c['email'] == email);
+        return jsonResponse({'ok': true});
+      }
+      final name = (jsonDecode(req.body) as Map)['name'] as String;
+      book.removeWhere((c) => c['email'] == email);
+      final c = {
+        'email': email,
+        'name': name,
+        'sent_count': 0,
+        'recv_count': 0,
+        'saved': true,
+      };
+      book.add(c);
+      return jsonResponse(c);
+    }
+    return switch (p) {
+      '/api/v1/setup' => jsonResponse({'needs_setup': false}),
+      '/api/v1/auth/me' => jsonResponse(meJson()),
+      '/api/v1/accounts' => jsonResponse([accountJson()]),
+      '/api/v1/mailboxes' => jsonResponse([]),
+      '/api/v1/threads' => jsonResponse([]),
+      _ => jsonResponse({'error': 'not found'}, 404),
+    };
+  }
+
+  Future<void> open(
+    WidgetTester tester, {
+    List<Override> overrides = const [],
+  }) async {
+    await pumpApp(
+      tester,
+      overrides: overrides,
+      stored: {'server_url': 'https://mail.example.com', 'session_token': 't'},
+      handler: route,
+    );
+    Navigator.of(tester.element(find.byType(HomeShell)))
+        .push(MaterialPageRoute<void>(builder: (_) => const ContactsScreen()));
+    await settle(tester);
+  }
+
+  testWidgets('lists, filters, searches, edits and removes contacts', (
+    tester,
+  ) async {
+    await open(tester);
+    expect(find.text('Anna Rossi'), findsOneWidget);
+    expect(textContaining('4 sent · 7 received'), findsWidgets);
+    expect(find.text('news@shop.example'), findsOneWidget);
+
+    await tester.tap(find.text('Saved').first);
+    await settle(tester);
+    expect(find.text('news@shop.example'), findsNothing);
+    expect(queries.last.queryParameters['saved'], 'true');
+    await tester.tap(find.text('Everyone'));
+    await settle(tester);
+
+    await tester.enterText(find.byKey(const Key('contacts.search')), 'shop');
+    await tester.pump(const Duration(milliseconds: 300));
+    await settle(tester);
+    expect(queries.last.queryParameters['q'], 'shop');
+    expect(find.text('Anna Rossi'), findsNothing);
+
+    // Name a contact picked up from mail.
+    await tester.tap(find.byKey(const Key('contacts.row.news@shop.example')));
+    await settle(tester);
+    expect(find.text('Edit contact'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('contacts.name')), 'The Shop');
+    await tester.tap(find.byKey(const Key('contacts.save')));
+    await settle(tester);
+    expect(writes.single.method, 'PUT');
+    expect(writes.single.url.path, '/api/v1/contacts/news%40shop.example');
+    expect(jsonDecode(writes.single.body), {'name': 'The Shop'});
+    expect(find.text('The Shop'), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const Key('contacts.remove.news@shop.example')),
+    );
+    await settle(tester);
+    expect(writes.last.method, 'DELETE');
+    expect(find.text('The Shop'), findsNothing);
+  });
+
+  testWidgets('adds a contact, checking the address', (tester) async {
+    await open(tester);
+    await tester.tap(find.byKey(const Key('contacts.add')));
+    await settle(tester);
+    await tester.enterText(find.byKey(const Key('contacts.name')), 'Marco');
+    await tester.enterText(find.byKey(const Key('contacts.email')), 'marco');
+    await tester.tap(find.byKey(const Key('contacts.save')));
+    await settle(tester);
+    expect(find.text('Enter an email address'), findsOneWidget);
+    expect(writes, isEmpty);
+    await tester.enterText(
+      find.byKey(const Key('contacts.email')),
+      ' Marco@Example.org ',
+    );
+    await tester.tap(find.byKey(const Key('contacts.save')));
+    await settle(tester);
+    expect(writes.single.url.path, '/api/v1/contacts/marco%40example.org');
+    expect(find.text('Marco'), findsOneWidget);
+  });
+
+  testWidgets('imports a vCard file', (tester) async {
+    var file = 'BEGIN:VCARD\nFN:A\nEMAIL:a@x.example\nEND:VCARD\n';
+    await open(
+      tester,
+      overrides: [
+        filePickerProvider.overrideWithValue(
+          ({required images}) async => [
+            PickedFile(
+              'contacts.vcf',
+              Uint8List.fromList(utf8.encode(file)),
+              'text/vcard',
+            ),
+          ],
+        ),
+      ],
+    );
+    await tester.tap(find.byKey(const Key('contacts.import')));
+    await settle(tester);
+    expect(jsonDecode(writes.single.body), {'text': file});
+    expect(textContaining('2 contacts imported'), findsWidgets);
+
+    file = 'not a card';
+    await tester.tap(find.byKey(const Key('contacts.import')));
+    await settle(tester);
+    expect(writes, hasLength(1));
+    expect(textContaining('not a vCard'), findsWidgets);
+  });
+}

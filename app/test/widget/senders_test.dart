@@ -38,6 +38,13 @@ void main() {
       entries.add({...b, 'created_at': '2026-12-20T00:00:00Z'});
       return jsonResponse({'entry': b, 'moved': 3});
     }
+    if (p.startsWith('/api/v1/contacts/') && req.method == 'PUT') {
+      return jsonResponse({
+        'email': Uri.decodeComponent(p.split('/').last),
+        'name': (jsonDecode(req.body) as Map)['name'],
+        'saved': true,
+      });
+    }
     if (p.startsWith('/api/v1/senders/') && req.method == 'DELETE') {
       final pat = Uri.decodeComponent(p.split('/').last);
       entries.removeWhere((e) => e['pattern'] == pat);
@@ -106,6 +113,20 @@ void main() {
       textContaining('Blocked @news.shop.example: 3 messages moved to Spam'),
       findsWidgets,
     );
+  });
+
+  testWidgets('adds the sender to contacts with their name', (tester) async {
+    await openThread(tester);
+    await tester.tap(find.byKey(const Key('addContact.m0')));
+    await settle(tester);
+    expect(find.text('Add contact'), findsWidgets);
+    await tester.tap(find.byKey(const Key('contacts.save')));
+    await settle(tester);
+    expect(
+      writes.single.url.path,
+      '/api/v1/contacts/promo%40news.shop.example',
+    );
+    expect(jsonDecode(writes.single.body), {'name': 'Shop'});
   });
 
   testWidgets('in Spam the menu offers to always allow the sender', (
