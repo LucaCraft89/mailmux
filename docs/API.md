@@ -180,7 +180,7 @@ A rule is a search query (the same language as `/search`) plus actions. Enabled 
 | DELETE | `/rules/{id}` | | `{"ok":true}` |
 | PUT | `/rules/order` | `{"ids":[...]}` | `[Rule]` |
 | POST | `/rules/{id}/apply` | | `{"matched":n}`: runs the rule over the newest 2000 messages already there (trash and spam left alone) |
-| POST | `/rules/import` | `{"format":"gmail","xml":"…","account_id":"…"?}` | `{"created":[Rule],"skipped":[{"query","reason"}],"notes":[{"rule_id","dropped":[…]}]}`: turns a Gmail filters export (Settings › Filters › Export) into rules. Criteria become a search; archive, mark read, star, delete and a label (looked up by name in `account_id`) carry over; forwarding, categories and importance do not and are listed in `notes` |
+| POST | `/rules/import` | `{"format":"gmail"\|"thunderbird","text":"…","account_id":"…"?}` (`xml` is accepted for `text`) | `{"created":[Rule],"skipped":[{"query","reason"}],"notes":[{"rule_id","dropped":[…]}]}`: turns a Gmail filters export (Settings › Filters › Export) or a Thunderbird `msgFilterRules.dat` into rules. Disabled Thunderbird filters are left out; "move to folder" becomes a label (looked up by the folder's name) plus archive, and is dropped when there is no such folder; "is", "begins with" and "ends with" match as "contains". Criteria become a search; archive, mark read, star, delete and a label (looked up by name in `account_id`) carry over; forwarding, categories and importance do not and are listed in `notes` |
 
 - `RuleInput = {"name","enabled"?: bool (default true),"query","account_id"?: uuid|null,"actions":[RuleAction] (1 to 10)}`
 - `Rule = RuleInput + {"id","hits","last_hit_at"}`

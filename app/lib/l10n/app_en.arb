@@ -768,11 +768,12 @@
   "rulesHint": "Sort, label or archive new mail as it arrives",
   "rulesIntro": "Rules act on new mail as it arrives, in this order. A rule is a search: anything that works in the search bar works here.",
   "rulesEmpty": "No rules yet",
-  "rulesImport": "Import Gmail filters",
+  "rulesImport": "Import filters",
   "rulesImportIntro": "In Gmail, open Settings › Filters and blocked addresses, select the filters and choose Export. Then pick the downloaded mailFilters.xml here.",
-  "rulesImportAccount": "Labels are looked up in",
+  "rulesImportIntroThunderbird": "Each account's folder in your Thunderbird profile (Help › Troubleshooting Information › Profile Folder, then Mail or ImapMail) has a msgFilterRules.dat. Pick it here.",
+  "rulesImportAccount": "Labels and folders are looked up in",
   "rulesImportPick": "Choose file",
-  "rulesImportNotXml": "That file is not a Gmail filters export",
+  "rulesImportNotXml": "That file is not a filters export of the chosen kind",
   "rulesImported": "{count, plural, =0{No rules imported} =1{1 rule imported} other{{count} rules imported}}",
   "@rulesImported": {
     "placeholders": {

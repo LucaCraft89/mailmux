@@ -14,6 +14,7 @@ import '../helpers/fakes.dart';
 void main() {
   late List<Map<String, dynamic>> rules;
   late List<http.Request> writes;
+  late List<Map<String, dynamic>> imports;
   setUp(() {
     rules = [
       {
@@ -31,6 +32,7 @@ void main() {
       },
     ];
     writes = [];
+    imports = [];
   });
 
   http.Response route(http.Request req) {
@@ -39,7 +41,9 @@ void main() {
     if (p == '/api/v1/rules/order') {
       final ids = (jsonDecode(req.body)['ids'] as List).cast<String>();
       rules.sort(
-        (a, b) => ids.indexOf(a['id']).compareTo(ids.indexOf(b['id'])),
+        (a, b) => ids
+            .indexOf(a['id'] as String)
+            .compareTo(ids.indexOf(b['id'] as String)),
       );
       return jsonResponse(rules);
     }
@@ -81,8 +85,7 @@ void main() {
         });
       case '/api/v1/rules/import':
         final body = jsonDecode(req.body) as Map<String, dynamic>;
-        expect(body['format'], 'gmail');
-        expect(body['xml'], contains('<feed'));
+        imports.add(body);
         return jsonResponse({
           'created': [
             {
@@ -224,8 +227,9 @@ void main() {
     await tester.tap(find.byKey(const Key('rules.import.pick')));
     await settle(tester);
 
-    final post = writes.singleWhere((r) => r.url.path.endsWith('/import'));
-    expect(jsonDecode(post.body)['account_id'], isNull);
+    expect(imports.single['format'], 'gmail');
+    expect(imports.single['text'], contains('<feed'));
+    expect(imports.single['account_id'], isNull);
     expect(find.byKey(const Key('rules.import.result')), findsOneWidget);
     expect(find.text('1 rule imported'), findsOneWidget);
     expect(textContaining('it would match every message'), findsWidgets);
@@ -271,5 +275,45 @@ void main() {
       'ids': ['r1', 'r2'],
     });
     expect(y('r1') < y('r2'), isTrue);
+  });
+
+  testWidgets('imports Thunderbird filters; a wrong file is refused', (
+    tester,
+  ) async {
+    var file = '<feed></feed>';
+    await openRules(
+      tester,
+      overrides: [
+        filePickerProvider.overrideWithValue(
+          ({required images}) async => [
+            PickedFile(
+              'msgFilterRules.dat',
+              Uint8List.fromList(utf8.encode(file)),
+              'text/plain',
+            ),
+          ],
+        ),
+      ],
+    );
+    Future<void> pick() async {
+      await tester.tap(find.byKey(const Key('rules.import')));
+      await settle(tester);
+      await tester.tap(find.text('Thunderbird'));
+      await settle(tester);
+      expect(textContaining('msgFilterRules.dat'), findsWidgets);
+      await tester.tap(find.byKey(const Key('rules.import.pick')));
+      await settle(tester);
+    }
+
+    await pick();
+    expect(imports, isEmpty);
+    expect(textContaining('not a filters export'), findsWidgets);
+
+    file = 'version="9"\nname="Boss"\n';
+    await pick();
+    expect(imports.single['format'], 'thunderbird');
+    expect(imports.single['text'], startsWith('version='));
+    // The account is the first IMAP or POP3 one.
+    expect(imports.single['account_id'], accountId);
   });
 }
