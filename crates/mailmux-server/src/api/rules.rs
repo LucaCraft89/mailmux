@@ -309,15 +309,18 @@ impl Run {
 
 #[derive(Deserialize)]
 pub struct ImportRequest {
-    /// Only "gmail" (the XML file Gmail's Settings › Filters exports).
+    /// "gmail" (the XML file Gmail's Settings › Filters exports) or
+    /// "thunderbird" (a profile's msgFilterRules.dat).
     pub format: String,
+    /// The file's text.
+    #[serde(alias = "text")]
     pub xml: String,
     /// The account the rules are for; Gmail labels are looked up in it.
     #[serde(default)]
     pub account_id: Option<Uuid>,
 }
 
-/// Turn a Gmail filters export into rules. Filters that cannot be carried
+/// Turn a Gmail or Thunderbird filters export into rules. Filters that cannot be carried
 /// over are listed in `skipped`, with the reason; parts of a filter that
 /// were dropped (forwarding, categories) are listed in `notes`.
 pub async fn import(
@@ -325,13 +328,12 @@ pub async fn import(
     user: AuthUser,
     Json(req): Json<ImportRequest>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    if req.format != "gmail" {
-        return Err(ApiError::BadRequest(
-            "format: only \"gmail\" is supported".into(),
-        ));
-    }
-    let filters =
-        super::rules_import::parse_gmail_filters(&req.xml).map_err(ApiError::BadRequest)?;
+    let (filters, prefix) = match req.format.as_str() {
+        "gmail" => (super::rules_import::parse_gmail_filters(&req.xml), "Gmail"),
+        "thunderbird" => (super::rules_import::parse_thunderbird_filters(&req.xml), "Thunderbird"),
+        _ => return Err(ApiError::BadRequest("format: \"gmail\" or \"thunderbird\"".into())),
+    };
+    let filters = filters.map_err(ApiError::BadRequest)?;
     let mut tx = st.store.user_tx(user.id).await?;
     if let Some(a) = req.account_id {
         if accounts::get_account(&mut tx, AccountId(a)).await.is_err() {
@@ -352,14 +354,22 @@ pub async fn import(
                 .iter()
                 .find(|b| b.role == "custom" && b.name.eq_ignore_ascii_case(label));
             match (hit, req.account_id) {
-                (Some(b), _) => actions.insert(0, RuleAction::Label { mailbox_id: b.id.0 }),
+                (Some(b), _) => {
+                    actions.insert(0, RuleAction::Label { mailbox_id: b.id.0 });
+                    if f.label_moves && !actions.contains(&RuleAction::Archive) {
+                        actions.insert(1, RuleAction::Archive);
+                    }
+                }
                 (None, None) => dropped.push(format!("label {label} (no account chosen)")),
                 (None, Some(_)) => dropped.push(format!("label {label} (no such label)")),
             }
         }
         actions.truncate(10);
         let input = RuleInput {
-            name: format!("Gmail: {}", f.query.chars().take(180).collect::<String>()),
+            name: match &f.name {
+                Some(n) if !n.trim().is_empty() => n.chars().take(200).collect(),
+                _ => format!("{prefix}: {}", f.query.chars().take(180).collect::<String>()),
+            },
             enabled: true,
             query: f.query.clone(),
             account_id: req.account_id,

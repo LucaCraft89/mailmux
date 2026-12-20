@@ -434,15 +434,17 @@ class MailmuxApi {
     'matched',
   );
 
-  /// Imports a Gmail filters export (XML) as rules.
-  Future<RuleImportResult> importGmailFilters(
-    String xml, {
+  /// Imports filters as rules. [format] is `gmail` (the XML export) or
+  /// `thunderbird` (msgFilterRules.dat); [text] is the file's content.
+  Future<RuleImportResult> importFilters(
+    String format,
+    String text, {
     String? accountId,
   }) async => RuleImportResult.fromJson(
     await _obj(
       'POST',
       '/rules/import',
-      body: {'format': 'gmail', 'xml': xml, 'account_id': accountId},
+      body: {'format': format, 'text': text, 'account_id': accountId},
     ),
   );
 

@@ -7,8 +7,13 @@ use mailmux_store::rules::RuleAction;
 /// caller finds the mailbox.
 #[derive(Debug, Default, PartialEq)]
 pub struct ImportedFilter {
+    /// The filter's own name, where the format has one.
+    pub name: Option<String>,
     pub query: String,
     pub label: Option<String>,
+    /// The label stands for a move: once it is found, the mail also leaves
+    /// the inbox (Thunderbird's "Move to folder").
+    pub label_moves: bool,
     pub actions: Vec<RuleAction>,
     /// What could not be carried over (forwarding, categories, ...).
     pub dropped: Vec<String>,
@@ -92,6 +97,205 @@ pub fn parse_gmail_filters(xml: &str) -> Result<Vec<ImportedFilter>, String> {
     Ok(out)
 }
 
+/// A Thunderbird value as one search term's value: quoted when it has
+/// spaces or characters the search language treats specially.
+fn quote(v: &str) -> String {
+    let v = v.trim().replace('"', "");
+    if v.chars().any(|c| c.is_whitespace() || "():{}-".contains(c)) {
+        format!("\"{v}\"")
+    } else {
+        v
+    }
+}
+
+/// One `(field,op,value)` of a Thunderbird condition as a search term.
+fn thunderbird_term(field: &str, op: &str, value: &str, dropped: &mut Vec<String>) -> Option<String> {
+    let v = quote(value);
+    if v.is_empty() {
+        return None;
+    }
+    let base = match field.to_ascii_lowercase().as_str() {
+        "from" => format!("from:{v}"),
+        "to" => format!("to:{v}"),
+        "cc" => format!("cc:{v}"),
+        "subject" => format!("subject:{v}"),
+        "body" => v.clone(),
+        "to or cc" => format!("(to:{v} OR cc:{v})"),
+        "all addresses" => format!("(from:{v} OR to:{v} OR cc:{v})"),
+        other => {
+            dropped.push(format!("condition on {other}"));
+            return None;
+        }
+    };
+    match op {
+        "contains" | "is" | "begins with" | "ends with" => {
+            if op != "contains" {
+                dropped.push(format!("\"{op}\" matched as \"contains\""));
+            }
+            Some(base)
+        }
+        "doesn't contain" | "isn't" => Some(format!("-{base}")),
+        other => {
+            dropped.push(format!("condition \"{other}\""));
+            None
+        }
+    }
+}
+
+/// Splits a Thunderbird condition such as
+/// `AND (from,contains,a@b.c) AND (subject,contains,"x, y")` into
+/// (joiner, field, op, value).
+fn thunderbird_clauses(cond: &str) -> Vec<(String, String, String, String)> {
+    let mut out = Vec::new();
+    let mut rest = cond.trim();
+    while let Some(open) = rest.find('(') {
+        let joiner = rest[..open].trim().to_ascii_uppercase();
+        let body = &rest[open + 1..];
+        let mut parts: Vec<String> = Vec::new();
+        let mut cur = String::new();
+        let mut chars = body.char_indices().peekable();
+        let mut end = body.len();
+        let mut in_quote = false;
+        while let Some((idx, c)) = chars.next() {
+            match c {
+                '\\' if in_quote => {
+                    if let Some((_, n)) = chars.next() {
+                        cur.push(n);
+                    }
+                }
+                '"' if parts.len() == 2 && cur.is_empty() && !in_quote => in_quote = true,
+                '"' if in_quote => in_quote = false,
+                ',' if !in_quote && parts.len() < 2 => parts.push(std::mem::take(&mut cur)),
+                ')' if !in_quote => {
+                    end = idx + 1;
+                    break;
+                }
+                _ => cur.push(c),
+            }
+        }
+        parts.push(cur);
+        if parts.len() == 3 {
+            let mut it = parts.into_iter();
+            let (f, o, v) = (it.next().unwrap(), it.next().unwrap(), it.next().unwrap());
+            out.push((joiner, f.trim().to_string(), o.trim().to_string(), v));
+        }
+        rest = &body[end.min(body.len())..];
+    }
+    out
+}
+
+/// Parses Thunderbird's `msgFilterRules.dat` (in the profile's mail folder
+/// for each account). Folder names come from the move action's folder URL.
+pub fn parse_thunderbird_filters(text: &str) -> Result<Vec<ImportedFilter>, String> {
+    if text.len() > MAX_XML {
+        return Err("file too large".into());
+    }
+    if !text.trim_start().starts_with("version=") {
+        return Err("not a Thunderbird msgFilterRules.dat file".into());
+    }
+    let mut out = Vec::new();
+    let mut cur: Option<(ImportedFilter, bool, Option<String>)> = None;
+    let finish = |c: Option<(ImportedFilter, bool, Option<String>)>, out: &mut Vec<ImportedFilter>| {
+        if let Some((f, enabled, _)) = c {
+            if enabled {
+                out.push(f);
+            }
+        }
+    };
+    for line in text.lines() {
+        let Some((key, raw)) = line.split_once('=') else { continue };
+        let val = raw.trim().trim_matches('"').replace("\\\"", "\"");
+        match key.trim() {
+            "name" => {
+                finish(cur.take(), &mut out);
+                let f = ImportedFilter { name: Some(val), ..Default::default() };
+                cur = Some((f, true, None));
+            }
+            "enabled" => {
+                if let Some(c) = cur.as_mut() {
+                    c.1 = val == "yes";
+                }
+            }
+            "action" => {
+                let Some((f, _, pending)) = cur.as_mut() else { continue };
+                *pending = Some(val.clone());
+                match val.as_str() {
+                    "Mark read" => f.actions.push(RuleAction::MarkRead),
+                    "Mark flagged" => f.actions.push(RuleAction::Star),
+                    "Delete" => f.actions.push(RuleAction::Trash),
+                    "Move to folder" | "JunkScore" | "Copy to folder" | "AddTag" => {}
+                    "Stop execution" => {}
+                    other => f.dropped.push(other.to_lowercase()),
+                }
+            }
+            "actionValue" => {
+                let Some((f, _, pending)) = cur.as_mut() else { continue };
+                match pending.take().as_deref() {
+                    Some("Move to folder") => {
+                        let leaf = val.rsplit('/').next().unwrap_or("");
+                        let name = percent_decode(leaf);
+                        if name.eq_ignore_ascii_case("trash") {
+                            f.actions.push(RuleAction::Trash);
+                        } else if name.eq_ignore_ascii_case("junk") || name.eq_ignore_ascii_case("spam") {
+                            f.actions.push(RuleAction::Spam);
+                        } else if name.eq_ignore_ascii_case("archive") || name.eq_ignore_ascii_case("archives") {
+                            f.actions.push(RuleAction::Archive);
+                        } else if !name.is_empty() {
+                            f.label = Some(name);
+                            f.label_moves = true;
+                        }
+                    }
+                    Some("JunkScore") if val.trim() == "100" => f.actions.push(RuleAction::Spam),
+                    Some("Copy to folder") => f.dropped.push(format!("copy to {}", percent_decode(&val))),
+                    Some("AddTag") => f.dropped.push(format!("tag {val}")),
+                    _ => {}
+                }
+            }
+            "condition" => {
+                let Some((f, _, _)) = cur.as_mut() else { continue };
+                if val.trim().eq_ignore_ascii_case("ALL") {
+                    continue;
+                }
+                let clauses = thunderbird_clauses(&val);
+                let any = clauses.iter().any(|c| c.0 == "OR");
+                let terms: Vec<String> = clauses
+                    .iter()
+                    .filter_map(|(_, field, op, v)| thunderbird_term(field, op, v, &mut f.dropped))
+                    .collect();
+                f.query = match (any, terms.len()) {
+                    (_, 0) => String::new(),
+                    (true, n) if n > 1 => format!("({})", terms.join(" OR ")),
+                    _ => terms.join(" "),
+                };
+            }
+            _ => {}
+        }
+    }
+    finish(cur, &mut out);
+    for f in &mut out {
+        f.dropped.dedup();
+    }
+    Ok(out)
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Ok(n) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(n);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -145,5 +349,48 @@ mod tests {
     fn garbage_is_refused() {
         assert!(parse_gmail_filters("not xml").is_err());
         assert!(parse_gmail_filters("<feed></feed>").unwrap().is_empty());
+    }
+
+    const TB: &str = r#"version="9"
+logging="no"
+name="Shop"
+enabled="yes"
+type="17"
+action="Move to folder"
+actionValue="imap://me%40example.com@imap.example.com/INBOX/Shopping%20stuff"
+action="Mark read"
+condition="OR (from,contains,news@shop.com) OR (subject,contains,\"big, sale\")"
+name="Off"
+enabled="no"
+type="17"
+action="Delete"
+condition="AND (from,contains,x@y.z)"
+name="Junk"
+enabled="yes"
+type="17"
+action="JunkScore"
+actionValue="100"
+action="Forward"
+actionValue="a@b.c"
+condition="AND (to or cc,is,list@lists.org) AND (body,doesn't contain,unsubscribe me)"
+"#;
+
+    #[test]
+    fn thunderbird_filters_become_rules() {
+        let f = parse_thunderbird_filters(TB).unwrap();
+        assert_eq!(f.len(), 2, "the disabled filter is left out");
+        assert_eq!(f[0].name.as_deref(), Some("Shop"));
+        assert_eq!(f[0].query, r#"(from:news@shop.com OR subject:"big, sale")"#);
+        assert_eq!(f[0].label.as_deref(), Some("Shopping stuff"));
+        assert!(f[0].label_moves);
+        assert_eq!(f[0].actions, vec![RuleAction::MarkRead]);
+        assert_eq!(f[1].query, r#"(to:list@lists.org OR cc:list@lists.org) -"unsubscribe me""#);
+        assert_eq!(f[1].actions, vec![RuleAction::Spam]);
+        assert!(f[1].dropped.iter().any(|d| d == "forward"));
+        assert!(f[1].dropped.iter().any(|d| d.contains("\"is\"")));
+        for x in &f {
+            mailmux_search::parse(&x.query).unwrap();
+        }
+        assert!(parse_thunderbird_filters("<feed/>").is_err());
     }
 }

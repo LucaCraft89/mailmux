@@ -60,7 +60,7 @@ class RulesScreen extends ConsumerWidget {
             key: const Key('rules.import'),
             tooltip: l.rulesImport,
             icon: const Icon(Icons.upload_file),
-            onPressed: () => importGmailFilters(context, ref),
+            onPressed: () => importFilters(context, ref),
           ),
         ],
       ),
@@ -301,16 +301,19 @@ class _RuleListState extends State<_RuleList> {
   );
 }
 
-/// Settings › Rules › Import: asks which account the Gmail labels are in,
-/// picks the exported XML and shows what came across.
-Future<void> importGmailFilters(BuildContext context, WidgetRef ref) async {
+/// Settings › Rules › Import: asks where the filters come from and which
+/// account their labels or folders are in, picks the file and shows what
+/// came across.
+Future<void> importFilters(BuildContext context, WidgetRef ref) async {
   final l = context.l10n;
   final toasts = context.toasts;
   final accounts = ref.read(accountsProvider).value ?? const <Account>[];
-  String? account = accounts
-      .where((a) => a.provider == 'gmail')
+  String? firstOf(Set<String> providers) => accounts
+      .where((a) => providers.contains(a.provider))
       .map((a) => a.id)
       .firstOrNull;
+  var format = 'gmail';
+  String? account = firstOf({'gmail'});
   final go = await showDialog<bool>(
     context: context,
     builder: (ctx) => StatefulBuilder(
@@ -322,10 +325,33 @@ Future<void> importGmailFilters(BuildContext context, WidgetRef ref) async {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(l.rulesImportIntro),
+              SegmentedButton<String>(
+                key: const Key('rules.import.format'),
+                segments: const [
+                  ButtonSegment(value: 'gmail', label: Text('Gmail')),
+                  ButtonSegment(
+                    value: 'thunderbird',
+                    label: Text('Thunderbird'),
+                  ),
+                ],
+                selected: {format},
+                showSelectedIcon: false,
+                onSelectionChanged: (v) => setState(() {
+                  format = v.first;
+                  account = format == 'gmail'
+                      ? firstOf({'gmail'})
+                      : firstOf({'imap', 'pop3'});
+                }),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                format == 'gmail'
+                    ? l.rulesImportIntro
+                    : l.rulesImportIntroThunderbird,
+              ),
               const SizedBox(height: 16),
               DropdownButtonFormField<String?>(
-                key: const Key('rules.import.account'),
+                key: Key('rules.import.account.$format'),
                 initialValue: account,
                 decoration: InputDecoration(labelText: l.rulesImportAccount),
                 items: [
@@ -363,7 +389,10 @@ Future<void> importGmailFilters(BuildContext context, WidgetRef ref) async {
     toasts.error(l.rulesImportNotXml);
     return;
   }
-  if (!xml.contains('<feed')) {
+  final looksRight = format == 'gmail'
+      ? xml.contains('<feed')
+      : xml.trimLeft().startsWith('version=');
+  if (!looksRight) {
     toasts.error(l.rulesImportNotXml);
     return;
   }
@@ -371,7 +400,7 @@ Future<void> importGmailFilters(BuildContext context, WidgetRef ref) async {
   try {
     res = await ref
         .read(apiProvider)
-        .importGmailFilters(xml, accountId: account);
+        .importFilters(format, xml, accountId: account);
   } on ApiException catch (e) {
     toasts.error(describeError(l, e));
     return;
