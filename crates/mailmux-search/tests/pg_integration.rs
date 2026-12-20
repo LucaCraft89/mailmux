@@ -14,6 +14,8 @@ const SCHEMA_SQL: &str = r#"
 CREATE TABLE accounts (id uuid PRIMARY KEY, email text NOT NULL, display_name text NOT NULL DEFAULT '');
 CREATE TABLE mailboxes (id uuid PRIMARY KEY, account_id uuid NOT NULL, name text NOT NULL, role text NOT NULL);
 CREATE TABLE messages (
+    message_id_hdr text,
+    blob_hash text NOT NULL DEFAULT '',
     id uuid PRIMARY KEY,
     user_id uuid NOT NULL,
     account_id uuid NOT NULL,
@@ -34,7 +36,8 @@ CREATE TABLE messages (
 );
 CREATE TABLE message_mailboxes (message_id uuid NOT NULL, mailbox_id uuid NOT NULL);
 CREATE TABLE labels (id uuid PRIMARY KEY, user_id uuid NOT NULL, name text NOT NULL);
-CREATE TABLE message_labels (message_id uuid NOT NULL, label_id uuid NOT NULL);
+CREATE TABLE label_members (label_id uuid NOT NULL, msg_key text NOT NULL);
+CREATE FUNCTION mm_msg_key(message_id_hdr text, blob_hash text) RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT coalesce(message_id_hdr, 'blob:' || blob_hash) $$;
 "#;
 
 fn bind<'q>(
@@ -131,8 +134,9 @@ async fn run(pool: &sqlx::PgPool) -> Result<(), String> {
              setweight(to_tsvector('simple', unaccent(subject)), 'A') ||
              setweight(to_tsvector('simple', unaccent(from_name || ' ' || from_addr)), 'B') ||
              setweight(to_tsvector('simple', unaccent(body)), 'C');
+         UPDATE messages SET message_id_hdr = '<m2@test>' WHERE id = '{m2}';
          INSERT INTO message_mailboxes VALUES ('{m1}', '{inbox}'), ('{m2}', '{trash}'), ('{m3}', '{progetti}');
-         INSERT INTO message_labels VALUES ('{m2}', '{lbl}');"
+         INSERT INTO label_members VALUES ('{lbl}', '<m2@test>');"
     ))
     .await?;
 

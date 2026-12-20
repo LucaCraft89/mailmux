@@ -393,6 +393,7 @@ class MailmuxApi {
     String? group,
     String? mailboxId,
     String? category,
+    String? label,
     String? before,
     String? beforeId,
     int limit = 50,
@@ -404,11 +405,50 @@ class MailmuxApi {
       'group': group,
       'mailbox_id': mailboxId,
       'category': category,
+      'label': label,
       'before': before,
       'before_id': beforeId,
       'limit': '$limit',
     },
   )).map(ThreadSummary.fromJson).toList();
+
+  // ---- Mailmux labels ----
+
+  Future<List<MailLabel>> labels() async =>
+      (await _list('/labels')).map(MailLabel.fromJson).toList();
+
+  Future<MailLabel> createLabel(String name, {String? color}) async =>
+      MailLabel.fromJson(
+        await _obj('POST', '/labels', body: {'name': name, 'color': ?color}),
+      );
+
+  /// Renames or recolours; [clearColor] removes the colour.
+  Future<MailLabel> updateLabel(
+    String id, {
+    String? name,
+    String? color,
+    bool clearColor = false,
+  }) async => MailLabel.fromJson(
+    await _obj(
+      'PATCH',
+      '/labels/${Uri.encodeComponent(id)}',
+      body: {'name': ?name, if (clearColor) 'color': null else 'color': ?color},
+    ),
+  );
+
+  Future<void> deleteLabel(String id) =>
+      _json('DELETE', '/labels/${Uri.encodeComponent(id)}');
+
+  /// Puts the label on these conversations ([add]) or takes it off.
+  Future<void> applyLabel(
+    List<String> threadIds,
+    String labelId, {
+    required bool add,
+  }) => _json(
+    'POST',
+    '/threads/labels',
+    body: {'thread_ids': threadIds, 'label_id': labelId, 'add': add},
+  );
 
   // ---- Account groups ----
 

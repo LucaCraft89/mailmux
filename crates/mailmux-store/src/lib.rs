@@ -14,6 +14,7 @@ pub mod contacts;
 pub mod drafts;
 pub mod graph_subs;
 pub mod groups;
+pub mod labels;
 pub mod messages;
 pub mod outbox;
 pub mod push;

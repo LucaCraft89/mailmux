@@ -174,6 +174,7 @@ class ThreadListController extends Notifier<ThreadListState> {
           account: view.accountId,
           group: view.groupId,
           mailboxId: view.mailboxId,
+          label: view.labelId,
           category: _category,
           limit: limit,
         );
@@ -221,6 +222,7 @@ class ThreadListController extends Notifier<ThreadListState> {
               account: view.accountId,
               group: view.groupId,
               mailboxId: view.mailboxId,
+              label: view.labelId,
               category: _category,
               before: cursor,
               beforeId: s.items.last.id,
@@ -254,6 +256,24 @@ class ThreadListController extends Notifier<ThreadListState> {
           if (!ids.contains(t.id)) t,
       ],
     );
+  }
+
+  /// Local update after labels were put on or taken off: [label] is on
+  /// ([add]) or off every thread in [ids].
+  void setLabelLocally(Set<String> ids, String label, {required bool add}) {
+    for (final id in ids) {
+      _replace(
+        id,
+        (t) => t.copyWith(
+          labels: add
+              ? {...t.labels, label}.toList()
+              : [
+                  for (final x in t.labels)
+                    if (x != label) x,
+                ],
+        ),
+      );
+    }
   }
 
   /// Local update after the thread was opened and marked read.

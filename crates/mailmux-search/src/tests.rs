@@ -470,7 +470,7 @@ fn mailbox(n: usize) -> String {
 
 fn label(n: usize) -> String {
     format!(
-        "({} OR EXISTS (SELECT 1 FROM message_labels ml JOIN labels l ON l.id = ml.label_id WHERE ml.message_id = m.id AND lower(l.name) = lower(${n})))",
+        "({} OR EXISTS (SELECT 1 FROM label_members lm JOIN labels l ON l.id = lm.label_id WHERE lm.msg_key = mm_msg_key(m.message_id_hdr, m.blob_hash) AND lower(l.name) = lower(${n})))",
         mailbox(n)
     )
 }

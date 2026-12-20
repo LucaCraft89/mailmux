@@ -57,12 +57,28 @@ class MailView {
     this.category,
   }) : query = null,
        mailboxId = null,
-       mailboxName = null;
+       mailboxName = null,
+       labelId = null,
+       labelName = null;
   const MailView.search(String this.query, {this.accountId, this.groupId})
     : folder = null,
       mailboxId = null,
       mailboxName = null,
+      labelId = null,
+      labelName = null,
       category = null;
+
+  /// Conversations with one Mailmux label, in any mailbox of the scope.
+  const MailView.label(
+    String this.labelId,
+    String this.labelName, {
+    this.accountId,
+    this.groupId,
+  }) : folder = null,
+       query = null,
+       mailboxId = null,
+       mailboxName = null,
+       category = null;
 
   /// One folder or label of one account (custom folders, Gmail labels).
   const MailView.mailbox(
@@ -72,6 +88,8 @@ class MailView {
   }) : folder = null,
        groupId = null,
        query = null,
+       labelId = null,
+       labelName = null,
        category = null;
 
   /// The same place seen through [scope]. A folder or label of one account
@@ -80,6 +98,14 @@ class MailView {
     if (isSearch) {
       return MailView.search(
         query!,
+        accountId: scope.accountId,
+        groupId: scope.groupId,
+      );
+    }
+    if (isLabel) {
+      return MailView.label(
+        labelId!,
+        labelName ?? '',
         accountId: scope.accountId,
         groupId: scope.groupId,
       );
@@ -118,8 +144,15 @@ class MailView {
   /// Display name only; not part of equality.
   final String? mailboxName;
 
+  /// A Mailmux label (`GET /threads?label=`).
+  final String? labelId;
+
+  /// Display name only; not part of equality.
+  final String? labelName;
+
   bool get isSearch => query != null;
   bool get isMailbox => mailboxId != null;
+  bool get isLabel => labelId != null;
 
   @override
   bool operator ==(Object other) =>
@@ -129,13 +162,21 @@ class MailView {
       other.groupId == groupId &&
       other.query == query &&
       other.mailboxId == mailboxId &&
+      other.labelId == labelId &&
       other.category == category;
 
   @override
-  int get hashCode =>
-      Object.hash(folder, accountId, groupId, query, mailboxId, category);
+  int get hashCode => Object.hash(
+    folder,
+    accountId,
+    groupId,
+    query,
+    mailboxId,
+    labelId,
+    category,
+  );
 
   @override
   String toString() =>
-      'MailView($folder, $accountId, $groupId, $query, $mailboxId, $category)';
+      'MailView($folder, $accountId, $groupId, $query, $mailboxId, $labelId, $category)';
 }

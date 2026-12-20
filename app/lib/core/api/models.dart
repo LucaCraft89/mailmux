@@ -349,30 +349,48 @@ class Mailbox {
 /// What a rule does to matching mail (`RuleAction` in docs/API.md).
 @immutable
 class RuleAction {
-  const RuleAction(this.type, {this.mailboxId});
+  const RuleAction(this.type, {this.mailboxId, this.labelId});
   static const archive = RuleAction('archive');
   static const markRead = RuleAction('mark_read');
   static const star = RuleAction('star');
   static const trash = RuleAction('trash');
   static const spam = RuleAction('spam');
-  const RuleAction.label(String this.mailboxId) : type = 'label';
+  const RuleAction.label(String this.mailboxId)
+    : type = 'label',
+      labelId = null;
+  const RuleAction.addLabel(String this.labelId)
+    : type = 'add_label',
+      mailboxId = null;
 
   final String type;
 
   /// For `label`: the folder or label to put the mail in.
   final String? mailboxId;
 
-  Json toJson() => {'type': type, 'mailbox_id': ?mailboxId};
+  /// For `add_label`: the Mailmux label to put on.
+  final String? labelId;
 
-  factory RuleAction.fromJson(Json j) =>
-      RuleAction(jString(j, 'type'), mailboxId: jStringOrNull(j, 'mailbox_id'));
+  Json toJson() => {
+    'type': type,
+    'mailbox_id': ?mailboxId,
+    'label_id': ?labelId,
+  };
+
+  factory RuleAction.fromJson(Json j) => RuleAction(
+    jString(j, 'type'),
+    mailboxId: jStringOrNull(j, 'mailbox_id'),
+    labelId: jStringOrNull(j, 'label_id'),
+  );
 
   @override
   bool operator ==(Object other) =>
-      other is RuleAction && other.type == type && other.mailboxId == mailboxId;
+      other is RuleAction &&
+      other.type == type &&
+      other.mailboxId == mailboxId &&
+      other.labelId == labelId;
 
   @override
-  int get hashCode => Object.hash(type, mailboxId);
+  int get hashCode => Object.hash(type, mailboxId, labelId);
 }
 
 /// A mail rule: a search query and what to do with new mail matching it.
@@ -529,10 +547,14 @@ class ThreadSummary {
     this.avatarName = '',
     this.avatarVerified = false,
     this.snoozedUntil,
+    this.labels = const [],
   });
 
   final String id;
   final String subject;
+
+  /// Ids of the Mailmux labels on any of its messages.
+  final List<String> labels;
   final DateTime? lastDate;
 
   /// Hidden from the inbox until then (local time).
@@ -558,7 +580,11 @@ class ThreadSummary {
 
   bool get unread => unreadCount > 0;
 
-  ThreadSummary copyWith({bool? flagged, int? unreadCount}) => ThreadSummary(
+  ThreadSummary copyWith({
+    bool? flagged,
+    int? unreadCount,
+    List<String>? labels,
+  }) => ThreadSummary(
     id: id,
     subject: subject,
     lastDate: lastDate,
@@ -574,6 +600,7 @@ class ThreadSummary {
     avatarName: avatarName,
     avatarVerified: avatarVerified,
     snoozedUntil: snoozedUntil,
+    labels: labels ?? this.labels,
   );
 
   factory ThreadSummary.fromJson(Json j) => ThreadSummary(
@@ -592,7 +619,35 @@ class ThreadSummary {
     avatarName: jString(j, 'avatar_name'),
     avatarVerified: jBool(j, 'avatar_verified'),
     snoozedUntil: jDate(j, 'snoozed_until'),
+    labels: jStringList(j, 'labels'),
   );
+}
+
+/// A Mailmux label: kept on the server, usable on mail of any account.
+@immutable
+class MailLabel {
+  const MailLabel({required this.id, required this.name, this.color});
+  final String id;
+  final String name;
+
+  /// A palette name (`teal`, ...) or `#rrggbb`; null: the default colour.
+  final String? color;
+
+  factory MailLabel.fromJson(Json j) => MailLabel(
+    id: jString(j, 'id'),
+    name: jString(j, 'name'),
+    color: jStringOrNull(j, 'color'),
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is MailLabel &&
+      other.id == id &&
+      other.name == name &&
+      other.color == color;
+
+  @override
+  int get hashCode => Object.hash(id, name, color);
 }
 
 class MessageRow {
@@ -1241,6 +1296,7 @@ class UnreadCounts {
     this.accounts = const {},
     this.groups = const {},
     this.categories = const {},
+    this.labels = const {},
   });
 
   factory UnreadCounts.fromJson(Json j) {
@@ -1253,6 +1309,7 @@ class UnreadCounts {
       accounts: counts('accounts'),
       groups: counts('groups'),
       categories: counts('categories'),
+      labels: counts('labels'),
     );
   }
 
@@ -1262,6 +1319,9 @@ class UnreadCounts {
 
   /// Unread conversations per inbox tab, over all accounts.
   final Map<String, int> categories;
+
+  /// Unread conversations per Mailmux label id.
+  final Map<String, int> labels;
 }
 
 /// What `POST /rules/import` did: rules made, filters left out and why,

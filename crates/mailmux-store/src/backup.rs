@@ -18,6 +18,7 @@ pub const TABLES: &[(&str, &str)] = &[
     ("accounts", "TRUE"),
     ("account_groups", "TRUE"),
     ("labels", "TRUE"),
+    ("label_members", "TRUE"),
     ("contacts", "TRUE"),
     ("rules", "TRUE"),
     ("ui_prefs", "TRUE"),
@@ -77,6 +78,11 @@ impl Store {
         sqlx::query("SELECT set_config('mailmux.system', 'on', true)").execute(&mut *tx).await?;
         let mut out = Vec::with_capacity(TABLES.len());
         for (table, filter) in TABLES {
+            // Before an upgrade the database may not have a newer table yet.
+            let exists: bool = sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL").bind(table).fetch_one(&mut *tx).await?;
+            if !exists {
+                continue;
+            }
             let sql = format!("SELECT coalesce(json_agg(t), '[]')::text FROM {table} t WHERE {filter}");
             let text: String = sqlx::query_scalar(&sql).fetch_one(&mut *tx).await?;
             let rows = serde_json::from_str(&text).map_err(|e| StoreError::Io(std::io::Error::other(format!("{table}: {e}"))))?;

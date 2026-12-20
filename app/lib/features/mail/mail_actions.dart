@@ -11,6 +11,7 @@ import 'mail_controllers.dart';
 import 'mail_view.dart';
 import 'snooze.dart';
 import 'thread_actions.dart';
+import 'labels.dart';
 
 /// What a swipe, a hover button or a toolbar button can do to a
 /// conversation. Stored by [id] in the synced preferences.
@@ -22,6 +23,7 @@ enum MailAction {
   trash('trash'),
   spam('spam'),
   move('move'),
+  label('label'),
   snooze('snooze'),
   toggleRead('toggle_read'),
   star('star'),
@@ -58,6 +60,7 @@ const placeableActions = [
   MailAction.trash,
   MailAction.spam,
   MailAction.move,
+  MailAction.label,
   MailAction.snooze,
   MailAction.toggleRead,
   MailAction.star,
@@ -91,6 +94,7 @@ const defaultToolbarActions = [
   MailAction.trash,
   MailAction.spam,
   MailAction.move,
+  MailAction.label,
   MailAction.snooze,
   MailAction.toggleRead,
   MailAction.star,
@@ -174,7 +178,7 @@ ThreadOp? opFor(MailAction a, MailView view) {
 
 /// [a] can be used in [view].
 bool actionApplies(MailAction a, MailView view) => switch (a) {
-  MailAction.toggleRead || MailAction.star => true,
+  MailAction.toggleRead || MailAction.star || MailAction.label => true,
   MailAction.snooze => snoozeApplies(view),
   _ when a.composes => true,
   MailAction.none => false,
@@ -191,6 +195,7 @@ IconData actionIcon(
     unread ? Icons.mark_email_read_outlined : Icons.mark_email_unread_outlined,
   MailAction.star => starred ? Icons.star : Icons.star_border,
   MailAction.snooze => Icons.snooze,
+  MailAction.label => Icons.label_outline,
   _ when a.composes => actionSettingsIcon(a),
   MailAction.none => Icons.block,
   MailAction.auto => switch (opFor(a, view)) {
@@ -210,6 +215,7 @@ String actionLabel(
   MailAction.toggleRead => unread ? l.actionMarkRead : l.actionMarkUnread,
   MailAction.star => starred ? l.unstar : l.star,
   MailAction.snooze => l.actionSnooze,
+  MailAction.label => l.actionLabel,
   _ when a.composes => actionName(l, a),
   MailAction.none => l.actionNone,
   MailAction.auto => l.actionAuto,
@@ -219,6 +225,7 @@ String actionLabel(
 /// Name of [a] in settings, where no folder applies.
 String actionName(AppLocalizations l, MailAction a) => switch (a) {
   MailAction.toggleRead => l.actionReadUnread,
+  MailAction.label => l.actionLabel,
   MailAction.star => l.star,
   MailAction.snooze => l.actionSnooze,
   MailAction.reply => l.reply,
@@ -232,6 +239,7 @@ String actionName(AppLocalizations l, MailAction a) => switch (a) {
 
 IconData actionSettingsIcon(MailAction a) => switch (a) {
   MailAction.toggleRead => Icons.mark_email_unread_outlined,
+  MailAction.label => Icons.label_outline,
   MailAction.star => Icons.star_border,
   MailAction.snooze => Icons.snooze,
   MailAction.reply => Icons.reply,
@@ -293,6 +301,14 @@ Future<bool> runRowAction(
       } on ApiException catch (e) {
         toasts.error(describeError(l, e));
       }
+      return false;
+    case MailAction.label:
+      await pickLabels(
+        context,
+        ref,
+        threadIds: [thread.id],
+        current: {thread.id: thread.labels},
+      );
       return false;
     case MailAction.snooze:
       final at = snoozeAt ?? await pickSnoozeTime(context);

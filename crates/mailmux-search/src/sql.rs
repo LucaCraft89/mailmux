@@ -140,8 +140,8 @@ impl Builder {
         format!(
             "(EXISTS (SELECT 1 FROM message_mailboxes mm JOIN mailboxes mb ON mb.id = mm.mailbox_id \
              WHERE mm.message_id = m.id AND (mb.role = {p} OR lower(mb.name) = lower({p}))) \
-             OR EXISTS (SELECT 1 FROM message_labels ml JOIN labels l ON l.id = ml.label_id \
-             WHERE ml.message_id = m.id AND lower(l.name) = lower({p})))"
+             OR EXISTS (SELECT 1 FROM label_members lm JOIN labels l ON l.id = lm.label_id \
+             WHERE lm.msg_key = mm_msg_key(m.message_id_hdr, m.blob_hash) AND lower(l.name) = lower({p})))"
         )
     }
 

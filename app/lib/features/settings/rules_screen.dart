@@ -12,6 +12,7 @@ import '../accounts/accounts_controller.dart';
 import '../auth/session_controller.dart';
 import '../compose/body_editor.dart' show filePickerProvider;
 import '../mail/mail_controllers.dart';
+import '../mail/labels.dart';
 
 final rulesProvider = FutureProvider.autoDispose<List<MailRule>>(
   (ref) => ref.watch(apiProvider).rules(),
@@ -24,8 +25,9 @@ bool _ruleTarget(Mailbox m) => m.selectable && m.role == 'custom';
 String describeActions(
   AppLocalizations l,
   List<RuleAction> actions,
-  Map<String, Mailbox> boxes,
-) => actions
+  Map<String, Mailbox> boxes, [
+  Map<String, MailLabel> labels = const {},
+]) => actions
     .map(
       (a) => switch (a.type) {
         'archive' => l.ruleActionArchive,
@@ -34,6 +36,9 @@ String describeActions(
         'trash' => l.ruleActionTrash,
         'spam' => l.ruleActionSpam,
         'label' => l.ruleActionLabelNamed(boxes[a.mailboxId]?.name ?? '?'),
+        'add_label' => l.ruleActionMailmuxLabelNamed(
+          labels[a.labelId]?.name ?? '?',
+        ),
         _ => a.type,
       },
     )
@@ -52,6 +57,7 @@ class RulesScreen extends ConsumerWidget {
         m.id: m,
     };
     final accounts = ref.watch(accountByIdProvider);
+    final labels = ref.watch(labelByIdProvider);
     return Scaffold(
       appBar: AppBar(
         title: Text(l.rules),
@@ -134,7 +140,7 @@ class RulesScreen extends ConsumerWidget {
                   subtitle: Text(
                     [
                       r.query,
-                      describeActions(l, r.actions, boxes),
+                      describeActions(l, r.actions, boxes, labels),
                       if (r.accountId case final id?) accounts[id]?.label ?? '',
                       if (r.hits > 0) l.ruleHits(r.hits),
                     ].join('\n'),
@@ -487,8 +493,12 @@ class _RuleEditorState extends ConsumerState<RuleEditor> {
   late String? _account = widget.rule?.accountId ?? widget.initialAccount;
   late final Set<String> _flags = {
     for (final a in widget.rule?.actions ?? const <RuleAction>[])
-      if (a.type != 'label') a.type,
+      if (a.type != 'label' && a.type != 'add_label') a.type,
   };
+  late String? _mmLabel = widget.rule?.actions
+      .where((a) => a.type == 'add_label')
+      .firstOrNull
+      ?.labelId;
   late String? _label = widget.rule?.actions
       .where((a) => a.type == 'label')
       .firstOrNull
@@ -545,6 +555,7 @@ class _RuleEditorState extends ConsumerState<RuleEditor> {
   List<RuleAction> get _actions => [
     // Labels first: archiving from the inbox should not lose the mail.
     if (_label case final id?) RuleAction.label(id),
+    if (_mmLabel case final id?) RuleAction.addLabel(id),
     for (final t in const ['mark_read', 'star', 'archive', 'trash', 'spam'])
       if (_flags.contains(t)) RuleAction(t),
   ];
@@ -602,6 +613,12 @@ class _RuleEditorState extends ConsumerState<RuleEditor> {
         if (_ruleTarget(m) && (_account == null || m.accountId == _account)) m,
     ];
     if (_label != null && !targets.any((m) => m.id == _label)) _label = null;
+    final mmLabelsAsync = ref.watch(labelsProvider);
+    final mmLabels = mmLabelsAsync.value ?? const <MailLabel>[];
+    // A deleted label drops out once the list is in.
+    if (mmLabelsAsync.hasValue && !mmLabels.any((x) => x.id == _mmLabel)) {
+      _mmLabel = null;
+    }
     Widget check(String type, String label, IconData icon) => CheckboxListTile(
       key: Key('rule.action.$type'),
       contentPadding: EdgeInsets.zero,
@@ -729,6 +746,26 @@ class _RuleEditorState extends ConsumerState<RuleEditor> {
                       ),
                   ],
                   onChanged: (v) => setState(() => _label = v),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String?>(
+                  key: const Key('rule.mmlabel'),
+                  initialValue: mmLabels.any((x) => x.id == _mmLabel)
+                      ? _mmLabel
+                      : null,
+                  decoration: InputDecoration(
+                    labelText: l.ruleActionMailmuxLabel,
+                    prefixIcon: const Icon(Icons.sell_outlined),
+                  ),
+                  items: [
+                    DropdownMenuItem(value: null, child: Text(l.ruleNoLabel)),
+                    for (final x in mmLabels)
+                      DropdownMenuItem(
+                        value: x.id,
+                        child: Text(x.name, overflow: TextOverflow.ellipsis),
+                      ),
+                  ],
+                  onChanged: (v) => setState(() => _mmLabel = v),
                 ),
                 const SizedBox(height: 8),
                 check('archive', l.ruleActionArchive, Icons.archive_outlined),

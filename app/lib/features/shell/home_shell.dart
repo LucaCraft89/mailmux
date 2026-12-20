@@ -25,6 +25,7 @@ import 'layout_prefs.dart';
 import 'mail_shortcuts.dart';
 import '../accounts/reconnect.dart';
 import '../mail/inbox_tabs.dart';
+import '../mail/labels.dart';
 
 /// Window-size breakpoints (Material 3 window size classes).
 const kExpandedWidth = 1200.0; // permanent drawer + list + reading pane
@@ -58,6 +59,7 @@ String viewTitle(
 ]) {
   if (v.isSearch) return l.searchResultsFor(v.query!);
   if (v.isMailbox) return v.mailboxName ?? '';
+  if (v.isLabel) return v.labelName ?? '';
   if (v.folder == Folder.inbox && !v.isUnscoped) return l.folderInbox;
   return folderLabel(l, v.folder!);
 }
@@ -656,6 +658,15 @@ class MailDrawer extends ConsumerWidget {
         (ref.watch(drawerMoreOpenProvider) ||
             hiddenFolders.map(folderView).contains(at) ||
             hiddenLabels.map(labelView).contains(at));
+    final ownLabels = ref.watch(labelsProvider).value ?? const <MailLabel>[];
+    final labelUnread =
+        ref.watch(unreadCountsProvider).value?.labels ?? const <String, int>{};
+    MailView ownLabelView(MailLabel x) => MailView.label(
+      x.id,
+      x.name,
+      accountId: scope.accountId,
+      groupId: scope.groupId,
+    );
     final views = <MailView>[
       ...shownFolders.map(folderView),
       ...shownLabels.map(labelView),
@@ -663,6 +674,7 @@ class MailDrawer extends ConsumerWidget {
         ...hiddenFolders.map(folderView),
         ...hiddenLabels.map(labelView),
       ],
+      ...ownLabels.map(ownLabelView),
     ];
     final selectedIndex = views.indexOf(at);
     final extraBase = views.length;
@@ -691,6 +703,31 @@ class MailDrawer extends ConsumerWidget {
           selectedIcon: const Icon(Icons.label),
           label: Flexible(child: Text(m.name, overflow: TextOverflow.ellipsis)),
         );
+
+    NavigationDrawerDestination ownLabelDest(MailLabel x) {
+      final n = labelUnread[x.id] ?? 0;
+      final c = labelColor(Theme.of(context).colorScheme, x.color);
+      return NavigationDrawerDestination(
+        key: Key('drawer.label.${x.id}'),
+        icon: Icon(Icons.label_outline, color: c),
+        selectedIcon: Icon(Icons.label, color: c),
+        label: Expanded(
+          child: Row(
+            children: [
+              Expanded(child: Text(x.name, overflow: TextOverflow.ellipsis)),
+              if (n > 0)
+                Padding(
+                  padding: const EdgeInsets.only(left: 8, right: 16),
+                  child: Text(
+                    '$n',
+                    style: Theme.of(context).textTheme.labelMedium,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+    }
 
     void push(Widget page) {
       if (modal) Navigator.of(context).pop();
@@ -804,6 +841,30 @@ class MailDrawer extends ConsumerWidget {
           ...hiddenFolders.map(folderDest),
           ...hiddenLabels.map(labelDest),
         ],
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 28),
+          child: Divider(),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(28, 4, 12, 0),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  l.labelsSection,
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+              ),
+              IconButton(
+                key: const Key('drawer.labels.add'),
+                tooltip: l.labelNew,
+                icon: const Icon(Icons.add),
+                onPressed: () => editLabel(context, ref),
+              ),
+            ],
+          ),
+        ),
+        ...ownLabels.map(ownLabelDest),
         const Padding(
           padding: EdgeInsets.symmetric(horizontal: 28, vertical: 4),
           child: Divider(),

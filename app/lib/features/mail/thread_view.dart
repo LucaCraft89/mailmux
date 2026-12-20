@@ -17,6 +17,7 @@ import '../auth/session_controller.dart';
 import 'compose_actions.dart';
 import 'html_view.dart';
 import 'mail_actions.dart';
+import 'labels.dart';
 import 'mail_controllers.dart';
 import 'mail_view.dart';
 import '../settings/rules_screen.dart';
@@ -317,6 +318,8 @@ class ThreadToolbar extends ConsumerWidget {
             threadIds: [threadId],
             onDone: view.folder == Folder.inbox ? onDone : null,
           );
+        case MailAction.label:
+          await pickLabels(context, ref, threadIds: [threadId]);
         case MailAction.move:
           final target = await pickMoveTarget(context, accountIds: accountIds);
           if (target == null || !context.mounted) return;
@@ -346,6 +349,16 @@ class ThreadToolbar extends ConsumerWidget {
       children: [
         if (viewLabel != null)
           unlabelButton(context, ref, viewLabel, [threadId], 'action', onDone),
+        if (view.isLabel)
+          MotionIconButton(
+            key: const Key('action.removeLabel'),
+            tooltip: l.actionRemoveLabel,
+            icon: Icons.label_off_outlined,
+            onPressed: () {
+              onDone?.call();
+              removeViewLabel(context, ref, [threadId]);
+            },
+          ),
         if (view.folder == Folder.snoozed)
           MotionIconButton(
             key: const Key('action.unsnooze'),

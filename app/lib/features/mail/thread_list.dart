@@ -14,6 +14,7 @@ import '../accounts/accounts_controller.dart';
 import 'drafts_section.dart';
 import 'mail_controllers.dart';
 import 'mail_actions.dart';
+import 'labels.dart';
 import 'mail_view.dart';
 import 'snooze.dart';
 import 'thread_actions.dart';
@@ -578,6 +579,7 @@ class ThreadTile extends ConsumerWidget {
         ? l.noSender
         : thread.participants.join(', ');
     final subject = thread.subject.isEmpty ? l.noSubject : thread.subject;
+    final chips = labelChips(ref, thread.labels, view);
 
     Widget avatar(double size) => Tooltip(
       message: l.selectThread,
@@ -733,11 +735,20 @@ class ThreadTile extends ConsumerWidget {
                     ],
                   ),
                   const SizedBox(height: 2),
-                  Text.rich(
-                    TextSpan(children: highlightSpans(subject, highlight, hl)),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: subjectStyle,
+                  Row(
+                    children: [
+                      ...chips,
+                      Expanded(
+                        child: Text.rich(
+                          TextSpan(
+                            children: highlightSpans(subject, highlight, hl),
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: subjectStyle,
+                        ),
+                      ),
+                    ],
                   ),
                   if (density != AppDensity.compact)
                     Text.rich(
@@ -780,6 +791,7 @@ class ThreadTile extends ConsumerWidget {
               ),
             ),
             const SizedBox(width: 16),
+            ...chips,
             Expanded(
               child: Text.rich(
                 TextSpan(

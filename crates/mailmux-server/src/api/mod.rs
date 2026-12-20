@@ -6,6 +6,7 @@ pub mod drafts;
 pub mod avatars;
 mod backups;
 pub mod groups;
+mod labels;
 pub mod prefs;
 pub mod mail;
 pub mod oauth;
@@ -93,6 +94,9 @@ pub fn router(state: AppState) -> Router {
         .route("/admin/oauth/{idp}", get(oauth::admin_get).put(oauth::admin_put))
         .route("/threads/actions", post(actions::thread_actions))
         .route("/threads/snooze", post(mail::snooze_threads))
+        .route("/threads/labels", post(labels::apply))
+        .route("/labels", get(labels::list).post(labels::create))
+        .route("/labels/{id}", axum::routing::patch(labels::update).delete(labels::delete))
         .route("/rules", get(rules::list).post(rules::create))
         .route("/rules/order", axum::routing::put(rules::reorder))
         .route("/rules/import", post(rules::import))
