@@ -644,9 +644,37 @@ class MailmuxApi {
         query: {'q': q, 'limit': '$limit'},
       )).map(Contact.fromJson).toList();
 
-  /// Stop suggesting [email].
+  /// Take [email] out of the address book and suggestions.
   Future<void> hideContact(String email) =>
       _json('DELETE', '/contacts/${Uri.encodeComponent(email)}');
+
+  /// A page of the address book; [saved] keeps only the user's own entries.
+  Future<List<Contact>> contactBook({
+    String q = '',
+    bool saved = false,
+    int limit = 200,
+    int offset = 0,
+  }) async => (await _list(
+    '/contacts/book',
+    query: {'q': q, 'saved': '$saved', 'limit': '$limit', 'offset': '$offset'},
+  )).map(Contact.fromJson).toList();
+
+  /// Add [email] to the address book, or rename it. An empty [name] hands
+  /// the name back to what mail says.
+  Future<Contact> saveContact(String email, String name) async =>
+      Contact.fromJson(
+        await _obj(
+          'PUT',
+          '/contacts/${Uri.encodeComponent(email)}',
+          body: {'name': name},
+        ),
+      );
+
+  /// Save every address of a vCard file; returns how many were saved.
+  Future<int> importVcard(String text) async {
+    final r = await _obj('POST', '/contacts/import', body: {'text': text});
+    return (r['imported'] as num?)?.toInt() ?? 0;
+  }
 
   /// Archive/trash/spam/inbox/move whole conversations.
   Future<ThreadActionResult> threadActions(

@@ -1115,5 +1115,77 @@
         "type": "String"
       }
     }
+  },
+  "contactsTitle": "Contacts",
+  "contactsHint": "Your address book: names, added addresses and vCard import",
+  "contactsSearch": "Search names and addresses",
+  "contactsAll": "Everyone",
+  "contactsSaved": "Saved",
+  "contactsEmpty": "No contacts yet. They appear as you send and receive mail; add them here or import a vCard file.",
+  "contactsNoMatch": "No contact matches.",
+  "contactsMore": "Showing the first {count}. Search to find others.",
+  "@contactsMore": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "contactsImport": "Import vCard file",
+  "contactsImported": "{count, plural, =0{No addresses found in the file} =1{1 contact imported} other{{count} contacts imported}}",
+  "@contactsImported": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "contactsImportNotVcard": "That file is not a vCard (.vcf) file",
+  "contactAdd": "Add contact",
+  "contactEdit": "Edit contact",
+  "contactName": "Name",
+  "contactNameHint": "Kept even when their mail uses another name. Leave empty to use the name from their mail.",
+  "contactEmail": "Email address",
+  "contactInvalid": "Enter an email address",
+  "contactSaved": "Saved {email}",
+  "@contactSaved": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
+  },
+  "contactRemoved": "Removed {email} from contacts and suggestions",
+  "@contactRemoved": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
+  },
+  "contactRemove": "Remove {email}",
+  "@contactRemove": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
+  },
+  "addToContacts": "Add to contacts",
+  "contactSent": "{count} sent",
+  "@contactSent": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "contactReceived": "{count} received",
+  "@contactReceived": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   }
 }

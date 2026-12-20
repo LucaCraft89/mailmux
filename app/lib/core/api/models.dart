@@ -456,7 +456,6 @@ class MailRule {
   );
 }
 
-/// A recipient suggestion (`GET /contacts`).
 /// A user-defined set of accounts with its own inbox (`/account-groups`).
 @immutable
 class AccountGroup {
@@ -486,13 +485,34 @@ class AccountGroup {
   int get hashCode => Object.hash(id, name, Object.hashAll(accountIds));
 }
 
+/// An address-book entry (`GET /contacts`, `GET /contacts/book`).
 class Contact {
-  const Contact({required this.email, this.name = ''});
+  const Contact({
+    required this.email,
+    this.name = '',
+    this.sentCount = 0,
+    this.recvCount = 0,
+    this.saved = false,
+  });
   final String email;
   final String name;
 
-  factory Contact.fromJson(Json j) =>
-      Contact(email: jString(j, 'email'), name: jString(j, 'name'));
+  /// Messages the user wrote to it.
+  final int sentCount;
+
+  /// Messages received from it.
+  final int recvCount;
+
+  /// Added, edited or imported by the user, not only picked up from mail.
+  final bool saved;
+
+  factory Contact.fromJson(Json j) => Contact(
+    email: jString(j, 'email'),
+    name: jString(j, 'name'),
+    sentCount: jInt(j, 'sent_count'),
+    recvCount: jInt(j, 'recv_count'),
+    saved: jBool(j, 'saved'),
+  );
 
   /// What goes into a recipient chip: `Name <email>` when there is a name.
   String get recipient {

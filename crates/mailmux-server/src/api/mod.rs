@@ -77,7 +77,12 @@ pub fn router(state: AppState) -> Router {
         .route("/account-groups/order", axum::routing::put(groups::reorder))
         .route("/account-groups/{id}", axum::routing::put(groups::update).delete(groups::delete))
         .route("/contacts", get(contacts::suggest))
-        .route("/contacts/{email}", delete(contacts::hide))
+        .route("/contacts/book", get(contacts::book))
+        .route(
+            "/contacts/import",
+            post(contacts::import).layer(axum::extract::DefaultBodyLimit::max(contacts::MAX_IMPORT_BYTES)),
+        )
+        .route("/contacts/{email}", axum::routing::put(contacts::save).delete(contacts::hide))
         .route("/outbox", get(outbox::list))
         .route("/outbox/{id}", delete(outbox::take))
         .route("/outbox/{id}/send", post(outbox::send_now))

@@ -22,6 +22,7 @@ import 'rules_screen.dart';
 import '../mail/inbox_tabs.dart';
 import '../mail/labels.dart';
 import '../mail/senders.dart';
+import 'contacts_screen.dart';
 
 final sessionsProvider = FutureProvider.autoDispose<List<SessionInfo>>(
   (ref) => ref.watch(apiProvider).sessions(),
@@ -88,6 +89,24 @@ class SettingsScreen extends ConsumerWidget {
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute<void>(
                         builder: (_) => const RulesScreen(),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Card.outlined(
+                  clipBehavior: Clip.antiAlias,
+                  child: ListTile(
+                    key: const Key('settings.contacts'),
+                    leading: const Icon(Icons.contacts_outlined),
+                    title: Text(l.contactsTitle),
+                    subtitle: Text(l.contactsHint),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const ContactsScreen(),
                       ),
                     ),
                   ),

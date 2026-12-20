@@ -19,6 +19,7 @@ mod sanitize;
 mod state;
 mod sync;
 mod threads;
+mod vcard;
 
 use std::net::SocketAddr;
 use std::sync::Arc;

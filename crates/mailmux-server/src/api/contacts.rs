@@ -1,4 +1,5 @@
-//! Recipient suggestions from the address book built during import.
+//! The address book: built from mail during import, plus the addresses
+//! the user adds, renames or imports from vCard files.
 
 use axum::extract::{Path, Query, State};
 use axum::Json;
@@ -7,7 +8,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::api::auth::AuthUser;
-use crate::error::ApiResult;
+use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 
 #[derive(Deserialize)]
@@ -30,4 +31,105 @@ pub async fn hide(State(st): State<AppState>, user: AuthUser, Path(email): Path<
     contacts::hide(&mut tx, user.id, &email).await?;
     tx.commit().await?;
     Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+pub struct BookParams {
+    #[serde(default)]
+    q: String,
+    /// Only contacts the user saved (added, edited or imported).
+    #[serde(default)]
+    saved: bool,
+    limit: Option<i64>,
+    offset: Option<i64>,
+}
+
+/// The address book, a page at a time.
+pub async fn book(
+    State(st): State<AppState>,
+    user: AuthUser,
+    Query(p): Query<BookParams>,
+) -> ApiResult<Json<Vec<Contact>>> {
+    let mut tx = st.store.user_tx(user.id).await?;
+    let list = contacts::book(
+        &mut tx,
+        &p.q,
+        p.saved,
+        p.limit.unwrap_or(100),
+        p.offset.unwrap_or(0),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Json(list))
+}
+
+#[derive(Deserialize)]
+pub struct SaveContact {
+    /// Empty hands the name back to what mail says.
+    #[serde(default)]
+    name: String,
+}
+
+/// Adds an address to the address book or renames it.
+pub async fn save(
+    State(st): State<AppState>,
+    user: AuthUser,
+    Path(email): Path<String>,
+    Json(req): Json<SaveContact>,
+) -> ApiResult<Json<Contact>> {
+    if !crate::vcard::valid(&email.trim().to_lowercase()) {
+        return Err(ApiError::BadRequest("not an email address".into()));
+    }
+    if req.name.chars().count() > MAX_NAME {
+        return Err(ApiError::BadRequest(format!(
+            "name: at most {MAX_NAME} characters"
+        )));
+    }
+    let mut tx = st.store.user_tx(user.id).await?;
+    let c = contacts::save(&mut tx, user.id, &email, &req.name).await?;
+    tx.commit().await?;
+    Ok(Json(c))
+}
+
+/// Longest display name kept.
+const MAX_NAME: usize = 200;
+/// Largest vCard file taken: Apple exports carry photos.
+pub const MAX_IMPORT_BYTES: usize = 32 * 1024 * 1024;
+/// Most addresses one import takes.
+const MAX_IMPORT: usize = 20_000;
+
+#[derive(Deserialize)]
+pub struct ImportReq {
+    /// The .vcf file's text.
+    text: String,
+}
+
+/// Saves every address in a vCard file. A name the user already gave an
+/// address is replaced by the card's; a card without a name leaves it.
+pub async fn import(
+    State(st): State<AppState>,
+    user: AuthUser,
+    Json(req): Json<ImportReq>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let entries = crate::vcard::parse(&req.text);
+    if entries.len() > MAX_IMPORT {
+        return Err(ApiError::BadRequest(format!(
+            "at most {MAX_IMPORT} addresses per import"
+        )));
+    }
+    let mut tx = st.store.user_tx(user.id).await?;
+    let mut seen = std::collections::HashSet::new();
+    let mut imported = 0;
+    for e in &entries {
+        if !seen.insert(e.email.clone()) {
+            continue;
+        }
+        let name: String = e.name.chars().take(MAX_NAME).collect();
+        contacts::save(&mut tx, user.id, &e.email, &name).await?;
+        imported += 1;
+    }
+    tx.commit().await?;
+    Ok(Json(
+        json!({ "imported": imported, "duplicates": entries.len() - imported }),
+    ))
 }

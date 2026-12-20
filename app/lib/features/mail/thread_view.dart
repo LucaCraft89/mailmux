@@ -22,6 +22,7 @@ import 'mail_controllers.dart';
 import 'mail_view.dart';
 import '../settings/rules_screen.dart';
 import 'senders.dart';
+import '../settings/contacts_screen.dart' show editContact;
 import 'snooze.dart';
 import 'thread_actions.dart';
 import 'trust_badge.dart';
@@ -744,6 +745,18 @@ class _MessageBodySection extends ConsumerWidget {
                         ),
                         child: Text(l.forwardAsAttachment),
                       ),
+                      if (!ownAddress && message.fromAddr.contains('@'))
+                        MenuItemButton(
+                          key: Key('addContact.${message.id}'),
+                          leadingIcon: const Icon(Icons.person_add_alt),
+                          onPressed: () => editContact(
+                            context,
+                            ref,
+                            email: message.fromAddr.trim().toLowerCase(),
+                            name: message.fromName,
+                          ),
+                          child: Text(l.addToContacts),
+                        ),
                       if (!ownAddress && message.fromAddr.contains('@'))
                         inSpam
                             ? MenuItemButton(
