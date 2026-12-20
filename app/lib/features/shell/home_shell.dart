@@ -24,6 +24,7 @@ import '../settings/settings_screen.dart';
 import 'layout_prefs.dart';
 import 'mail_shortcuts.dart';
 import '../accounts/reconnect.dart';
+import '../mail/inbox_tabs.dart';
 
 /// Window-size breakpoints (Material 3 window size classes).
 const kExpandedWidth = 1200.0; // permanent drawer + list + reading pane
@@ -502,6 +503,10 @@ class _ListPaneState extends ConsumerState<_ListPane> {
                   ),
                 ),
         ),
+        if (widget.view.folder == Folder.inbox &&
+            !widget.view.isSearch &&
+            ref.watch(inboxTabsProvider))
+          InboxTabs(view: widget.view),
         Expanded(
           child: FadeThrough(
             child: ThreadList(
@@ -643,12 +648,14 @@ class MailDrawer extends ConsumerWidget {
         if (nav.labelHidden(m.id)) m,
     ];
     final anyHidden = hiddenFolders.isNotEmpty || hiddenLabels.isNotEmpty;
+    // Any inbox tab selects the Inbox entry.
+    final at = view.category == null ? view : view.withCategory(null);
     // Hidden entries open under "More"; one that is selected keeps it open.
     final moreOpen =
         anyHidden &&
         (ref.watch(drawerMoreOpenProvider) ||
-            hiddenFolders.map(folderView).contains(view) ||
-            hiddenLabels.map(labelView).contains(view));
+            hiddenFolders.map(folderView).contains(at) ||
+            hiddenLabels.map(labelView).contains(at));
     final views = <MailView>[
       ...shownFolders.map(folderView),
       ...shownLabels.map(labelView),
@@ -657,7 +664,7 @@ class MailDrawer extends ConsumerWidget {
         ...hiddenLabels.map(labelView),
       ],
     ];
-    final selectedIndex = views.indexOf(view);
+    final selectedIndex = views.indexOf(at);
     final extraBase = views.length;
     final outboxCount = ref.watch(outboxProvider).value?.length ?? 0;
 

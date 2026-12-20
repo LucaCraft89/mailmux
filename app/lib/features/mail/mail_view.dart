@@ -50,14 +50,19 @@ class AccountScope {
 /// What the list pane shows: a folder or a search, within an account scope.
 @immutable
 class MailView {
-  const MailView.folder(this.folder, {this.accountId, this.groupId})
-    : query = null,
-      mailboxId = null,
-      mailboxName = null;
+  const MailView.folder(
+    this.folder, {
+    this.accountId,
+    this.groupId,
+    this.category,
+  }) : query = null,
+       mailboxId = null,
+       mailboxName = null;
   const MailView.search(String this.query, {this.accountId, this.groupId})
     : folder = null,
       mailboxId = null,
-      mailboxName = null;
+      mailboxName = null,
+      category = null;
 
   /// One folder or label of one account (custom folders, Gmail labels).
   const MailView.mailbox(
@@ -66,7 +71,8 @@ class MailView {
     required String this.accountId,
   }) : folder = null,
        groupId = null,
-       query = null;
+       query = null,
+       category = null;
 
   /// The same place seen through [scope]. A folder or label of one account
   /// becomes the scope's inbox.
@@ -82,8 +88,17 @@ class MailView {
       isMailbox ? Folder.inbox : folder!,
       accountId: scope.accountId,
       groupId: scope.groupId,
+      category: category,
     );
   }
+
+  /// The inbox tab [category] (`primary`, `promotions`, ...) of this inbox.
+  MailView withCategory(String? category) => MailView.folder(
+    Folder.inbox,
+    accountId: accountId,
+    groupId: groupId,
+    category: category,
+  );
 
   /// A search not limited to any account.
   bool get isUnscoped => accountId == null && groupId == null;
@@ -95,6 +110,10 @@ class MailView {
   final String? groupId;
   final String? query;
   final String? mailboxId;
+
+  /// Inbox tab (`GET /threads?category=`); null: the whole inbox, or the
+  /// Primary tab when tabs are on.
+  final String? category;
 
   /// Display name only; not part of equality.
   final String? mailboxName;
@@ -109,12 +128,14 @@ class MailView {
       other.accountId == accountId &&
       other.groupId == groupId &&
       other.query == query &&
-      other.mailboxId == mailboxId;
+      other.mailboxId == mailboxId &&
+      other.category == category;
 
   @override
-  int get hashCode => Object.hash(folder, accountId, groupId, query, mailboxId);
+  int get hashCode =>
+      Object.hash(folder, accountId, groupId, query, mailboxId, category);
 
   @override
   String toString() =>
-      'MailView($folder, $accountId, $groupId, $query, $mailboxId)';
+      'MailView($folder, $accountId, $groupId, $query, $mailboxId, $category)';
 }

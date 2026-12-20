@@ -460,5 +460,12 @@
   "rulePreviewNone": "Ancora nessuna corrispondenza",
   "rulePreviewSome": "{count, plural, =1{Oggi corrisponde 1 conversazione} other{Oggi corrispondono {count} conversazioni}}",
   "rulePreviewMany": "Oggi corrispondono molte conversazioni, per esempio:",
-  "createRule": "Crea una regola"
+  "createRule": "Crea una regola",
+  "categoryPrimary": "Principale",
+  "categoryPromotions": "Promozioni",
+  "categorySocial": "Social",
+  "categoryUpdates": "Aggiornamenti",
+  "categoryForums": "Forum",
+  "inboxTabs": "Schede della posta in arrivo",
+  "inboxTabsHint": "Dividi la posta in arrivo in Principale, Promozioni, Social, Aggiornamenti e Forum"
 }

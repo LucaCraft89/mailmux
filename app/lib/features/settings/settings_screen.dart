@@ -19,6 +19,7 @@ import '../../core/toast/toast.dart';
 import '../shell/layout_prefs.dart';
 import 'customize_screen.dart';
 import 'rules_screen.dart';
+import '../mail/inbox_tabs.dart';
 
 final sessionsProvider = FutureProvider.autoDispose<List<SessionInfo>>(
   (ref) => ref.watch(apiProvider).sessions(),
@@ -281,6 +282,14 @@ class ThemeSettingsPanel extends ConsumerWidget {
               ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
         ),
         const SizedBox(height: 8),
+        SwitchListTile(
+          key: const Key('settings.inboxTabs'),
+          contentPadding: EdgeInsets.zero,
+          title: Text(l.inboxTabs),
+          subtitle: Text(l.inboxTabsHint),
+          value: ref.watch(inboxTabsProvider),
+          onChanged: (v) => ref.read(inboxTabsProvider.notifier).set(v),
+        ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: Text(l.expressiveStyle),

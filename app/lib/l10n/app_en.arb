@@ -848,5 +848,12 @@
         "type": "int"
       }
     }
-  }
+  },
+  "categoryPrimary": "Primary",
+  "categoryPromotions": "Promotions",
+  "categorySocial": "Social",
+  "categoryUpdates": "Updates",
+  "categoryForums": "Forums",
+  "inboxTabs": "Inbox tabs",
+  "inboxTabsHint": "Sort the inbox into Primary, Promotions, Social, Updates and Forums"
 }
