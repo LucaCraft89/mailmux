@@ -12,7 +12,9 @@ void main() {
     '/api/v1/auth/me' => jsonResponse(meJson()),
     '/api/v1/accounts' => jsonResponse([accountJson()]),
     '/api/v1/mailboxes' => jsonResponse([]),
-    '/api/v1/threads' => jsonResponse([threadJson('t0', 'Your parcel')]),
+    '/api/v1/threads' => jsonResponse([
+      {...threadJson('t0', 'Your parcel'), 'trust': ?trust?['level']},
+    ]),
     '/api/v1/threads/t0' => jsonResponse([
       {
         'id': 'm0',
@@ -66,6 +68,8 @@ void main() {
       ],
     };
     await open(tester);
+    // The row warns too.
+    expect(find.byKey(const Key('thread.trust.t0')), findsOneWidget);
     expect(find.text('This message looks suspicious'), findsOneWidget);
     expect(
       textContaining('A link shows one site but opens another'),
@@ -102,6 +106,7 @@ void main() {
     trust = {'level': 'normal', 'reasons': []};
     await open(tester);
     expect(find.byKey(const Key('trust.m0')), findsNothing);
+    expect(find.byKey(const Key('thread.trust.t0')), findsNothing);
     expect(find.text('Trusted sender'), findsNothing);
   });
 

@@ -199,6 +199,10 @@ impl Builder {
                 let p = self.text(s.clone());
                 format!("mm_category(m.keywords, m.category) = {p}")
             }
+            Term::Trust(s) => {
+                let p = self.text(s.clone());
+                format!("coalesce(m.trust, 'normal') = {p}")
+            }
             Term::HasAttachment => "m.has_attachments".to_string(),
             Term::In(mb) => match mb {
                 Mailbox::Anywhere => "TRUE".to_string(),

@@ -548,6 +548,7 @@ class ThreadSummary {
     this.avatarVerified = false,
     this.snoozedUntil,
     this.labels = const [],
+    this.trust = 'normal',
   });
 
   final String id;
@@ -578,6 +579,13 @@ class ThreadSummary {
   /// The pictured message passed DMARC: brand logos may be shown.
   final bool avatarVerified;
 
+  /// Worst trust badge among messages from others (`suspicious`,
+  /// `caution`, `normal`, `trusted`).
+  final String trust;
+
+  /// Suspicious or caution: the row warns, and no brand logo is shown.
+  bool get risky => trust == 'suspicious' || trust == 'caution';
+
   bool get unread => unreadCount > 0;
 
   ThreadSummary copyWith({
@@ -601,6 +609,7 @@ class ThreadSummary {
     avatarVerified: avatarVerified,
     snoozedUntil: snoozedUntil,
     labels: labels ?? this.labels,
+    trust: trust,
   );
 
   factory ThreadSummary.fromJson(Json j) => ThreadSummary(
@@ -620,6 +629,7 @@ class ThreadSummary {
     avatarVerified: jBool(j, 'avatar_verified'),
     snoozedUntil: jDate(j, 'snoozed_until'),
     labels: jStringList(j, 'labels'),
+    trust: jString(j, 'trust', 'normal'),
   );
 }
 

@@ -21,6 +21,7 @@ import 'thread_actions.dart';
 import '../theme/theme_controller.dart';
 import '../theme/theme_settings.dart';
 import '../../core/toast/toast.dart';
+import 'trust_badge.dart';
 
 /// Scrollable thread list for [view] with pull-to-refresh and infinite scroll.
 class ThreadList extends ConsumerStatefulWidget {
@@ -591,7 +592,8 @@ class ThreadTile extends ConsumerWidget {
           key: Key('avatar.${thread.id}'),
           address: thread.avatarAddr,
           name: thread.avatarName,
-          verified: thread.avatarVerified,
+          // A scam's own domain can pass DMARC: no brand logo for it then.
+          verified: thread.avatarVerified && !thread.risky,
           size: size,
           selected: checked,
           badge: badge,
@@ -628,6 +630,17 @@ class ThreadTile extends ConsumerWidget {
       ),
     );
     final meta = [
+      if (thread.risky)
+        Padding(
+          padding: const EdgeInsets.only(left: 4),
+          child: Icon(
+            trustIcon(thread.trust),
+            key: Key('thread.trust.${thread.id}'),
+            size: 16,
+            color: thread.trust == 'suspicious' ? cs.error : cs.tertiary,
+            semanticLabel: trustTitle(l, thread.trust),
+          ),
+        ),
       if (thread.messageCount > 1)
         Padding(
           padding: const EdgeInsets.only(left: 4),

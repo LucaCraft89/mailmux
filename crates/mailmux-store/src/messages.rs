@@ -536,6 +536,9 @@ pub struct ThreadSummary {
     pub category: String,
     /// Mailmux labels on any of its messages.
     pub labels: Vec<Uuid>,
+    /// Worst trust badge among messages from others when they arrived
+    /// (`suspicious`, `caution`, `normal`, `trusted`).
+    pub trust: String,
 }
 
 /// Filter for thread listing. `where_sql` comes from mailmux-search and must use
@@ -606,6 +609,8 @@ const AVATAR_ADDR: &str = concat!(
     ", ",
     thread_category!(),
     " AS category, ",
+    "CASE min(mm_trust_rank(m.trust)) FILTER (WHERE ", not_self!(), ") ",
+    "WHEN 0 THEN 'suspicious' WHEN 1 THEN 'caution' WHEN 3 THEN 'trusted' ELSE 'normal' END AS trust, ",
     "coalesce((SELECT array_agg(DISTINCT lm.label_id) FROM label_members lm ",
     "WHERE lm.msg_key = ANY(array_agg(mm_msg_key(m.message_id_hdr, m.blob_hash)))), '{}') AS labels",
 );
@@ -680,6 +685,7 @@ fn row_to_summary(r: &sqlx::postgres::PgRow) -> ThreadSummary {
         snoozed_until: r.try_get("snoozed_until").ok().flatten(),
         category: r.try_get("category").unwrap_or_else(|_| "primary".into()),
         labels: r.try_get("labels").unwrap_or_default(),
+        trust: r.try_get("trust").unwrap_or_else(|_| "normal".into()),
     }
 }
 
@@ -1027,6 +1033,23 @@ pub async fn mark_gmail_tabbed(tx: &mut Tx) -> Result<u64> {
     .rows_affected())
 }
 
+/// Messages whose trust badge is not worked out yet, oldest first, across
+/// users (system transaction).
+pub async fn untrusted(tx: &mut Tx, limit: i64) -> Result<Vec<(UserId, MessageId, String)>> {
+    let rows: Vec<(Uuid, Uuid, String)> =
+        sqlx::query_as("SELECT user_id, id, blob_hash FROM messages WHERE trust IS NULL ORDER BY created_at LIMIT $1")
+            .bind(limit)
+            .fetch_all(&mut **tx)
+            .await?;
+    Ok(rows.into_iter().map(|(u, m, h)| (UserId(u), MessageId(m), h)).collect())
+}
+
+/// Stores a message's trust badge.
+pub async fn set_trust(tx: &mut Tx, id: MessageId, trust: &str) -> Result<()> {
+    sqlx::query("UPDATE messages SET trust = $2 WHERE id = $1").bind(id.0).bind(trust).execute(&mut **tx).await?;
+    Ok(())
+}
+
 /// Stores a message's header category (system transaction).
 pub async fn set_category(tx: &mut Tx, id: MessageId, category: &str) -> Result<()> {
     sqlx::query("UPDATE messages SET category = $2 WHERE id = $1")
@@ -1237,6 +1260,12 @@ mod tests {
         assert_eq!(got[0].labels, vec![work.id]);
         let inbox = list_threads(&mut tx, &ThreadQuery { role: Some("inbox"), limit: 50, ..Default::default() }).await.unwrap();
         assert!(inbox.iter().find(|t| t.id == t2).unwrap().labels.is_empty());
+        // Trust badges: not worked out yet reads normal; the worst one wins.
+        assert_eq!(inbox.iter().find(|t| t.id == t1).unwrap().trust, "normal");
+        assert_eq!(untrusted(&mut tx, 10).await.unwrap().len(), 2);
+        set_trust(&mut tx, m1, "suspicious").await.unwrap();
+        let inbox = list_threads(&mut tx, &ThreadQuery { role: Some("inbox"), limit: 50, ..Default::default() }).await.unwrap();
+        assert_eq!(inbox.iter().find(|t| t.id == t1).unwrap().trust, "suspicious");
         assert_eq!(labels::unread_counts(&mut tx).await.unwrap(), vec![(work.id, 1)]);
 
         // A re-sync stores the message again under a new row and thread.

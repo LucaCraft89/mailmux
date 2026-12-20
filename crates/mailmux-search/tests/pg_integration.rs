@@ -32,6 +32,7 @@ CREATE TABLE messages (
     is_seen boolean NOT NULL DEFAULT false,
     is_flagged boolean NOT NULL DEFAULT false,
     body text NOT NULL DEFAULT '',
+    trust text,
     search_tsv tsvector
 );
 CREATE TABLE message_mailboxes (message_id uuid NOT NULL, mailbox_id uuid NOT NULL);
@@ -135,6 +136,7 @@ async fn run(pool: &sqlx::PgPool) -> Result<(), String> {
              setweight(to_tsvector('simple', unaccent(from_name || ' ' || from_addr)), 'B') ||
              setweight(to_tsvector('simple', unaccent(body)), 'C');
          UPDATE messages SET message_id_hdr = '<m2@test>' WHERE id = '{m2}';
+         UPDATE messages SET trust = 'suspicious' WHERE id = '{m2}';
          INSERT INTO message_mailboxes VALUES ('{m1}', '{inbox}'), ('{m2}', '{trash}'), ('{m3}', '{progetti}');
          INSERT INTO label_members VALUES ('{lbl}', '<m2@test>');"
     ))
@@ -158,6 +160,9 @@ async fn run(pool: &sqlx::PgPool) -> Result<(), String> {
         ("cc:nobody bcc:nobody", &[]),
         ("subject:citta", &[m3]),
         ("label:work", &[m2]),
+        ("trust:suspicious", &[m2]),
+        // Not worked out yet counts as normal.
+        ("trust:normal", &[m1, m3]),
         ("label:inbox", &[m1]),
         ("-label:work", &[m1, m3]),
         ("in:inbox", &[m1]),
