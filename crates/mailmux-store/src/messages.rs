@@ -33,6 +33,8 @@ pub struct NewMessage {
     pub recipient_names: Vec<(String, String)>,
     /// The receiving server reported a DMARC pass for the From domain.
     pub sender_verified: bool,
+    /// Inbox category from the headers (`primary`, `updates`, ...).
+    pub category: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -99,8 +101,8 @@ pub async fn ingest(
             sqlx::query(
                 "INSERT INTO messages (id, user_id, account_id, blob_hash, message_id_hdr, in_reply_to, references_hdr,
                     subject, normalized_subject, from_addr, from_name, to_addrs, cc_addrs, bcc_addrs, date, size,
-                    snippet, has_attachments, attachment_names, sender_verified, search_tsv)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,lower($10),$11,$12,$13,$14,$15,$16,$17,$18,$19,$21,
+                    snippet, has_attachments, attachment_names, sender_verified, category, search_tsv)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,lower($10),$11,$12,$13,$14,$15,$16,$17,$18,$19,$21,$22,
                     setweight(to_tsvector('simple', unaccent(coalesce($8,''))), 'A') ||
                     setweight(to_tsvector('simple', unaccent($11 || ' ' || $10)), 'B') ||
                     setweight(to_tsvector('simple', unaccent(array_to_string($19, ' '))), 'C') ||
@@ -127,6 +129,7 @@ pub async fn ingest(
             .bind(&msg.attachment_names)
             .bind(&msg.body_text)
             .bind(msg.sender_verified)
+            .bind(&msg.category)
             .execute(&mut **tx)
             .await?;
             crate::contacts::record(tx, user, msg).await?;
@@ -529,6 +532,8 @@ pub struct ThreadSummary {
     pub avatar_verified: bool,
     /// Hidden from the inbox until then.
     pub snoozed_until: Option<DateTime<Utc>>,
+    /// Inbox tab: the category of the latest message from someone else.
+    pub category: String,
 }
 
 /// Filter for thread listing. `where_sql` comes from mailmux-search and must use
@@ -548,6 +553,8 @@ pub struct ThreadQuery<'a> {
     /// Only snoozed threads, in any mailbox. Otherwise the inbox leaves
     /// them out.
     pub snoozed: bool,
+    /// Only threads in this inbox category (see [`ThreadSummary::category`]).
+    pub category: Option<&'a str>,
 }
 
 /// The address (and name) a thread's picture is for: its latest sender that
@@ -569,12 +576,32 @@ macro_rules! latest_other {
     };
 }
 
+/// A message's inbox category (Gmail's tab first; see migration 0019).
+macro_rules! msg_category {
+    () => {
+        "mm_category(m.keywords, m.category)"
+    };
+}
+
+/// A thread's category, as an expression (no alias).
+macro_rules! thread_category {
+    () => {
+        concat!(
+            "coalesce((array_agg(", msg_category!(), " ORDER BY m.date DESC NULLS LAST) FILTER (WHERE ", not_self!(), "))[1], ",
+            "(array_agg(", msg_category!(), " ORDER BY m.date DESC NULLS LAST))[1], 'primary')"
+        )
+    };
+}
+
 const AVATAR_ADDR: &str = concat!(
     latest_other!("m.from_addr", "''", "avatar_addr"),
     ", ",
     latest_other!("m.from_name", "''", "avatar_name"),
     ", ",
     latest_other!("m.sender_verified", "false", "avatar_verified"),
+    ", ",
+    thread_category!(),
+    " AS category",
 );
 
 pub async fn list_threads(tx: &mut Tx, q: &ThreadQuery<'_>) -> Result<Vec<ThreadSummary>> {
@@ -601,8 +628,10 @@ pub async fn list_threads(tx: &mut Tx, q: &ThreadQuery<'_>) -> Result<Vec<Thread
              WHERE mm.message_id = m.id AND mb.role = $1)))
             AND ($6::uuid IS NULL OR bool_or(EXISTS (
              SELECT 1 FROM message_mailboxes mm WHERE mm.message_id = m.id AND mm.mailbox_id = $6)))
+            AND ($9::text IS NULL OR {CATEGORY} = $9)
          ORDER BY t.last_date DESC NULLS LAST, t.id DESC
-         LIMIT $4"
+         LIMIT $4",
+        CATEGORY = thread_category!(),
     );
     let rows = sqlx::query(&sql)
     .bind(q.role)
@@ -613,6 +642,7 @@ pub async fn list_threads(tx: &mut Tx, q: &ThreadQuery<'_>) -> Result<Vec<Thread
     .bind(q.mailbox.map(|m| m.0))
     .bind(q.accounts)
     .bind(q.snoozed)
+    .bind(q.category)
     .fetch_all(&mut **tx)
     .await?;
     Ok(rows.iter().map(row_to_summary).collect())
@@ -634,6 +664,7 @@ fn row_to_summary(r: &sqlx::postgres::PgRow) -> ThreadSummary {
         avatar_name: r.get("avatar_name"),
         avatar_verified: r.get("avatar_verified"),
         snoozed_until: r.try_get("snoozed_until").ok().flatten(),
+        category: r.try_get("category").unwrap_or_else(|_| "primary".into()),
     }
 }
 
@@ -950,35 +981,84 @@ pub async fn changes_since(tx: &mut Tx, since: i64, limit: i64) -> Result<Vec<Ch
 
 /// Unread inbox conversations per account, per account group and overall,
 /// for the account switcher.
+/// Gmail's tabs, kept as keywords: messages that have one need no
+/// header classification.
+const GMAIL_TABS: &str =
+    "ARRAY['CATEGORY_SOCIAL','CATEGORY_PROMOTIONS','CATEGORY_UPDATES','CATEGORY_FORUMS','CATEGORY_PERSONAL']";
+
+/// Messages stored before categories existed, oldest first, for all users
+/// (system transaction): `(user, message, blob hash)`.
+pub async fn unclassified(tx: &mut Tx, limit: i64) -> Result<Vec<(UserId, MessageId, String)>> {
+    let rows: Vec<(Uuid, Uuid, String)> = sqlx::query_as(&format!(
+        "SELECT user_id, id, blob_hash FROM messages
+         WHERE category IS NULL AND NOT keywords && {GMAIL_TABS}
+         ORDER BY created_at LIMIT $1"
+    ))
+    .bind(limit)
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(rows.into_iter().map(|(u, m, h)| (UserId(u), MessageId(m), h)).collect())
+}
+
+/// Messages with a Gmail tab are classified by it: mark them so the
+/// background job skips them. Returns how many were marked.
+pub async fn mark_gmail_tabbed(tx: &mut Tx) -> Result<u64> {
+    Ok(sqlx::query(&format!(
+        "UPDATE messages SET category = mm_category(keywords, NULL)
+         WHERE category IS NULL AND keywords && {GMAIL_TABS}"
+    ))
+    .execute(&mut **tx)
+    .await?
+    .rows_affected())
+}
+
+/// Stores a message's header category (system transaction).
+pub async fn set_category(tx: &mut Tx, id: MessageId, category: &str) -> Result<()> {
+    sqlx::query("UPDATE messages SET category = $2 WHERE id = $1")
+        .bind(id.0)
+        .bind(category)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
 #[derive(Debug, Default, Clone, serde::Serialize, PartialEq)]
 pub struct UnreadCounts {
     pub total: i64,
     pub accounts: std::collections::BTreeMap<Uuid, i64>,
     pub groups: std::collections::BTreeMap<Uuid, i64>,
+    /// Unread conversations in the whole inbox per category (`primary`, ...).
+    /// A conversation counts under the category of its unread messages.
+    pub categories: std::collections::BTreeMap<String, i64>,
 }
 
 pub async fn unread_counts(tx: &mut Tx) -> Result<UnreadCounts> {
-    let rows: Vec<(String, Option<Uuid>, i64)> = sqlx::query_as(
+    let rows: Vec<(String, Option<Uuid>, Option<String>, i64)> = sqlx::query_as(
         "WITH u AS (
-             SELECT DISTINCT m.account_id, m.thread_id
+             SELECT DISTINCT m.account_id, m.thread_id, mm_category(m.keywords, m.category) AS category
              FROM messages m
              JOIN message_mailboxes mm ON mm.message_id = m.id
              JOIN mailboxes mb ON mb.id = mm.mailbox_id
              WHERE mb.role = 'inbox' AND NOT m.is_seen AND m.thread_id IS NOT NULL
                AND NOT EXISTS (SELECT 1 FROM threads t
                                WHERE t.id = m.thread_id AND t.snoozed_until > now()))
-         SELECT 'a', account_id, count(*) FROM u GROUP BY account_id
+         SELECT 'a', account_id, NULL, count(DISTINCT thread_id) FROM u GROUP BY account_id
          UNION ALL
-         SELECT 'g', g.id, count(DISTINCT u.thread_id)
+         SELECT 'g', g.id, NULL, count(DISTINCT u.thread_id)
            FROM account_groups g JOIN u ON u.account_id = ANY(g.account_ids) GROUP BY g.id
          UNION ALL
-         SELECT 't', NULL, count(DISTINCT thread_id) FROM u",
+         SELECT 'c', NULL, category, count(DISTINCT thread_id) FROM u GROUP BY category
+         UNION ALL
+         SELECT 't', NULL, NULL, count(DISTINCT thread_id) FROM u",
     )
     .fetch_all(&mut **tx)
     .await?;
     let mut out = UnreadCounts::default();
-    for (kind, id, n) in rows {
+    for (kind, id, cat, n) in rows {
         match (kind.as_str(), id) {
+            ("c", _) => {
+                out.categories.insert(cat.unwrap_or_default(), n);
+            }
             ("a", Some(id)) => {
                 out.accounts.insert(id, n);
             }
@@ -1051,6 +1131,58 @@ mod tests {
         assert_eq!(c.accounts.get(&b.id.0), Some(&1));
         assert_eq!(c.groups.get(&g.id), Some(&3));
         assert_eq!(c.groups.get(&only_b.id), Some(&1));
+        tx.rollback().await.unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore = "needs postgres"]
+    async fn categories_filter_count_and_prefer_gmail_tabs() {
+        let store = testutil::store().await;
+        let email = format!("k{}@example.com", Uuid::new_v4());
+        let u = store
+            .create_user(NewUser { id: UserId::new(), email: &email, display_name: "K", password_hash: None, role: Role::User, wrapped_dek: b"k" })
+            .await
+            .unwrap();
+        let mut tx = store.user_tx(u.id).await.unwrap();
+        let acc = accounts::create_account(&mut tx, u.id, ProviderKind::Imap, "k@x.example", "", b"c").await.unwrap();
+        accounts::sync_mailboxes(&mut tx, u.id, acc.id, &[RemoteMailbox { remote_id: "INBOX".into(), name: "INBOX".into(), role: MailboxRole::Inbox, delimiter: None, selectable: true }]).await.unwrap();
+        let unseen = Flags::default();
+        let social_tab = Flags { keywords: vec!["CATEGORY_SOCIAL".into()], ..Default::default() };
+        let seen = Flags { seen: true, ..Default::default() };
+        let mut put = async |mid: &str, cat: Option<&str>, f: &Flags| {
+            let mut m = sample(mid, &format!("hk{mid}"));
+            m.category = cat.map(str::to_string);
+            let r = ingest(&mut tx, u.id, acc.id, mid, &["INBOX".into()], f, &m).await.unwrap();
+            let t = ThreadId::new();
+            assign_thread(&mut tx, u.id, r.message_id, t).await.unwrap();
+            (r.message_id, t)
+        };
+        let (_, primary) = put("p1", Some("primary"), &unseen).await;
+        let (_, promo) = put("pr1", Some("promotions"), &unseen).await;
+        // Gmail's tab wins over the header category.
+        let (tabbed, social) = put("g1", Some("updates"), &social_tab).await;
+        // Stored before categories: no category yet.
+        let (old, old_t) = put("n1", None, &seen).await;
+
+        let list = |cat: &'static str| ThreadQuery { role: Some("inbox"), limit: 50, category: Some(cat), ..Default::default() };
+        let ids = |v: Vec<ThreadSummary>| v.into_iter().map(|t| t.id).collect::<Vec<_>>();
+        assert_eq!(ids(list_threads(&mut tx, &list("promotions")).await.unwrap()), vec![promo]);
+        assert_eq!(ids(list_threads(&mut tx, &list("social")).await.unwrap()), vec![social]);
+        let prim = list_threads(&mut tx, &list("primary")).await.unwrap();
+        assert!(prim.iter().all(|t| t.category == "primary"));
+        assert_eq!(prim.len(), 2, "unclassified mail shows as primary");
+        assert!(ids(prim).contains(&primary));
+
+        let c = unread_counts(&mut tx).await.unwrap();
+        assert_eq!(c.categories.get("primary"), Some(&1));
+        assert_eq!(c.categories.get("promotions"), Some(&1));
+        assert_eq!(c.categories.get("social"), Some(&1));
+
+        let todo: Vec<MessageId> = unclassified(&mut tx, 1000).await.unwrap().into_iter().map(|r| r.1).collect();
+        assert!(todo.contains(&old));
+        assert!(!todo.contains(&tabbed));
+        set_category(&mut tx, old, "updates").await.unwrap();
+        assert_eq!(ids(list_threads(&mut tx, &list("updates")).await.unwrap()), vec![old_t]);
         tx.rollback().await.unwrap();
     }
 

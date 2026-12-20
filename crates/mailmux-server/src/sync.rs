@@ -741,6 +741,7 @@ impl StoreSink {
             body_text: parsed.text_body.clone(),
             has_attachments: parsed.attachments.iter().any(|a| !a.is_inline),
             sender_verified: parsed.dmarc_pass(),
+            category: Some(mailmux_mime::classify(&parsed).as_str().to_string()),
             attachment_names: parsed
                 .attachments
                 .iter()

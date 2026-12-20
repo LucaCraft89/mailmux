@@ -78,7 +78,7 @@ Typical: IMAP 993 `tls`, SMTP 465 `tls` or 587 `starttls`.
 | Method | Path | Query/Body | Response |
 | --- | --- | --- | --- |
 | GET | `/mailboxes` | | `[{"id","account_id","remote_id","name","role","selectable"}]` |
-| GET | `/threads` | `role` (`inbox`,`sent`,`drafts`,`trash`,`spam`,`archive`; omit for all), `account`, `group` (account group id), `mailbox_id` (one folder or label, from `/mailboxes`), `snoozed=true` (only snoozed conversations, in any folder; the inbox otherwise leaves them out), `before` + `before_id` (last_date and id of the last item, for paging), `limit` (≤200, default 50) | `[ThreadSummary]` newest first |
+| GET | `/threads` | `role` (`inbox`,`sent`,`drafts`,`trash`,`spam`,`archive`; omit for all), `account`, `group` (account group id), `mailbox_id` (one folder or label, from `/mailboxes`), `snoozed=true` (only snoozed conversations, in any folder; the inbox otherwise leaves them out), `category` (`primary`, `updates`, `promotions`, `social`, `forums`: one inbox tab), `before` + `before_id` (last_date and id of the last item, for paging), `limit` (≤200, default 50) | `[ThreadSummary]` newest first |
 | GET | `/threads/{id}` | | `[MessageRow]` oldest first |
 | POST | `/threads/{id}/flags` | `{"seen"?: bool, "flagged"?: bool}` (seen: all messages; flagged: newest message, unflag: all) | `{"ok":true,"changed":n}` |
 | POST | `/threads/snooze` | `{"thread_ids":[...≤1000],"until": RFC 3339 \| null}`. Local only (no provider has snooze): the inbox hides the conversations until `until` (at most ten years ahead), then they return at the top. `null` brings them back now, in their place | `{"changed":n}` |
@@ -87,7 +87,8 @@ Typical: IMAP 993 `tls`, SMTP 465 `tls` or 587 `starttls`.
 | GET | `/messages/{id}/raw` | | `message/rfc822` bytes |
 | GET | `/messages/{id}/attachments/{part_index}` | | file download |
 | POST | `/messages/{id}/flags` | `{"seen"?: bool, "flagged"?: bool}` | `{"ok":true}` |
-| GET | `/search` | `q` (Gmail syntax: `from:`, `to:`, `subject:`, `has:attachment`, `filename:`, `label:`, `in:`, `is:unread`, `before:`, `after:`, `larger:`, `account:`, `group:` (account group, exact name ignoring case), `"phrases"`, `OR`, `-`), `limit`, `before` + `before_id` (keyset cursor: `last_date` and `id` of the last thread shown, as for `/threads`) | `{"threads":[ThreadSummary],"highlight":[string]}` |
+| GET | `/unread` | | `{"total":n,"accounts":{account_id:n},"groups":{group_id:n},"categories":{"primary":n,...}}`: unread inbox conversations (snoozed ones left out) |
+| GET | `/search` | `q` (Gmail syntax: `from:`, `to:`, `subject:`, `has:attachment`, `filename:`, `label:`, `in:`, `is:unread`, `before:`, `after:`, `larger:`, `account:`, `group:` (account group, exact name ignoring case), `category:` (inbox category; `personal` = `primary`), `"phrases"`, `OR`, `-`), `limit`, `before` + `before_id` (keyset cursor: `last_date` and `id` of the last thread shown, as for `/threads`) | `{"threads":[ThreadSummary],"highlight":[string]}` |
 | GET | `/account-groups` | | `[AccountGroup]`, in drawer order |
 | POST | `/account-groups` | `{"name","account_ids":[uuid],"snoozed_until":timestamp|null}` | `AccountGroup`; `409 group_name_taken` (names are unique ignoring case), `400 invalid_group_name` (empty or over 64 characters) |
 | PUT | `/account-groups/{id}` | `{"name","account_ids"}` | `AccountGroup` |
@@ -120,7 +121,7 @@ Typical: IMAP 993 `tls`, SMTP 465 `tls` or 587 `starttls`.
 accounts deleted later are left out when groups are read. `GET /threads?group={id}` lists only messages of the
 group's accounts (404 for an unknown group).
 
-`ThreadSummary = {"id","subject","last_date","snippet","participants":[string],"message_count","unread_count","flagged","has_attachments","account_ids":[uuid]}`
+`ThreadSummary = {"id","subject","last_date","snippet","participants":[string],"message_count","unread_count","flagged","has_attachments","account_ids":[uuid],"avatar_addr","avatar_name","avatar_verified","snoozed_until","category"}`. `category` is the inbox tab of the latest message from someone else: Gmail's own tab where the message has one, else one worked out from the headers (List-Unsubscribe, List-Post, Precedence, Auto-Submitted, Microsoft's bulk level, sender names and well-known social networks). Mail stored before categories existed is classified in the background shortly after an upgrade and shows as `primary` until then.
 
 `MessageRow = {"id","account_id","thread_id","message_id_hdr","subject","from_addr","from_name","to_addrs","cc_addrs","date","snippet","has_attachments","attachment_names","is_seen","is_flagged","is_answered","is_draft","mailboxes":["role:name"]}`
 

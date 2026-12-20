@@ -195,6 +195,10 @@ impl Builder {
                 let p = self.text(escape_like(s));
                 format!("m.account_id IN (SELECT unnest(account_ids) FROM account_groups WHERE name ILIKE {p})")
             }
+            Term::Category(s) => {
+                let p = self.text(s.clone());
+                format!("mm_category(m.keywords, m.category) = {p}")
+            }
             Term::HasAttachment => "m.has_attachments".to_string(),
             Term::In(mb) => match mb {
                 Mailbox::Anywhere => "TRUE".to_string(),

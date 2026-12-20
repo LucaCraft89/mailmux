@@ -254,6 +254,10 @@ impl Parser {
             "label" => Term::Label(s()),
             "account" => Term::Account(s()),
             "group" => Term::Group(s()),
+            "category" => Term::Category(match lower.as_str() {
+                "personal" => "primary".into(),
+                _ => lower.clone(),
+            }),
             "has" => match lower.as_str() {
                 "attachment" | "attachments" => Term::HasAttachment,
                 _ => return Ok(text_term(&format!("{name}:{value}"), quoted)),

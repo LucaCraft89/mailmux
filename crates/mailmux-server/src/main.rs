@@ -9,6 +9,7 @@ mod keys;
 mod outbox;
 mod providers;
 mod snooze;
+mod categories;
 mod push;
 mod ratelimit;
 mod sanitize;
@@ -119,6 +120,7 @@ async fn serve() -> anyhow::Result<()> {
     tokio::spawn(push_worker.run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(outbox::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(snooze::run(state.clone(), shutdown_rx.clone()));
+    tokio::spawn(categories::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(api::uploads::gc_loop(state.clone(), shutdown_rx.clone()));
 
     let app = api::router(state.clone());
