@@ -340,11 +340,15 @@ class MailmuxApi {
     }
   }
 
-  Future<Uri> startOAuth(OAuthIdp idp, {String? redirectAfter}) async {
+  Future<Uri> startOAuth(
+    OAuthIdp idp, {
+    String? redirectAfter,
+    String? loginHint,
+  }) async {
     final j = await _obj(
       'POST',
       '/oauth/${idp.slug}/start',
-      body: {'redirect_after': ?redirectAfter},
+      body: {'redirect_after': ?redirectAfter, 'login_hint': ?loginHint},
     );
     return Uri.parse(jString(j, 'auth_url'));
   }
