@@ -52,6 +52,7 @@ void main() {
       newMessages: it.pushNewMessages,
       needsReauth: it.pushNeedsReauth,
       test: it.pushTestBody,
+      snoozeEnded: it.pushSnoozeEnded,
     );
     expect(
       noticeForPayload({'type': 'new_mail', 'count': 2}, s)!.body,

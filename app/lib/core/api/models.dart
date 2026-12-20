@@ -436,11 +436,15 @@ class ThreadSummary {
     this.avatarAddr = '',
     this.avatarName = '',
     this.avatarVerified = false,
+    this.snoozedUntil,
   });
 
   final String id;
   final String subject;
   final DateTime? lastDate;
+
+  /// Hidden from the inbox until then (local time).
+  final DateTime? snoozedUntil;
 
   /// `last_date` exactly as the server sent it. Used as the `before` paging
   /// cursor so no precision is lost (web DateTime has only milliseconds).
@@ -477,6 +481,7 @@ class ThreadSummary {
     avatarAddr: avatarAddr,
     avatarName: avatarName,
     avatarVerified: avatarVerified,
+    snoozedUntil: snoozedUntil,
   );
 
   factory ThreadSummary.fromJson(Json j) => ThreadSummary(
@@ -494,6 +499,7 @@ class ThreadSummary {
     avatarAddr: jString(j, 'avatar_addr'),
     avatarName: jString(j, 'avatar_name'),
     avatarVerified: jBool(j, 'avatar_verified'),
+    snoozedUntil: jDate(j, 'snoozed_until'),
   );
 }
 

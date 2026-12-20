@@ -19,6 +19,7 @@ import 'html_view.dart';
 import 'mail_actions.dart';
 import 'mail_controllers.dart';
 import 'mail_view.dart';
+import 'snooze.dart';
 import 'thread_actions.dart';
 import '../../core/toast/toast.dart';
 
@@ -308,6 +309,13 @@ class ThreadToolbar extends ConsumerWidget {
             latest!,
             asAttachment: a == MailAction.forwardAttachment,
           );
+        case MailAction.snooze:
+          await snoozeWithPicker(
+            context,
+            ref,
+            threadIds: [threadId],
+            onDone: view.folder == Folder.inbox ? onDone : null,
+          );
         case MailAction.move:
           final target = await pickMoveTarget(context, accountIds: accountIds);
           if (target == null || !context.mounted) return;
@@ -337,6 +345,16 @@ class ThreadToolbar extends ConsumerWidget {
       children: [
         if (viewLabel != null)
           unlabelButton(context, ref, viewLabel, [threadId], 'action', onDone),
+        if (view.folder == Folder.snoozed)
+          MotionIconButton(
+            key: const Key('action.unsnooze'),
+            tooltip: l.actionUnsnooze,
+            icon: Icons.alarm_off,
+            onPressed: () {
+              onDone?.call();
+              runSnooze(context, ref, threadIds: [threadId], until: null);
+            },
+          ),
         for (final a in shown)
           if (a == MailAction.star)
             IconButton(

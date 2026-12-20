@@ -209,7 +209,10 @@ impl Builder {
                 Flag::Starred => "m.is_flagged".to_string(),
                 Flag::Important => self.label("important"),
                 Flag::Muted => self.label("muted"),
-                Flag::Snoozed => self.label("snoozed"),
+                Flag::Snoozed => {
+                    "EXISTS (SELECT 1 FROM threads st WHERE st.id = m.thread_id AND st.snoozed_until > now())"
+                        .to_string()
+                }
             },
             Term::Before(d) => {
                 let p = self.push(SqlParam::Date(*d));

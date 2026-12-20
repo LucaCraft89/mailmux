@@ -38,6 +38,8 @@ const MAX_FAILURES: i32 = 10;
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum PushEvent {
     NewMail { count: u64 },
+    /// Snoozed conversations came back to the inbox.
+    SnoozeEnded { count: u64 },
     AccountNeedsReauth { account_id: uuid::Uuid },
     Test,
 }
@@ -124,7 +126,7 @@ impl Pusher {
         let contact = vapid_contact(st);
         let body = serde_json::to_vec(event)?;
         let urgency = match event {
-            PushEvent::NewMail { .. } | PushEvent::Test => "normal",
+            PushEvent::NewMail { .. } | PushEvent::SnoozeEnded { .. } | PushEvent::Test => "normal",
             PushEvent::AccountNeedsReauth { .. } => "high",
         };
         let (mut ok, mut failed) = (0, 0);

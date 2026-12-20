@@ -44,6 +44,9 @@ pub struct ThreadListParams {
     /// Id of the last thread of the previous page (tie-breaker for `before`).
     before_id: Option<Uuid>,
     limit: Option<i64>,
+    /// Only snoozed threads (the Snoozed view).
+    #[serde(default)]
+    snoozed: bool,
 }
 
 pub async fn list_threads(
@@ -66,6 +69,7 @@ pub async fn list_threads(
             before: p.before,
             before_id: p.before_id.map(ThreadId),
             limit: p.limit.unwrap_or(50),
+            snoozed: p.snoozed,
         },
     )
     .await?;
@@ -191,6 +195,39 @@ pub async fn get_attachment(
 pub struct FlagUpdate {
     seen: Option<bool>,
     flagged: Option<bool>,
+}
+
+#[derive(Deserialize)]
+pub struct SnoozeRequest {
+    thread_ids: Vec<Uuid>,
+    /// When the threads come back; null brings them back now.
+    until: Option<DateTime<Utc>>,
+}
+
+/// Snooze threads (local only: providers have no snooze). The inbox hides
+/// them until `until`, then they return at the top.
+pub async fn snooze_threads(
+    State(st): State<AppState>,
+    user: AuthUser,
+    Json(req): Json<SnoozeRequest>,
+) -> ApiResult<Json<serde_json::Value>> {
+    if req.thread_ids.is_empty() || req.thread_ids.len() > 1000 {
+        return Err(ApiError::BadRequest("thread_ids: 1 to 1000".into()));
+    }
+    if let Some(until) = req.until {
+        let now = Utc::now();
+        if until <= now || until > now + chrono::Duration::days(3660) {
+            return Err(ApiError::BadRequest("until must be in the next ten years".into()));
+        }
+    }
+    let ids: Vec<ThreadId> = req.thread_ids.into_iter().map(ThreadId).collect();
+    let mut tx = st.store.user_tx(user.id).await?;
+    let changed = messages::snooze_threads(&mut tx, user.id, &ids, req.until).await?;
+    tx.commit().await?;
+    if !changed.is_empty() {
+        st.notify(user.id, crate::state::Event::Changed { seq_hint: None });
+    }
+    Ok(Json(json!({ "changed": changed.len() })))
 }
 
 /// Thread-level read/star: one request for the whole conversation.

@@ -701,5 +701,49 @@
   "pop3NoPreset": "This provider does not offer POP3.",
   "pop3LeaveOnServer": "Leave messages on the server",
   "pop3DeleteAfterDays": "Delete from the server after (days)",
-  "pop3DeleteHint": "0 deletes them as soon as they are downloaded. Mailmux keeps its copy."
+  "pop3DeleteHint": "0 deletes them as soon as they are downloaded. Mailmux keeps its copy.",
+  "folderSnoozed": "Snoozed",
+  "actionSnooze": "Snooze",
+  "actionUnsnooze": "Unsnooze",
+  "snoozeTitle": "Snooze until…",
+  "snoozeLaterToday": "Later today",
+  "snoozeTomorrow": "Tomorrow",
+  "snoozeWeekend": "This weekend",
+  "snoozeNextWeek": "Next week",
+  "snoozePick": "Pick date & time",
+  "threadsSnoozed": "{count, plural, =1{Conversation snoozed until {when}} other{{count} conversations snoozed until {when}}}",
+  "@threadsSnoozed": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "threadsUnsnoozed": "{count, plural, =1{Conversation back in the inbox} other{{count} conversations back in the inbox}}",
+  "@threadsUnsnoozed": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "snoozedUntil": "Snoozed until {when}",
+  "@snoozedUntil": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "pushSnoozeEnded": "{count, plural, =1{A snoozed conversation is back} other{{count} snoozed conversations are back}}",
+  "@pushSnoozeEnded": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

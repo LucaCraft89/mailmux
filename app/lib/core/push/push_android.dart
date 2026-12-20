@@ -83,6 +83,7 @@ PushStrings _pushStrings() {
     newMessages: l.pushNewMessages,
     needsReauth: l.pushNeedsReauth,
     test: l.pushTestBody,
+    snoozeEnded: l.pushSnoozeEnded,
   );
 }
 

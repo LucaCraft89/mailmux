@@ -400,5 +400,18 @@
   "pop3NoPreset": "Questo provider non offre POP3.",
   "pop3LeaveOnServer": "Lascia i messaggi sul server",
   "pop3DeleteAfterDays": "Elimina dal server dopo (giorni)",
-  "pop3DeleteHint": "0 li elimina appena scaricati. Mailmux conserva la sua copia."
+  "pop3DeleteHint": "0 li elimina appena scaricati. Mailmux conserva la sua copia.",
+  "folderSnoozed": "Posticipati",
+  "actionSnooze": "Posticipa",
+  "actionUnsnooze": "Annulla posticipo",
+  "snoozeTitle": "Posticipa fino a…",
+  "snoozeLaterToday": "Più tardi oggi",
+  "snoozeTomorrow": "Domani",
+  "snoozeWeekend": "Questo fine settimana",
+  "snoozeNextWeek": "Settimana prossima",
+  "snoozePick": "Scegli data e ora",
+  "threadsSnoozed": "{count, plural, =1{Conversazione posticipata a {when}} other{{count} conversazioni posticipate a {when}}}",
+  "threadsUnsnoozed": "{count, plural, =1{Conversazione di nuovo in Posta in arrivo} other{{count} conversazioni di nuovo in Posta in arrivo}}",
+  "snoozedUntil": "Posticipato a {when}",
+  "pushSnoozeEnded": "{count, plural, =1{È tornata una conversazione posticipata} other{Sono tornate {count} conversazioni posticipate}}"
 }

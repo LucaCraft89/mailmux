@@ -30,6 +30,7 @@ const kMediumWidth = 760.0; // rail + list + reading pane
 
 IconData folderIcon(Folder f, {bool selected = false}) => switch (f) {
   Folder.inbox => selected ? Icons.inbox : Icons.inbox_outlined,
+  Folder.snoozed => selected ? Icons.watch_later : Icons.watch_later_outlined,
   Folder.sent => selected ? Icons.send : Icons.send_outlined,
   Folder.drafts => selected ? Icons.drafts : Icons.drafts_outlined,
   Folder.archive => selected ? Icons.archive : Icons.archive_outlined,
@@ -39,6 +40,7 @@ IconData folderIcon(Folder f, {bool selected = false}) => switch (f) {
 
 String folderLabel(AppLocalizations l, Folder f) => switch (f) {
   Folder.inbox => l.folderUnifiedInbox,
+  Folder.snoozed => l.folderSnoozed,
   Folder.sent => l.folderSent,
   Folder.drafts => l.folderDrafts,
   Folder.archive => l.folderArchive,

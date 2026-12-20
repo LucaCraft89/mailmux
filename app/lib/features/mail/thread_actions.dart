@@ -10,6 +10,7 @@ import '../accounts/accounts_controller.dart';
 import '../auth/session_controller.dart';
 import 'mail_controllers.dart';
 import 'mail_view.dart';
+import 'snooze.dart';
 import '../../core/toast/toast.dart';
 
 /// Conversation actions that make sense from [view], in toolbar order.
@@ -17,7 +18,11 @@ import '../../core/toast/toast.dart';
 List<ThreadOp> opsForView(MailView view) => view.isMailbox
     ? const [ThreadOp.trash, ThreadOp.spam]
     : switch (view.folder) {
-        Folder.inbox => const [ThreadOp.archive, ThreadOp.trash, ThreadOp.spam],
+        Folder.inbox || Folder.snoozed => const [
+          ThreadOp.archive,
+          ThreadOp.trash,
+          ThreadOp.spam,
+        ],
         Folder.archive => const [ThreadOp.inbox, ThreadOp.trash, ThreadOp.spam],
         Folder.trash => const [ThreadOp.inbox],
         Folder.spam => const [ThreadOp.inbox, ThreadOp.trash],
@@ -95,6 +100,14 @@ List<Widget> threadActionButtons(
           runThreadAction(context, ref, threadIds: threadIds, op: op);
         },
       ),
+    ...snoozeButtons(
+      context,
+      ref,
+      view: view,
+      threadIds: threadIds,
+      keyPrefix: keyPrefix,
+      onDone: onDone,
+    ),
     MotionIconButton(
       key: Key('$keyPrefix.move'),
       tooltip: l.actionMoveTo,
