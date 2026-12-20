@@ -306,3 +306,88 @@ impl Run {
         }
     }
 }
+
+#[derive(Deserialize)]
+pub struct ImportRequest {
+    /// Only "gmail" (the XML file Gmail's Settings › Filters exports).
+    pub format: String,
+    pub xml: String,
+    /// The account the rules are for; Gmail labels are looked up in it.
+    #[serde(default)]
+    pub account_id: Option<Uuid>,
+}
+
+/// Turn a Gmail filters export into rules. Filters that cannot be carried
+/// over are listed in `skipped`, with the reason; parts of a filter that
+/// were dropped (forwarding, categories) are listed in `notes`.
+pub async fn import(
+    State(st): State<AppState>,
+    user: AuthUser,
+    Json(req): Json<ImportRequest>,
+) -> ApiResult<Json<serde_json::Value>> {
+    if req.format != "gmail" {
+        return Err(ApiError::BadRequest(
+            "format: only \"gmail\" is supported".into(),
+        ));
+    }
+    let filters =
+        super::rules_import::parse_gmail_filters(&req.xml).map_err(ApiError::BadRequest)?;
+    let mut tx = st.store.user_tx(user.id).await?;
+    if let Some(a) = req.account_id {
+        if accounts::get_account(&mut tx, AccountId(a)).await.is_err() {
+            return Err(ApiError::BadRequest("unknown account_id".into()));
+        }
+    }
+    let boxes = match req.account_id {
+        Some(a) => accounts::list_mailboxes(&mut tx, Some(AccountId(a))).await?,
+        None => Vec::new(),
+    };
+    let mut room = MAX_RULES.saturating_sub(rules::list(&mut tx).await?.len());
+    let (mut created, mut skipped, mut notes) = (Vec::new(), Vec::new(), Vec::new());
+    for f in filters {
+        let mut actions = f.actions;
+        let mut dropped = f.dropped;
+        if let Some(label) = &f.label {
+            let hit = boxes
+                .iter()
+                .find(|b| b.role == "custom" && b.name.eq_ignore_ascii_case(label));
+            match (hit, req.account_id) {
+                (Some(b), _) => actions.insert(0, RuleAction::Label { mailbox_id: b.id.0 }),
+                (None, None) => dropped.push(format!("label {label} (no account chosen)")),
+                (None, Some(_)) => dropped.push(format!("label {label} (no such label)")),
+            }
+        }
+        actions.truncate(10);
+        let input = RuleInput {
+            name: format!("Gmail: {}", f.query.chars().take(180).collect::<String>()),
+            enabled: true,
+            query: f.query.clone(),
+            account_id: req.account_id,
+            actions,
+        };
+        if input.actions.is_empty() {
+            skipped.push(
+                json!({"query": f.query, "reason": "no action Mailmux can do", "dropped": dropped}),
+            );
+            continue;
+        }
+        if let Err(ApiError::BadRequest(why)) = validate(&input) {
+            skipped.push(json!({"query": f.query, "reason": why}));
+            continue;
+        }
+        if room == 0 {
+            skipped.push(json!({"query": f.query, "reason": format!("at most {MAX_RULES} rules")}));
+            continue;
+        }
+        room -= 1;
+        let r = rules::create(&mut tx, user.id, &input).await?;
+        if !dropped.is_empty() {
+            notes.push(json!({"rule_id": r.id, "dropped": dropped}));
+        }
+        created.push(r);
+    }
+    tx.commit().await?;
+    Ok(Json(
+        json!({"created": created, "skipped": skipped, "notes": notes}),
+    ))
+}

@@ -1258,3 +1258,30 @@ class UnreadCounts {
   final Map<String, int> accounts;
   final Map<String, int> groups;
 }
+
+/// What `POST /rules/import` did: rules made, filters left out and why,
+/// and parts of made rules that could not be carried over.
+class RuleImportResult {
+  const RuleImportResult({
+    required this.created,
+    required this.skipped,
+    required this.dropped,
+  });
+
+  factory RuleImportResult.fromJson(Json j) => RuleImportResult(
+    created: asJsonList(j['created']).map(MailRule.fromJson).toList(),
+    skipped: [
+      for (final s in asJsonList(j['skipped']))
+        (query: jString(s, 'query'), reason: jString(s, 'reason')),
+    ],
+    dropped: [
+      for (final n in asJsonList(j['notes']))
+        for (final d in (n['dropped'] as List? ?? const []))
+          if (d is String) d,
+    ],
+  );
+
+  final List<MailRule> created;
+  final List<({String query, String reason})> skipped;
+  final List<String> dropped;
+}

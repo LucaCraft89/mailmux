@@ -29,6 +29,7 @@ tokio-stream = { version = "0.1", features = ["sync"] }
 futures.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+roxmltree = "0.20"
 uuid.workspace = true
 chrono.workspace = true
 thiserror.workspace = true
