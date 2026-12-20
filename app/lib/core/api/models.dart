@@ -784,6 +784,7 @@ class MessageBody {
     required this.listUnsubscribe,
     required this.hasCalendar,
     required this.remoteContentBlocked,
+    this.trust,
   });
 
   final MessageRow row;
@@ -795,6 +796,9 @@ class MessageBody {
   final ListUnsubscribe? listUnsubscribe;
   final bool hasCalendar;
   final bool remoteContentBlocked;
+
+  /// Null from a server without trust scores.
+  final Trust? trust;
 
   factory MessageBody.fromJson(Json j) {
     final lu = j['list_unsubscribe'];
@@ -811,8 +815,42 @@ class MessageBody {
           : null,
       hasCalendar: jBool(j, 'has_calendar'),
       remoteContentBlocked: jBool(j, 'remote_content_blocked'),
+      trust: j['trust'] is Map<String, dynamic>
+          ? Trust.fromJson(j['trust'] as Json)
+          : null,
     );
   }
+}
+
+/// Trust badge of a message (`Trust` in docs/API.md).
+@immutable
+class Trust {
+  const Trust(this.level, this.reasons);
+
+  /// `suspicious`, `caution`, `normal` or `trusted`.
+  final String level;
+  final List<TrustReason> reasons;
+
+  factory Trust.fromJson(Json j) => Trust(
+    jString(j, 'level', 'normal'),
+    asJsonList(j['reasons']).map(TrustReason.fromJson).toList(),
+  );
+}
+
+@immutable
+class TrustReason {
+  const TrustReason(this.code, this.detail, this.weight);
+  final String code;
+  final String? detail;
+
+  /// Negative for warnings, positive for reassurances.
+  final int weight;
+
+  factory TrustReason.fromJson(Json j) => TrustReason(
+    jString(j, 'code'),
+    jStringOrNull(j, 'detail'),
+    (j['weight'] as num?)?.toInt() ?? 0,
+  );
 }
 
 class SearchResult {

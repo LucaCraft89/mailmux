@@ -113,6 +113,87 @@ pub async fn hide(tx: &mut Tx, user: UserId, email: &str) -> Result<()> {
     Ok(())
 }
 
+/// What the address book says about a sender, for the trust score.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SenderFacts {
+    /// The address is one of the user's accounts.
+    pub own: bool,
+    /// Times the user wrote to it.
+    pub sent_count: i64,
+    /// Messages received from it, this one included.
+    pub recv_count: i64,
+    /// Another address the user wrote to under this same display name.
+    pub same_name_other_address: Option<String>,
+    /// Domains the user has written to.
+    pub known_domains: Vec<String>,
+    /// The display name is the user's own name (or an address of theirs
+    /// without its digits: "lucacraft" for lucacraft89@) on someone else's
+    /// address: a classic way to look like a message to oneself.
+    pub own_name: bool,
+}
+
+/// Looks the sender up (user transaction). `name` is only matched when it
+/// reads as a person's full name (two words or more): "Info" or "Support"
+/// are shared by too many senders to mean anything.
+pub async fn sender_facts(tx: &mut Tx, email: &str, name: &str) -> Result<SenderFacts> {
+    let email = email.trim().to_lowercase();
+    let own: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM accounts WHERE lower(email) = $1)")
+        .bind(&email)
+        .fetch_one(&mut **tx)
+        .await?;
+    let counts: Option<(i32, i32)> = sqlx::query_as("SELECT sent_count, recv_count FROM contacts WHERE email = $1")
+        .bind(&email)
+        .fetch_optional(&mut **tx)
+        .await?;
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    let same_name_other_address = if name.split_whitespace().count() >= 2 && !name.contains('@') {
+        sqlx::query_scalar(
+            "SELECT email FROM contacts WHERE sent_count > 0 AND email <> $1
+               AND lower(regexp_replace(trim(name), '\\s+', ' ', 'g')) = lower($2)
+             ORDER BY sent_count DESC LIMIT 1",
+        )
+        .bind(&email)
+        .bind(&name)
+        .fetch_optional(&mut **tx)
+        .await?
+    } else {
+        None
+    };
+    let known_domains: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT lower(split_part(email, '@', 2)) FROM contacts WHERE sent_count > 0 AND email LIKE '%@%' LIMIT 5000",
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    // Single words only from an address ("lucacraft"): a first name alone
+    // ("Luca") is shared by too many people.
+    let own_name = !own
+        && !name.is_empty()
+        && sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (
+                 SELECT 1 FROM (
+                     SELECT display_name AS n FROM accounts
+                     UNION ALL SELECT display_name FROM users WHERE id = nullif(current_setting('mailmux.user_id', true), '')::uuid
+                 ) d WHERE position(' ' in trim(n)) > 0 AND lower(regexp_replace(trim(n), '\\s+', ' ', 'g')) = lower($1)
+                 UNION ALL
+                 SELECT 1 FROM accounts a,
+                     LATERAL (VALUES (split_part(lower(a.email), '@', 1)),
+                                     (regexp_replace(split_part(lower(a.email), '@', 1), '[0-9._-]+$', ''))) l(n)
+                 WHERE length(l.n) >= 5 AND l.n = lower($1))",
+        )
+        .bind(&name)
+        .fetch_one(&mut **tx)
+        .await?;
+    let (sent, recv) = counts.unwrap_or_default();
+    Ok(SenderFacts {
+        own,
+        sent_count: sent.into(),
+        recv_count: recv.into(),
+        same_name_other_address,
+        known_domains,
+        own_name,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -175,7 +256,23 @@ mod tests {
         assert!(suggest(&mut tx, "me-", 10).await.unwrap().is_empty());
         assert!(suggest(&mut tx, "%", 10).await.unwrap().is_empty());
 
+        // Sender facts for the trust score.
+        let f = sender_facts(&mut tx, "Mario@example.org", "").await.unwrap();
+        assert_eq!((f.own, f.sent_count, f.recv_count), (false, 1, 1));
+        assert_eq!(f.known_domains, ["example.org"]);
+        let f = sender_facts(&mut tx, "mario.rossi.80@gmail.example", "mario  ROSSI").await.unwrap();
+        assert_eq!((f.sent_count, f.same_name_other_address.as_deref()), (0, Some("mario@example.org")));
+        // One word is not a full name; the user is their own.
+        assert_eq!(sender_facts(&mut tx, "x@y.example", "Maria").await.unwrap().same_name_other_address, None);
+        assert!(sender_facts(&mut tx, &me.to_uppercase(), "Me").await.unwrap().own);
+        // The user's own address, minus its digits, as someone else's name.
+        let local = me.split('@').next().unwrap().to_string();
+        assert!(sender_facts(&mut tx, "scam@gmail.example", &local).await.unwrap().own_name);
+        assert!(!sender_facts(&mut tx, "scam@gmail.example", "Mario").await.unwrap().own_name);
+        assert!(!sender_facts(&mut tx, &me, &local).await.unwrap().own_name);
+
         hide(&mut tx, u.id, "Marta@example.org").await.unwrap();
         assert_eq!(suggest(&mut tx, "mar", 10).await.unwrap().len(), 2);
     }
 }
+

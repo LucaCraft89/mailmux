@@ -7,6 +7,7 @@
 
 mod category;
 mod subject;
+mod trust;
 
 use chrono::{DateTime, TimeZone, Utc};
 use mail_parser::{
@@ -17,6 +18,7 @@ use std::collections::BTreeSet;
 
 pub use subject::normalize_subject;
 pub use category::{classify, Category};
+pub use trust::{assess as assess_trust, AuthSummary, Trust, TrustContext, TrustLevel, TrustReason};
 
 /// Maximum snippet length in characters.
 pub const SNIPPET_LEN: usize = 200;
@@ -435,7 +437,7 @@ fn raw_headers(msg: &Message<'_>, name: &str) -> Vec<String> {
 }
 
 /// Drops RFC 5322 comments (nested parentheses), which may hold any text.
-fn strip_comments(s: &str) -> String {
+pub(crate) fn strip_comments(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut depth = 0usize;
     let mut escaped = false;
