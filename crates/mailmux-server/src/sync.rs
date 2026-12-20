@@ -369,6 +369,10 @@ async fn worker(
             needs_gc: false,
             new_messages: 0,
             new_unread: 0,
+            // Rules act on mail that arrives after the first import (also
+            // what came in while the server was down).
+            run_rules: acc.import_done || imported,
+            rule_queue: Vec::new(),
             last_cursor: None,
             recover: (failures > 0 || acc.status != AccountStatus::Active).then(|| acc.clone()),
         };
@@ -652,6 +656,8 @@ struct StoreSink {
     engine: Arc<Mutex<mailmux_threading::Engine>>,
     needs_gc: bool,
     new_messages: u64,
+    run_rules: bool,
+    rule_queue: Vec<mailmux_core::MessageId>,
     /// New messages that arrived unread: what a push notification counts.
     new_unread: u64,
     /// Last cursor successfully saved during this sync call.
@@ -772,6 +778,9 @@ impl StoreSink {
             input.provider_thread = message.thread_hint.clone();
             threads::thread_new_message(&mut tx, &self.engine, self.user, input).await?;
             self.new_messages += 1;
+            if self.run_rules {
+                self.rule_queue.push(out.message_id);
+            }
             if !message.flags.seen {
                 self.new_unread += 1;
             }
@@ -911,6 +920,10 @@ impl SyncSink for StoreSink {
         }
         if self.new_messages > 0 {
             self.st.notify(self.user, Event::Changed { seq_hint: None });
+        }
+        let due = std::mem::take(&mut self.rule_queue);
+        if let Err(e) = crate::api::rules::run_on_new(&self.st, self.user, &due).await {
+            tracing::warn!(error = %e, "running rules failed");
         }
         Ok(())
     }

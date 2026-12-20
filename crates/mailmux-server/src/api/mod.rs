@@ -1,5 +1,5 @@
 pub mod accounts;
-mod actions;
+pub(crate) mod actions;
 pub mod auth;
 mod contacts;
 pub mod drafts;
@@ -10,6 +10,7 @@ pub mod mail;
 pub mod oauth;
 mod outbox;
 pub mod push;
+pub mod rules;
 pub mod send;
 pub mod hooks;
 pub mod uploads;
@@ -88,6 +89,10 @@ pub fn router(state: AppState) -> Router {
         .route("/admin/oauth/{idp}", get(oauth::admin_get).put(oauth::admin_put))
         .route("/threads/actions", post(actions::thread_actions))
         .route("/threads/snooze", post(mail::snooze_threads))
+        .route("/rules", get(rules::list).post(rules::create))
+        .route("/rules/order", axum::routing::put(rules::reorder))
+        .route("/rules/{id}", axum::routing::put(rules::update).delete(rules::delete))
+        .route("/rules/{id}/apply", post(rules::apply_now))
         .route("/changes", get(mail::changes))
         .route("/events", get(mail::events))
         .route(

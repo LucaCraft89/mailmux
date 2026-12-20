@@ -763,5 +763,71 @@
         "type": "int"
       }
     }
+  },
+  "rules": "Rules",
+  "rulesHint": "Sort, label or archive new mail as it arrives",
+  "rulesIntro": "Rules act on new mail as it arrives, in this order. A rule is a search: anything that works in the search bar works here.",
+  "rulesEmpty": "No rules yet",
+  "ruleNew": "New rule",
+  "ruleEdit": "Edit rule",
+  "ruleQuery": "When new mail matches",
+  "ruleQueryHint": "A search, e.g. from:news@shop.com or subject:invoice has:attachment",
+  "ruleAccount": "In",
+  "ruleThen": "Then",
+  "ruleActionLabel": "Label or move to",
+  "ruleNoLabel": "None",
+  "ruleActionLabelNamed": "Label: {name}",
+  "ruleActionArchive": "Skip the inbox (archive)",
+  "ruleActionMarkRead": "Mark as read",
+  "ruleActionStar": "Star",
+  "ruleActionTrash": "Delete",
+  "ruleActionSpam": "Mark as spam",
+  "ruleName": "Name",
+  "ruleNameHint": "Optional; the search is used when left empty",
+  "ruleApplyExisting": "Also apply to matching mail already here",
+  "ruleApplyNow": "Apply to existing mail",
+  "ruleApplied": "{count, plural, =0{No messages matched} =1{Applied to 1 message} other{Applied to {count} messages}}",
+  "ruleSaved": "Rule saved",
+  "ruleNeedsAction": "Choose at least one action",
+  "ruleHits": "{count, plural, =1{Used once} other{Used {count} times}}",
+  "ruleDeleteTitle": "Delete the rule “{name}”?",
+  "rulePreviewNone": "Nothing matches yet",
+  "rulePreviewSome": "{count, plural, =1{1 conversation matches today} other{{count} conversations match today}}",
+  "rulePreviewMany": "Many conversations match today, for example:",
+  "createRule": "Create a rule",
+  "@ruleActionLabelNamed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "@ruleApplied": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@ruleHits": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@ruleDeleteTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "@rulePreviewSome": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   }
 }

@@ -1,0 +1,500 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/api/api_error.dart';
+import '../../core/api/models.dart';
+import '../../core/toast/toast.dart';
+import '../../l10n/l10n.dart';
+import '../accounts/accounts_controller.dart';
+import '../auth/session_controller.dart';
+import '../mail/mail_controllers.dart';
+
+final rulesProvider = FutureProvider.autoDispose<List<MailRule>>(
+  (ref) => ref.watch(apiProvider).rules(),
+);
+
+/// Folders and labels a rule can put mail in.
+bool _ruleTarget(Mailbox m) => m.selectable && m.role == 'custom';
+
+/// "Archive · Mark as read · Label: Work".
+String describeActions(
+  AppLocalizations l,
+  List<RuleAction> actions,
+  Map<String, Mailbox> boxes,
+) => actions
+    .map(
+      (a) => switch (a.type) {
+        'archive' => l.ruleActionArchive,
+        'mark_read' => l.ruleActionMarkRead,
+        'star' => l.ruleActionStar,
+        'trash' => l.ruleActionTrash,
+        'spam' => l.ruleActionSpam,
+        'label' => l.ruleActionLabelNamed(boxes[a.mailboxId]?.name ?? '?'),
+        _ => a.type,
+      },
+    )
+    .join(' · ');
+
+/// Settings › Rules: what happens to new mail as it arrives.
+class RulesScreen extends ConsumerWidget {
+  const RulesScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = context.l10n;
+    final async = ref.watch(rulesProvider);
+    final boxes = {
+      for (final m in ref.watch(mailboxesProvider).value ?? const <Mailbox>[])
+        m.id: m,
+    };
+    final accounts = ref.watch(accountByIdProvider);
+    return Scaffold(
+      appBar: AppBar(title: Text(l.rules)),
+      floatingActionButton: FloatingActionButton.extended(
+        key: const Key('rules.add'),
+        onPressed: () => editRule(context, ref),
+        icon: const Icon(Icons.add),
+        label: Text(l.ruleNew),
+      ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 720),
+          child: async.when(
+            loading: () => const Center(child: LoadingIndicator()),
+            error: (e, _) => Center(child: Text(describeError(l, e))),
+            data: (rules) => ListView(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+              children: [
+                Text(
+                  l.rulesIntro,
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+                const SizedBox(height: 16),
+                if (rules.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 48),
+                    child: Text(l.rulesEmpty, textAlign: TextAlign.center),
+                  ),
+                for (final r in rules)
+                  Card.outlined(
+                    key: Key('rule.${r.id}'),
+                    clipBehavior: Clip.antiAlias,
+                    child: ListTile(
+                      onTap: () => editRule(context, ref, rule: r),
+                      leading: Switch(
+                        key: Key('rule.${r.id}.enabled'),
+                        value: r.enabled,
+                        onChanged: (v) => _toggle(context, ref, r, v),
+                      ),
+                      title: Text(r.name),
+                      subtitle: Text(
+                        [
+                          r.query,
+                          describeActions(l, r.actions, boxes),
+                          if (r.accountId case final id?)
+                            accounts[id]?.label ?? '',
+                          if (r.hits > 0) l.ruleHits(r.hits),
+                        ].join('\n'),
+                      ),
+                      isThreeLine: true,
+                      trailing: PopupMenuButton<String>(
+                        key: Key('rule.${r.id}.menu'),
+                        onSelected: (v) => switch (v) {
+                          'apply' => _apply(context, ref, r),
+                          _ => _delete(context, ref, r),
+                        },
+                        itemBuilder: (_) => [
+                          PopupMenuItem(
+                            value: 'apply',
+                            child: Text(l.ruleApplyNow),
+                          ),
+                          PopupMenuItem(value: 'delete', child: Text(l.delete)),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _toggle(
+    BuildContext context,
+    WidgetRef ref,
+    MailRule r,
+    bool enabled,
+  ) async {
+    final l = context.l10n;
+    final toasts = context.toasts;
+    try {
+      await ref.read(apiProvider).updateRule(r.id, r.toInput(enabled: enabled));
+      ref.invalidate(rulesProvider);
+    } on ApiException catch (e) {
+      toasts.error(describeError(l, e));
+    }
+  }
+
+  Future<void> _apply(BuildContext context, WidgetRef ref, MailRule r) async {
+    final l = context.l10n;
+    final toasts = context.toasts;
+    try {
+      final n = await ref.read(apiProvider).applyRule(r.id);
+      ref.invalidate(rulesProvider);
+      toasts.show(l.ruleApplied(n));
+    } on ApiException catch (e) {
+      toasts.error(describeError(l, e));
+    }
+  }
+
+  Future<void> _delete(BuildContext context, WidgetRef ref, MailRule r) async {
+    final l = context.l10n;
+    final toasts = context.toasts;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(l.ruleDeleteTitle(r.name)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(l.cancel),
+          ),
+          FilledButton(
+            key: const Key('rule.delete.confirm'),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(l.delete),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await ref.read(apiProvider).deleteRule(r.id);
+      ref.invalidate(rulesProvider);
+    } on ApiException catch (e) {
+      toasts.error(describeError(l, e));
+    }
+  }
+}
+
+/// Opens the rule editor; [query] prefills a new rule's search.
+Future<void> editRule(
+  BuildContext context,
+  WidgetRef ref, {
+  MailRule? rule,
+  String? query,
+  String? accountId,
+}) => Navigator.of(context).push(
+  MaterialPageRoute<void>(
+    fullscreenDialog: true,
+    builder: (_) =>
+        RuleEditor(rule: rule, initialQuery: query, initialAccount: accountId),
+  ),
+);
+
+class RuleEditor extends ConsumerStatefulWidget {
+  const RuleEditor({
+    super.key,
+    this.rule,
+    this.initialQuery,
+    this.initialAccount,
+  });
+  final MailRule? rule;
+  final String? initialQuery;
+  final String? initialAccount;
+
+  @override
+  ConsumerState<RuleEditor> createState() => _RuleEditorState();
+}
+
+class _RuleEditorState extends ConsumerState<RuleEditor> {
+  final _form = GlobalKey<FormState>();
+  late final _name = TextEditingController(text: widget.rule?.name ?? '');
+  late final _query = TextEditingController(
+    text: widget.rule?.query ?? widget.initialQuery ?? '',
+  );
+  late String? _account = widget.rule?.accountId ?? widget.initialAccount;
+  late final Set<String> _flags = {
+    for (final a in widget.rule?.actions ?? const <RuleAction>[])
+      if (a.type != 'label') a.type,
+  };
+  late String? _label = widget.rule?.actions
+      .where((a) => a.type == 'label')
+      .firstOrNull
+      ?.mailboxId;
+  bool _applyExisting = false;
+  bool _busy = false;
+  String? _error;
+
+  /// Search preview of the query: conversations it matches today.
+  List<ThreadSummary>? _preview;
+  bool _previewMore = false;
+  Timer? _debounce;
+
+  @override
+  void initState() {
+    super.initState();
+    _query.addListener(_schedulePreview);
+    if (_query.text.isNotEmpty) _schedulePreview();
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _name.dispose();
+    _query.dispose();
+    super.dispose();
+  }
+
+  void _schedulePreview() {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 400), _runPreview);
+  }
+
+  Future<void> _runPreview() async {
+    final q = _query.text.trim();
+    if (q.isEmpty) {
+      if (mounted) setState(() => _preview = null);
+      return;
+    }
+    try {
+      final r = await ref
+          .read(apiProvider)
+          .search(q, limit: 6, account: _account);
+      if (!mounted || q != _query.text.trim()) return;
+      setState(() {
+        _previewMore = r.threads.length > 5;
+        _preview = r.threads.take(5).toList();
+      });
+    } on ApiException {
+      if (mounted) setState(() => _preview = null);
+    }
+  }
+
+  List<RuleAction> get _actions => [
+    // Labels first: archiving from the inbox should not lose the mail.
+    if (_label case final id?) RuleAction.label(id),
+    for (final t in const ['mark_read', 'star', 'archive', 'trash', 'spam'])
+      if (_flags.contains(t)) RuleAction(t),
+  ];
+
+  Future<void> _save() async {
+    final l = context.l10n;
+    if (!_form.currentState!.validate()) return;
+    if (_actions.isEmpty) {
+      setState(() => _error = l.ruleNeedsAction);
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final api = ref.read(apiProvider);
+    final toasts = context.toasts;
+    final input = MailRule.input(
+      name: _name.text.trim().isEmpty ? _query.text.trim() : _name.text.trim(),
+      enabled: widget.rule?.enabled ?? true,
+      query: _query.text.trim(),
+      accountId: _account,
+      actions: _actions,
+    );
+    try {
+      final saved = widget.rule == null
+          ? await api.createRule(input)
+          : await api.updateRule(widget.rule!.id, input);
+      if (_applyExisting) {
+        final n = await api.applyRule(saved.id);
+        toasts.show(l.ruleApplied(n));
+      } else {
+        toasts.show(l.ruleSaved);
+      }
+      ref.invalidate(rulesProvider);
+      if (mounted) Navigator.of(context).pop();
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = describeError(l, e);
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    final t = Theme.of(context);
+    final accounts = ref.watch(accountsProvider).value ?? const <Account>[];
+    final byId = {for (final a in accounts) a.id: a};
+    final targets = [
+      for (final m in ref.watch(mailboxesProvider).value ?? const <Mailbox>[])
+        if (_ruleTarget(m) && (_account == null || m.accountId == _account)) m,
+    ];
+    if (_label != null && !targets.any((m) => m.id == _label)) _label = null;
+    Widget check(String type, String label, IconData icon) => CheckboxListTile(
+      key: Key('rule.action.$type'),
+      contentPadding: EdgeInsets.zero,
+      secondary: Icon(icon),
+      title: Text(label),
+      value: _flags.contains(type),
+      onChanged: (v) => setState(() {
+        v == true ? _flags.add(type) : _flags.remove(type);
+        // Trash and spam replace each other.
+        if (v == true && type == 'trash') _flags.remove('spam');
+        if (v == true && type == 'spam') _flags.remove('trash');
+      }),
+    );
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.rule == null ? l.ruleNew : l.ruleEdit),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: FilledButton(
+              key: const Key('rule.save'),
+              onPressed: _busy ? null : _save,
+              child: Text(l.save),
+            ),
+          ),
+        ],
+      ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 640),
+          child: Form(
+            key: _form,
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                if (_error != null) ...[
+                  Text(
+                    _error!,
+                    key: const Key('rule.error'),
+                    style: TextStyle(color: t.colorScheme.error),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                TextFormField(
+                  key: const Key('rule.query'),
+                  controller: _query,
+                  autofocus: widget.rule == null && widget.initialQuery == null,
+                  decoration: InputDecoration(
+                    labelText: l.ruleQuery,
+                    helperText: l.ruleQueryHint,
+                    helperMaxLines: 2,
+                    prefixIcon: const Icon(Icons.search),
+                  ),
+                  validator: (v) =>
+                      (v == null || v.trim().isEmpty) ? l.fieldRequired : null,
+                ),
+                const SizedBox(height: 12),
+                if (_preview case final p?)
+                  Card.filled(
+                    key: const Key('rule.preview'),
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            p.isEmpty
+                                ? l.rulePreviewNone
+                                : _previewMore
+                                ? l.rulePreviewMany
+                                : l.rulePreviewSome(p.length),
+                            style: t.textTheme.labelLarge,
+                          ),
+                          for (final th in p)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Text(
+                                '${th.participants.firstOrNull ?? ''} — ${th.subject}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: t.textTheme.bodySmall,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String?>(
+                  key: const Key('rule.account'),
+                  initialValue: byId.containsKey(_account) ? _account : null,
+                  decoration: InputDecoration(labelText: l.ruleAccount),
+                  items: [
+                    DropdownMenuItem(value: null, child: Text(l.allAccounts)),
+                    for (final a in accounts)
+                      DropdownMenuItem(value: a.id, child: Text(a.label)),
+                  ],
+                  onChanged: (v) {
+                    setState(() => _account = v);
+                    _schedulePreview();
+                  },
+                ),
+                const SizedBox(height: 24),
+                Text(l.ruleThen, style: t.textTheme.titleSmall),
+                const SizedBox(height: 4),
+                DropdownButtonFormField<String?>(
+                  key: const Key('rule.label'),
+                  initialValue: _label,
+                  decoration: InputDecoration(
+                    labelText: l.ruleActionLabel,
+                    prefixIcon: const Icon(Icons.label_outline),
+                  ),
+                  items: [
+                    DropdownMenuItem(value: null, child: Text(l.ruleNoLabel)),
+                    for (final m in targets)
+                      DropdownMenuItem(
+                        value: m.id,
+                        child: Text(
+                          _account == null && accounts.length > 1
+                              ? '${m.name} · ${byId[m.accountId]?.label ?? ''}'
+                              : m.name,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (v) => setState(() => _label = v),
+                ),
+                const SizedBox(height: 8),
+                check('archive', l.ruleActionArchive, Icons.archive_outlined),
+                check(
+                  'mark_read',
+                  l.ruleActionMarkRead,
+                  Icons.mark_email_read_outlined,
+                ),
+                check('star', l.ruleActionStar, Icons.star_border),
+                check('trash', l.ruleActionTrash, Icons.delete_outline),
+                check('spam', l.ruleActionSpam, Icons.report_outlined),
+                const Divider(height: 32),
+                TextFormField(
+                  key: const Key('rule.name'),
+                  controller: _name,
+                  decoration: InputDecoration(
+                    labelText: l.ruleName,
+                    helperText: l.ruleNameHint,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SwitchListTile(
+                  key: const Key('rule.applyExisting'),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(l.ruleApplyExisting),
+                  value: _applyExisting,
+                  onChanged: (v) => setState(() => _applyExisting = v),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

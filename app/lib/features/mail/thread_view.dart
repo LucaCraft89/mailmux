@@ -19,6 +19,7 @@ import 'html_view.dart';
 import 'mail_actions.dart';
 import 'mail_controllers.dart';
 import 'mail_view.dart';
+import '../settings/rules_screen.dart';
 import 'snooze.dart';
 import 'thread_actions.dart';
 import '../../core/toast/toast.dart';
@@ -378,12 +379,24 @@ class ThreadToolbar extends ConsumerWidget {
               icon: icon(a),
               onPressed: () => run(a),
             ),
-        if (menu.isNotEmpty)
-          PopupMenuButton<MailAction>(
+        if (menu.isNotEmpty || latest != null)
+          PopupMenuButton<Object>(
             key: const Key('action.more'),
             tooltip: l.moreActions,
             icon: const Icon(Icons.more_vert),
-            onSelected: run,
+            onSelected: (v) {
+              if (v is MailAction) {
+                run(v);
+              } else if (latest case final m?) {
+                // Mail like this: from the same sender.
+                editRule(
+                  context,
+                  ref,
+                  query: 'from:${m.fromAddr}',
+                  accountId: m.accountId,
+                );
+              }
+            },
             itemBuilder: (_) => [
               for (final a in menu)
                 PopupMenuItem(
@@ -393,6 +406,16 @@ class ThreadToolbar extends ConsumerWidget {
                     contentPadding: EdgeInsets.zero,
                     leading: Icon(icon(a)),
                     title: Text(label(a)),
+                  ),
+                ),
+              if (latest != null)
+                PopupMenuItem(
+                  key: const Key('menu.createRule'),
+                  value: #createRule,
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.filter_alt_outlined),
+                    title: Text(l.createRule),
                   ),
                 ),
             ],
