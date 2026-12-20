@@ -36,6 +36,13 @@ void main() {
   http.Response route(http.Request req) {
     final p = req.url.path;
     if (req.method != 'GET') writes.add(req);
+    if (p == '/api/v1/rules/order') {
+      final ids = (jsonDecode(req.body)['ids'] as List).cast<String>();
+      rules.sort(
+        (a, b) => ids.indexOf(a['id']).compareTo(ids.indexOf(b['id'])),
+      );
+      return jsonResponse(rules);
+    }
     if (p.startsWith('/api/v1/rules/') && req.method == 'PUT') {
       final body = jsonDecode(req.body) as Map<String, dynamic>;
       final id = p.split('/').last;
@@ -223,5 +230,46 @@ void main() {
     expect(find.text('1 rule imported'), findsOneWidget);
     expect(textContaining('it would match every message'), findsWidgets);
     expect(find.text('forward to a@b.c'), findsOneWidget);
+  });
+
+  testWidgets('rules can be moved; the new order is saved', (tester) async {
+    rules.add({
+      'id': 'r2',
+      'name': 'News',
+      'enabled': true,
+      'query': 'from:news.com',
+      'account_id': null,
+      'actions': [
+        {'type': 'mark_read'},
+      ],
+      'hits': 0,
+      'last_hit_at': null,
+    });
+    await openRules(tester);
+    double y(String id) => tester.getTopLeft(find.byKey(Key('rule.$id'))).dy;
+    expect(y('r1') < y('r2'), isTrue);
+
+    await tester.tap(find.byKey(const Key('rule.r1.menu')));
+    await settle(tester);
+    expect(find.text('Move up'), findsNothing);
+    await tester.tap(find.text('Move down'));
+    await settle(tester);
+
+    final put = writes.singleWhere((r) => r.url.path.endsWith('/order'));
+    expect(jsonDecode(put.body), {
+      'ids': ['r2', 'r1'],
+    });
+    expect(y('r2') < y('r1'), isTrue);
+
+    // Dragging by the handle works too.
+    await tester.drag(
+      find.byKey(const Key('rule.r1.drag')),
+      const Offset(0, -300),
+    );
+    await settle(tester);
+    expect(jsonDecode(writes.last.body), {
+      'ids': ['r1', 'r2'],
+    });
+    expect(y('r1') < y('r2'), isTrue);
   });
 }

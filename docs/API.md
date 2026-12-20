@@ -82,7 +82,7 @@ Typical: IMAP 993 `tls`, SMTP 465 `tls` or 587 `starttls`.
 | GET | `/threads/{id}` | | `[MessageRow]` oldest first |
 | POST | `/threads/{id}/flags` | `{"seen"?: bool, "flagged"?: bool}` (seen: all messages; flagged: newest message, unflag: all) | `{"ok":true,"changed":n}` |
 | POST | `/threads/snooze` | `{"thread_ids":[...≤1000],"until": RFC 3339 \| null}`. Local only (no provider has snooze): the inbox hides the conversations until `until` (at most ten years ahead), then they return at the top. `null` brings them back now, in their place | `{"changed":n}` |
-| POST | `/threads/actions` | `{"thread_ids":[...≤500],"op":"archive"\|"trash"\|"spam"\|"inbox"\|"move","mailbox_id"?}` | `{"changed":n,"skipped":[{"account_id","reason"}]}` |
+| POST | `/threads/actions` | `{"thread_ids":[...≤500],"op":"archive"\|"trash"\|"spam"\|"inbox"\|"move"\|"label"\|"unlabel","mailbox_id"?}` | `{"changed":n,"skipped":[{"account_id","reason"}]}` |
 | GET | `/messages/{id}` | | `MessageBody` |
 | GET | `/messages/{id}/raw` | | `message/rfc822` bytes |
 | GET | `/messages/{id}/attachments/{part_index}` | | file download |
@@ -196,7 +196,8 @@ A rule is a search query (the same language as `/search`) plus actions. Enabled 
 | `trash` | Trash | moves to Trash; expunges where there is no Trash |
 | `spam` | Spam | moves to Spam/Junk |
 | `inbox` | back to the inbox from Trash, Spam or archive (sent mail stays out) | moves Archive/Trash/Spam copies to the inbox |
-| `move` | adds the label and leaves the inbox | moves to `mailbox_id`; copies in other accounts are skipped |
+| `move` | adds the label and takes it out of the inbox | moves to `mailbox_id`; copies in other accounts are skipped |
+| `label` | adds the label and leaves the inbox (what rules do) | same as `move`: a folder account can only move. An Outlook category is added and the folder kept |
 
 `inbox` is also the undo for `archive`, `trash` and `spam`. The local state changes at once and the
 provider catches up in the background; the next sync is the final word. Right after an IMAP move
