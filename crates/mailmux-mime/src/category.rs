@@ -93,6 +93,11 @@ const MARKETING: &[&str] = &[
     "campaigns",
 ];
 
+/// Further first labels of sender domains that only bulk senders use
+/// (`mail.aliexpress.com`, `engage.xbox.com`); never sender names, where
+/// `info@` or `mail@` are often a person's or a small business's own.
+const MARKETING_DOMAINS: &[&str] = &["mail", "mailing", "mailer", "engage", "info", "communication", "communications", "comms"];
+
 /// Words in a subject that mark account or order mail (English and Italian).
 const TRANSACTIONAL: &[&str] = &[
     "receipt",
@@ -147,6 +152,13 @@ fn has_word(hay: &str, word: &str) -> bool {
 pub fn classify(p: &ParsedMessage) -> Category {
     let from = p.from.as_ref().map(|f| f.address.to_ascii_lowercase()).unwrap_or_default();
     let (local, domain) = from.rsplit_once('@').unwrap_or(("", ""));
+    // First label of a sender subdomain, digits dropped (`email2` = `email`).
+    let sub = domain
+        .split('.')
+        .next()
+        .filter(|_| domain.matches('.').count() >= 2)
+        .unwrap_or("")
+        .trim_end_matches(|c: char| c.is_ascii_digit());
     if SOCIAL.iter().any(|d| domain == *d || domain.ends_with(&format!(".{d}"))) {
         return Category::Social;
     }
@@ -155,9 +167,9 @@ pub fn classify(p: &ParsedMessage) -> Category {
     }
     let subject = p.subject.as_deref().unwrap_or("").to_lowercase();
     let transactional = TRANSACTIONAL.iter().any(|w| has_word(&subject, w));
-    let notifier = NOTIFIERS.iter().any(|w| has_word(local, w));
-    let sub = domain.split('.').next().filter(|_| domain.matches('.').count() >= 2).unwrap_or("");
-    let marketing = MARKETING.iter().any(|w| local == *w || local.starts_with(&format!("{w}-")) || local.starts_with(&format!("{w}.")) || sub == *w);
+    let notifier = NOTIFIERS.iter().any(|w| has_word(local, w)) || sub.contains("notif");
+    let marketing = MARKETING.iter().any(|w| local == *w || local.starts_with(&format!("{w}-")) || local.starts_with(&format!("{w}.")) || sub == *w)
+        || MARKETING_DOMAINS.contains(&sub);
     let bulk = p.list_unsubscribe.is_some()
         || marketing
         || p.bulk_level.is_some_and(|n| n >= 4)
@@ -220,6 +232,10 @@ mod tests {
         assert_eq!(classify(&msg("ae-notice04.a1@deals.aliexpress.com", "Super sconti")), Category::Promotions);
         assert_eq!(classify(&msg("windows@e-mail.microsoft.com", "What's new")), Category::Promotions);
         assert_eq!(classify(&msg("deals@shop.example", "Your order has shipped")), Category::Updates);
+        assert_eq!(classify(&msg("ae-trigger06@mail.aliexpress.com", "Amati da tantissimi clienti")), Category::Promotions);
+        assert_eq!(classify(&msg("microsoft@email2.office.com", "Novità")), Category::Promotions);
+        assert_eq!(classify(&msg("windows@notificationemails.microsoft.com", "Il tuo PC")), Category::Updates);
+        assert_eq!(classify(&msg("info@shop.example", "Domanda")), Category::Primary);
         // A plain company address is not marketing.
         assert_eq!(classify(&msg("anna@email.it", "ciao")), Category::Primary);
         let mut graded = msg("team@shop.example", "Hello");
