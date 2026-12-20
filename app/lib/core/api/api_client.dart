@@ -419,6 +419,12 @@ class MailmuxApi {
     await _obj('PUT', '/rules/${Uri.encodeComponent(id)}', body: input),
   );
 
+  /// Sets the order rules run in; [ids] lists every rule.
+  Future<List<MailRule>> reorderRules(List<String> ids) async =>
+      asJsonList(await _json('PUT', '/rules/order', body: {'ids': ids}))
+          .map(MailRule.fromJson)
+          .toList();
+
   Future<void> deleteRule(String id) =>
       _json('DELETE', '/rules/${Uri.encodeComponent(id)}');
 

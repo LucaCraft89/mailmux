@@ -76,63 +76,115 @@ class RulesScreen extends ConsumerWidget {
           child: async.when(
             loading: () => const Center(child: LoadingIndicator()),
             error: (e, _) => Center(child: Text(describeError(l, e))),
-            data: (rules) => ListView(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
-              children: [
-                Text(
-                  l.rulesIntro,
-                  style: Theme.of(context).textTheme.bodyMedium,
-                ),
-                const SizedBox(height: 16),
-                if (rules.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 48),
-                    child: Text(l.rulesEmpty, textAlign: TextAlign.center),
+            data: (rules) => _RuleList(
+              rules: rules,
+              onReorder: (ids) => _reorder(context, ref, ids),
+              header: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    l.rulesIntro,
+                    style: Theme.of(context).textTheme.bodyMedium,
                   ),
-                for (final r in rules)
-                  Card.outlined(
-                    key: Key('rule.${r.id}'),
-                    clipBehavior: Clip.antiAlias,
-                    child: ListTile(
-                      onTap: () => editRule(context, ref, rule: r),
-                      leading: Switch(
+                  const SizedBox(height: 16),
+                  if (rules.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 48),
+                      child: Text(l.rulesEmpty, textAlign: TextAlign.center),
+                    ),
+                ],
+              ),
+              itemBuilder: (r, i, count, move) => Card.outlined(
+                key: Key('rule.${r.id}'),
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  onTap: () => editRule(context, ref, rule: r),
+                  contentPadding: const EdgeInsetsDirectional.only(
+                    start: 4,
+                    end: 8,
+                  ),
+                  leading: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (count > 1)
+                        ReorderableDragStartListener(
+                          index: i,
+                          child: MouseRegion(
+                            cursor: SystemMouseCursors.grab,
+                            child: Padding(
+                              padding: const EdgeInsets.all(8),
+                              child: Icon(
+                                Icons.drag_indicator,
+                                key: Key('rule.${r.id}.drag'),
+                                semanticLabel: l.ruleDrag,
+                              ),
+                            ),
+                          ),
+                        )
+                      else
+                        const SizedBox(width: 12),
+                      Switch(
                         key: Key('rule.${r.id}.enabled'),
                         value: r.enabled,
                         onChanged: (v) => _toggle(context, ref, r, v),
                       ),
-                      title: Text(r.name),
-                      subtitle: Text(
-                        [
-                          r.query,
-                          describeActions(l, r.actions, boxes),
-                          if (r.accountId case final id?)
-                            accounts[id]?.label ?? '',
-                          if (r.hits > 0) l.ruleHits(r.hits),
-                        ].join('\n'),
-                      ),
-                      isThreeLine: true,
-                      trailing: PopupMenuButton<String>(
-                        key: Key('rule.${r.id}.menu'),
-                        onSelected: (v) => switch (v) {
-                          'apply' => _apply(context, ref, r),
-                          _ => _delete(context, ref, r),
-                        },
-                        itemBuilder: (_) => [
-                          PopupMenuItem(
-                            value: 'apply',
-                            child: Text(l.ruleApplyNow),
-                          ),
-                          PopupMenuItem(value: 'delete', child: Text(l.delete)),
-                        ],
-                      ),
-                    ),
+                    ],
                   ),
-              ],
+                  title: Text(r.name),
+                  subtitle: Text(
+                    [
+                      r.query,
+                      describeActions(l, r.actions, boxes),
+                      if (r.accountId case final id?) accounts[id]?.label ?? '',
+                      if (r.hits > 0) l.ruleHits(r.hits),
+                    ].join('\n'),
+                  ),
+                  isThreeLine: true,
+                  trailing: PopupMenuButton<String>(
+                    key: Key('rule.${r.id}.menu'),
+                    onSelected: (v) => switch (v) {
+                      'apply' => _apply(context, ref, r),
+                      'up' => move(i, i - 1),
+                      'down' => move(i, i + 1),
+                      _ => _delete(context, ref, r),
+                    },
+                    itemBuilder: (_) => [
+                      PopupMenuItem(
+                        value: 'apply',
+                        child: Text(l.ruleApplyNow),
+                      ),
+                      if (i > 0)
+                        PopupMenuItem(value: 'up', child: Text(l.ruleMoveUp)),
+                      if (i < count - 1)
+                        PopupMenuItem(
+                          value: 'down',
+                          child: Text(l.ruleMoveDown),
+                        ),
+                      PopupMenuItem(value: 'delete', child: Text(l.delete)),
+                    ],
+                  ),
+                ),
+              ),
             ),
           ),
         ),
       ),
     );
+  }
+
+  Future<void> _reorder(
+    BuildContext context,
+    WidgetRef ref,
+    List<String> ids,
+  ) async {
+    final l = context.l10n;
+    final toasts = context.toasts;
+    try {
+      await ref.read(apiProvider).reorderRules(ids);
+    } on ApiException catch (e) {
+      toasts.error(describeError(l, e));
+    }
+    ref.invalidate(rulesProvider);
   }
 
   Future<void> _toggle(
@@ -191,6 +243,62 @@ class RulesScreen extends ConsumerWidget {
       toasts.error(describeError(l, e));
     }
   }
+}
+
+/// The rules in the order they run. Reordering shows at once and is saved
+/// in the background; the list from the server then takes over again.
+class _RuleList extends StatefulWidget {
+  const _RuleList({
+    required this.rules,
+    required this.header,
+    required this.itemBuilder,
+    required this.onReorder,
+  });
+
+  final List<MailRule> rules;
+  final Widget header;
+  final Widget Function(
+    MailRule rule,
+    int index,
+    int count,
+    void Function(int from, int to) move,
+  )
+  itemBuilder;
+  final void Function(List<String> ids) onReorder;
+
+  @override
+  State<_RuleList> createState() => _RuleListState();
+}
+
+class _RuleListState extends State<_RuleList> {
+  late List<MailRule> _rules = widget.rules;
+
+  @override
+  void didUpdateWidget(_RuleList old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.rules, widget.rules)) _rules = widget.rules;
+  }
+
+  /// Moves the rule at [from] so that it ends up at index [to].
+  void _move(int from, int to) {
+    if (to < 0 || to >= _rules.length || from == to) return;
+    final next = [..._rules];
+    next.insert(to, next.removeAt(from));
+    setState(() => _rules = next);
+    widget.onReorder([for (final r in next) r.id]);
+  }
+
+  @override
+  Widget build(BuildContext context) => ReorderableListView.builder(
+    key: const Key('rules.list'),
+    padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+    buildDefaultDragHandles: false,
+    header: widget.header,
+    itemCount: _rules.length,
+    onReorderItem: _move,
+    itemBuilder: (_, i) =>
+        widget.itemBuilder(_rules[i], i, _rules.length, _move),
+  );
 }
 
 /// Settings › Rules › Import: asks which account the Gmail labels are in,
