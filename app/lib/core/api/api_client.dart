@@ -414,6 +414,23 @@ class MailmuxApi {
 
   // ---- Mailmux labels ----
 
+  Future<List<SenderEntry>> senders() async =>
+      (await _list('/senders')).map(SenderEntry.fromJson).toList();
+
+  /// Blocks or allows [pattern] (an address or `@domain`); returns how many
+  /// messages already there it moved.
+  Future<int> setSender(String pattern, String kind) async {
+    final r = await _obj(
+      'POST',
+      '/senders',
+      body: {'pattern': pattern, 'kind': kind},
+    );
+    return (r['moved'] as num?)?.toInt() ?? 0;
+  }
+
+  Future<void> removeSender(String pattern) =>
+      _json('DELETE', '/senders/${Uri.encodeComponent(pattern)}');
+
   Future<List<MailLabel>> labels() async =>
       (await _list('/labels')).map(MailLabel.fromJson).toList();
 

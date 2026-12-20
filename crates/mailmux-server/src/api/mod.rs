@@ -7,6 +7,7 @@ pub mod avatars;
 mod backups;
 pub mod groups;
 mod labels;
+mod senders;
 pub mod prefs;
 pub mod mail;
 pub mod oauth;
@@ -96,6 +97,8 @@ pub fn router(state: AppState) -> Router {
         .route("/threads/snooze", post(mail::snooze_threads))
         .route("/threads/labels", post(labels::apply))
         .route("/labels", get(labels::list).post(labels::create))
+        .route("/senders", get(senders::list).post(senders::set))
+        .route("/senders/{pattern}", delete(senders::remove))
         .route("/labels/{id}", axum::routing::patch(labels::update).delete(labels::delete))
         .route("/rules", get(rules::list).post(rules::create))
         .route("/rules/order", axum::routing::put(rules::reorder))

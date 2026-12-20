@@ -86,6 +86,9 @@ Typical: IMAP 993 `tls`, SMTP 465 `tls` or 587 `starttls`.
 | POST | `/threads/{id}/flags` | `{"seen"?: bool, "flagged"?: bool}` (seen: all messages; flagged: newest message, unflag: all) | `{"ok":true,"changed":n}` |
 | POST | `/threads/snooze` | `{"thread_ids":[...≤1000],"until": RFC 3339 \| null}`. Local only (no provider has snooze): the inbox hides the conversations until `until` (at most ten years ahead), then they return at the top. `null` brings them back now, in their place | `{"changed":n}` |
 | POST | `/threads/labels` | `{"thread_ids":[...≤1000],"label_id","add":bool}`. Puts a Mailmux label on every message of the conversations, or takes it off. Local only: no provider is told | `{"changed":n}` |
+| GET | `/senders` | | `[SenderEntry]` |
+| POST | `/senders` | `{"pattern","kind":"block"\|"allow","apply"?: bool (default true)}` | `{"entry":SenderEntry,"moved":n}`. Blocking sends the sender's new mail to Spam (no rule touches it) and, with `apply`, moves the newest 2000 already in the inbox; allowing takes their mail out of Spam, now and as it arrives. Nothing is deleted. An address entry wins over its domain's |
+| DELETE | `/senders/{pattern}` | | `{"ok":true}` |
 | GET | `/labels` | | `[Label]` by name |
 | POST | `/labels` | `{"name","color"?}` | `Label` (409 if the name exists, ignoring case) |
 | PATCH | `/labels/{id}` | `{"name"?,"color"?}` (`"color": null` clears it) | `Label` |
@@ -195,6 +198,7 @@ A rule is a search query (the same language as `/search`) plus actions. Enabled 
 
 - `RuleInput = {"name","enabled"?: bool (default true),"query","account_id"?: uuid|null,"actions":[RuleAction] (1 to 10)}`
 - `Rule = RuleInput + {"id","hits","last_hit_at"}`
+- `SenderEntry = {"pattern","kind","created_at"}`: `pattern` is a lowercase address or `@domain` (which covers its subdomains); `kind` is `block` or `allow`.
 - `Label = {"id","name","color","created_at"}`: a Mailmux label, kept on the server and usable on mail of any account (IMAP and POP3 included). Membership follows the message's Message-ID, so it survives a re-sync, a folder move and a restore from backup. `color` is a palette name (`red`, `orange`, `amber`, `green`, `teal`, `blue`, `indigo`, `purple`, `pink`, `brown`) or `#rrggbb`. Search with `label:name`.
 - `RuleAction = {"type":"archive"|"mark_read"|"star"|"trash"|"spam"} | {"type":"label","mailbox_id"} | {"type":"add_label","label_id"}`. `add_label` puts a Mailmux label on. Importing a Gmail or Thunderbird filter whose label or folder the chosen account lacks makes it a Mailmux label of that name. `label` adds a Gmail label or Outlook category, or moves to an IMAP folder; with `account_id` set, the mailbox must belong to that account.
 

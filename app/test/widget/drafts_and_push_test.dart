@@ -130,6 +130,7 @@ void main() {
       expect(find.text('Nothing delivered yet'), findsOneWidget);
 
       await tester.ensureVisible(find.byKey(const Key('push.toggle')));
+      await settle(tester);
       await tester.tap(find.byKey(const Key('push.toggle')));
       await settle(tester);
       expect(push.enableCalls, 1);
@@ -141,6 +142,7 @@ void main() {
       );
 
       await tester.ensureVisible(find.byKey(const Key('push.test')));
+      await settle(tester);
       await tester.tap(find.byKey(const Key('push.test')));
       await settle(tester);
       expect(find.text('Test sent: 1 delivered, 0 failed'), findsOneWidget);
@@ -172,6 +174,8 @@ void main() {
         failWith: const PushSetupException(PushFailure.permissionDenied),
       );
       await openSettings(tester, push);
+      await tester.ensureVisible(find.byKey(const Key('push.toggle')));
+      await settle(tester);
       await tester.tap(find.byKey(const Key('push.toggle')));
       await settle(tester);
       expect(find.textContaining('Notifications are blocked'), findsOneWidget);
