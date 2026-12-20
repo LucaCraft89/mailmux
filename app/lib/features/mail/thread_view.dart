@@ -23,6 +23,7 @@ import 'mail_view.dart';
 import '../settings/rules_screen.dart';
 import 'snooze.dart';
 import 'thread_actions.dart';
+import 'trust_badge.dart';
 import '../../core/toast/toast.dart';
 
 /// Phone layout: the thread as its own route.
@@ -613,6 +614,8 @@ class _MessageBodySection extends ConsumerWidget {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (body.trust case final trust?)
+                TrustBanner(trust: trust, messageId: message.id),
               if (body.remoteContentBlocked)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),

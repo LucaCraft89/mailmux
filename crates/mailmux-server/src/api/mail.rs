@@ -119,11 +119,24 @@ pub struct MessageBody {
     list_unsubscribe: Option<mailmux_mime::ListUnsubscribe>,
     has_calendar: bool,
     remote_content_blocked: bool,
+    /// Trust badge and its reasons (docs/API.md, `Trust`).
+    trust: mailmux_mime::Trust,
 }
 
 pub async fn get_message(State(st): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> ApiResult<Json<MessageBody>> {
     let (row, raw) = load_raw(&st, &user, MessageId(id)).await?;
-    let (parsed, html, blocked) = tokio::task::spawn_blocking(move || {
+    let mut tx = st.store.user_tx(user.id).await?;
+    let facts = mailmux_store::contacts::sender_facts(&mut tx, &row.from_addr, &row.from_name).await?;
+    tx.commit().await?;
+    let cx = mailmux_mime::TrustContext {
+        own: facts.own,
+        sent_to: facts.sent_count > 0,
+        earlier_received: (facts.recv_count - 1).max(0),
+        same_name_other_address: facts.same_name_other_address,
+        known_domains: facts.known_domains,
+        own_name: facts.own_name,
+    };
+    let (parsed, html, blocked, trust) = tokio::task::spawn_blocking(move || {
         let parsed = mailmux_mime::parse(&raw);
         let (html, blocked) = match parsed.html_body.as_deref() {
             Some(h) => {
@@ -132,7 +145,8 @@ pub async fn get_message(State(st): State<AppState>, user: AuthUser, Path(id): P
             }
             None => (None, false),
         };
-        (parsed, html, blocked)
+        let trust = mailmux_mime::assess_trust(&parsed, &cx);
+        (parsed, html, blocked, trust)
     })
     .await
     .map_err(anyhow::Error::from)?;
@@ -144,6 +158,7 @@ pub async fn get_message(State(st): State<AppState>, user: AuthUser, Path(id): P
         list_unsubscribe: parsed.list_unsubscribe,
         has_calendar: parsed.has_calendar,
         remote_content_blocked: blocked,
+        trust,
     }))
 }
 

@@ -933,5 +933,127 @@
   "labelDeleteBody": "The label comes off every conversation. The mail itself stays where it is.",
   "actionLabel": "Labels",
   "labelsManage": "Labels",
-  "labelsManageHint": "Create, rename and colour your Mailmux labels"
+  "labelsManageHint": "Create, rename and colour your Mailmux labels",
+  "trustSuspicious": "This message looks suspicious",
+  "trustCaution": "Be careful with this message",
+  "trustTrusted": "Trusted sender",
+  "trustNormal": "Nothing unusual",
+  "trustWhy": "Why?",
+  "trustSheetTitle": "Why this badge",
+  "trustNoReasons": "Nothing in this message stands out.",
+  "trustReasonDmarcPass": "The sender's domain {detail} is verified (DMARC).",
+  "@trustReasonDmarcPass": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "trustReasonDmarcFail": "{detail} says this message did not come from it (DMARC failed).",
+  "@trustReasonDmarcFail": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "trustReasonAuthFail": "The sending servers could not be verified for {detail} (SPF or DKIM failed).",
+  "@trustReasonAuthFail": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "trustReasonNameAddressMismatch": "The sender's name shows a different address: {detail}.",
+  "@trustReasonNameAddressMismatch": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "trustReasonKnownNameNewAddress": "Same name as someone you write to, but a new address (you know them as {detail}).",
+  "@trustReasonKnownNameNewAddress": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "trustReasonLookalikeDomain": "The domain looks like one you know: {detail}.",
+  "@trustReasonLookalikeDomain": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "trustReasonInternationalDomain": "The domain uses international characters, which can imitate others: {detail}.",
+  "@trustReasonInternationalDomain": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "trustReasonReplyToDiffers": "Replies go to another address: {detail}.",
+  "@trustReasonReplyToDiffers": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "trustReasonIpLink": "A link goes to a bare IP address: {detail}.",
+  "@trustReasonIpLink": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "trustReasonShortenedLink": "A link is shortened, hiding where it goes: {detail}.",
+  "@trustReasonShortenedLink": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "trustReasonLinkTextMismatch": "A link shows one site but opens another: {detail}.",
+  "@trustReasonLinkTextMismatch": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "trustReasonRiskyAttachment": "An attachment can run programs: {detail}.",
+  "@trustReasonRiskyAttachment": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "trustReasonDoubleExtension": "An attachment hides its real type behind a double extension: {detail}.",
+  "@trustReasonDoubleExtension": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "trustReasonFromYou": "Sent from one of your accounts.",
+  "trustReasonKnownCorrespondent": "You have written to this sender before.",
+  "trustReasonFirstTimeSender": "First message from this sender.",
+  "trustReasonYourNameOtherAddress": "Uses your own name, but comes from someone else's address: {detail}.",
+  "@trustReasonYourNameOtherAddress": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  }
 }
