@@ -214,6 +214,8 @@ fn all_simple_operators() {
     assert_eq!(p("filename:pdf"), t(Term::Filename("pdf".into())));
     assert_eq!(p("account:work@x.it"), t(Term::Account("work@x.it".into())));
     assert_eq!(p("group:Work"), t(Term::Group("Work".into())));
+    assert_eq!(p("category:Promotions"), t(Term::Category("promotions".into())));
+    assert_eq!(p("category:personal"), t(Term::Category("primary".into())));
     assert_eq!(p("has:attachments"), t(Term::HasAttachment));
     for (s, m) in [
         ("inbox", Mailbox::Inbox),

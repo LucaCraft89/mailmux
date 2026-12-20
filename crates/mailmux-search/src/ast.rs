@@ -76,6 +76,9 @@ pub enum Term {
     Account(String),
     /// `group:` an account group by name.
     Group(String),
+    /// `category:` an inbox category (`primary`, `updates`, `promotions`,
+    /// `social`, `forums`), lowercased.
+    Category(String),
     HasAttachment,
     In(Mailbox),
     Is(Flag),

@@ -47,6 +47,8 @@ pub struct ThreadListParams {
     /// Only snoozed threads (the Snoozed view).
     #[serde(default)]
     snoozed: bool,
+    /// Only threads in this inbox category (an inbox tab).
+    category: Option<String>,
 }
 
 pub async fn list_threads(
@@ -70,6 +72,7 @@ pub async fn list_threads(
             before_id: p.before_id.map(ThreadId),
             limit: p.limit.unwrap_or(50),
             snoozed: p.snoozed,
+            category: p.category.as_deref(),
         },
     )
     .await?;

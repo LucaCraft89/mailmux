@@ -5,6 +5,7 @@
 //! panics or fails hard: hostile or malformed input yields a best-effort
 //! result with whatever fields could be recovered.
 
+mod category;
 mod subject;
 
 use chrono::{DateTime, TimeZone, Utc};
@@ -15,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 pub use subject::normalize_subject;
+pub use category::{classify, Category};
 
 /// Maximum snippet length in characters.
 pub const SNIPPET_LEN: usize = 200;
@@ -81,6 +83,17 @@ pub struct ParsedMessage {
     pub list_id: Option<String>,
     /// Lowercased `Precedence` header (`bulk`, `list`, `junk`, ...).
     pub precedence: Option<String>,
+    /// A `List-Post` header with an address: a discussion list, where
+    /// members can write (announce-only lists say `NO`).
+    #[serde(default)]
+    pub list_post: bool,
+    /// Lowercased `Auto-Submitted` header (`auto-generated`, `auto-replied`).
+    #[serde(default)]
+    pub auto_submitted: Option<String>,
+    /// Microsoft's Bulk Complaint Level (`BCL:n` in `X-Microsoft-Antispam`,
+    /// 0 to 9), stamped by Outlook and Exchange Online on arrival.
+    #[serde(default)]
+    pub bulk_level: Option<u8>,
     /// Raw, unfolded `Authentication-Results` header values.
     pub authentication_results: Vec<String>,
     /// True when a `text/calendar` (or `application/ics`) part is present.
@@ -224,6 +237,15 @@ fn parse_inner(raw: &[u8]) -> ParsedMessage {
         precedence: raw_header(&msg, "Precedence")
             .map(|v| v.trim().to_ascii_lowercase())
             .filter(|v| !v.is_empty()),
+        list_post: raw_header(&msg, "List-Post").is_some_and(|v| v.contains('<')),
+        bulk_level: raw_header(&msg, "X-Microsoft-Antispam").and_then(|v| {
+            v.split(';')
+                .find_map(|f| f.trim().strip_prefix("BCL:").and_then(|n| n.trim().parse::<u8>().ok()))
+                .filter(|n| *n <= 9)
+        }),
+        auto_submitted: raw_header(&msg, "Auto-Submitted")
+            .map(|v| v.trim().to_ascii_lowercase())
+            .filter(|v| !v.is_empty() && v != "no"),
         authentication_results: raw_headers(&msg, "Authentication-Results"),
         has_calendar: msg.parts.iter().any(is_calendar),
         size: raw.len(),
