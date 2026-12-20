@@ -493,9 +493,15 @@ class Contact {
     this.sentCount = 0,
     this.recvCount = 0,
     this.saved = false,
+    this.members,
   });
   final String email;
   final String name;
+
+  /// Set when this suggestion is a contact group: the addresses it stands
+  /// for. [email] is then `group:<id>`.
+  final List<String>? members;
+  bool get isGroup => members != null;
 
   /// Messages the user wrote to it.
   final int sentCount;
@@ -520,6 +526,48 @@ class Contact {
     final n = name.replaceAll(RegExp(r'[<>"\r\n]'), '').trim();
     return n.isEmpty ? email : '$n <$email>';
   }
+}
+
+/// A named set of addresses (`/contact-groups`).
+@immutable
+class ContactGroup {
+  const ContactGroup({
+    required this.id,
+    required this.name,
+    this.members = const [],
+  });
+  final String id;
+  final String name;
+  final List<String> members;
+
+  factory ContactGroup.fromJson(Json j) => ContactGroup(
+    id: jString(j, 'id'),
+    name: jString(j, 'name'),
+    members: jStringList(j, 'members'),
+  );
+
+  /// As a recipient suggestion.
+  Contact get asSuggestion =>
+      Contact(email: 'group:$id', name: name, members: members);
+
+  /// Does what the user typed match the start of the name or of a word in it?
+  bool matches(String q) {
+    final n = name.toLowerCase();
+    final t = q.trim().toLowerCase();
+    if (t.isEmpty) return false;
+    return n.startsWith(t) ||
+        n.split(RegExp(r'\s+')).any((w) => w.startsWith(t));
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is ContactGroup &&
+      other.id == id &&
+      other.name == name &&
+      listEquals(other.members, members);
+
+  @override
+  int get hashCode => Object.hash(id, name, Object.hashAll(members));
 }
 
 /// Conversation actions of `POST /threads/actions`.

@@ -46,6 +46,13 @@ void main() {
                 '/api/v1/auth/me' => jsonResponse(meJson()),
                 '/api/v1/accounts' => jsonResponse([accountJson()]),
                 '/api/v1/send' => jsonResponse({'ok': true}),
+                '/api/v1/contact-groups' => jsonResponse([
+                  {
+                    'id': 'g1',
+                    'name': 'Sea trip 2027',
+                    'members': ['anna@example.org', 'maria@example.org'],
+                  },
+                ]),
                 '/api/v1/contacts' => jsonResponse([
                   {'email': 'maria@example.org', 'name': 'Maria Bianchi'},
                   {'email': 'mario@example.org', 'name': ''},
@@ -177,5 +184,26 @@ void main() {
       'mario@example.org',
       'Maria Bianchi <maria@example.org>',
     ]);
+  });
+
+  testWidgets('a group name expands into its members', (tester) async {
+    final reqs = await pumpComposer(tester);
+    await tester.tap(field('compose.to'));
+    await tester.enterText(field('compose.to'), 'maria@example.org,');
+    await settle(tester, 4);
+    await tester.enterText(field('compose.to'), '2027');
+    await settle(tester, 8);
+    expect(find.byKey(const Key('suggest.group:g1')), findsOneWidget);
+    expect(find.text('2 members'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('suggest.group:g1')));
+    await settle(tester, 4);
+    // maria was already there and is not added twice.
+    expect(find.byKey(const Key('chip.maria@example.org')), findsOneWidget);
+    expect(find.byKey(const Key('chip.anna@example.org')), findsOneWidget);
+    expect(find.byKey(const Key('chip.2027')), findsNothing);
+    expect(
+      reqs.where((r) => r.url.path == '/api/v1/contact-groups'),
+      hasLength(1),
+    );
   });
 }

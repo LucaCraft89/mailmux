@@ -20,6 +20,8 @@ pub const TABLES: &[(&str, &str)] = &[
     ("labels", "TRUE"),
     ("label_members", "TRUE"),
     ("contacts", "TRUE"),
+    ("contact_groups", "TRUE"),
+    ("sender_lists", "TRUE"),
     ("rules", "TRUE"),
     ("ui_prefs", "TRUE"),
     ("push_subscriptions", "TRUE"),

@@ -670,6 +670,35 @@ class MailmuxApi {
         ),
       );
 
+  Future<List<ContactGroup>> contactGroups() async =>
+      (await _list('/contact-groups')).map(ContactGroup.fromJson).toList();
+
+  Future<ContactGroup> createContactGroup(
+    String name,
+    List<String> members,
+  ) async => ContactGroup.fromJson(
+    await _obj(
+      'POST',
+      '/contact-groups',
+      body: {'name': name, 'members': members},
+    ),
+  );
+
+  Future<ContactGroup> updateContactGroup(
+    String id, {
+    String? name,
+    List<String>? members,
+  }) async => ContactGroup.fromJson(
+    await _obj(
+      'PATCH',
+      '/contact-groups/${Uri.encodeComponent(id)}',
+      body: {'name': ?name, 'members': ?members},
+    ),
+  );
+
+  Future<void> deleteContactGroup(String id) =>
+      _json('DELETE', '/contact-groups/${Uri.encodeComponent(id)}');
+
   /// Save every address of a vCard file; returns how many were saved.
   Future<int> importVcard(String text) async {
     final r = await _obj('POST', '/contacts/import', body: {'text': text});

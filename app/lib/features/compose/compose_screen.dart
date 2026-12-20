@@ -22,6 +22,7 @@ import 'outbox.dart';
 import 'send_toasts.dart';
 import 'outgoing.dart';
 import 'recipient_field.dart';
+import '../settings/contacts_screen.dart' show contactGroupsProvider;
 import '../../core/toast/toast.dart';
 
 /// Opens the composer: a docked window on wide layouts (see
@@ -541,8 +542,21 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
     await _send(at: at);
   }
 
-  Future<List<Contact>> _suggest(String q) =>
-      ref.read(apiProvider).suggestContacts(q);
+  /// Matching contact groups first, then people.
+  Future<List<Contact>> _suggest(String q) async {
+    final people = ref.read(apiProvider).suggestContacts(q);
+    List<ContactGroup> groups;
+    try {
+      groups = await ref.read(contactGroupsProvider.future);
+    } on Exception {
+      groups = const [];
+    }
+    return [
+      for (final g in groups)
+        if (g.members.isNotEmpty && g.matches(q)) g.asSuggestion,
+      ...await people,
+    ];
+  }
 
   Future<void> _hideContact(Contact c) async {
     try {

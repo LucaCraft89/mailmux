@@ -1187,5 +1187,37 @@
         "type": "int"
       }
     }
+  },
+  "contactGroups": "Groups",
+  "cgroupAdd": "New group",
+  "cgroupEdit": "Edit group",
+  "cgroupName": "Group name",
+  "cgroupNameRequired": "Give the group a name",
+  "cgroupMembersLabel": "Members",
+  "cgroupMembers": "{count, plural, =0{No members} =1{1 member} other{{count} members}}",
+  "@cgroupMembers": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cgroupHint": "Type the group's name in To, Cc or Bcc to add all its members.",
+  "cgroupsEmpty": "No groups yet. A group stands for several addresses: type its name when writing to add them all.",
+  "cgroupSaved": "Saved group {name}",
+  "@cgroupSaved": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "cgroupDeleted": "Deleted group {name}",
+  "@cgroupDeleted": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
   }
 }

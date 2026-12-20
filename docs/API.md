@@ -110,6 +110,10 @@ Typical: IMAP 993 `tls`, SMTP 465 `tls` or 587 `starttls`.
 | PUT | `/contacts/{email}` | `{"name"}` | the `Contact`, now saved; a non-empty name is kept against the names later mail uses, an empty one hands the name back to mail; brings a removed address back |
 | POST | `/contacts/import` | `{"text"}`: a vCard file (2.1, 3.0 or 4.0: Google, Outlook, Apple, CardDAV exports; up to 32 MiB) | `{"imported","duplicates"}`; every EMAIL of every card is saved under the card's FN (or N) |
 | DELETE | `/contacts/{email}` | | `{"ok":true}`; takes the address out of the address book and suggestions until the user writes to it |
+| GET | `/contact-groups` | | `[{"id","name","members":[addresses],"updated_at"}]`, by name |
+| POST | `/contact-groups` | `{"name","members"?}` (≤1000 addresses, lowercased, repeats dropped) | the group; 409 when the name is taken (case ignored) |
+| PATCH | `/contact-groups/{id}` | `{"name"?,"members"?}` (members replaces the list) | the group |
+| DELETE | `/contact-groups/{id}` | | `{"ok":true}` |
 | POST | `/send` | `SendRequest`, plus optionally `delay_secs` (≤120, "undo send") or `send_at` (RFC 3339, ≤1 year ahead) | `{"ok":true}`, or `{"ok":true,"outbox_id","send_at"}` when queued |
 | POST | `/uploads` | raw file bytes as the body (≤25 MB), `filename` query, `Content-Type` header | `Upload = {"id","filename","content_type","size","created_at"}` |
 | GET | `/uploads/{id}` | | the uploaded bytes (`attachment` disposition) |

@@ -51,6 +51,17 @@ class RecipientController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Adds several chips at once (a contact group), skipping ones there.
+  void addAll(Iterable<String> items) {
+    for (final item in items) {
+      if (!_items.any((x) => bareAddress(x) == bareAddress(item))) {
+        _items.add(item);
+      }
+    }
+    text.clear();
+    notifyListeners();
+  }
+
   void remove(String item) {
     _items.remove(item);
     notifyListeners();
@@ -166,7 +177,7 @@ class _RecipientFieldState extends State<RecipientField> {
         setState(() {
           _suggestions = [
             for (final f in found)
-              if (!taken.contains(f.email.toLowerCase())) f,
+              if (f.isGroup || !taken.contains(f.email.toLowerCase())) f,
           ];
           _highlight = 0;
         });
@@ -180,7 +191,12 @@ class _RecipientFieldState extends State<RecipientField> {
     _debounce?.cancel();
     _seq++;
     setState(() => _suggestions = const []);
-    c.add(contact.recipient);
+    final members = contact.members;
+    if (members != null) {
+      c.addAll(members);
+    } else {
+      c.add(contact.recipient);
+    }
     _focus.requestFocus();
   }
 
@@ -288,19 +304,28 @@ class _RecipientFieldState extends State<RecipientField> {
                     selectedTileColor: cs.secondaryContainer,
                     leading: CircleAvatar(
                       radius: 14,
-                      child: Text(
-                        (s.name.isNotEmpty ? s.name : s.email).characters.first
-                            .toUpperCase(),
-                      ),
+                      child: s.isGroup
+                          ? const Icon(Icons.group_outlined, size: 16)
+                          : Text(
+                              (s.name.isNotEmpty ? s.name : s.email)
+                                  .characters
+                                  .first
+                                  .toUpperCase(),
+                            ),
                     ),
                     title: Text(
                       s.name.isNotEmpty ? s.name : s.email,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    subtitle: s.name.isNotEmpty
+                    subtitle: s.isGroup
+                        ? Text(
+                            l.cgroupMembers(s.members!.length),
+                            overflow: TextOverflow.ellipsis,
+                          )
+                        : s.name.isNotEmpty
                         ? Text(s.email, overflow: TextOverflow.ellipsis)
                         : null,
-                    trailing: widget.onHide == null
+                    trailing: widget.onHide == null || s.isGroup
                         ? null
                         : IconButton(
                             tooltip: l.dontSuggest,
