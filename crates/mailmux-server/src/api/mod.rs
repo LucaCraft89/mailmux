@@ -1,6 +1,7 @@
 pub mod accounts;
 pub(crate) mod actions;
 pub mod auth;
+mod contact_groups;
 mod contacts;
 pub mod drafts;
 pub mod avatars;
@@ -77,6 +78,8 @@ pub fn router(state: AppState) -> Router {
         .route("/account-groups/order", axum::routing::put(groups::reorder))
         .route("/account-groups/{id}", axum::routing::put(groups::update).delete(groups::delete))
         .route("/contacts", get(contacts::suggest))
+        .route("/contact-groups", get(contact_groups::list).post(contact_groups::create))
+        .route("/contact-groups/{id}", axum::routing::patch(contact_groups::update).delete(contact_groups::delete))
         .route("/contacts/book", get(contacts::book))
         .route(
             "/contacts/import",

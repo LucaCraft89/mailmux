@@ -10,12 +10,18 @@ import '../../core/toast/toast.dart';
 import '../../core/widgets/sender_avatar.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
+import '../../core/util/emails.dart';
 import '../compose/body_editor.dart' show filePickerProvider;
+import '../compose/recipient_field.dart';
 
 /// Rows fetched per search; enough for most books, and search narrows it.
 const contactsPage = 300;
 
 typedef ContactQuery = ({String q, bool saved});
+
+final contactGroupsProvider = FutureProvider.autoDispose<List<ContactGroup>>(
+  (ref) => ref.watch(apiProvider).contactGroups(),
+);
 
 final contactBookProvider = FutureProvider.autoDispose
     .family<List<Contact>, ContactQuery>(
@@ -62,7 +68,11 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
   final _search = TextEditingController();
   Timer? _debounce;
   String _q = '';
-  bool _saved = false;
+
+  /// 0 everyone, 1 saved, 2 groups.
+  int _view = 0;
+  bool get _saved => _view == 1;
+  bool get _groups => _view == 2;
 
   @override
   void dispose() {
@@ -119,7 +129,9 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
   Widget build(BuildContext context) {
     final l = context.l10n;
     final t = Theme.of(context);
-    final async = ref.watch(contactBookProvider((q: _q, saved: _saved)));
+    final async = _groups
+        ? const AsyncValue<List<Contact>>.data([])
+        : ref.watch(contactBookProvider((q: _q, saved: _saved)));
     return Scaffold(
       appBar: AppBar(
         title: Text(l.contactsTitle),
@@ -132,12 +144,19 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        key: const Key('contacts.add'),
-        onPressed: () => editContact(context, ref),
-        icon: const Icon(Icons.person_add_alt),
-        label: Text(l.contactAdd),
-      ),
+      floatingActionButton: _groups
+          ? FloatingActionButton.extended(
+              key: const Key('groups.add'),
+              onPressed: () => editGroup(context, ref),
+              icon: const Icon(Icons.group_add_outlined),
+              label: Text(l.cgroupAdd),
+            )
+          : FloatingActionButton.extended(
+              key: const Key('contacts.add'),
+              onPressed: () => editContact(context, ref),
+              icon: const Icon(Icons.person_add_alt),
+              label: Text(l.contactAdd),
+            ),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 640),
@@ -164,67 +183,73 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
                 ),
                 child: SizedBox(
                   width: double.infinity,
-                  child: SegmentedButton<bool>(
+                  child: SegmentedButton<int>(
                     key: const Key('contacts.filter'),
                     showSelectedIcon: false,
                     segments: [
-                      ButtonSegment(value: false, label: Text(l.contactsAll)),
-                      ButtonSegment(value: true, label: Text(l.contactsSaved)),
+                      ButtonSegment(value: 0, label: Text(l.contactsAll)),
+                      ButtonSegment(value: 1, label: Text(l.contactsSaved)),
+                      ButtonSegment(value: 2, label: Text(l.contactGroups)),
                     ],
-                    selected: {_saved},
-                    onSelectionChanged: (s) => setState(() => _saved = s.first),
+                    selected: {_view},
+                    onSelectionChanged: (s) => setState(() => _view = s.first),
                   ),
                 ),
               ),
-              Expanded(
-                child: async.when(
-                  loading: () =>
-                      const Center(child: CircularProgressIndicator()),
-                  error: (e, _) => Center(child: Text(describeError(l, e))),
-                  data: (list) {
-                    if (list.isEmpty) {
-                      return Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Text(
-                            _q.isNotEmpty ? l.contactsNoMatch : l.contactsEmpty,
-                            textAlign: TextAlign.center,
-                            style: t.textTheme.bodyMedium,
-                          ),
-                        ),
-                      );
-                    }
-                    return ListView.builder(
-                      padding: const EdgeInsets.only(bottom: 96),
-                      itemCount:
-                          list.length + (list.length >= contactsPage ? 1 : 0),
-                      itemBuilder: (context, i) {
-                        if (i == list.length) {
-                          return Padding(
-                            padding: const EdgeInsets.all(16),
+              if (_groups)
+                Expanded(child: _GroupList(query: _q))
+              else
+                Expanded(
+                  child: async.when(
+                    loading: () =>
+                        const Center(child: CircularProgressIndicator()),
+                    error: (e, _) => Center(child: Text(describeError(l, e))),
+                    data: (list) {
+                      if (list.isEmpty) {
+                        return Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
                             child: Text(
-                              l.contactsMore(contactsPage),
+                              _q.isNotEmpty
+                                  ? l.contactsNoMatch
+                                  : l.contactsEmpty,
                               textAlign: TextAlign.center,
-                              style: t.textTheme.bodySmall,
+                              style: t.textTheme.bodyMedium,
                             ),
-                          );
-                        }
-                        return _ContactTile(
-                          contact: list[i],
-                          onEdit: () => editContact(
-                            context,
-                            ref,
-                            email: list[i].email,
-                            name: list[i].name,
-                            existing: true,
                           ),
-                          onRemove: () => _remove(list[i]),
                         );
-                      },
-                    );
-                  },
+                      }
+                      return ListView.builder(
+                        padding: const EdgeInsets.only(bottom: 96),
+                        itemCount:
+                            list.length + (list.length >= contactsPage ? 1 : 0),
+                        itemBuilder: (context, i) {
+                          if (i == list.length) {
+                            return Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: Text(
+                                l.contactsMore(contactsPage),
+                                textAlign: TextAlign.center,
+                                style: t.textTheme.bodySmall,
+                              ),
+                            );
+                          }
+                          return _ContactTile(
+                            contact: list[i],
+                            onEdit: () => editContact(
+                              context,
+                              ref,
+                              email: list[i].email,
+                              name: list[i].name,
+                              existing: true,
+                            ),
+                            onRemove: () => _remove(list[i]),
+                          );
+                        },
+                      );
+                    },
+                  ),
                 ),
-              ),
             ],
           ),
         ),
@@ -372,6 +397,209 @@ class _ContactDialogState extends State<_ContactDialog> {
         ),
         FilledButton(
           key: const Key('contacts.save'),
+          onPressed: _submit,
+          child: Text(l.save),
+        ),
+      ],
+    );
+  }
+}
+
+/// Opens the group editor: a new group, or [group] to change or delete.
+Future<void> editGroup(
+  BuildContext context,
+  WidgetRef ref, [
+  ContactGroup? group,
+]) async {
+  final l = context.l10n;
+  final r = await showDialog<_GroupEdit>(
+    context: context,
+    builder: (_) => _GroupDialog(group: group),
+  );
+  if (r == null || !context.mounted) return;
+  final toasts = context.toasts;
+  final api = ref.read(apiProvider);
+  try {
+    if (r.delete) {
+      await api.deleteContactGroup(group!.id);
+      toasts.show(l.cgroupDeleted(group.name));
+    } else if (group == null) {
+      await api.createContactGroup(r.name, r.members);
+      toasts.show(l.cgroupSaved(r.name));
+    } else {
+      await api.updateContactGroup(group.id, name: r.name, members: r.members);
+      toasts.show(l.cgroupSaved(r.name));
+    }
+    ref.invalidate(contactGroupsProvider);
+  } on ApiException catch (e) {
+    toasts.error(describeError(l, e));
+  }
+}
+
+class _GroupList extends ConsumerWidget {
+  const _GroupList({required this.query});
+  final String query;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = context.l10n;
+    final t = Theme.of(context);
+    return ref
+        .watch(contactGroupsProvider)
+        .when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (e, _) => Center(child: Text(describeError(l, e))),
+          data: (all) {
+            final q = query.toLowerCase();
+            final list = [
+              for (final g in all)
+                if (q.isEmpty ||
+                    g.name.toLowerCase().contains(q) ||
+                    g.members.any((m) => m.contains(q)))
+                  g,
+            ];
+            if (list.isEmpty) {
+              return Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(
+                    q.isNotEmpty ? l.contactsNoMatch : l.cgroupsEmpty,
+                    textAlign: TextAlign.center,
+                    style: t.textTheme.bodyMedium,
+                  ),
+                ),
+              );
+            }
+            return ListView(
+              padding: const EdgeInsets.only(bottom: 96),
+              children: [
+                for (final g in list)
+                  ListTile(
+                    key: Key('groups.row.${g.id}'),
+                    leading: CircleAvatar(
+                      backgroundColor: t.colorScheme.secondaryContainer,
+                      foregroundColor: t.colorScheme.onSecondaryContainer,
+                      child: const Icon(Icons.group_outlined),
+                    ),
+                    title: Text(g.name, overflow: TextOverflow.ellipsis),
+                    subtitle: Text(
+                      g.members.isEmpty
+                          ? l.cgroupMembers(0)
+                          : '${l.cgroupMembers(g.members.length)} · ${g.members.take(3).join(', ')}${g.members.length > 3 ? '…' : ''}',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => editGroup(context, ref, g),
+                  ),
+              ],
+            );
+          },
+        );
+  }
+}
+
+typedef _GroupEdit = ({String name, List<String> members, bool delete});
+
+class _GroupDialog extends ConsumerStatefulWidget {
+  const _GroupDialog({this.group});
+  final ContactGroup? group;
+
+  @override
+  ConsumerState<_GroupDialog> createState() => _GroupDialogState();
+}
+
+class _GroupDialogState extends ConsumerState<_GroupDialog> {
+  final _form = GlobalKey<FormState>();
+  late final _name = TextEditingController(text: widget.group?.name ?? '');
+  late final _members = RecipientController(widget.group?.members ?? const []);
+  String? _error;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _members.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    _members.commitPending();
+    if (!_form.currentState!.validate()) return;
+    if (!_members.allValid) {
+      setState(() => _error = context.l10n.recipientInvalid);
+      return;
+    }
+    Navigator.of(context).pop((
+      name: _name.text.trim(),
+      members: [for (final m in _members.addresses) bareAddress(m)],
+      delete: false,
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    final g = widget.group;
+    return AlertDialog(
+      title: Text(g == null ? l.cgroupAdd : l.cgroupEdit),
+      scrollable: true,
+      content: SizedBox(
+        width: 480,
+        child: Form(
+          key: _form,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextFormField(
+                key: const Key('groups.name'),
+                controller: _name,
+                autofocus: g == null,
+                maxLength: 100,
+                decoration: InputDecoration(
+                  labelText: l.cgroupName,
+                  counterText: '',
+                ),
+                validator: (v) =>
+                    (v ?? '').trim().isEmpty ? l.cgroupNameRequired : null,
+              ),
+              const SizedBox(height: 8),
+              RecipientField(
+                key: const Key('groups.members'),
+                controller: _members,
+                label: l.cgroupMembersLabel,
+                suggest: (q) => ref.read(apiProvider).suggestContacts(q),
+              ),
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    _error!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 8),
+              Text(l.cgroupHint, style: Theme.of(context).textTheme.bodySmall),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        if (g != null)
+          TextButton(
+            key: const Key('groups.delete'),
+            onPressed: () =>
+                Navigator.of(context)
+                    .pop((name: g.name, members: g.members, delete: true)),
+            child: Text(l.delete),
+          ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l.cancel),
+        ),
+        FilledButton(
+          key: const Key('groups.save'),
           onPressed: _submit,
           child: Text(l.save),
         ),

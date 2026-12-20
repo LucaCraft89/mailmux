@@ -15,10 +15,18 @@ void main() {
   late List<http.Request> writes;
   late List<Map<String, dynamic>> book;
   late List<Uri> queries;
+  late List<Map<String, dynamic>> groups;
 
   setUp(() {
     writes = [];
     queries = [];
+    groups = [
+      {
+        'id': 'g1',
+        'name': 'Climbing',
+        'members': ['anna@example.com', 'luca.b@example.org'],
+      },
+    ];
     book = [
       {
         'email': 'anna@example.com',
@@ -54,6 +62,27 @@ void main() {
             )
             .toList(),
       );
+    }
+    if (p == '/api/v1/contact-groups' && req.method == 'GET') {
+      return jsonResponse(groups);
+    }
+    if (p == '/api/v1/contact-groups' && req.method == 'POST') {
+      final g = {'id': 'g2', ...(jsonDecode(req.body) as Map<String, dynamic>)};
+      groups.add(g);
+      return jsonResponse(g);
+    }
+    if (p.startsWith('/api/v1/contact-groups/')) {
+      final id = p.split('/').last;
+      final i = groups.indexWhere((g) => g['id'] == id);
+      if (req.method == 'DELETE') {
+        groups.removeAt(i);
+        return jsonResponse({'ok': true});
+      }
+      groups[i] = {
+        ...groups[i],
+        ...(jsonDecode(req.body) as Map<String, dynamic>),
+      };
+      return jsonResponse(groups[i]);
     }
     if (p == '/api/v1/contacts/import') {
       return jsonResponse({'imported': 2, 'duplicates': 0});
@@ -188,5 +217,59 @@ void main() {
     await settle(tester);
     expect(writes, hasLength(1));
     expect(textContaining('not a vCard'), findsWidgets);
+  });
+
+  testWidgets('groups: list, create, edit members, delete', (tester) async {
+    await open(tester);
+    await tester.tap(find.text('Groups'));
+    await settle(tester);
+    expect(find.text('Climbing'), findsOneWidget);
+    expect(textContaining('2 members · anna@example.com'), findsWidgets);
+    expect(find.byKey(const Key('contacts.add')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('groups.add')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('groups.save')));
+    await settle(tester);
+    expect(find.text('Give the group a name'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('groups.name')), ' Family ');
+    final members = find.descendant(
+      of: find.byKey(const Key('groups.members')),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(members, 'Mum@Example.org, dad@example.org');
+    await tester.tap(find.byKey(const Key('groups.save')));
+    await settle(tester);
+    expect(writes.single.method, 'POST');
+    expect(jsonDecode(writes.single.body), {
+      'name': 'Family',
+      'members': ['mum@example.org', 'dad@example.org'],
+    });
+    expect(find.text('Family'), findsOneWidget);
+
+    // Remove a member of the first group.
+    await tester.tap(find.byKey(const Key('groups.row.g1')));
+    await settle(tester);
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const Key('chip.luca.b@example.org')),
+        matching: find.byTooltip('Remove'),
+      ),
+    );
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('groups.save')));
+    await settle(tester);
+    expect(writes.last.method, 'PATCH');
+    expect(jsonDecode(writes.last.body), {
+      'name': 'Climbing',
+      'members': ['anna@example.com'],
+    });
+
+    await tester.tap(find.byKey(const Key('groups.row.g1')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('groups.delete')));
+    await settle(tester);
+    expect(writes.last.method, 'DELETE');
+    expect(find.text('Climbing'), findsNothing);
   });
 }

@@ -573,5 +573,16 @@
   "contactRemove": "Rimuovi {email}",
   "addToContacts": "Aggiungi ai contatti",
   "contactSent": "{count} inviati",
-  "contactReceived": "{count} ricevuti"
+  "contactReceived": "{count} ricevuti",
+  "contactGroups": "Gruppi",
+  "cgroupAdd": "Nuovo gruppo",
+  "cgroupEdit": "Modifica gruppo",
+  "cgroupName": "Nome del gruppo",
+  "cgroupNameRequired": "Dai un nome al gruppo",
+  "cgroupMembersLabel": "Membri",
+  "cgroupMembers": "{count, plural, =0{Nessun membro} =1{1 membro} other{{count} membri}}",
+  "cgroupHint": "Scrivi il nome del gruppo in A, Cc o Ccn per aggiungere tutti i membri.",
+  "cgroupsEmpty": "Ancora nessun gruppo. Un gruppo rappresenta più indirizzi: scrivi il suo nome quando componi per aggiungerli tutti.",
+  "cgroupSaved": "Gruppo {name} salvato",
+  "cgroupDeleted": "Gruppo {name} eliminato"
 }
