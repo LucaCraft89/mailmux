@@ -52,7 +52,13 @@ async fn check_refs(tx: &mut Tx, input: &RuleInput) -> ApiResult<()> {
         }
     }
     let boxes = accounts::list_mailboxes(tx, None).await?;
+    let labels = mailmux_store::labels::list(tx).await?;
     for a in &input.actions {
+        if let RuleAction::AddLabel { label_id } = a {
+            if !labels.iter().any(|l| l.id == *label_id) {
+                return Err(ApiError::BadRequest("unknown label_id".into()));
+            }
+        }
         if let RuleAction::Label { mailbox_id } = a {
             let Some(m) = boxes.iter().find(|b| b.id.0 == *mailbox_id) else {
                 return Err(ApiError::BadRequest("unknown mailbox_id".into()));
@@ -250,6 +256,12 @@ impl Run {
             RuleAction::Trash => (ThreadOp::Trash, None),
             RuleAction::Spam => (ThreadOp::Spam, None),
             RuleAction::Label { mailbox_id } => (ThreadOp::Label, Some(*mailbox_id)),
+            RuleAction::AddLabel { label_id } => {
+                let ids: Vec<uuid::Uuid> = msgs.iter().map(|m| m.0).collect();
+                // A label deleted since the rule was made adds nothing.
+                mailmux_store::labels::add_to_messages(tx, user, *label_id, &ids).await?;
+                return Ok(());
+            }
         };
         let kinds: HashMap<AccountId, ProviderKind> =
             accounts::list_accounts(tx).await?.into_iter().map(|a| (a.id, a.provider)).collect();
@@ -348,7 +360,7 @@ pub async fn import(
     let (mut created, mut skipped, mut notes) = (Vec::new(), Vec::new(), Vec::new());
     for f in filters {
         let mut actions = f.actions;
-        let mut dropped = f.dropped;
+        let dropped = f.dropped;
         if let Some(label) = &f.label {
             let hit = boxes
                 .iter()
@@ -360,8 +372,21 @@ pub async fn import(
                         actions.insert(1, RuleAction::Archive);
                     }
                 }
-                (None, None) => dropped.push(format!("label {label} (no account chosen)")),
-                (None, Some(_)) => dropped.push(format!("label {label} (no such label)")),
+                // No such folder or label at the provider: a Mailmux label
+                // of that name does the job on any account.
+                (None, _) => {
+                    let l = match mailmux_store::labels::find_by_name(&mut tx, label).await? {
+                        Some(l) => l,
+                        None => {
+                            let name: String = label.trim().chars().take(100).collect();
+                            mailmux_store::labels::create(&mut tx, user.id, &name, None).await?
+                        }
+                    };
+                    actions.insert(0, RuleAction::AddLabel { label_id: l.id });
+                    if f.label_moves && !actions.contains(&RuleAction::Archive) {
+                        actions.insert(1, RuleAction::Archive);
+                    }
+                }
             }
         }
         actions.truncate(10);

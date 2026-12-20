@@ -792,6 +792,15 @@
   "ruleThen": "Then",
   "ruleActionLabel": "Label or move to",
   "ruleNoLabel": "None",
+  "ruleActionMailmuxLabel": "Mailmux label",
+  "ruleActionMailmuxLabelNamed": "Mailmux label: {name}",
+  "@ruleActionMailmuxLabelNamed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "ruleActionLabelNamed": "Label: {name}",
   "ruleActionArchive": "Skip the inbox (archive)",
   "ruleActionMarkRead": "Mark as read",
@@ -885,5 +894,44 @@
   "backupRestoreHint": "To restore, stop the server and run: mailmux restore <file>",
   "backupKindManual": "Manual",
   "backupKindUpgrade": "Before upgrade",
-  "backupKindScheduled": "Scheduled"
+  "backupKindScheduled": "Scheduled",
+  "apply": "Apply",
+  "labelsTitle": "Labels",
+  "labelsSection": "Labels",
+  "labelsFilterHint": "Find or create a label",
+  "labelCreateNamed": "Create \"{name}\"",
+  "@labelCreateNamed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "labelsEmptyHint": "No labels yet. Type a name to create one.",
+  "labelsUpdated": "Labels updated",
+  "labelRemoved": "Removed from {name}",
+  "@labelRemoved": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "labelNew": "New label",
+  "labelEdit": "Edit label",
+  "labelName": "Name",
+  "labelColorDefault": "Default colour",
+  "labelOverlayHint": "Mailmux labels are kept on your server and work on every account, including IMAP and POP3. Gmail labels and Outlook categories stay with their provider.",
+  "labelDeleteTitle": "Delete \"{name}\"?",
+  "@labelDeleteTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "labelDeleteBody": "The label comes off every conversation. The mail itself stays where it is.",
+  "actionLabel": "Labels",
+  "labelsManage": "Labels",
+  "labelsManageHint": "Create, rename and colour your Mailmux labels"
 }

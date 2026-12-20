@@ -81,16 +81,21 @@ Typical: IMAP 993 `tls`, SMTP 465 `tls` or 587 `starttls`.
 | Method | Path | Query/Body | Response |
 | --- | --- | --- | --- |
 | GET | `/mailboxes` | | `[{"id","account_id","remote_id","name","role","selectable"}]` |
-| GET | `/threads` | `role` (`inbox`,`sent`,`drafts`,`trash`,`spam`,`archive`; omit for all), `account`, `group` (account group id), `mailbox_id` (one folder or label, from `/mailboxes`), `snoozed=true` (only snoozed conversations, in any folder; the inbox otherwise leaves them out), `category` (`primary`, `updates`, `promotions`, `social`, `forums`: one inbox tab), `before` + `before_id` (last_date and id of the last item, for paging), `limit` (≤200, default 50) | `[ThreadSummary]` newest first |
+| GET | `/threads` | `role` (`inbox`,`sent`,`drafts`,`trash`,`spam`,`archive`; omit for all), `account`, `group` (account group id), `mailbox_id` (one folder or label, from `/mailboxes`), `snoozed=true` (only snoozed conversations, in any folder; the inbox otherwise leaves them out), `category` (`primary`, `updates`, `promotions`, `social`, `forums`: one inbox tab), `label` (a Mailmux label id: its conversations in any mailbox except Trash and Spam), `before` + `before_id` (last_date and id of the last item, for paging), `limit` (≤200, default 50) | `[ThreadSummary]` newest first |
 | GET | `/threads/{id}` | | `[MessageRow]` oldest first |
 | POST | `/threads/{id}/flags` | `{"seen"?: bool, "flagged"?: bool}` (seen: all messages; flagged: newest message, unflag: all) | `{"ok":true,"changed":n}` |
 | POST | `/threads/snooze` | `{"thread_ids":[...≤1000],"until": RFC 3339 \| null}`. Local only (no provider has snooze): the inbox hides the conversations until `until` (at most ten years ahead), then they return at the top. `null` brings them back now, in their place | `{"changed":n}` |
+| POST | `/threads/labels` | `{"thread_ids":[...≤1000],"label_id","add":bool}`. Puts a Mailmux label on every message of the conversations, or takes it off. Local only: no provider is told | `{"changed":n}` |
+| GET | `/labels` | | `[Label]` by name |
+| POST | `/labels` | `{"name","color"?}` | `Label` (409 if the name exists, ignoring case) |
+| PATCH | `/labels/{id}` | `{"name"?,"color"?}` (`"color": null` clears it) | `Label` |
+| DELETE | `/labels/{id}` | | `{"ok":true}` (comes off every conversation; the mail stays) |
 | POST | `/threads/actions` | `{"thread_ids":[...≤500],"op":"archive"\|"trash"\|"spam"\|"inbox"\|"move"\|"label"\|"unlabel","mailbox_id"?}` | `{"changed":n,"skipped":[{"account_id","reason"}]}` |
 | GET | `/messages/{id}` | | `MessageBody` |
 | GET | `/messages/{id}/raw` | | `message/rfc822` bytes |
 | GET | `/messages/{id}/attachments/{part_index}` | | file download |
 | POST | `/messages/{id}/flags` | `{"seen"?: bool, "flagged"?: bool}` | `{"ok":true}` |
-| GET | `/unread` | | `{"total":n,"accounts":{account_id:n},"groups":{group_id:n},"categories":{"primary":n,...}}`: unread inbox conversations (snoozed ones left out) |
+| GET | `/unread` | | `{"total":n,"accounts":{account_id:n},"groups":{group_id:n},"categories":{"primary":n,...},"labels":{label_id:n}}`: unread inbox conversations (snoozed ones left out); `labels` counts unread conversations per Mailmux label in any mailbox |
 | GET | `/search` | `q` (Gmail syntax: `from:`, `to:`, `subject:`, `has:attachment`, `filename:`, `label:`, `in:`, `is:unread`, `before:`, `after:`, `larger:`, `account:`, `group:` (account group, exact name ignoring case), `category:` (inbox category; `personal` = `primary`), `"phrases"`, `OR`, `-`), `limit`, `before` + `before_id` (keyset cursor: `last_date` and `id` of the last thread shown, as for `/threads`) | `{"threads":[ThreadSummary],"highlight":[string]}` |
 | GET | `/account-groups` | | `[AccountGroup]`, in drawer order |
 | POST | `/account-groups` | `{"name","account_ids":[uuid],"snoozed_until":timestamp|null}` | `AccountGroup`; `409 group_name_taken` (names are unique ignoring case), `400 invalid_group_name` (empty or over 64 characters) |
@@ -124,7 +129,7 @@ Typical: IMAP 993 `tls`, SMTP 465 `tls` or 587 `starttls`.
 accounts deleted later are left out when groups are read. `GET /threads?group={id}` lists only messages of the
 group's accounts (404 for an unknown group).
 
-`ThreadSummary = {"id","subject","last_date","snippet","participants":[string],"message_count","unread_count","flagged","has_attachments","account_ids":[uuid],"avatar_addr","avatar_name","avatar_verified","snoozed_until","category"}`. `category` is the inbox tab of the latest message from someone else: Gmail's own tab where the message has one, else one worked out from the headers (List-Unsubscribe, List-Post, Precedence, Auto-Submitted, Microsoft's bulk level, sender names and well-known social networks). Mail stored before categories existed is classified in the background shortly after an upgrade and shows as `primary` until then.
+`ThreadSummary = {"id","subject","last_date","snippet","participants":[string],"message_count","unread_count","flagged","has_attachments","account_ids":[uuid],"avatar_addr","avatar_name","avatar_verified","snoozed_until","category","labels":[uuid]}`. `labels` are the Mailmux labels on any of its messages. `category` is the inbox tab of the latest message from someone else: Gmail's own tab where the message has one, else one worked out from the headers (List-Unsubscribe, List-Post, Precedence, Auto-Submitted, Microsoft's bulk level, sender names and well-known social networks). Mail stored before categories existed is classified in the background shortly after an upgrade and shows as `primary` until then.
 
 `MessageRow = {"id","account_id","thread_id","message_id_hdr","subject","from_addr","from_name","to_addrs","cc_addrs","date","snippet","has_attachments","attachment_names","is_seen","is_flagged","is_answered","is_draft","mailboxes":["role:name"]}`
 
@@ -188,7 +193,8 @@ A rule is a search query (the same language as `/search`) plus actions. Enabled 
 
 - `RuleInput = {"name","enabled"?: bool (default true),"query","account_id"?: uuid|null,"actions":[RuleAction] (1 to 10)}`
 - `Rule = RuleInput + {"id","hits","last_hit_at"}`
-- `RuleAction = {"type":"archive"|"mark_read"|"star"|"trash"|"spam"} | {"type":"label","mailbox_id"}`. `label` adds a Gmail label or Outlook category, or moves to an IMAP folder; with `account_id` set, the mailbox must belong to that account.
+- `Label = {"id","name","color","created_at"}`: a Mailmux label, kept on the server and usable on mail of any account (IMAP and POP3 included). Membership follows the message's Message-ID, so it survives a re-sync, a folder move and a restore from backup. `color` is a palette name (`red`, `orange`, `amber`, `green`, `teal`, `blue`, `indigo`, `purple`, `pink`, `brown`) or `#rrggbb`. Search with `label:name`.
+- `RuleAction = {"type":"archive"|"mark_read"|"star"|"trash"|"spam"} | {"type":"label","mailbox_id"} | {"type":"add_label","label_id"}`. `add_label` puts a Mailmux label on. Importing a Gmail or Thunderbird filter whose label or folder the chosen account lacks makes it a Mailmux label of that name. `label` adds a Gmail label or Outlook category, or moves to an IMAP folder; with `account_id` set, the mailbox must belong to that account.
 
 ## Conversation actions
 

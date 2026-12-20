@@ -49,6 +49,8 @@ pub struct ThreadListParams {
     snoozed: bool,
     /// Only threads in this inbox category (an inbox tab).
     category: Option<String>,
+    /// Only threads with this Mailmux label, in any mailbox.
+    label: Option<Uuid>,
 }
 
 pub async fn list_threads(
@@ -73,6 +75,7 @@ pub async fn list_threads(
             limit: p.limit.unwrap_or(50),
             snoozed: p.snoozed,
             category: p.category.as_deref(),
+            label: p.label,
         },
     )
     .await?;
@@ -356,7 +359,8 @@ pub async fn search(State(st): State<AppState>, user: AuthUser, Query(p): Query<
 /// Unread inbox conversations per account and group, for the switcher.
 pub async fn unread(State(st): State<AppState>, user: AuthUser) -> ApiResult<Json<messages::UnreadCounts>> {
     let mut tx = st.store.user_tx(user.id).await?;
-    let c = messages::unread_counts(&mut tx).await?;
+    let mut c = messages::unread_counts(&mut tx).await?;
+    c.labels = mailmux_store::labels::unread_counts(&mut tx).await?.into_iter().collect();
     tx.commit().await?;
     Ok(Json(c))
 }

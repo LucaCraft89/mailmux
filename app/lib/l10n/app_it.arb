@@ -439,6 +439,15 @@
   "ruleThen": "Allora",
   "ruleActionLabel": "Etichetta o sposta in",
   "ruleNoLabel": "Nessuna",
+  "ruleActionMailmuxLabel": "Etichetta Mailmux",
+  "ruleActionMailmuxLabelNamed": "Etichetta Mailmux: {name}",
+  "@ruleActionMailmuxLabelNamed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "ruleActionLabelNamed": "Etichetta: {name}",
   "ruleActionArchive": "Salta la posta in arrivo (archivia)",
   "ruleActionMarkRead": "Segna come letto",
@@ -480,5 +489,23 @@
   "backupRestoreHint": "Per ripristinare, ferma il server ed esegui: mailmux restore <file>",
   "backupKindManual": "Manuale",
   "backupKindUpgrade": "Prima dell'aggiornamento",
-  "backupKindScheduled": "Programmato"
+  "backupKindScheduled": "Programmato",
+  "apply": "Applica",
+  "labelsTitle": "Etichette",
+  "labelsSection": "Etichette",
+  "labelsFilterHint": "Cerca o crea un'etichetta",
+  "labelCreateNamed": "Crea \"{name}\"",
+  "labelsEmptyHint": "Ancora nessuna etichetta. Scrivi un nome per crearne una.",
+  "labelsUpdated": "Etichette aggiornate",
+  "labelRemoved": "Rimossa da {name}",
+  "labelNew": "Nuova etichetta",
+  "labelEdit": "Modifica etichetta",
+  "labelName": "Nome",
+  "labelColorDefault": "Colore predefinito",
+  "labelOverlayHint": "Le etichette di Mailmux restano sul tuo server e funzionano su ogni account, anche IMAP e POP3. Le etichette di Gmail e le categorie di Outlook restano presso il loro provider.",
+  "labelDeleteTitle": "Eliminare \"{name}\"?",
+  "labelDeleteBody": "L'etichetta viene tolta da ogni conversazione. La posta resta dov'è.",
+  "actionLabel": "Etichette",
+  "labelsManage": "Etichette",
+  "labelsManageHint": "Crea, rinomina e colora le tue etichette di Mailmux"
 }

@@ -19,6 +19,8 @@ pub enum RuleAction {
     Star,
     /// Add a label, or move to a folder (whatever the mailbox is).
     Label { mailbox_id: Uuid },
+    /// Add a Mailmux label (kept on the server; any account).
+    AddLabel { label_id: Uuid },
     Trash,
     Spam,
 }

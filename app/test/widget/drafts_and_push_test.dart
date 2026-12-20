@@ -129,6 +129,7 @@ void main() {
       expect(find.text('Firefox on Linux'), findsOneWidget);
       expect(find.text('Nothing delivered yet'), findsOneWidget);
 
+      await tester.ensureVisible(find.byKey(const Key('push.toggle')));
       await tester.tap(find.byKey(const Key('push.toggle')));
       await settle(tester);
       expect(push.enableCalls, 1);
@@ -139,6 +140,7 @@ void main() {
         isTrue,
       );
 
+      await tester.ensureVisible(find.byKey(const Key('push.test')));
       await tester.tap(find.byKey(const Key('push.test')));
       await settle(tester);
       expect(find.text('Test sent: 1 delivered, 0 failed'), findsOneWidget);

@@ -20,6 +20,7 @@ import '../shell/layout_prefs.dart';
 import 'customize_screen.dart';
 import 'rules_screen.dart';
 import '../mail/inbox_tabs.dart';
+import '../mail/labels.dart';
 
 final sessionsProvider = FutureProvider.autoDispose<List<SessionInfo>>(
   (ref) => ref.watch(apiProvider).sessions(),
@@ -86,6 +87,24 @@ class SettingsScreen extends ConsumerWidget {
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute<void>(
                         builder: (_) => const RulesScreen(),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Card.outlined(
+                  clipBehavior: Clip.antiAlias,
+                  child: ListTile(
+                    key: const Key('settings.labels'),
+                    leading: const Icon(Icons.label_outline),
+                    title: Text(l.labelsManage),
+                    subtitle: Text(l.labelsManageHint),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const LabelsScreen(),
                       ),
                     ),
                   ),

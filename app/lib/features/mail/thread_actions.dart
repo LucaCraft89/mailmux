@@ -10,12 +10,13 @@ import '../accounts/accounts_controller.dart';
 import '../auth/session_controller.dart';
 import 'mail_controllers.dart';
 import 'mail_view.dart';
+import 'labels.dart';
 import 'snooze.dart';
 import '../../core/toast/toast.dart';
 
 /// Conversation actions that make sense from [view], in toolbar order.
 /// `move` is always offered last (it opens a picker).
-List<ThreadOp> opsForView(MailView view) => view.isMailbox
+List<ThreadOp> opsForView(MailView view) => view.isMailbox || view.isLabel
     ? const [ThreadOp.trash, ThreadOp.spam]
     : switch (view.folder) {
         Folder.inbox || Folder.snoozed => const [
@@ -90,6 +91,16 @@ List<Widget> threadActionButtons(
   return [
     if (label != null)
       unlabelButton(context, ref, label, threadIds, keyPrefix, onDone),
+    if (view.isLabel)
+      MotionIconButton(
+        key: Key('$keyPrefix.removeLabel'),
+        tooltip: l.actionRemoveLabel,
+        icon: Icons.label_off_outlined,
+        onPressed: () {
+          onDone?.call();
+          removeViewLabel(context, ref, threadIds);
+        },
+      ),
     for (final op in opsForView(view))
       MotionIconButton(
         key: Key('$keyPrefix.${op.name}'),
@@ -124,6 +135,12 @@ List<Widget> threadActionButtons(
           target: target,
         );
       },
+    ),
+    MotionIconButton(
+      key: Key('$keyPrefix.label'),
+      tooltip: l.actionLabel,
+      icon: Icons.label_outline,
+      onPressed: () => pickLabels(context, ref, threadIds: threadIds),
     ),
   ];
 }

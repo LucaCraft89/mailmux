@@ -534,6 +534,8 @@ pub struct ThreadSummary {
     pub snoozed_until: Option<DateTime<Utc>>,
     /// Inbox tab: the category of the latest message from someone else.
     pub category: String,
+    /// Mailmux labels on any of its messages.
+    pub labels: Vec<Uuid>,
 }
 
 /// Filter for thread listing. `where_sql` comes from mailmux-search and must use
@@ -555,6 +557,8 @@ pub struct ThreadQuery<'a> {
     pub snoozed: bool,
     /// Only threads in this inbox category (see [`ThreadSummary::category`]).
     pub category: Option<&'a str>,
+    /// Only threads with this Mailmux label, in any mailbox.
+    pub label: Option<Uuid>,
 }
 
 /// The address (and name) a thread's picture is for: its latest sender that
@@ -601,7 +605,9 @@ const AVATAR_ADDR: &str = concat!(
     latest_other!("m.sender_verified", "false", "avatar_verified"),
     ", ",
     thread_category!(),
-    " AS category",
+    " AS category, ",
+    "coalesce((SELECT array_agg(DISTINCT lm.label_id) FROM label_members lm ",
+    "WHERE lm.msg_key = ANY(array_agg(mm_msg_key(m.message_id_hdr, m.blob_hash)))), '{}') AS labels",
 );
 
 pub async fn list_threads(tx: &mut Tx, q: &ThreadQuery<'_>) -> Result<Vec<ThreadSummary>> {
@@ -629,6 +635,13 @@ pub async fn list_threads(tx: &mut Tx, q: &ThreadQuery<'_>) -> Result<Vec<Thread
             AND ($6::uuid IS NULL OR bool_or(EXISTS (
              SELECT 1 FROM message_mailboxes mm WHERE mm.message_id = m.id AND mm.mailbox_id = $6)))
             AND ($9::text IS NULL OR {CATEGORY} = $9)
+            AND ($10::uuid IS NULL OR (bool_or(EXISTS (
+             SELECT 1 FROM label_members lm
+             WHERE lm.label_id = $10 AND lm.msg_key = mm_msg_key(m.message_id_hdr, m.blob_hash)))
+             -- Like Gmail: a label view leaves out conversations in Trash or Spam.
+             AND bool_or(EXISTS (
+             SELECT 1 FROM message_mailboxes mm JOIN mailboxes mb ON mb.id = mm.mailbox_id
+             WHERE mm.message_id = m.id AND mb.role NOT IN ('trash', 'spam')))))
          ORDER BY t.last_date DESC NULLS LAST, t.id DESC
          LIMIT $4",
         CATEGORY = thread_category!(),
@@ -643,6 +656,7 @@ pub async fn list_threads(tx: &mut Tx, q: &ThreadQuery<'_>) -> Result<Vec<Thread
     .bind(q.accounts)
     .bind(q.snoozed)
     .bind(q.category)
+    .bind(q.label)
     .fetch_all(&mut **tx)
     .await?;
     Ok(rows.iter().map(row_to_summary).collect())
@@ -665,6 +679,7 @@ fn row_to_summary(r: &sqlx::postgres::PgRow) -> ThreadSummary {
         avatar_verified: r.get("avatar_verified"),
         snoozed_until: r.try_get("snoozed_until").ok().flatten(),
         category: r.try_get("category").unwrap_or_else(|_| "primary".into()),
+        labels: r.try_get("labels").unwrap_or_default(),
     }
 }
 
@@ -1030,6 +1045,8 @@ pub struct UnreadCounts {
     /// Unread conversations in the whole inbox per category (`primary`, ...).
     /// A conversation counts under the category of its unread messages.
     pub categories: std::collections::BTreeMap<String, i64>,
+    /// Unread conversations per Mailmux label.
+    pub labels: std::collections::BTreeMap<Uuid, i64>,
 }
 
 pub async fn unread_counts(tx: &mut Tx) -> Result<UnreadCounts> {
@@ -1183,6 +1200,61 @@ mod tests {
         assert!(!todo.contains(&tabbed));
         set_category(&mut tx, old, "updates").await.unwrap();
         assert_eq!(ids(list_threads(&mut tx, &list("updates")).await.unwrap()), vec![old_t]);
+        tx.rollback().await.unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore = "needs postgres"]
+    async fn labels_follow_the_message_id_across_a_resync() {
+        use crate::labels;
+        let store = testutil::store().await;
+        let email = format!("l{}@example.com", Uuid::new_v4());
+        let u = store
+            .create_user(NewUser { id: UserId::new(), email: &email, display_name: "L", password_hash: None, role: Role::User, wrapped_dek: b"k" })
+            .await
+            .unwrap();
+        let mut tx = store.user_tx(u.id).await.unwrap();
+        let acc = accounts::create_account(&mut tx, u.id, ProviderKind::Pop3, "l@x.example", "", b"c").await.unwrap();
+        accounts::sync_mailboxes(&mut tx, u.id, acc.id, &[RemoteMailbox { remote_id: "INBOX".into(), name: "INBOX".into(), role: MailboxRole::Inbox, delimiter: None, selectable: true }]).await.unwrap();
+        let mut put = async |mid: &str, hash: &str| {
+            let r = ingest(&mut tx, u.id, acc.id, mid, &["INBOX".into()], &Flags::default(), &sample(mid, hash)).await.unwrap();
+            let t = ThreadId::new();
+            assign_thread(&mut tx, u.id, r.message_id, t).await.unwrap();
+            (r.message_id, t)
+        };
+        let (m1, t1) = put("<a@x>", "la").await;
+        let (_, t2) = put("<b@x>", "lb").await;
+        drop(put);
+
+        let work = labels::create(&mut tx, u.id, "Work", Some("teal")).await.unwrap();
+        assert!(matches!(labels::create(&mut tx, u.id, "work", None).await, Err(StoreError::Conflict(_))));
+        assert_eq!(labels::set_on_threads(&mut tx, u.id, work.id, &[t1], true).await.unwrap(), vec![t1]);
+        assert!(labels::set_on_threads(&mut tx, u.id, work.id, &[t1], true).await.unwrap().is_empty(), "already on");
+
+        let by_label = ThreadQuery { label: Some(work.id), limit: 50, ..Default::default() };
+        let got = list_threads(&mut tx, &by_label).await.unwrap();
+        assert_eq!(got.iter().map(|t| t.id).collect::<Vec<_>>(), vec![t1]);
+        assert_eq!(got[0].labels, vec![work.id]);
+        let inbox = list_threads(&mut tx, &ThreadQuery { role: Some("inbox"), limit: 50, ..Default::default() }).await.unwrap();
+        assert!(inbox.iter().find(|t| t.id == t2).unwrap().labels.is_empty());
+        assert_eq!(labels::unread_counts(&mut tx).await.unwrap(), vec![(work.id, 1)]);
+
+        // A re-sync stores the message again under a new row and thread.
+        sqlx::query("DELETE FROM messages WHERE id = $1").bind(m1.0).execute(&mut *tx).await.unwrap();
+        let r = ingest(&mut tx, u.id, acc.id, "<a@x>", &["INBOX".into()], &Flags::default(), &sample("<a@x>", "la")).await.unwrap();
+        let t3 = ThreadId::new();
+        assign_thread(&mut tx, u.id, r.message_id, t3).await.unwrap();
+        let got = list_threads(&mut tx, &by_label).await.unwrap();
+        assert_eq!(got.iter().map(|t| t.id).collect::<Vec<_>>(), vec![t3]);
+
+        // A rule's action, then taking it off and deleting the label.
+        assert_eq!(labels::add_to_messages(&mut tx, u.id, work.id, &[r.message_id.0]).await.unwrap(), 0);
+        assert_eq!(labels::set_on_threads(&mut tx, u.id, work.id, &[t3], false).await.unwrap(), vec![t3]);
+        assert!(list_threads(&mut tx, &by_label).await.unwrap().is_empty());
+        let renamed = labels::update(&mut tx, work.id, Some("Job"), Some(None)).await.unwrap();
+        assert_eq!((renamed.name.as_str(), renamed.color), ("Job", None));
+        labels::delete(&mut tx, work.id).await.unwrap();
+        assert!(matches!(labels::set_on_threads(&mut tx, u.id, work.id, &[t2], true).await, Err(StoreError::NotFound)));
         tx.rollback().await.unwrap();
     }
 

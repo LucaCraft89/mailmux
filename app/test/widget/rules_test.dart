@@ -83,6 +83,15 @@ void main() {
           'threads': [threadJson('t1', 'Your invoice')],
           'highlight': [],
         });
+      case '/api/v1/labels':
+        return jsonResponse([
+          {
+            'id': 'lb-gh',
+            'name': 'GitHub',
+            'color': 'purple',
+            'created_at': '2026-12-20T00:00:00Z',
+          },
+        ]);
       case '/api/v1/rules/import':
         final body = jsonDecode(req.body) as Map<String, dynamic>;
         imports.add(body);
@@ -190,6 +199,31 @@ void main() {
     });
     expect(find.byType(RuleEditor), findsNothing);
     expect(find.text('subject:invoice'), findsWidgets);
+  });
+
+  testWidgets('a Mailmux label action is shown and kept on edit', (
+    tester,
+  ) async {
+    rules.first['actions'] = [
+      {'type': 'add_label', 'label_id': 'lb-gh'},
+      {'type': 'archive'},
+    ];
+    await openRules(tester);
+    expect(
+      textContaining('Mailmux label: GitHub · Skip the inbox'),
+      findsWidgets,
+    );
+
+    await tester.tap(find.text('Shop'));
+    await settle(tester);
+    expect(find.byType(RuleEditor), findsOneWidget);
+    await tester.tap(find.byKey(const Key('rule.save')));
+    await settle(tester);
+    final put = writes.singleWhere((r) => r.method == 'PUT');
+    expect(jsonDecode(put.body)['actions'], [
+      {'type': 'add_label', 'label_id': 'lb-gh'},
+      {'type': 'archive'},
+    ]);
   });
 
   testWidgets('delete asks first', (tester) async {
