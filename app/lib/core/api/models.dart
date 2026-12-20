@@ -635,6 +635,23 @@ class ThreadSummary {
 
 /// A Mailmux label: kept on the server, usable on mail of any account.
 @immutable
+/// A blocked or allowed sender (`SenderEntry` in docs/API.md).
+@immutable
+class SenderEntry {
+  const SenderEntry(this.pattern, this.kind);
+
+  /// A lowercase address, or `@domain` for a whole domain.
+  final String pattern;
+
+  /// `block` or `allow`.
+  final String kind;
+
+  bool get blocked => kind == 'block';
+
+  factory SenderEntry.fromJson(Json j) =>
+      SenderEntry(jString(j, 'pattern'), jString(j, 'kind', 'block'));
+}
+
 class MailLabel {
   const MailLabel({required this.id, required this.name, this.color});
   final String id;

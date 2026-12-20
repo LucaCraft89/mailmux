@@ -21,6 +21,7 @@ import 'labels.dart';
 import 'mail_controllers.dart';
 import 'mail_view.dart';
 import '../settings/rules_screen.dart';
+import 'senders.dart';
 import 'snooze.dart';
 import 'thread_actions.dart';
 import 'trust_badge.dart';
@@ -611,6 +612,11 @@ class _MessageBodySection extends ConsumerWidget {
           final files = body.attachments
               .where((a) => !a.isInline || a.filename != null)
               .toList();
+          final ownAddress = (ref.watch(accountsProvider).value ?? const [])
+              .any(
+                (a) => a.email.toLowerCase() == message.fromAddr.toLowerCase(),
+              );
+          final inSpam = message.mailboxes.any((m) => m.startsWith('spam:'));
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -738,6 +744,24 @@ class _MessageBodySection extends ConsumerWidget {
                         ),
                         child: Text(l.forwardAsAttachment),
                       ),
+                      if (!ownAddress && message.fromAddr.contains('@'))
+                        inSpam
+                            ? MenuItemButton(
+                                key: Key('allowSender.${message.id}'),
+                                leadingIcon: const Icon(
+                                  Icons.check_circle_outline,
+                                ),
+                                onPressed: () =>
+                                    allowSender(context, ref, message.fromAddr),
+                                child: Text(l.allowSender),
+                              )
+                            : MenuItemButton(
+                                key: Key('blockSender.${message.id}'),
+                                leadingIcon: const Icon(Icons.block),
+                                onPressed: () =>
+                                    blockSender(context, ref, message.fromAddr),
+                                child: Text(l.blockSender),
+                              ),
                     ],
                     builder: (context, menu, _) => IconButton(
                       key: Key('messageMore.${message.id}'),

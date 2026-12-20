@@ -9,7 +9,7 @@ use axum::extract::{Path, State};
 use axum::Json;
 use mailmux_core::{AccountId, Flags, MessageId, ProviderKind, RemoteAction, UserId};
 use mailmux_store::rules::{self, Rule, RuleAction, RuleInput};
-use mailmux_store::{accounts, actions as queue, messages, Tx};
+use mailmux_store::{accounts, actions as queue, messages, senders, Tx};
 use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
@@ -156,24 +156,43 @@ pub async fn run_on_new(st: &AppState, user: UserId, ids: &[MessageId]) -> anyho
         return Ok(());
     }
     let mut tx = st.store.user_tx(user).await?;
-    let list: Vec<Rule> = rules::list(&mut tx).await?.into_iter().filter(|r| r.enabled).collect();
-    if list.is_empty() {
-        return Ok(());
-    }
     let raw: Vec<Uuid> = ids.iter().map(|m| m.0).collect();
-    let incoming: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT m.id FROM messages m WHERE m.id = ANY($1)
-           AND EXISTS (SELECT 1 FROM message_mailboxes mm JOIN mailboxes mb ON mb.id = mm.mailbox_id
-                       WHERE mm.message_id = m.id AND mb.role = 'inbox')",
-    )
-    .bind(&raw)
-    .fetch_all(&mut *tx)
-    .await?;
-    if incoming.is_empty() {
-        return Ok(());
-    }
     let mut run = Run::default();
+
+    // Blocked and allowed senders come first: a blocked sender's mail goes
+    // to Spam and no rule touches it; an allowed sender's mail comes out of
+    // Spam (where the provider put it) and then meets the rules as usual.
+    let blocked = senders::matching(&mut tx, "block", "inbox", &raw).await?;
+    if !blocked.is_empty() {
+        let msgs: Vec<MessageId> = blocked.iter().copied().map(MessageId).collect();
+        run.op(&mut tx, user, ThreadOp::Spam, None, &msgs).await?;
+        run.changed = true;
+    }
+    let allowed = senders::matching(&mut tx, "allow", "spam", &raw).await?;
+    if !allowed.is_empty() {
+        let msgs: Vec<MessageId> = allowed.iter().copied().map(MessageId).collect();
+        run.op(&mut tx, user, ThreadOp::Inbox, None, &msgs).await?;
+        run.changed = true;
+    }
+
+    let list: Vec<Rule> = rules::list(&mut tx).await?.into_iter().filter(|r| r.enabled).collect();
+    let incoming: Vec<Uuid> = if list.is_empty() {
+        Vec::new()
+    } else {
+        sqlx::query_scalar(
+            "SELECT m.id FROM messages m WHERE m.id = ANY($1) AND NOT m.id = ANY($2)
+               AND EXISTS (SELECT 1 FROM message_mailboxes mm JOIN mailboxes mb ON mb.id = mm.mailbox_id
+                           WHERE mm.message_id = m.id AND mb.role = 'inbox')",
+        )
+        .bind(&raw)
+        .bind(&blocked)
+        .fetch_all(&mut *tx)
+        .await?
+    };
     for rule in &list {
+        if incoming.is_empty() {
+            break;
+        }
         if let Err(e) = run.rule(&mut tx, user, rule, &incoming).await {
             tracing::warn!(rule = %rule.id, error = %e, "rule failed");
         }
@@ -200,7 +219,7 @@ mod tests {
 }
 
 #[derive(Default)]
-struct Run {
+pub(crate) struct Run {
     touched: BTreeSet<AccountId>,
     changed: bool,
 }
@@ -263,6 +282,19 @@ impl Run {
                 return Ok(());
             }
         };
+        self.op(tx, user, op, target, msgs).await
+    }
+
+    /// Move messages like the thread actions do (local first, the provider
+    /// told through the queue).
+    pub(crate) async fn op(
+        &mut self,
+        tx: &mut Tx,
+        user: UserId,
+        op: ThreadOp,
+        target: Option<Uuid>,
+        msgs: &[MessageId],
+    ) -> ApiResult<()> {
         let kinds: HashMap<AccountId, ProviderKind> =
             accounts::list_accounts(tx).await?.into_iter().map(|a| (a.id, a.provider)).collect();
         let all = accounts::list_mailboxes(tx, None).await?;
@@ -309,7 +341,7 @@ impl Run {
         Ok(())
     }
 
-    fn finish(self, st: &AppState, user: UserId) {
+    pub(crate) fn finish(self, st: &AppState, user: UserId) {
         for account in self.touched {
             st.sync.actions_queued(account);
         }
