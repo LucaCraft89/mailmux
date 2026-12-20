@@ -20,6 +20,7 @@ class ImapPreset {
     this.smtpPort,
     this.smtpSecurity, {
     this.noteKey,
+    this.pop3Host,
   });
   final String name;
   final String imapHost;
@@ -29,13 +30,16 @@ class ImapPreset {
   final int smtpPort;
   final Security smtpSecurity;
 
+  /// POP3 server (port 995, TLS); null when the provider offers none.
+  final String? pop3Host;
+
   /// Shown under the form, e.g. "use an app password".
   final String? noteKey;
 }
 
 const imapPresets = <ImapPreset>[
   ImapPreset(
-    'Gmail (IMAP)',
+    'Gmail',
     'imap.gmail.com',
     993,
     Security.tls,
@@ -43,6 +47,7 @@ const imapPresets = <ImapPreset>[
     465,
     Security.tls,
     noteKey: 'appPassword',
+    pop3Host: 'pop.gmail.com',
   ),
   ImapPreset(
     'Outlook.com',
@@ -52,6 +57,7 @@ const imapPresets = <ImapPreset>[
     'smtp-mail.outlook.com',
     587,
     Security.starttls,
+    pop3Host: 'outlook.office365.com',
   ),
   ImapPreset(
     'iCloud',
@@ -72,6 +78,7 @@ const imapPresets = <ImapPreset>[
     465,
     Security.tls,
     noteKey: 'appPassword',
+    pop3Host: 'pop.mail.yahoo.com',
   ),
   ImapPreset(
     'Libero',
@@ -81,6 +88,7 @@ const imapPresets = <ImapPreset>[
     'smtp.libero.it',
     465,
     Security.tls,
+    pop3Host: 'popmail.libero.it',
   ),
   ImapPreset(
     'GMX',
@@ -90,10 +98,11 @@ const imapPresets = <ImapPreset>[
     'mail.gmx.net',
     587,
     Security.starttls,
+    pop3Host: 'pop.gmx.net',
   ),
 ];
 
-/// Add an IMAP account, or (with [reauthFor]) send new credentials with
+/// Add an IMAP or POP3 account, or (with [reauthFor]) send new credentials with
 /// `PUT /accounts/{id}/config`.
 class AddAccountScreen extends ConsumerStatefulWidget {
   const AddAccountScreen({super.key, this.reauthFor});
@@ -121,6 +130,9 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
   String? _pinnedImap;
   String? _pinnedSmtp;
   bool _usernameTouched = false;
+  bool _pop3 = false;
+  bool _leaveOnServer = true;
+  final _deleteDays = TextEditingController(text: '14');
 
   /// Reconnect: the stored settings (without the password).
   Json? _stored;
@@ -134,6 +146,7 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
       _name.text = a.displayName;
       _username.text = a.email;
       _usernameTouched = true;
+      _pop3 = a.provider == 'pop3';
       _loadStored(a.id);
     }
     _email.addListener(() {
@@ -157,6 +170,8 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
         _smtpSec = c.smtp.security;
         _pinnedImap = c.pinnedFingerprint;
         _pinnedSmtp = c.smtp.pinnedFingerprint;
+        _leaveOnServer = c.deleteAfterDays == null;
+        if (c.deleteAfterDays case final d?) _deleteDays.text = '$d';
       });
     } on ApiException {
       // Older server or not an IMAP account: the form starts empty.
@@ -182,6 +197,7 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
       _imapPort,
       _smtpHost,
       _smtpPort,
+      _deleteDays,
     ]) {
       c.dispose();
     }
@@ -192,9 +208,15 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
     setState(() {
       _preset = p;
       if (p == null) return;
-      _imapHost.text = p.imapHost;
-      _imapPort.text = '${p.imapPort}';
-      _imapSec = p.imapSecurity;
+      if (_pop3) {
+        _imapHost.text = p.pop3Host ?? '';
+        _imapPort.text = '995';
+        _imapSec = Security.tls;
+      } else {
+        _imapHost.text = p.imapHost;
+        _imapPort.text = '${p.imapPort}';
+        _imapSec = p.imapSecurity;
+      }
       _smtpHost.text = p.smtpHost;
       _smtpPort.text = '${p.smtpPort}';
       _smtpSec = p.smtpSecurity;
@@ -214,7 +236,29 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
       security: _smtpSec,
       pinnedFingerprint: _pinnedSmtp,
     ),
+    pop3: _pop3,
+    deleteAfterDays: _pop3 && !_leaveOnServer
+        ? int.parse(_deleteDays.text.trim())
+        : null,
   );
+
+  /// Switch protocol, moving the incoming server to the other one's default.
+  void _setProtocol(bool pop3) {
+    if (pop3 == _pop3) return;
+    _pop3 = pop3;
+    _pinnedImap = null;
+    if (_preset != null) return _applyPreset(_preset);
+    setState(() {
+      final port = int.tryParse(_imapPort.text.trim());
+      _imapPort.text = switch ((pop3, port, _imapSec)) {
+        (true, 993 || null, _) => '995',
+        (true, 143, _) => '110',
+        (false, 995 || null, _) => '993',
+        (false, 110, _) => '143',
+        _ => _imapPort.text,
+      };
+    });
+  }
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
@@ -442,7 +486,36 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
                       : null,
                 ),
                 const SizedBox(height: 24),
-                Text(l.imapServer, style: t.textTheme.titleSmall),
+                if (!reauth) ...[
+                  Text(l.protocolLabel, style: t.textTheme.titleSmall),
+                  const SizedBox(height: 8),
+                  SegmentedButton<bool>(
+                    key: const Key('add.protocol'),
+                    segments: const [
+                      ButtonSegment(value: false, label: Text('IMAP')),
+                      ButtonSegment(value: true, label: Text('POP3')),
+                    ],
+                    selected: {_pop3},
+                    onSelectionChanged: (s) => _setProtocol(s.first),
+                  ),
+                  const SizedBox(height: 24),
+                ],
+                Text(
+                  _pop3 ? l.pop3Server : l.imapServer,
+                  style: t.textTheme.titleSmall,
+                ),
+                if (_pop3) ...[
+                  const SizedBox(height: 4),
+                  Text(l.pop3Hint, style: t.textTheme.bodySmall),
+                  if (_preset != null && _preset!.pop3Host == null) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      l.pop3NoPreset,
+                      key: const Key('add.pop3NoPreset'),
+                      style: TextStyle(color: t.colorScheme.error),
+                    ),
+                  ],
+                ],
                 const SizedBox(height: 8),
                 Row(
                   children: [
@@ -469,6 +542,32 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
                 ),
                 const SizedBox(height: 8),
                 _securityPicker(_imapSec, (s) => _imapSec = s),
+                if (_pop3) ...[
+                  const SizedBox(height: 8),
+                  SwitchListTile(
+                    key: const Key('add.leaveOnServer'),
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(l.pop3LeaveOnServer),
+                    value: _leaveOnServer,
+                    onChanged: (v) => setState(() => _leaveOnServer = v),
+                  ),
+                  if (!_leaveOnServer)
+                    TextFormField(
+                      key: const Key('add.deleteDays'),
+                      controller: _deleteDays,
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                        labelText: l.pop3DeleteAfterDays,
+                        helperText: l.pop3DeleteHint,
+                      ),
+                      validator: (v) {
+                        final n = int.tryParse(v?.trim() ?? '');
+                        return (n == null || n < 0 || n > 3650)
+                            ? l.fieldRequired
+                            : null;
+                      },
+                    ),
+                ],
                 const SizedBox(height: 24),
                 Text(l.smtpServer, style: t.textTheme.titleSmall),
                 const SizedBox(height: 8),

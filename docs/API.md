@@ -50,7 +50,7 @@ wrong code with `400 wrong_code` (not 401, so clients do not treat it as a dead 
 | Method | Path | Body | Response |
 | --- | --- | --- | --- |
 | GET | `/accounts` | | `[Account]` |
-| POST | `/accounts` | `{"provider":"imap","email","display_name","config": ImapConfig}` | `Account` |
+| POST | `/accounts` | `{"provider":"imap"\|"pop3","email","display_name","config": ImapConfig\|Pop3Config}` | `Account` |
 | DELETE | `/accounts/{id}` | | `{"ok":true}` |
 | GET | `/accounts/{id}/config` | | stored `ImapConfig` without credentials (`auth` keeps only `method`) |
 | PUT | `/accounts/{id}/config` | `ImapConfig` (reconnect). An empty or missing password keeps the stored one while `host` and `smtp.host` are unchanged, else `400 password_required` | `{"ok":true}` |
@@ -68,6 +68,8 @@ Outlook.com or Microsoft 365). `tenant` is Microsoft only: `common` (default),
 `Account = {"id","user_id","provider":"imap"|"gmail"|...,"email","display_name","status":"active"|"needs_reauth"|"degraded"|"disabled","status_detail","import_done","import_progress":{"done","total"},"last_sync_at","color"}`
 
 `ImapConfig` (minimum): `{"host","port","security":"tls"|"starttls"|"plain","username","auth":{"method":"password","password"},"smtp":{"host","port","security"}}`.
+
+`Pop3Config`: the same fields (the incoming server is POP3, usually port 995 with `tls`), plus `"delete_after_days"` (null, the default, leaves mail on the server; `0` deletes it right after download) and `"mirror_deletions"` (default true: mail deleted from the server by another client disappears here too). A POP3 account has an Inbox and a Sent mailbox; Mailmux keeps a copy of what it sends, since POP3 servers do not. Trash deletes from the server for good, Archive and moves are not available.
 Optional: `pinned_fingerprint`, `smtp.pinned_fingerprint`, `include_spam_trash`, `include_folders`, `exclude_folders`, `smtp_saves_sent`.
 Typical: IMAP 993 `tls`, SMTP 465 `tls` or 587 `starttls`.
 

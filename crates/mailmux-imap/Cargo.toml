@@ -3,7 +3,7 @@ name = "mailmux-imap"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Generic IMAP + SMTP provider for Mailmux"
+description = "Generic IMAP/POP3 + SMTP providers for Mailmux"
 
 [dependencies]
 mailmux-core.workspace = true

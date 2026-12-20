@@ -285,7 +285,7 @@ class MailmuxApi {
       'POST',
       '/accounts',
       body: {
-        'provider': 'imap',
+        'provider': config.pop3 ? 'pop3' : 'imap',
         'email': email,
         'display_name': displayName,
         'config': config.toJson(),
