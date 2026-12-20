@@ -7,9 +7,14 @@ import '../../core/api/models.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import '../../core/toast/toast.dart';
+import '../../core/files/file_saver.dart';
+import '../../core/util/dates.dart';
 
 final adminUsersProvider = FutureProvider.autoDispose<List<Me>>(
   (ref) => ref.watch(apiProvider).adminUsers(),
+);
+final adminBackupsProvider = FutureProvider.autoDispose<BackupStatus>(
+  (ref) => ref.watch(apiProvider).adminBackups(),
 );
 final adminOAuthProvider = FutureProvider.autoDispose
     .family<OAuthAdminConfig, OAuthIdp>(
@@ -23,15 +28,18 @@ class AdminScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
     return DefaultTabController(
-      length: 3,
+      length: 4,
       child: Scaffold(
         appBar: AppBar(
           title: Text(l.admin),
           bottom: TabBar(
+            isScrollable: true,
+            tabAlignment: TabAlignment.start,
             tabs: [
               Tab(text: l.users),
               Tab(text: l.googleOAuth),
               Tab(text: l.microsoftOAuth),
+              Tab(key: const Key('admin.tab.backups'), text: l.backups),
             ],
           ),
         ),
@@ -40,6 +48,7 @@ class AdminScreen extends ConsumerWidget {
             _UsersTab(),
             _OAuthTab(OAuthIdp.google),
             _OAuthTab(OAuthIdp.microsoft),
+            _BackupsTab(),
           ],
         ),
       ),
@@ -498,4 +507,162 @@ class _SetPasswordDialogState extends ConsumerState<_SetPasswordDialog> {
       ],
     );
   }
+}
+
+class _BackupsTab extends ConsumerStatefulWidget {
+  const _BackupsTab();
+
+  @override
+  ConsumerState<_BackupsTab> createState() => _BackupsTabState();
+}
+
+class _BackupsTabState extends ConsumerState<_BackupsTab> {
+  bool _busy = false;
+
+  Future<void> _backupNow() async {
+    final l = context.l10n;
+    final toasts = context.toasts;
+    setState(() => _busy = true);
+    try {
+      await ref.read(apiProvider).adminBackupNow();
+      ref.invalidate(adminBackupsProvider);
+      toasts.show(l.backupDone);
+    } on ApiException catch (e) {
+      toasts.error(describeError(l, e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _download(BackupInfo b) async {
+    final l = context.l10n;
+    final toasts = context.toasts;
+    try {
+      final bytes = await ref.read(apiProvider).adminBackupBytes(b.name);
+      final path = await saveBytes(b.name, bytes);
+      toasts.show(path == null ? l.downloadStarted : l.savedTo(path));
+    } on ApiException catch (e) {
+      toasts.error(describeError(l, e));
+    } catch (_) {
+      toasts.error(l.errorUnexpected);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    final theme = Theme.of(context);
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    final async = ref.watch(adminBackupsProvider);
+    return async.when(
+      loading: () => const Center(child: LoadingIndicator()),
+      error: (e, _) => Center(child: Text(describeError(l, e))),
+      data: (st) => Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760),
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              Text(l.backupsIntro, style: theme.textTheme.bodyMedium),
+              const SizedBox(height: 16),
+              Card.outlined(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ListTile(
+                      leading: Icon(
+                        st.intervalHours > 0
+                            ? Icons.schedule
+                            : Icons.warning_amber_rounded,
+                        color: st.intervalHours > 0
+                            ? null
+                            : theme.colorScheme.error,
+                      ),
+                      title: Text(
+                        st.intervalHours > 0
+                            ? l.backupsSchedule(st.intervalHours, st.keep)
+                            : l.backupsOff,
+                      ),
+                      subtitle: SelectableText(l.backupsFolder(st.dir)),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                      child: Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: FilledButton.tonalIcon(
+                          key: const Key('admin.backupNow'),
+                          onPressed: _busy ? null : _backupNow,
+                          icon: _busy
+                              ? const SizedBox.square(
+                                  dimension: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.backup_outlined),
+                          label: Text(l.backupNow),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              if (st.backups.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Center(child: Text(l.backupsEmpty)),
+                )
+              else
+                Card.outlined(
+                  clipBehavior: Clip.antiAlias,
+                  child: Column(
+                    children: [
+                      for (final b in st.backups)
+                        ListTile(
+                          key: Key('admin.backup.${b.name}'),
+                          leading: Icon(switch (b.tag) {
+                            'manual' => Icons.touch_app_outlined,
+                            'pre-migrate' => Icons.upgrade,
+                            _ => Icons.schedule,
+                          }),
+                          title: Text(
+                            formatFullDate(b.createdAt, locale: locale),
+                          ),
+                          subtitle: Text(
+                            '${switch (b.tag) {
+                              'manual' => l.backupKindManual,
+                              'pre-migrate' => l.backupKindUpgrade,
+                              _ => l.backupKindScheduled,
+                            }} · ${_size(b.size)}',
+                          ),
+                          trailing: IconButton(
+                            key: Key('admin.backup.${b.name}.download'),
+                            tooltip: l.backupDownload,
+                            icon: const Icon(Icons.download),
+                            onPressed: () => _download(b),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              const SizedBox(height: 16),
+              Text(
+                l.backupRestoreHint,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+String _size(int bytes) {
+  if (bytes < 1024) return '$bytes B';
+  if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(0)} KB';
+  return '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';
 }

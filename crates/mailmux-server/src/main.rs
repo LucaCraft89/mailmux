@@ -1,7 +1,9 @@
-//! `mailmux` binary: `serve` (default), `gen-key`, `migrate`, `healthcheck`.
+//! `mailmux` binary: `serve` (default), `gen-key`, `migrate`, `healthcheck`,
+//! `backup` and `restore <file>`.
 
 mod api;
 mod avatars;
+mod backup;
 mod config;
 mod error;
 mod graph_push;
@@ -48,7 +50,12 @@ async fn main() -> anyhow::Result<()> {
             println!("migrations applied");
             Ok(())
         }
-        other => anyhow::bail!("unknown command {other:?}; use serve, gen-key, migrate or healthcheck"),
+        "backup" => backup_now().await,
+        "restore" => {
+            let file = std::env::args().nth(2).context("usage: mailmux restore <file>")?;
+            restore(file.into()).await
+        }
+        other => anyhow::bail!("unknown command {other:?}; use serve, gen-key, migrate, healthcheck, backup or restore"),
     }
 }
 
@@ -85,21 +92,65 @@ async fn healthcheck() -> anyhow::Result<()> {
     }
 }
 
+fn load_master() -> anyhow::Result<MasterKey> {
+    MasterKey::from_environment()
+        .context("loading master key")?
+        .context("no master key: set MAILMUX_MASTER_KEY_FILE (recommended) or MAILMUX_MASTER_KEY; create one with `mailmux gen-key`")
+}
+
+/// Write one backup now, into the configured backup folder.
+async fn backup_now() -> anyhow::Result<()> {
+    let cfg = Config::load()?;
+    let keys = Keys::new(Keyring::new(load_master()?));
+    let store = Store::connect_with_password(&cfg.database_url, 2, cfg.database_password.as_deref()).await?;
+    let blobs = FsBlobStore::new(cfg.data_dir.join("blobs"));
+    let dir = cfg.backup_dir();
+    let b = backup::create(&store, &blobs, &keys, &dir, "manual").await?;
+    println!("{}", dir.join(&b.name).display());
+    Ok(())
+}
+
+/// Restore a backup into an empty database. Run it with the server stopped.
+async fn restore(file: std::path::PathBuf) -> anyhow::Result<()> {
+    let cfg = Config::load()?;
+    let keys = Keys::new(Keyring::new(load_master()?));
+    let store = Store::connect_with_password(&cfg.database_url, 2, cfg.database_password.as_deref()).await?;
+    store.migrate().await.context("running migrations")?;
+    let blobs = FsBlobStore::new(cfg.data_dir.join("blobs"));
+    let (taken, report, files) = backup::restore(&store, &blobs, &keys, &file).await?;
+    println!("restored the backup from {}", taken.format("%Y-%m-%d %H:%M UTC"));
+    for (table, n) in &report.rows {
+        println!("  {table}: {n}");
+    }
+    println!("  attachment files: {files}");
+    for t in &report.skipped {
+        println!("  skipped unknown table {t}");
+    }
+    println!("Start the server: every account syncs its mail again from the provider.");
+    Ok(())
+}
+
 async fn serve() -> anyhow::Result<()> {
     let cfg = Config::load()?;
-    let master = MasterKey::from_environment()
-        .context("loading master key")?
-        .context("no master key: set MAILMUX_MASTER_KEY_FILE (recommended) or MAILMUX_MASTER_KEY; create one with `mailmux gen-key`")?;
+    let master = load_master()?;
     tracing::info!(key_id = %master.id(), "master key loaded");
 
     let store = Store::connect_with_password(&cfg.database_url, cfg.db_max_connections, cfg.database_password.as_deref())
         .await.context("connecting to database")?;
+    let keys = Keys::new(Keyring::new(master));
+    let blobs: Arc<FsBlobStore> = Arc::new(FsBlobStore::new(cfg.data_dir.join("blobs")));
+    let schema = store.schema_version().await?;
+    if cfg.backup_interval_hours > 0 && schema > 0 && schema < Store::latest_migration() && store.has_users().await? {
+        let b = backup::create(&store, blobs.as_ref(), &keys, &cfg.backup_dir(), "pre-migrate")
+            .await
+            .context("backup before upgrading the database failed; fix it, or set MAILMUX_BACKUP_INTERVAL_HOURS=0 to skip backups")?;
+        tracing::info!(name = %b.name, "backup written before upgrading the database");
+    }
     store.migrate().await.context("running migrations")?;
     if cfg.trusted_proxies.is_empty() {
         tracing::warn!("MAILMUX_TRUSTED_PROXIES is empty: client IPs will be the reverse proxy's address");
     }
 
-    let blobs = Arc::new(FsBlobStore::new(cfg.data_dir.join("blobs")));
     let (events, _) = broadcast::channel(1024);
     let (sync_handle, sync_manager) = sync::channel();
     let (pusher, push_worker) = push::channel();
@@ -107,7 +158,7 @@ async fn serve() -> anyhow::Result<()> {
         config: cfg.clone(),
         store,
         blobs,
-        keys: Keys::new(Keyring::new(master)),
+        keys,
         events,
         login_limiter: RateLimiter::new(10, Duration::from_secs(15 * 60)),
         sync: sync_handle,
@@ -121,6 +172,7 @@ async fn serve() -> anyhow::Result<()> {
     tokio::spawn(outbox::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(snooze::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(categories::run(state.clone(), shutdown_rx.clone()));
+    tokio::spawn(backup::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(api::uploads::gc_loop(state.clone(), shutdown_rx.clone()));
 
     let app = api::router(state.clone());

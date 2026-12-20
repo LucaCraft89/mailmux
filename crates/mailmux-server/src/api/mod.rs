@@ -4,6 +4,7 @@ pub mod auth;
 mod contacts;
 pub mod drafts;
 pub mod avatars;
+mod backups;
 pub mod groups;
 pub mod prefs;
 pub mod mail;
@@ -43,6 +44,8 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/password", post(auth::change_password))
         .route("/auth/totp/recovery-codes", post(auth::recovery_codes_regenerate))
         .route("/admin/users", get(auth::admin_list_users).post(auth::admin_create_user))
+        .route("/admin/backups", get(backups::list).post(backups::create))
+        .route("/admin/backups/{name}", get(backups::download))
         .route("/admin/users/{id}/totp/reset", post(auth::admin_reset_totp))
         .route("/admin/users/{id}/password", post(auth::admin_set_password))
         .route("/accounts", get(accounts::list).post(accounts::create))

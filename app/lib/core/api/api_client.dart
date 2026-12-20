@@ -353,6 +353,17 @@ class MailmuxApi {
     return Uri.parse(jString(j, 'auth_url'));
   }
 
+  Future<BackupStatus> adminBackups() async =>
+      BackupStatus.fromJson(await _obj('GET', '/admin/backups'));
+
+  Future<BackupInfo> adminBackupNow() async =>
+      BackupInfo.fromJson(await _obj('POST', '/admin/backups'));
+
+  Future<Uint8List> adminBackupBytes(String name) async => (await _send(
+    'GET',
+    '/admin/backups/${Uri.encodeComponent(name)}',
+  )).bodyBytes;
+
   Future<OAuthAdminConfig> adminOAuth(OAuthIdp idp) async =>
       OAuthAdminConfig.fromJson(await _obj('GET', '/admin/oauth/${idp.slug}'));
 

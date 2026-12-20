@@ -66,11 +66,51 @@ Database migrations run automatically on start.
 
 ## Backups
 
-Back up both volumes and the master key:
+The server backs itself up every 24 hours into `/var/lib/mailmux/backups`
+(the `data` volume) and keeps the newest 14. It also takes one before a new
+version changes the database. A backup holds only what cannot be downloaded
+again from your mail providers: users and their passwords, account sign-ins,
+server settings, rules, contacts, labels, account groups, app settings,
+drafts, scheduled sends and the attachments those still need. Mail itself is
+not in it: after a restore every account syncs again from the provider.
 
-- the Postgres database: `docker compose exec db pg_dump -U postgres mailmux > mailmux.sql`
-- the `data` volume: encrypted attachment and message blobs
-- `secrets/mailmux_master_key`, stored separately from the backups
+Each file is encrypted with the master key, so it is safe to copy anywhere,
+and useless without the key. Keep the key apart from the backups.
+
+| Variable | Default | |
+|---|---|---|
+| `MAILMUX_BACKUP_DIR` | `/var/lib/mailmux/backups` | Mount another disk or a share here: a backup on the same volume dies with it |
+| `MAILMUX_BACKUP_INTERVAL_HOURS` | `24` | `0` turns backups off, including the one before an upgrade |
+| `MAILMUX_BACKUP_KEEP` | `14` | Older backups are deleted |
+
+An admin can list backups, take one now and download one from the API
+(`/api/v1/admin/backups`, see [API.md](API.md)), or from the shell:
+
+```bash
+docker compose exec mailmux mailmux backup
+```
+
+### Restoring
+
+Restore needs the same master key and an empty database.
+
+1. On the new machine, put the old key at `secrets/mailmux_master_key`
+   before running `deploy/setup.sh` (it keeps an existing key).
+2. Start only the database: `docker compose up -d db`.
+3. Restore:
+   ```bash
+   docker compose run --rm -v "$PWD/mailmux-20261220T030000Z.mmbak:/restore.mmbak:ro" mailmux restore /restore.mmbak
+   ```
+4. Start the server: `docker compose up -d`. Everyone signs in again, and each
+   account downloads its mail again from the provider. Rules do not run on
+   that first download. A send that was going out at backup time waits in
+   Scheduled as failed, so it is never sent twice without you choosing to.
+
+Snoozed conversations and manual thread splits belong to the mail copy, so
+they are not restored.
+
+Whole-machine snapshots (Proxmox Backup Server, vzdump) are a good second
+layer; for those, also keep `secrets/mailmux_master_key` somewhere else.
 
 ## Health
 

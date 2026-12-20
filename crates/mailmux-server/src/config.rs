@@ -32,6 +32,13 @@ pub struct Config {
     /// Fetch sender pictures (BIMI logos, Gravatar, site icons). Off: every
     /// sender gets a letter circle and the server contacts none of these hosts.
     pub avatars: bool,
+    /// Where backups go; default `<data_dir>/backups`. Put it on another
+    /// disk or a mounted share: a backup beside the data dies with it.
+    pub backup_dir: Option<PathBuf>,
+    /// Hours between scheduled backups; 0 turns backups off.
+    pub backup_interval_hours: u64,
+    /// Backups kept; older ones are deleted.
+    pub backup_keep: usize,
 }
 
 impl Default for Config {
@@ -49,11 +56,18 @@ impl Default for Config {
             web_dir: PathBuf::from("/usr/share/mailmux/web"),
             cors_origins: Vec::new(),
             avatars: true,
+            backup_dir: None,
+            backup_interval_hours: 24,
+            backup_keep: 14,
         }
     }
 }
 
 impl Config {
+    pub fn backup_dir(&self) -> PathBuf {
+        self.backup_dir.clone().unwrap_or_else(|| self.data_dir.join("backups"))
+    }
+
     pub fn load() -> anyhow::Result<Self> {
         let path = std::env::var("MAILMUX_CONFIG").unwrap_or_else(|_| "/etc/mailmux/mailmux.toml".into());
         let mut cfg: Config = match std::fs::read_to_string(&path) {
@@ -90,6 +104,15 @@ impl Config {
         }
         if let Ok(v) = std::env::var("MAILMUX_AVATARS") {
             cfg.avatars = !matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "false" | "off" | "no");
+        }
+        if let Ok(v) = std::env::var("MAILMUX_BACKUP_DIR") {
+            cfg.backup_dir = Some(v.into());
+        }
+        if let Ok(v) = std::env::var("MAILMUX_BACKUP_INTERVAL_HOURS") {
+            cfg.backup_interval_hours = v.parse()?;
+        }
+        if let Ok(v) = std::env::var("MAILMUX_BACKUP_KEEP") {
+            cfg.backup_keep = v.parse()?;
         }
         if let Ok(v) = std::env::var("MAILMUX_POLL_INTERVAL_SECS") {
             cfg.poll_interval_secs = v.parse()?;

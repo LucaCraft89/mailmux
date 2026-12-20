@@ -855,5 +855,35 @@
   "categoryUpdates": "Updates",
   "categoryForums": "Forums",
   "inboxTabs": "Inbox tabs",
-  "inboxTabsHint": "Sort the inbox into Primary, Promotions, Social, Updates and Forums"
+  "inboxTabsHint": "Sort the inbox into Primary, Promotions, Social, Updates and Forums",
+  "backups": "Backups",
+  "backupsIntro": "Backups hold what your mail providers can't give back: users, account sign-ins, rules, contacts, labels, settings, drafts and scheduled sends. Mail downloads again after a restore. Each backup is encrypted with the server's master key, so keep a copy of that key somewhere else.",
+  "backupsSchedule": "Every {hours} h · keeps the newest {keep}",
+  "@backupsSchedule": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      },
+      "keep": {
+        "type": "int"
+      }
+    }
+  },
+  "backupsOff": "Scheduled backups are off",
+  "backupsFolder": "Folder: {dir}",
+  "@backupsFolder": {
+    "placeholders": {
+      "dir": {
+        "type": "String"
+      }
+    }
+  },
+  "backupNow": "Back up now",
+  "backupDone": "Backup saved",
+  "backupDownload": "Download",
+  "backupsEmpty": "No backups yet",
+  "backupRestoreHint": "To restore, stop the server and run: mailmux restore <file>",
+  "backupKindManual": "Manual",
+  "backupKindUpgrade": "Before upgrade",
+  "backupKindScheduled": "Scheduled"
 }

@@ -30,6 +30,7 @@ futures.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 roxmltree = "0.20"
+flate2 = "1"
 uuid.workspace = true
 chrono.workspace = true
 thiserror.workspace = true
