@@ -768,6 +768,21 @@
   "rulesHint": "Sort, label or archive new mail as it arrives",
   "rulesIntro": "Rules act on new mail as it arrives, in this order. A rule is a search: anything that works in the search bar works here.",
   "rulesEmpty": "No rules yet",
+  "rulesImport": "Import Gmail filters",
+  "rulesImportIntro": "In Gmail, open Settings › Filters and blocked addresses, select the filters and choose Export. Then pick the downloaded mailFilters.xml here.",
+  "rulesImportAccount": "Labels are looked up in",
+  "rulesImportPick": "Choose file",
+  "rulesImportNotXml": "That file is not a Gmail filters export",
+  "rulesImported": "{count, plural, =0{No rules imported} =1{1 rule imported} other{{count} rules imported}}",
+  "@rulesImported": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "rulesImportSkipped": "Left out",
+  "rulesImportDropped": "Not carried over",
   "ruleNew": "New rule",
   "ruleEdit": "Edit rule",
   "ruleQuery": "When new mail matches",

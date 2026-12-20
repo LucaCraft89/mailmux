@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,6 +10,7 @@ import '../../core/toast/toast.dart';
 import '../../l10n/l10n.dart';
 import '../accounts/accounts_controller.dart';
 import '../auth/session_controller.dart';
+import '../compose/body_editor.dart' show filePickerProvider;
 import '../mail/mail_controllers.dart';
 
 final rulesProvider = FutureProvider.autoDispose<List<MailRule>>(
@@ -51,7 +53,17 @@ class RulesScreen extends ConsumerWidget {
     };
     final accounts = ref.watch(accountByIdProvider);
     return Scaffold(
-      appBar: AppBar(title: Text(l.rules)),
+      appBar: AppBar(
+        title: Text(l.rules),
+        actions: [
+          IconButton(
+            key: const Key('rules.import'),
+            tooltip: l.rulesImport,
+            icon: const Icon(Icons.upload_file),
+            onPressed: () => importGmailFilters(context, ref),
+          ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         key: const Key('rules.add'),
         onPressed: () => editRule(context, ref),
@@ -179,6 +191,124 @@ class RulesScreen extends ConsumerWidget {
       toasts.error(describeError(l, e));
     }
   }
+}
+
+/// Settings › Rules › Import: asks which account the Gmail labels are in,
+/// picks the exported XML and shows what came across.
+Future<void> importGmailFilters(BuildContext context, WidgetRef ref) async {
+  final l = context.l10n;
+  final toasts = context.toasts;
+  final accounts = ref.read(accountsProvider).value ?? const <Account>[];
+  String? account = accounts
+      .where((a) => a.provider == 'gmail')
+      .map((a) => a.id)
+      .firstOrNull;
+  final go = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setState) => AlertDialog(
+        title: Text(l.rulesImport),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(l.rulesImportIntro),
+              const SizedBox(height: 16),
+              DropdownButtonFormField<String?>(
+                key: const Key('rules.import.account'),
+                initialValue: account,
+                decoration: InputDecoration(labelText: l.rulesImportAccount),
+                items: [
+                  DropdownMenuItem(value: null, child: Text(l.allAccounts)),
+                  for (final a in accounts)
+                    DropdownMenuItem(value: a.id, child: Text(a.label)),
+                ],
+                onChanged: (v) => setState(() => account = v),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(l.cancel),
+          ),
+          FilledButton.icon(
+            key: const Key('rules.import.pick'),
+            onPressed: () => Navigator.pop(ctx, true),
+            icon: const Icon(Icons.folder_open),
+            label: Text(l.rulesImportPick),
+          ),
+        ],
+      ),
+    ),
+  );
+  if (go != true) return;
+  final files = await ref.read(filePickerProvider)(images: false);
+  if (files.isEmpty) return;
+  final String xml;
+  try {
+    xml = utf8.decode(files.first.bytes);
+  } on FormatException {
+    toasts.error(l.rulesImportNotXml);
+    return;
+  }
+  if (!xml.contains('<feed')) {
+    toasts.error(l.rulesImportNotXml);
+    return;
+  }
+  final RuleImportResult res;
+  try {
+    res = await ref
+        .read(apiProvider)
+        .importGmailFilters(xml, accountId: account);
+  } on ApiException catch (e) {
+    toasts.error(describeError(l, e));
+    return;
+  }
+  ref.invalidate(rulesProvider);
+  if (!context.mounted) return;
+  if (res.skipped.isEmpty && res.dropped.isEmpty) {
+    toasts.show(l.rulesImported(res.created.length));
+    return;
+  }
+  final t = Theme.of(context);
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      key: const Key('rules.import.result'),
+      title: Text(l.rulesImported(res.created.length)),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (res.skipped.isNotEmpty) ...[
+              Text(l.rulesImportSkipped, style: t.textTheme.titleSmall),
+              for (final s in res.skipped)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    '${s.query.isEmpty ? '—' : s.query}: ${s.reason}',
+                  ),
+                ),
+              const SizedBox(height: 12),
+            ],
+            if (res.dropped.isNotEmpty) ...[
+              Text(l.rulesImportDropped, style: t.textTheme.titleSmall),
+              for (final d in res.dropped)
+                Padding(padding: const EdgeInsets.only(top: 4), child: Text(d)),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        FilledButton(onPressed: () => Navigator.pop(ctx), child: Text(l.close)),
+      ],
+    ),
+  );
 }
 
 /// Opens the rule editor; [query] prefills a new rule's search.

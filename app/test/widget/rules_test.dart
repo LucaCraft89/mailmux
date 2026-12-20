@@ -1,7 +1,10 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:mailmux/features/compose/body_editor.dart';
 import 'package:mailmux/features/settings/rules_screen.dart';
 import 'package:mailmux/features/shell/home_shell.dart';
 import 'package:material_ui/material_ui.dart';
@@ -69,6 +72,35 @@ void main() {
           'threads': [threadJson('t1', 'Your invoice')],
           'highlight': [],
         });
+      case '/api/v1/rules/import':
+        final body = jsonDecode(req.body) as Map<String, dynamic>;
+        expect(body['format'], 'gmail');
+        expect(body['xml'], contains('<feed'));
+        return jsonResponse({
+          'created': [
+            {
+              'id': 'r9',
+              'name': 'Gmail: from:promo@shop.example',
+              'enabled': true,
+              'query': 'from:promo@shop.example',
+              'account_id': body['account_id'],
+              'actions': [
+                {'type': 'archive'},
+              ],
+              'hits': 0,
+              'last_hit_at': null,
+            },
+          ],
+          'skipped': [
+            {'query': 'from:', 'reason': 'query: it would match every message'},
+          ],
+          'notes': [
+            {
+              'rule_id': 'r9',
+              'dropped': ['forward to a@b.c'],
+            },
+          ],
+        });
       case '/api/v1/rules':
         if (req.method == 'POST') {
           final body = jsonDecode(req.body) as Map<String, dynamic>;
@@ -81,9 +113,13 @@ void main() {
     return jsonResponse({'error': 'not found'}, 404);
   }
 
-  Future<void> openRules(WidgetTester tester) async {
+  Future<void> openRules(
+    WidgetTester tester, {
+    List<Override> overrides = const [],
+  }) async {
     await pumpApp(
       tester,
+      overrides: overrides,
       stored: {'server_url': 'https://mail.example.com', 'session_token': 't'},
       handler: route,
     );
@@ -156,5 +192,36 @@ void main() {
     await settle(tester);
     expect(writes.single.method, 'DELETE');
     expect(find.text('Shop'), findsNothing);
+  });
+
+  testWidgets('imports a Gmail filters file and says what was left out', (
+    tester,
+  ) async {
+    await openRules(
+      tester,
+      overrides: [
+        filePickerProvider.overrideWithValue(
+          ({required images}) async => [
+            PickedFile(
+              'mailFilters.xml',
+              Uint8List.fromList(utf8.encode('<feed><entry/></feed>')),
+              'text/xml',
+            ),
+          ],
+        ),
+      ],
+    );
+    await tester.tap(find.byKey(const Key('rules.import')));
+    await settle(tester);
+    expect(textContaining('mailFilters.xml'), findsWidgets);
+    await tester.tap(find.byKey(const Key('rules.import.pick')));
+    await settle(tester);
+
+    final post = writes.singleWhere((r) => r.url.path.endsWith('/import'));
+    expect(jsonDecode(post.body)['account_id'], isNull);
+    expect(find.byKey(const Key('rules.import.result')), findsOneWidget);
+    expect(find.text('1 rule imported'), findsOneWidget);
+    expect(textContaining('it would match every message'), findsWidgets);
+    expect(find.text('forward to a@b.c'), findsOneWidget);
   });
 }

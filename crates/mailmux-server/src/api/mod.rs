@@ -11,6 +11,7 @@ pub mod oauth;
 mod outbox;
 pub mod push;
 pub mod rules;
+mod rules_import;
 pub mod send;
 pub mod hooks;
 pub mod uploads;
@@ -91,6 +92,7 @@ pub fn router(state: AppState) -> Router {
         .route("/threads/snooze", post(mail::snooze_threads))
         .route("/rules", get(rules::list).post(rules::create))
         .route("/rules/order", axum::routing::put(rules::reorder))
+        .route("/rules/import", post(rules::import))
         .route("/rules/{id}", axum::routing::put(rules::update).delete(rules::delete))
         .route("/rules/{id}/apply", post(rules::apply_now))
         .route("/changes", get(mail::changes))

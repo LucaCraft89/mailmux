@@ -30,9 +30,12 @@ fn validate(input: &RuleInput) -> ApiResult<()> {
     if input.query.trim().is_empty() || input.query.len() > 2000 {
         return Err(ApiError::BadRequest("query: 1 to 2000 characters".into()));
     }
-    let node = mailmux_search::parse(&input.query).map_err(|e| ApiError::BadRequest(format!("query: {e}")))?;
+    let node = mailmux_search::parse(&input.query)
+        .map_err(|e| ApiError::BadRequest(format!("query: {e}")))?;
     if matches_everything(&node) {
-        return Err(ApiError::BadRequest("query: it would match every message".into()));
+        return Err(ApiError::BadRequest(
+            "query: it would match every message".into(),
+        ));
     }
     if input.actions.is_empty() || input.actions.len() > 10 {
         return Err(ApiError::BadRequest("actions: 1 to 10".into()));
@@ -58,7 +61,9 @@ async fn check_refs(tx: &mut Tx, input: &RuleInput) -> ApiResult<()> {
                 return Err(ApiError::BadRequest("unknown mailbox_id".into()));
             };
             if input.account_id.is_some_and(|acc| acc != m.account_id.0) {
-                return Err(ApiError::BadRequest("mailbox_id belongs to another account".into()));
+                return Err(ApiError::BadRequest(
+                    "mailbox_id belongs to another account".into(),
+                ));
             }
         }
     }
@@ -72,7 +77,11 @@ pub async fn list(State(st): State<AppState>, user: AuthUser) -> ApiResult<Json<
     Ok(Json(out))
 }
 
-pub async fn create(State(st): State<AppState>, user: AuthUser, Json(input): Json<RuleInput>) -> ApiResult<Json<Rule>> {
+pub async fn create(
+    State(st): State<AppState>,
+    user: AuthUser,
+    Json(input): Json<RuleInput>,
+) -> ApiResult<Json<Rule>> {
     validate(&input)?;
     let mut tx = st.store.user_tx(user.id).await?;
     if rules::list(&mut tx).await?.len() >= MAX_RULES {
@@ -93,12 +102,18 @@ pub async fn update(
     validate(&input)?;
     let mut tx = st.store.user_tx(user.id).await?;
     check_refs(&mut tx, &input).await?;
-    let r = rules::update(&mut tx, id, &input).await?.ok_or(ApiError::NotFound)?;
+    let r = rules::update(&mut tx, id, &input)
+        .await?
+        .ok_or(ApiError::NotFound)?;
     tx.commit().await?;
     Ok(Json(r))
 }
 
-pub async fn delete(State(st): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> ApiResult<Json<serde_json::Value>> {
+pub async fn delete(
+    State(st): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<serde_json::Value>> {
     let mut tx = st.store.user_tx(user.id).await?;
     if !rules::delete(&mut tx, id).await? {
         return Err(ApiError::NotFound);
@@ -112,7 +127,11 @@ pub struct Reorder {
     ids: Vec<Uuid>,
 }
 
-pub async fn reorder(State(st): State<AppState>, user: AuthUser, Json(req): Json<Reorder>) -> ApiResult<Json<Vec<Rule>>> {
+pub async fn reorder(
+    State(st): State<AppState>,
+    user: AuthUser,
+    Json(req): Json<Reorder>,
+) -> ApiResult<Json<Vec<Rule>>> {
     let mut tx = st.store.user_tx(user.id).await?;
     rules::reorder(&mut tx, &req.ids).await?;
     let out = rules::list(&mut tx).await?;
@@ -122,7 +141,11 @@ pub async fn reorder(State(st): State<AppState>, user: AuthUser, Json(req): Json
 
 /// Run one rule over the mail already there (newest first, up to
 /// `MAX_APPLY` messages; trash and spam left alone).
-pub async fn apply_now(State(st): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> ApiResult<Json<serde_json::Value>> {
+pub async fn apply_now(
+    State(st): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<serde_json::Value>> {
     let mut tx = st.store.user_tx(user.id).await?;
     let rule = rules::get(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
     let ids: Vec<Uuid> = sqlx::query_scalar(
@@ -150,7 +173,11 @@ pub async fn run_on_new(st: &AppState, user: UserId, ids: &[MessageId]) -> anyho
         return Ok(());
     }
     let mut tx = st.store.user_tx(user).await?;
-    let list: Vec<Rule> = rules::list(&mut tx).await?.into_iter().filter(|r| r.enabled).collect();
+    let list: Vec<Rule> = rules::list(&mut tx)
+        .await?
+        .into_iter()
+        .filter(|r| r.enabled)
+        .collect();
     if list.is_empty() {
         return Ok(());
     }
@@ -185,10 +212,16 @@ mod tests {
     #[test]
     fn empty_queries_are_refused() {
         for q in ["", "from:", "from:(", "   "] {
-            assert!(matches_everything(&mailmux_search::parse(q).unwrap()), "{q:?}");
+            assert!(
+                matches_everything(&mailmux_search::parse(q).unwrap()),
+                "{q:?}"
+            );
         }
         for q in ["hello", "from:a@b.c", "-from:x", "is:unread"] {
-            assert!(!matches_everything(&mailmux_search::parse(q).unwrap()), "{q:?}");
+            assert!(
+                !matches_everything(&mailmux_search::parse(q).unwrap()),
+                "{q:?}"
+            );
         }
     }
 }
@@ -201,8 +234,15 @@ struct Run {
 
 impl Run {
     /// Match `rule` against `ids` and act on the matches. Returns how many matched.
-    async fn rule(&mut self, tx: &mut Tx, user: UserId, rule: &Rule, ids: &[Uuid]) -> ApiResult<usize> {
-        let node = mailmux_search::parse(&rule.query).map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    async fn rule(
+        &mut self,
+        tx: &mut Tx,
+        user: UserId,
+        rule: &Rule,
+        ids: &[Uuid],
+    ) -> ApiResult<usize> {
+        let node =
+            mailmux_search::parse(&rule.query).map_err(|e| ApiError::BadRequest(e.to_string()))?;
         if matches_everything(&node) {
             return Ok(0);
         }
@@ -242,7 +282,13 @@ impl Run {
         Ok(hits.len())
     }
 
-    async fn act(&mut self, tx: &mut Tx, user: UserId, action: &RuleAction, msgs: &[MessageId]) -> ApiResult<()> {
+    async fn act(
+        &mut self,
+        tx: &mut Tx,
+        user: UserId,
+        action: &RuleAction,
+        msgs: &[MessageId],
+    ) -> ApiResult<()> {
         let (op, target) = match action {
             RuleAction::MarkRead => return self.flags(tx, user, msgs, Some(true), None).await,
             RuleAction::Star => return self.flags(tx, user, msgs, None, Some(true)).await,
@@ -251,8 +297,11 @@ impl Run {
             RuleAction::Spam => (ThreadOp::Spam, None),
             RuleAction::Label { mailbox_id } => (ThreadOp::Move, Some(*mailbox_id)),
         };
-        let kinds: HashMap<AccountId, ProviderKind> =
-            accounts::list_accounts(tx).await?.into_iter().map(|a| (a.id, a.provider)).collect();
+        let kinds: HashMap<AccountId, ProviderKind> = accounts::list_accounts(tx)
+            .await?
+            .into_iter()
+            .map(|a| (a.id, a.provider))
+            .collect();
         let all = accounts::list_mailboxes(tx, None).await?;
         let target = match target {
             Some(id) => match all.iter().find(|m| m.id.0 == id) {
@@ -290,7 +339,16 @@ impl Run {
                 keywords: vec![],
             };
             for (account, remote_id) in messages::message_copies(tx, id).await? {
-                queue::enqueue(tx, user, account, &RemoteAction::SetFlags { remote_id, flags: flags.clone() }).await?;
+                queue::enqueue(
+                    tx,
+                    user,
+                    account,
+                    &RemoteAction::SetFlags {
+                        remote_id,
+                        flags: flags.clone(),
+                    },
+                )
+                .await?;
                 self.touched.insert(account);
             }
         }
@@ -305,4 +363,89 @@ impl Run {
             st.notify(user, Event::Changed { seq_hint: None });
         }
     }
+}
+
+#[derive(Deserialize)]
+pub struct ImportRequest {
+    /// Only "gmail" (the XML file Gmail's Settings › Filters exports).
+    pub format: String,
+    pub xml: String,
+    /// The account the rules are for; Gmail labels are looked up in it.
+    #[serde(default)]
+    pub account_id: Option<Uuid>,
+}
+
+/// Turn a Gmail filters export into rules. Filters that cannot be carried
+/// over are listed in `skipped`, with the reason; parts of a filter that
+/// were dropped (forwarding, categories) are listed in `notes`.
+pub async fn import(
+    State(st): State<AppState>,
+    user: AuthUser,
+    Json(req): Json<ImportRequest>,
+) -> ApiResult<Json<serde_json::Value>> {
+    if req.format != "gmail" {
+        return Err(ApiError::BadRequest(
+            "format: only \"gmail\" is supported".into(),
+        ));
+    }
+    let filters =
+        super::rules_import::parse_gmail_filters(&req.xml).map_err(ApiError::BadRequest)?;
+    let mut tx = st.store.user_tx(user.id).await?;
+    if let Some(a) = req.account_id {
+        if accounts::get_account(&mut tx, AccountId(a)).await.is_err() {
+            return Err(ApiError::BadRequest("unknown account_id".into()));
+        }
+    }
+    let boxes = match req.account_id {
+        Some(a) => accounts::list_mailboxes(&mut tx, Some(AccountId(a))).await?,
+        None => Vec::new(),
+    };
+    let mut room = MAX_RULES.saturating_sub(rules::list(&mut tx).await?.len());
+    let (mut created, mut skipped, mut notes) = (Vec::new(), Vec::new(), Vec::new());
+    for f in filters {
+        let mut actions = f.actions;
+        let mut dropped = f.dropped;
+        if let Some(label) = &f.label {
+            let hit = boxes
+                .iter()
+                .find(|b| b.role == "custom" && b.name.eq_ignore_ascii_case(label));
+            match (hit, req.account_id) {
+                (Some(b), _) => actions.insert(0, RuleAction::Label { mailbox_id: b.id.0 }),
+                (None, None) => dropped.push(format!("label {label} (no account chosen)")),
+                (None, Some(_)) => dropped.push(format!("label {label} (no such label)")),
+            }
+        }
+        actions.truncate(10);
+        let input = RuleInput {
+            name: format!("Gmail: {}", f.query.chars().take(180).collect::<String>()),
+            enabled: true,
+            query: f.query.clone(),
+            account_id: req.account_id,
+            actions,
+        };
+        if input.actions.is_empty() {
+            skipped.push(
+                json!({"query": f.query, "reason": "no action Mailmux can do", "dropped": dropped}),
+            );
+            continue;
+        }
+        if let Err(ApiError::BadRequest(why)) = validate(&input) {
+            skipped.push(json!({"query": f.query, "reason": why}));
+            continue;
+        }
+        if room == 0 {
+            skipped.push(json!({"query": f.query, "reason": format!("at most {MAX_RULES} rules")}));
+            continue;
+        }
+        room -= 1;
+        let r = rules::create(&mut tx, user.id, &input).await?;
+        if !dropped.is_empty() {
+            notes.push(json!({"rule_id": r.id, "dropped": dropped}));
+        }
+        created.push(r);
+    }
+    tx.commit().await?;
+    Ok(Json(
+        json!({"created": created, "skipped": skipped, "notes": notes}),
+    ))
 }
