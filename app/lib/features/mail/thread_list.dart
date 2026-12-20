@@ -15,6 +15,7 @@ import 'drafts_section.dart';
 import 'mail_controllers.dart';
 import 'mail_actions.dart';
 import 'mail_view.dart';
+import 'snooze.dart';
 import 'thread_actions.dart';
 import '../theme/theme_controller.dart';
 import '../theme/theme_settings.dart';
@@ -272,6 +273,7 @@ class _ThreadListState extends ConsumerState<ThreadList> {
                 final endOk = actionApplies(swipes.end, v);
                 if (!startOk && !endOk) return wrap(tile);
                 Mailbox? moveTarget;
+                DateTime? snoozeAt;
                 return Dismissible(
                   key: ValueKey('swipe.${t.id}'),
                   direction: startOk && endOk
@@ -312,6 +314,20 @@ class _ThreadListState extends ConsumerState<ThreadList> {
                           accountIds: {...t.accountIds},
                         );
                         return moveTarget != null;
+                      case MailAction.snooze:
+                        snoozeAt = await pickSnoozeTime(context);
+                        if (snoozeAt == null || !context.mounted) return false;
+                        // Only the inbox loses the row; elsewhere it stays.
+                        if (v.folder == Folder.inbox) return true;
+                        await runRowAction(
+                          context,
+                          ref,
+                          a,
+                          t,
+                          v,
+                          snoozeAt: snoozeAt,
+                        );
+                        return false;
                       default:
                         return true;
                     }
@@ -321,7 +337,15 @@ class _ThreadListState extends ConsumerState<ThreadList> {
                     final a = dir == DismissDirection.startToEnd
                         ? swipes.start
                         : swipes.end;
-                    runRowAction(context, ref, a, t, v, target: moveTarget);
+                    runRowAction(
+                      context,
+                      ref,
+                      a,
+                      t,
+                      v,
+                      target: moveTarget,
+                      snoozeAt: snoozeAt,
+                    );
                   },
                   child: wrap(tile),
                 );
@@ -623,13 +647,36 @@ class ThreadTile extends ConsumerWidget {
           ),
         ),
     ];
-    final date = Text(
-      formatRelativeDate(thread.lastDate, locale: locale),
-      style: theme.textTheme.labelMedium?.copyWith(
-        fontWeight: weight,
-        color: unread ? cs.primary : cs.onSurfaceVariant,
-      ),
+    // A snoozed thread shows when it comes back instead of its date.
+    final snoozed = thread.snoozedUntil;
+    final dateStyle = theme.textTheme.labelMedium?.copyWith(
+      fontWeight: weight,
+      color: snoozed != null
+          ? cs.tertiary
+          : unread
+          ? cs.primary
+          : cs.onSurfaceVariant,
     );
+    final date = snoozed != null
+        ? Row(
+            key: const Key('thread.snoozedUntil'),
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.snooze, size: 14, color: cs.tertiary),
+              const SizedBox(width: 2),
+              Text(
+                formatSnooze(snoozed, locale: locale),
+                semanticsLabel: l.snoozedUntil(
+                  formatSnooze(snoozed, locale: locale),
+                ),
+                style: dateStyle,
+              ),
+            ],
+          )
+        : Text(
+            formatRelativeDate(thread.lastDate, locale: locale),
+            style: dateStyle,
+          );
     final subjectStyle = theme.textTheme.bodyMedium?.copyWith(
       fontWeight: weight,
       color: strong,

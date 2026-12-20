@@ -383,7 +383,7 @@ class MailmuxApi {
   }) async => (await _list(
     '/threads',
     query: {
-      'role': role,
+      if (role == 'snoozed') 'snoozed': 'true' else 'role': role,
       'account': account,
       'group': group,
       'mailbox_id': mailboxId,
@@ -545,6 +545,20 @@ class MailmuxApi {
       body: {'thread_ids': threadIds, 'op': op.name, 'mailbox_id': ?mailboxId},
     ),
   );
+
+  /// Snoozes threads until [until]; null brings them back now.
+  Future<int> snoozeThreads(List<String> threadIds, DateTime? until) async =>
+      jInt(
+        await _obj(
+          'POST',
+          '/threads/snooze',
+          body: {
+            'thread_ids': threadIds,
+            'until': until?.toUtc().toIso8601String(),
+          },
+        ),
+        'changed',
+      );
 
   /// Gmail-syntax search, newest first. Page with the `lastDateRaw` and `id`
   /// of the last thread already shown, like [threads].

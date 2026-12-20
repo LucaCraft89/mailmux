@@ -6,6 +6,7 @@ import '../../core/api/models.dart';
 import '../../l10n/l10n.dart';
 import '../compose/compose_screen.dart';
 import '../mail/mail_controllers.dart';
+import '../mail/snooze.dart';
 import '../mail/thread_actions.dart';
 import '../../core/toast/toast.dart';
 
@@ -69,6 +70,7 @@ class _MailShortcutsState extends ConsumerState<MailShortcuts> {
       '#' => _act(ThreadOp.trash),
       '!' => _act(ThreadOp.spam),
       's' => _star(),
+      'b' => _snooze(),
       'c' => _do(() => openComposer(context)),
       '/' => _do(() => ref.read(searchFocusProvider).requestFocus()),
       '?' => _do(() => showShortcutsHelp(context)),
@@ -113,6 +115,15 @@ class _MailShortcutsState extends ConsumerState<MailShortcuts> {
     }
     final current = ref.read(selectedThreadProvider);
     return current == null ? const [] : [current];
+  }
+
+  bool _snooze() {
+    final ids = _targets();
+    if (ids.isEmpty || !snoozeApplies(ref.read(selectedViewProvider))) {
+      return false;
+    }
+    snoozeWithPicker(context, ref, threadIds: ids);
+    return true;
   }
 
   bool _act(ThreadOp op) {
@@ -182,6 +193,7 @@ Future<void> showShortcutsHelp(BuildContext context) {
     ('#', l.actionTrash),
     ('!', l.actionSpam),
     ('s', l.star),
+    ('b', l.actionSnooze),
     ('c', l.compose),
     ('/', l.shortcutSearch),
     ('Esc', l.shortcutEscape),

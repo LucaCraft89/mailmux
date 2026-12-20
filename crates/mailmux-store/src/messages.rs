@@ -482,7 +482,7 @@ pub async fn merge_threads(tx: &mut Tx, user: UserId, from: ThreadId, into: Thre
 pub async fn refresh_thread(tx: &mut Tx, user: UserId, thread: ThreadId) -> Result<()> {
     let r = sqlx::query(
         "UPDATE threads t SET
-            last_date = s.last_date,
+            last_date = greatest(s.last_date, t.woke_at),
             subject = s.subject
          FROM (SELECT max(date) AS last_date,
                       (array_agg(subject ORDER BY date NULLS LAST))[1] AS subject
@@ -527,6 +527,8 @@ pub struct ThreadSummary {
     pub avatar_name: String,
     /// That message passed DMARC, so a brand logo may be shown for it.
     pub avatar_verified: bool,
+    /// Hidden from the inbox until then.
+    pub snoozed_until: Option<DateTime<Utc>>,
 }
 
 /// Filter for thread listing. `where_sql` comes from mailmux-search and must use
@@ -543,6 +545,9 @@ pub struct ThreadQuery<'a> {
     /// Tie-breaker for `before`: id of the last thread on the previous page.
     pub before_id: Option<ThreadId>,
     pub limit: i64,
+    /// Only snoozed threads, in any mailbox. Otherwise the inbox leaves
+    /// them out.
+    pub snoozed: bool,
 }
 
 /// The address (and name) a thread's picture is for: its latest sender that
@@ -574,7 +579,7 @@ const AVATAR_ADDR: &str = concat!(
 
 pub async fn list_threads(tx: &mut Tx, q: &ThreadQuery<'_>) -> Result<Vec<ThreadSummary>> {
     let sql = format!(
-        "SELECT t.id, t.subject, t.last_date,
+        "SELECT t.id, t.subject, t.last_date, t.snoozed_until,
                 (array_agg(m.snippet ORDER BY m.date DESC NULLS LAST))[1] AS snippet,
                 array_agg(DISTINCT coalesce(nullif(m.from_name, ''), m.from_addr)) AS participants,
                 count(*) AS message_count,
@@ -587,8 +592,11 @@ pub async fn list_threads(tx: &mut Tx, q: &ThreadQuery<'_>) -> Result<Vec<Thread
          WHERE ($2::timestamptz IS NULL OR (t.last_date, t.id) < ($2, coalesce($5::uuid, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid)))
            AND ($3::uuid IS NULL OR m.account_id = $3)
            AND ($7::uuid[] IS NULL OR m.account_id = ANY($7))
+           AND CASE WHEN $8 THEN t.snoozed_until > now()
+                    WHEN $1 = 'inbox' THEN t.snoozed_until IS NULL OR t.snoozed_until <= now()
+                    ELSE TRUE END
          GROUP BY t.id
-         HAVING ($1::text IS NULL OR bool_or(EXISTS (
+         HAVING (($1::text IS NULL OR $8) OR bool_or(EXISTS (
              SELECT 1 FROM message_mailboxes mm JOIN mailboxes mb ON mb.id = mm.mailbox_id
              WHERE mm.message_id = m.id AND mb.role = $1)))
             AND ($6::uuid IS NULL OR bool_or(EXISTS (
@@ -604,6 +612,7 @@ pub async fn list_threads(tx: &mut Tx, q: &ThreadQuery<'_>) -> Result<Vec<Thread
     .bind(q.before_id.map(|t| t.0))
     .bind(q.mailbox.map(|m| m.0))
     .bind(q.accounts)
+    .bind(q.snoozed)
     .fetch_all(&mut **tx)
     .await?;
     Ok(rows.iter().map(row_to_summary).collect())
@@ -624,7 +633,49 @@ fn row_to_summary(r: &sqlx::postgres::PgRow) -> ThreadSummary {
         avatar_addr: r.get("avatar_addr"),
         avatar_name: r.get("avatar_name"),
         avatar_verified: r.get("avatar_verified"),
+        snoozed_until: r.try_get("snoozed_until").ok().flatten(),
     }
+}
+
+/// Snooze threads until `until`, or (`None`) bring them back now, in their
+/// place. Returns the threads changed.
+pub async fn snooze_threads(
+    tx: &mut Tx,
+    user: UserId,
+    threads: &[ThreadId],
+    until: Option<DateTime<Utc>>,
+) -> Result<Vec<ThreadId>> {
+    let ids: Vec<Uuid> = threads.iter().map(|t| t.0).collect();
+    let changed: Vec<Uuid> = sqlx::query_scalar(
+        "UPDATE threads SET snoozed_until = $2 WHERE id = ANY($1)
+           AND snoozed_until IS DISTINCT FROM $2 RETURNING id",
+    )
+    .bind(&ids)
+    .bind(until)
+    .fetch_all(&mut **tx)
+    .await?;
+    for id in &changed {
+        record_change(tx, user, "thread", *id, "update").await?;
+    }
+    Ok(changed.into_iter().map(ThreadId).collect())
+}
+
+/// Wake every thread whose snooze has ended, for all users (system
+/// transaction): it comes back at the top of the inbox.
+pub async fn wake_due(tx: &mut Tx) -> Result<Vec<(UserId, ThreadId)>> {
+    let rows: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "UPDATE threads SET snoozed_until = NULL, woke_at = now(),
+                last_date = greatest(last_date, now())
+         WHERE id IN (SELECT id FROM threads WHERE snoozed_until <= now() LIMIT 1000)
+         RETURNING user_id, id",
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    let out: Vec<(UserId, ThreadId)> = rows.into_iter().map(|(u, t)| (UserId(u), ThreadId(t))).collect();
+    for (user, thread) in &out {
+        record_change(tx, *user, "thread", thread.0, "update").await?;
+    }
+    Ok(out)
 }
 
 /// Search messages with a WHERE fragment from mailmux-search. The fragment's
@@ -657,7 +708,7 @@ pub async fn search_threads(
     };
     let sql = format!(
         "WITH hits AS (SELECT DISTINCT m.thread_id FROM messages m WHERE ({where_sql}) AND m.thread_id IS NOT NULL)
-         SELECT t.id, t.subject, t.last_date,
+         SELECT t.id, t.subject, t.last_date, t.snoozed_until,
                 (array_agg(m.snippet ORDER BY m.date DESC NULLS LAST))[1] AS snippet,
                 array_agg(DISTINCT coalesce(nullif(m.from_name, ''), m.from_addr)) AS participants,
                 count(*) AS message_count,
@@ -913,7 +964,9 @@ pub async fn unread_counts(tx: &mut Tx) -> Result<UnreadCounts> {
              FROM messages m
              JOIN message_mailboxes mm ON mm.message_id = m.id
              JOIN mailboxes mb ON mb.id = mm.mailbox_id
-             WHERE mb.role = 'inbox' AND NOT m.is_seen AND m.thread_id IS NOT NULL)
+             WHERE mb.role = 'inbox' AND NOT m.is_seen AND m.thread_id IS NOT NULL
+               AND NOT EXISTS (SELECT 1 FROM threads t
+                               WHERE t.id = m.thread_id AND t.snoozed_until > now()))
          SELECT 'a', account_id, count(*) FROM u GROUP BY account_id
          UNION ALL
          SELECT 'g', g.id, count(DISTINCT u.thread_id)
@@ -1204,6 +1257,30 @@ mod tests {
         let mine = [acc.id.0];
         assert_eq!(list_threads(&mut tx, &ThreadQuery { limit: 10, accounts: Some(&mine), ..Default::default() }).await.unwrap().len(), 1);
         assert!(list_threads(&mut tx, &ThreadQuery { limit: 10, accounts: Some(&[]), ..Default::default() }).await.unwrap().is_empty());
+
+        // Snooze: the Snoozed view lists it; waking brings it to the top.
+        let later = chrono::Utc::now() + chrono::Duration::hours(2);
+        assert_eq!(snooze_threads(&mut tx, u.id, &[t], Some(later)).await.unwrap(), vec![t]);
+        assert!(snooze_threads(&mut tx, u.id, &[t], Some(later)).await.unwrap().is_empty());
+        let snoozed = list_threads(&mut tx, &ThreadQuery { limit: 10, snoozed: true, ..Default::default() }).await.unwrap();
+        assert_eq!(snoozed.len(), 1);
+        assert!(snoozed[0].snoozed_until.is_some());
+        assert!(wake_due(&mut tx).await.unwrap().is_empty());
+        // (Dated a day ago: now() is this transaction's start.)
+        let before: chrono::DateTime<chrono::Utc> = sqlx::query_scalar(
+            "UPDATE threads SET snoozed_until = now() - interval '1 minute', last_date = now() - interval '1 day' RETURNING last_date",
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        assert_eq!(wake_due(&mut tx).await.unwrap(), vec![(u.id, t)]);
+        assert!(list_threads(&mut tx, &ThreadQuery { limit: 10, snoozed: true, ..Default::default() }).await.unwrap().is_empty());
+        let woke = list_threads(&mut tx, &ThreadQuery { limit: 10, ..Default::default() }).await.unwrap();
+        assert!(woke[0].last_date.unwrap() > before && woke[0].snoozed_until.is_none());
+        // A later refresh never moves it back below the wake time.
+        sqlx::query("UPDATE messages SET date = now() - interval '2 days' WHERE thread_id = $1").bind(t.0).execute(&mut *tx).await.unwrap();
+        refresh_thread(&mut tx, u.id, t).await.unwrap();
+        assert_eq!(list_threads(&mut tx, &ThreadQuery { limit: 10, ..Default::default() }).await.unwrap()[0].last_date, woke[0].last_date);
 
         // Search: filter placeholders first, then the keyset cursor.
         let first = SearchPage { next_placeholder: 3, ..Default::default() };

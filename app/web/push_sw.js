@@ -6,7 +6,8 @@
 // only. It has no fetch handler: it never caches or intercepts requests.
 //
 // Payloads are content-free wake-ups (docs/API.md, "Push"):
-//   {"type":"new_mail","count":N}, {"type":"account_needs_reauth"}, {"type":"test"}
+//   {"type":"new_mail","count":N}, {"type":"snooze_ended","count":N},
+//   {"type":"account_needs_reauth"}, {"type":"test"}
 //
 // A service worker cannot use the app's Dart localisations, so these strings
 // are English only. Keep them in sync with PushStrings.english in
@@ -24,6 +25,13 @@ function noticeFor(data) {
         body: n === 1 ? '1 new message' : n + ' new messages',
         tag: NEW_MAIL_TAG,
         renotify: true,
+      };
+    }
+    case 'snooze_ended': {
+      const n = Number.isFinite(data.count) && data.count >= 1 ? Math.floor(data.count) : 1;
+      return {
+        body: n === 1 ? 'A snoozed conversation is back' : n + ' snoozed conversations are back',
+        tag: 'mailmux-snooze',
       };
     }
     case 'account_needs_reauth':

@@ -78,9 +78,10 @@ Typical: IMAP 993 `tls`, SMTP 465 `tls` or 587 `starttls`.
 | Method | Path | Query/Body | Response |
 | --- | --- | --- | --- |
 | GET | `/mailboxes` | | `[{"id","account_id","remote_id","name","role","selectable"}]` |
-| GET | `/threads` | `role` (`inbox`,`sent`,`drafts`,`trash`,`spam`,`archive`; omit for all), `account`, `group` (account group id), `mailbox_id` (one folder or label, from `/mailboxes`), `before` + `before_id` (last_date and id of the last item, for paging), `limit` (≤200, default 50) | `[ThreadSummary]` newest first |
+| GET | `/threads` | `role` (`inbox`,`sent`,`drafts`,`trash`,`spam`,`archive`; omit for all), `account`, `group` (account group id), `mailbox_id` (one folder or label, from `/mailboxes`), `snoozed=true` (only snoozed conversations, in any folder; the inbox otherwise leaves them out), `before` + `before_id` (last_date and id of the last item, for paging), `limit` (≤200, default 50) | `[ThreadSummary]` newest first |
 | GET | `/threads/{id}` | | `[MessageRow]` oldest first |
 | POST | `/threads/{id}/flags` | `{"seen"?: bool, "flagged"?: bool}` (seen: all messages; flagged: newest message, unflag: all) | `{"ok":true,"changed":n}` |
+| POST | `/threads/snooze` | `{"thread_ids":[...≤1000],"until": RFC 3339 \| null}`. Local only (no provider has snooze): the inbox hides the conversations until `until` (at most ten years ahead), then they return at the top. `null` brings them back now, in their place | `{"changed":n}` |
 | POST | `/threads/actions` | `{"thread_ids":[...≤500],"op":"archive"\|"trash"\|"spam"\|"inbox"\|"move","mailbox_id"?}` | `{"changed":n,"skipped":[{"account_id","reason"}]}` |
 | GET | `/messages/{id}` | | `MessageBody` |
 | GET | `/messages/{id}/raw` | | `message/rfc822` bytes |
@@ -88,7 +89,7 @@ Typical: IMAP 993 `tls`, SMTP 465 `tls` or 587 `starttls`.
 | POST | `/messages/{id}/flags` | `{"seen"?: bool, "flagged"?: bool}` | `{"ok":true}` |
 | GET | `/search` | `q` (Gmail syntax: `from:`, `to:`, `subject:`, `has:attachment`, `filename:`, `label:`, `in:`, `is:unread`, `before:`, `after:`, `larger:`, `account:`, `group:` (account group, exact name ignoring case), `"phrases"`, `OR`, `-`), `limit`, `before` + `before_id` (keyset cursor: `last_date` and `id` of the last thread shown, as for `/threads`) | `{"threads":[ThreadSummary],"highlight":[string]}` |
 | GET | `/account-groups` | | `[AccountGroup]`, in drawer order |
-| POST | `/account-groups` | `{"name","account_ids":[uuid]}` | `AccountGroup`; `409 group_name_taken` (names are unique ignoring case), `400 invalid_group_name` (empty or over 64 characters) |
+| POST | `/account-groups` | `{"name","account_ids":[uuid],"snoozed_until":timestamp|null}` | `AccountGroup`; `409 group_name_taken` (names are unique ignoring case), `400 invalid_group_name` (empty or over 64 characters) |
 | PUT | `/account-groups/{id}` | `{"name","account_ids"}` | `AccountGroup` |
 | PUT | `/account-groups/order` | `{"ids":[uuid]}` | `[AccountGroup]` in the new order |
 | DELETE | `/account-groups/{id}` | | `{"ok":true}`; accounts and mail are untouched |
@@ -162,7 +163,8 @@ they are not yet copied to the provider's Drafts folder.
 Web Push (RFC 8030, RFC 8291 `aes128gcm`, RFC 8292 VAPID), for browsers and for
 UnifiedPush distributors on Android. Payloads are content-free wake-ups:
 `{"type":"new_mail","count"}` (coalesced over a few seconds; only for mail that arrives
-after an account's first import), `{"type":"account_needs_reauth","account_id"}`,
+after an account's first import), `{"type":"snooze_ended","count"}` (snoozed
+conversations came back), `{"type":"account_needs_reauth","account_id"}`,
 `{"type":"test"}`. Endpoints must be https (http only for localhost). A subscription the
 push service reports gone (404/410) is removed; one that fails 10 times in a row is dropped.
 

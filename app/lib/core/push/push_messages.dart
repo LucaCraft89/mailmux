@@ -12,12 +12,14 @@ class PushStrings {
     required this.newMessages,
     required this.needsReauth,
     required this.test,
+    required this.snoozeEnded,
   });
 
   final String title;
   final String Function(int count) newMessages;
   final String needsReauth;
   final String test;
+  final String Function(int count) snoozeEnded;
 
   /// Keep in sync with `web/push_sw.js`.
   static final english = PushStrings(
@@ -25,6 +27,9 @@ class PushStrings {
     newMessages: (n) => n == 1 ? '1 new message' : '$n new messages',
     needsReauth: 'An account needs to be reconnected',
     test: 'Notifications are working',
+    snoozeEnded: (n) => n == 1
+        ? 'A snoozed conversation is back'
+        : '$n snoozed conversations are back',
   );
 }
 
@@ -49,6 +54,7 @@ class PushNotice {
   static const newMailTag = 'mailmux-new-mail';
   static const reauthTag = 'mailmux-reauth';
   static const testTag = 'mailmux-test';
+  static const snoozeTag = 'mailmux-snooze';
 
   @override
   bool operator ==(Object other) =>
@@ -79,6 +85,14 @@ PushNotice? noticeForPayload(Object? payload, PushStrings s) {
         body: s.newMessages(n),
         tag: PushNotice.newMailTag,
         renotify: true,
+      );
+    case 'snooze_ended':
+      final c = payload['count'];
+      final n = c is num && c >= 1 ? c.toInt() : 1;
+      return PushNotice(
+        title: s.title,
+        body: s.snoozeEnded(n),
+        tag: PushNotice.snoozeTag,
       );
     case 'account_needs_reauth':
       return PushNotice(

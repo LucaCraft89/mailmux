@@ -1,7 +1,9 @@
 import 'package:flutter/foundation.dart';
 
 /// Mailbox roles understood by `GET /threads?role=`.
-enum Folder { inbox, sent, drafts, archive, spam, trash }
+///
+/// [snoozed] is not a role: it lists snoozed threads (`GET /threads?snoozed=true`).
+enum Folder { inbox, snoozed, sent, drafts, archive, spam, trash }
 
 /// Which accounts the app shows: all of them, one, or a group the user made.
 /// Picked in the account switcher; every folder and search follows it.

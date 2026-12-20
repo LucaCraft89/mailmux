@@ -9,6 +9,7 @@ import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import 'mail_controllers.dart';
 import 'mail_view.dart';
+import 'snooze.dart';
 import 'thread_actions.dart';
 
 /// What a swipe, a hover button or a toolbar button can do to a
@@ -21,6 +22,7 @@ enum MailAction {
   trash('trash'),
   spam('spam'),
   move('move'),
+  snooze('snooze'),
   toggleRead('toggle_read'),
   star('star'),
 
@@ -56,6 +58,7 @@ const placeableActions = [
   MailAction.trash,
   MailAction.spam,
   MailAction.move,
+  MailAction.snooze,
   MailAction.toggleRead,
   MailAction.star,
   MailAction.reply,
@@ -73,6 +76,7 @@ const swipeActions = [
   MailAction.star,
   MailAction.spam,
   MailAction.move,
+  MailAction.snooze,
   MailAction.none,
 ];
 
@@ -80,12 +84,14 @@ const defaultHoverActions = [
   MailAction.archive,
   MailAction.trash,
   MailAction.toggleRead,
+  MailAction.snooze,
 ];
 const defaultToolbarActions = [
   MailAction.archive,
   MailAction.trash,
   MailAction.spam,
   MailAction.move,
+  MailAction.snooze,
   MailAction.toggleRead,
   MailAction.star,
 ];
@@ -169,6 +175,7 @@ ThreadOp? opFor(MailAction a, MailView view) {
 /// [a] can be used in [view].
 bool actionApplies(MailAction a, MailView view) => switch (a) {
   MailAction.toggleRead || MailAction.star => true,
+  MailAction.snooze => snoozeApplies(view),
   _ when a.composes => true,
   MailAction.none => false,
   _ => opFor(a, view) != null,
@@ -183,6 +190,7 @@ IconData actionIcon(
   MailAction.toggleRead =>
     unread ? Icons.mark_email_read_outlined : Icons.mark_email_unread_outlined,
   MailAction.star => starred ? Icons.star : Icons.star_border,
+  MailAction.snooze => Icons.snooze,
   _ when a.composes => actionSettingsIcon(a),
   MailAction.none => Icons.block,
   MailAction.auto => switch (opFor(a, view)) {
@@ -201,6 +209,7 @@ String actionLabel(
 }) => switch (a) {
   MailAction.toggleRead => unread ? l.actionMarkRead : l.actionMarkUnread,
   MailAction.star => starred ? l.unstar : l.star,
+  MailAction.snooze => l.actionSnooze,
   _ when a.composes => actionName(l, a),
   MailAction.none => l.actionNone,
   MailAction.auto => l.actionAuto,
@@ -211,6 +220,7 @@ String actionLabel(
 String actionName(AppLocalizations l, MailAction a) => switch (a) {
   MailAction.toggleRead => l.actionReadUnread,
   MailAction.star => l.star,
+  MailAction.snooze => l.actionSnooze,
   MailAction.reply => l.reply,
   MailAction.replyAll => l.replyAll,
   MailAction.forward => l.forward,
@@ -223,6 +233,7 @@ String actionName(AppLocalizations l, MailAction a) => switch (a) {
 IconData actionSettingsIcon(MailAction a) => switch (a) {
   MailAction.toggleRead => Icons.mark_email_unread_outlined,
   MailAction.star => Icons.star_border,
+  MailAction.snooze => Icons.snooze,
   MailAction.reply => Icons.reply,
   MailAction.replyAll => Icons.reply_all,
   MailAction.forward => Icons.forward,
@@ -263,6 +274,7 @@ Future<bool> runRowAction(
   ThreadSummary thread,
   MailView view, {
   Mailbox? target,
+  DateTime? snoozeAt,
 }) async {
   final l = context.l10n;
   final toasts = context.toasts;
@@ -282,6 +294,11 @@ Future<bool> runRowAction(
         toasts.error(describeError(l, e));
       }
       return false;
+    case MailAction.snooze:
+      final at = snoozeAt ?? await pickSnoozeTime(context);
+      if (at == null || !context.mounted) return false;
+      await runSnooze(context, ref, threadIds: [thread.id], until: at);
+      return view.folder == Folder.inbox;
     case MailAction.move:
       final t =
           target ??

@@ -21,7 +21,7 @@ The full product plan lives in `docs/PLAN.md` . This file tracks phases and gate
 - **Gate:** apps replace the maintainer's current mail clients.
 
 ## Phase 3: Organisation layer
-- Rules engine and categories, labels overlay, contacts, scheduled/undo send, snooze, trust score, spam, backup
+- Rules engine and categories, labels overlay, contacts, scheduled/undo send, snooze (done: local, with a Snoozed view, wake-up push and Undo), trust score, spam, backup
 
 ## Phase 4: Intelligence
 - Embeddings + semantic search, AI features, built-in agent, MCP server

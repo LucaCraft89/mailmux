@@ -87,6 +87,7 @@ pub fn router(state: AppState) -> Router {
         .route("/oauth/{idp}/callback", get(oauth::callback))
         .route("/admin/oauth/{idp}", get(oauth::admin_get).put(oauth::admin_put))
         .route("/threads/actions", post(actions::thread_actions))
+        .route("/threads/snooze", post(mail::snooze_threads))
         .route("/changes", get(mail::changes))
         .route("/events", get(mail::events))
         .route(
