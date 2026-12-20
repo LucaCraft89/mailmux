@@ -40,6 +40,10 @@ pub enum ThreadOp {
     Move,
     /// Take the label `mailbox_id` off (Gmail labels, Outlook categories).
     Unlabel,
+    /// Put the label `mailbox_id` on and leave the inbox alone (Gmail
+    /// labels, Outlook categories). Folder accounts can only move, so for
+    /// them this is `Move`.
+    Label,
 }
 
 #[derive(Deserialize)]
@@ -134,9 +138,9 @@ async fn plan_threads(tx: &mut mailmux_store::Tx, req: &ThreadActionRequest) -> 
         accounts::list_accounts(tx).await?.into_iter().map(|a| (a.id, a.provider)).collect();
     let all = accounts::list_mailboxes(tx, None).await?;
     let target = match (req.op, req.mailbox_id) {
-        (ThreadOp::Move, Some(id)) => Some(all.iter().find(|m| m.id.0 == id).ok_or(ApiError::NotFound)?.clone()),
+        (ThreadOp::Move | ThreadOp::Label, Some(id)) => Some(all.iter().find(|m| m.id.0 == id).ok_or(ApiError::NotFound)?.clone()),
         (ThreadOp::Unlabel, Some(id)) => Some(all.iter().find(|m| m.id.0 == id).ok_or(ApiError::NotFound)?.clone()),
-        (ThreadOp::Move | ThreadOp::Unlabel, None) => {
+        (ThreadOp::Move | ThreadOp::Label | ThreadOp::Unlabel, None) => {
             return Err(ApiError::BadRequest("this action needs mailbox_id".into()))
         }
         _ => None,
@@ -226,6 +230,24 @@ pub(crate) fn plan_copy(
     let rid = remote_id.to_string();
     let is_category = |m: &Mailbox| kind == ProviderKind::Graph && category_name(&m.remote_id).is_some();
 
+    if op == ThreadOp::Label {
+        let t = target.ok_or("no target")?;
+        if kind != ProviderKind::Gmail || t.role != "custom" {
+            return plan_copy(ThreadOp::Move, kind, remote_id, boxes, members, target);
+        }
+        if !boxes.iter().any(|b| b.id == t.id) {
+            return Err("target mailbox is in another account");
+        }
+        if member(t) {
+            return Ok(CopyPlan::default());
+        }
+        return Ok(CopyPlan {
+            action: Some(RemoteAction::AddLabel { remote_id: rid, mailbox: t.remote_id.clone() }),
+            remove: Vec::new(),
+            add: Some(t.id),
+        });
+    }
+
     if op == ThreadOp::Unlabel {
         let t = target.ok_or("no target")?;
         if !boxes.iter().any(|b| b.id == t.id) {
@@ -312,7 +334,7 @@ pub(crate) fn plan_copy(
                     add: Some(inbox.id),
                 }
             }
-            ThreadOp::Unlabel => unreachable!("handled above"),
+            ThreadOp::Unlabel | ThreadOp::Label => unreachable!("handled above"),
             ThreadOp::Move => {
                 let t = target.ok_or("no target")?;
                 if !boxes.iter().any(|b| b.id == t.id) {
@@ -375,7 +397,7 @@ pub(crate) fn plan_copy(
             }
             move_to(role("inbox").ok_or("no Inbox")?)
         }
-        ThreadOp::Unlabel => unreachable!("handled above"),
+        ThreadOp::Unlabel | ThreadOp::Label => unreachable!("handled above"),
         ThreadOp::Move => {
             let t = target.ok_or("no target")?;
             if !boxes.iter().any(|b| b.id == t.id) {
@@ -548,5 +570,28 @@ mod tests {
         assert_eq!(plan_copy(ThreadOp::Unlabel, ProviderKind::Gmail, "m", &g.boxes, &[g.get("inbox").id], Some(g.get("inbox"))), Err("not a label"));
         let i = imap(false);
         assert_eq!(plan_copy(ThreadOp::Unlabel, ProviderKind::Imap, &rid("INBOX"), &i.boxes, &[i.get("inbox").id], Some(i.get("custom"))), Err("not a label"));
+    }
+
+    #[test]
+    fn label_keeps_gmail_inbox_and_moves_on_folders() {
+        let g = gmail();
+        let (inbox, label) = (g.get("inbox"), g.get("custom"));
+        let p = plan_copy(ThreadOp::Label, ProviderKind::Gmail, "m", &g.boxes, &[inbox.id], Some(label)).unwrap();
+        assert_eq!(
+            p,
+            CopyPlan {
+                action: Some(RemoteAction::AddLabel { remote_id: "m".into(), mailbox: "Label_1".into() }),
+                remove: vec![],
+                add: Some(label.id)
+            }
+        );
+        let done = plan_copy(ThreadOp::Label, ProviderKind::Gmail, "m", &g.boxes, &[inbox.id, label.id], Some(label));
+        assert_eq!(done.unwrap(), CopyPlan::default());
+        // A folder account can only move.
+        let i = imap(false);
+        let at_inbox = [i.get("inbox").id];
+        let moved = plan_copy(ThreadOp::Move, ProviderKind::Imap, &rid("INBOX"), &i.boxes, &at_inbox, Some(i.get("custom")));
+        let labelled = plan_copy(ThreadOp::Label, ProviderKind::Imap, &rid("INBOX"), &i.boxes, &at_inbox, Some(i.get("custom")));
+        assert_eq!(labelled, moved);
     }
 }

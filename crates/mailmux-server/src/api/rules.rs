@@ -249,7 +249,7 @@ impl Run {
             RuleAction::Archive => (ThreadOp::Archive, None),
             RuleAction::Trash => (ThreadOp::Trash, None),
             RuleAction::Spam => (ThreadOp::Spam, None),
-            RuleAction::Label { mailbox_id } => (ThreadOp::Move, Some(*mailbox_id)),
+            RuleAction::Label { mailbox_id } => (ThreadOp::Label, Some(*mailbox_id)),
         };
         let kinds: HashMap<AccountId, ProviderKind> =
             accounts::list_accounts(tx).await?.into_iter().map(|a| (a.id, a.provider)).collect();
