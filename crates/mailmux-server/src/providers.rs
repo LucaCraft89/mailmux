@@ -8,14 +8,21 @@ use mailmux_core::{MailProvider, ProviderKind};
 /// Providers that can be added with a manual config through `POST /accounts`.
 /// Gmail and Outlook are added only through the OAuth flow.
 pub fn supported() -> &'static [ProviderKind] {
-    &[ProviderKind::Imap]
+    &[ProviderKind::Imap, ProviderKind::Pop3]
 }
 
-pub fn build(kind: ProviderKind, config: &serde_json::Value) -> anyhow::Result<Arc<dyn MailProvider>> {
+pub fn build(
+    kind: ProviderKind,
+    config: &serde_json::Value,
+) -> anyhow::Result<Arc<dyn MailProvider>> {
     match kind {
         ProviderKind::Imap | ProviderKind::ProtonBridge => {
             let cfg: mailmux_imap::ImapConfig = serde_json::from_value(config.clone())?;
             Ok(Arc::new(mailmux_imap::ImapProvider::new(cfg)))
+        }
+        ProviderKind::Pop3 => {
+            let cfg: mailmux_imap::Pop3Config = serde_json::from_value(config.clone())?;
+            Ok(Arc::new(mailmux_imap::Pop3Provider::new(cfg)))
         }
         ProviderKind::Gmail => {
             let cfg: mailmux_gmail::GmailConfig = serde_json::from_value(config.clone())?;

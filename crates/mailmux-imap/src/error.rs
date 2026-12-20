@@ -20,8 +20,15 @@ pub enum ImapError {
     ConnectionLost,
     /// The server certificate failed validation and is not pinned. The UI should show
     /// `fingerprint` to the user and, if approved, store it as the pinned fingerprint.
-    #[error("{UNTRUSTED_CERT_MARKER} for {service} server {host}: sha256={fingerprint} ({reason})")]
-    UntrustedCertificate { service: &'static str, host: String, fingerprint: String, reason: String },
+    #[error(
+        "{UNTRUSTED_CERT_MARKER} for {service} server {host}: sha256={fingerprint} ({reason})"
+    )]
+    UntrustedCertificate {
+        service: &'static str,
+        host: String,
+        fingerprint: String,
+        reason: String,
+    },
     #[error("authentication failed: {0}")]
     Auth(String),
     /// Tagged NO from the server (text includes any response code).
@@ -88,7 +95,9 @@ impl From<ImapError> for ProviderError {
     fn from(e: ImapError) -> Self {
         match e {
             ImapError::Auth(m) => ProviderError::Auth(m),
-            ImapError::RateLimited(_) => ProviderError::RateLimited { retry_after: Some(Duration::from_secs(60)) },
+            ImapError::RateLimited(_) => ProviderError::RateLimited {
+                retry_after: Some(Duration::from_secs(60)),
+            },
             ImapError::Connect(_)
             | ImapError::Timeout(_)
             | ImapError::Io(_)
@@ -129,14 +138,24 @@ pub fn untrusted_certificate_fingerprint(err: &ProviderError) -> Option<String> 
     untrusted_certificate(err).map(|(_, fp)| fp)
 }
 
-/// Which server (`"imap"` or `"smtp"`) presented an untrusted certificate, and its
+/// Which server presented an untrusted certificate (`"smtp"`, or `"imap"` for the
+/// incoming server, IMAP or POP3), and its
 /// SHA-256 fingerprint, recovered from a `ProviderError` produced by this crate.
 pub fn untrusted_certificate(err: &ProviderError) -> Option<(&'static str, String)> {
-    let ProviderError::Permanent(msg) = err else { return None };
+    let ProviderError::Permanent(msg) = err else {
+        return None;
+    };
     let rest = msg.strip_prefix(UNTRUSTED_CERT_MARKER)?;
-    let service = if rest.starts_with(" for smtp ") { "smtp" } else { "imap" };
+    let service = if rest.starts_with(" for smtp ") {
+        "smtp"
+    } else {
+        "imap"
+    };
     let start = msg.find("sha256=")? + "sha256=".len();
-    let fp: String = msg[start..].chars().take_while(|c| c.is_ascii_hexdigit()).collect();
+    let fp: String = msg[start..]
+        .chars()
+        .take_while(|c| c.is_ascii_hexdigit())
+        .collect();
     (fp.len() == 64).then_some((service, fp))
 }
 
@@ -147,16 +166,27 @@ mod tests {
     #[test]
     fn classification() {
         assert!(matches!(
-            ProviderError::from(ImapError::from_no("code: None, info: Some(\"[THROTTLED] slow down\")".into())),
+            ProviderError::from(ImapError::from_no(
+                "code: None, info: Some(\"[THROTTLED] slow down\")".into()
+            )),
             ProviderError::RateLimited { .. }
         ));
         assert!(matches!(
             ProviderError::from(ImapError::from_no("[AUTHENTICATIONFAILED] bad".into())),
             ProviderError::Auth(_)
         ));
-        assert!(matches!(ProviderError::from(ImapError::from_no("[UNAVAILABLE] x".into())), ProviderError::Transient(_)));
-        assert!(matches!(ProviderError::from(ImapError::from_no("no such thing".into())), ProviderError::Permanent(_)));
-        assert!(matches!(ProviderError::from(ImapError::ConnectionLost), ProviderError::Transient(_)));
+        assert!(matches!(
+            ProviderError::from(ImapError::from_no("[UNAVAILABLE] x".into())),
+            ProviderError::Transient(_)
+        ));
+        assert!(matches!(
+            ProviderError::from(ImapError::from_no("no such thing".into())),
+            ProviderError::Permanent(_)
+        ));
+        assert!(matches!(
+            ProviderError::from(ImapError::ConnectionLost),
+            ProviderError::Transient(_)
+        ));
     }
 
     #[test]
@@ -179,6 +209,9 @@ mod tests {
         }
         .into();
         assert_eq!(untrusted_certificate(&smtp), Some(("smtp", fp)));
-        assert_eq!(untrusted_certificate_fingerprint(&ProviderError::Permanent("x".into())), None);
+        assert_eq!(
+            untrusted_certificate_fingerprint(&ProviderError::Permanent("x".into())),
+            None
+        );
     }
 }

@@ -14,7 +14,8 @@ use std::time::Duration;
 use async_trait::async_trait;
 use bytes::Bytes;
 use mailmux_core::{
-    AccountId, MailProvider, ProviderError, ProviderKind, RemoteAction, SyncCursor, SyncEvent, SyncSink, UserId,
+    AccountId, MailProvider, ProviderError, ProviderKind, RemoteAction, SyncCursor, SyncEvent,
+    SyncSink, UserId,
 };
 use mailmux_crypto::DataKey;
 use mailmux_store::accounts::{self, Account, AccountStatus};
@@ -36,12 +37,17 @@ enum Command {
     /// New rows in `pending_actions` for this account.
     Actions(AccountId),
     Stop(AccountId),
+    /// A message sent from an account whose provider keeps no Sent copy (POP3).
+    StoreSent(AccountId, Bytes),
 }
 
 #[derive(Debug)]
 enum WorkerCmd {
     SyncNow,
+    StoreSent(Bytes),
 }
+
+use mailmux_imap::pop3::LOCAL_SENT_PREFIX;
 
 /// Cheap handle the API uses to talk to the sync manager.
 #[derive(Clone)]
@@ -58,6 +64,11 @@ impl SyncHandle {
     }
     pub fn stop(&self, account: AccountId) {
         let _ = self.tx.send(Command::Stop(account));
+    }
+    /// Keep a copy of a sent message in the account's Sent mailbox, for
+    /// providers that do not keep one (`saves_sent_copy` false).
+    pub fn store_sent(&self, account: AccountId, raw: Bytes) {
+        let _ = self.tx.send(Command::StoreSent(account, raw));
     }
     /// Wakes the account's action loop after `actions::enqueue` committed.
     pub fn actions_queued(&self, account: AccountId) {
@@ -102,8 +113,22 @@ impl SyncManager {
                             }
                             let (wtx, wrx) = mpsc::unbounded_channel();
                             let (atx, arx) = mpsc::unbounded_channel();
-                            let task = tokio::spawn(worker(st.clone(), threader.clone(), acc.clone(), wrx, arx, shutdown.clone()));
-                            workers.insert(acc.id, WorkerHandle { cmds: wtx, actions: atx, task });
+                            let task = tokio::spawn(worker(
+                                st.clone(),
+                                threader.clone(),
+                                acc.clone(),
+                                wrx,
+                                arx,
+                                shutdown.clone(),
+                            ));
+                            workers.insert(
+                                acc.id,
+                                WorkerHandle {
+                                    cmds: wtx,
+                                    actions: atx,
+                                    task,
+                                },
+                            );
                         }
                     }
                     Err(e) => tracing::error!(error = ?e, "could not load accounts for sync"),
@@ -122,6 +147,14 @@ impl SyncManager {
                         let _ = w.actions.send(());
                     }
                 }
+                Command::StoreSent(id, raw) => match workers.get(&id) {
+                    Some(w) => {
+                        let _ = w.cmds.send(WorkerCmd::StoreSent(raw));
+                    }
+                    None => {
+                        tracing::warn!(account = %id, "no sync worker; the sent copy is not kept")
+                    }
+                },
                 Command::Stop(id) => {
                     if let Some(w) = workers.remove(&id) {
                         w.task.abort();
@@ -164,7 +197,13 @@ async fn set_status(st: &AppState, acc: &Account, status: AccountStatus, detail:
     if let Err(e) = r {
         tracing::error!(error = ?e, account = %acc.id, "could not save account status");
     }
-    st.notify(acc.user_id, Event::AccountStatus { account_id: acc.id.0, status: status.as_str().into() });
+    st.notify(
+        acc.user_id,
+        Event::AccountStatus {
+            account_id: acc.id.0,
+            status: status.as_str().into(),
+        },
+    );
 }
 
 /// Decrypt the stored account config and build the provider.
@@ -172,12 +211,16 @@ pub async fn provider_for(st: &AppState, acc: &Account) -> anyhow::Result<Arc<dy
     let dek = st.keys.dek(&st.store, acc.user_id).await?;
     let cfg = dek.decrypt(&acc.config_enc, &account_aad(acc.user_id))?;
     let mut cfg: serde_json::Value = serde_json::from_slice(&cfg)?;
-    if matches!(acc.provider, mailmux_core::ProviderKind::Gmail | mailmux_core::ProviderKind::Graph) {
+    if matches!(
+        acc.provider,
+        mailmux_core::ProviderKind::Gmail | mailmux_core::ProviderKind::Graph
+    ) {
         // Only user-level fields come from the stored config. Endpoints and
         // tuning stay at their built-in defaults, so the admin's client secret
         // can only ever be sent to Google or Microsoft.
         let keep = |k: &str| cfg.get(k).cloned().unwrap_or(serde_json::Value::Null);
-        let mut clean = serde_json::json!({ "email": keep("email"), "refresh_token": keep("refresh_token") });
+        let mut clean =
+            serde_json::json!({ "email": keep("email"), "refresh_token": keep("refresh_token") });
         if let Some(v) = cfg.get("include_spam_trash").filter(|v| v.is_boolean()) {
             clean["include_spam_trash"] = v.clone();
         }
@@ -206,9 +249,10 @@ pub async fn provider_for(st: &AppState, acc: &Account) -> anyhow::Result<Arc<dy
         // account stops working once the original is revoked.
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<String>();
         tokio::spawn(persist_refresh_tokens(st.clone(), acc.clone(), rx));
-        let provider = mailmux_graph::GraphProvider::new(graph)?.with_refresh_token_callback(move |t| {
-            let _ = tx.send(t.to_string());
-        });
+        let provider =
+            mailmux_graph::GraphProvider::new(graph)?.with_refresh_token_callback(move |t| {
+                let _ = tx.send(t.to_string());
+            });
         return Ok(Arc::new(provider));
     }
     crate::providers::build(acc.provider, &cfg)
@@ -216,7 +260,11 @@ pub async fn provider_for(st: &AppState, acc: &Account) -> anyhow::Result<Arc<dy
 
 /// Write rotated refresh tokens into the encrypted account config. Ends when
 /// the provider (holding the sender) is dropped.
-async fn persist_refresh_tokens(st: AppState, acc: Account, mut rx: tokio::sync::mpsc::UnboundedReceiver<String>) {
+async fn persist_refresh_tokens(
+    st: AppState,
+    acc: Account,
+    mut rx: tokio::sync::mpsc::UnboundedReceiver<String>,
+) {
     while let Some(mut token) = rx.recv().await {
         // Only the newest matters if several arrived meanwhile.
         while let Ok(t) = rx.try_recv() {
@@ -237,7 +285,9 @@ async fn persist_refresh_tokens(st: AppState, acc: Account, mut rx: tokio::sync:
         .await;
         match r {
             Ok(()) => tracing::debug!(account = %acc.id, "stored rotated refresh token"),
-            Err(e) => tracing::error!(error = ?e, account = %acc.id, "could not store rotated refresh token"),
+            Err(e) => {
+                tracing::error!(error = ?e, account = %acc.id, "could not store rotated refresh token")
+            }
         }
     }
 }
@@ -262,7 +312,13 @@ async fn worker(
         Ok(p) => p,
         Err(e) => {
             tracing::error!(error = ?e, "cannot build provider");
-            set_status(&st, &acc, AccountStatus::Degraded, Some(&format!("configuration error: {e}"))).await;
+            set_status(
+                &st,
+                &acc,
+                AccountStatus::Degraded,
+                Some(&format!("configuration error: {e}")),
+            )
+            .await;
             return;
         }
     };
@@ -274,12 +330,18 @@ async fn worker(
         }
     };
     // Ends when the manager drops the sender, i.e. when this worker goes away.
-    let _actions = AbortOnDrop(tokio::spawn(action_loop(st.clone(), acc.clone(), provider.clone(), actions)));
+    let _actions = AbortOnDrop(tokio::spawn(action_loop(
+        st.clone(),
+        acc.clone(),
+        provider.clone(),
+        actions,
+    )));
     let mut cursor = acc.sync_cursor.clone();
     let mut failures: u32 = 0;
     let mut imported = acc.import_done;
     let poll = Duration::from_secs(st.config.poll_interval_secs.max(10));
     let mut pushing;
+    let mut pending_sent: Vec<Bytes> = Vec::new();
 
     loop {
         if *shutdown.borrow() {
@@ -299,7 +361,8 @@ async fn worker(
             user: acc.user_id,
             account: acc.id,
             // Gmail (labels) and Graph (immutable ids) report a copy's full mailbox list.
-            authoritative: provider.capabilities().multi_label || provider.kind() == mailmux_core::ProviderKind::Graph,
+            authoritative: provider.capabilities().multi_label
+                || provider.kind() == mailmux_core::ProviderKind::Graph,
             provider: provider.clone(),
             dek: dek.clone(),
             engine,
@@ -314,6 +377,37 @@ async fn worker(
             Ok(c) => {
                 if let Err(e) = sink.checkpoint(&c).await {
                     tracing::error!(error = ?e, "final checkpoint failed");
+                }
+                // Sent copies kept here, once the mailboxes exist.
+                for raw in pending_sent.drain(..) {
+                    let sent_box = provider
+                        .list_mailboxes()
+                        .await
+                        .ok()
+                        .and_then(|b| {
+                            b.into_iter()
+                                .find(|m| m.role == mailmux_core::MailboxRole::Sent)
+                        })
+                        .map(|m| m.remote_id);
+                    let Some(sent_box) = sent_box else { continue };
+                    let message = mailmux_core::RemoteMessageRef {
+                        remote_id: format!("{LOCAL_SENT_PREFIX}{}", uuid::Uuid::now_v7()),
+                        mailboxes: vec![sent_box],
+                        flags: mailmux_core::Flags {
+                            seen: true,
+                            ..Default::default()
+                        },
+                        thread_hint: None,
+                    };
+                    if let Err(e) = sink
+                        .event(SyncEvent::Upsert {
+                            message,
+                            raw: Some(raw),
+                        })
+                        .await
+                    {
+                        tracing::error!(error = %e, "could not keep the sent copy");
+                    }
                 }
                 if sink.needs_gc {
                     if let Err(e) = sink.gc().await {
@@ -342,20 +436,42 @@ async fn worker(
                 let msg = e.to_string();
                 tracing::warn!(%msg, "server certificate not trusted; account needs attention");
                 set_status(&st, &acc, AccountStatus::NeedsReauth, Some(&msg)).await;
-                st.push.send(acc.user_id, crate::push::PushEvent::AccountNeedsReauth { account_id: acc.id.0 });
+                st.push.send(
+                    acc.user_id,
+                    crate::push::PushEvent::AccountNeedsReauth {
+                        account_id: acc.id.0,
+                    },
+                );
                 let _ = st
                     .store
-                    .audit(Some(acc.user_id), "system", "account.untrusted_certificate", serde_json::json!({ "account": acc.id }), None)
+                    .audit(
+                        Some(acc.user_id),
+                        "system",
+                        "account.untrusted_certificate",
+                        serde_json::json!({ "account": acc.id }),
+                        None,
+                    )
                     .await;
                 return;
             }
             Err(ProviderError::Auth(msg)) => {
                 tracing::warn!(%msg, "authentication failed; account needs re-authentication");
                 set_status(&st, &acc, AccountStatus::NeedsReauth, Some(&msg)).await;
-                st.push.send(acc.user_id, crate::push::PushEvent::AccountNeedsReauth { account_id: acc.id.0 });
+                st.push.send(
+                    acc.user_id,
+                    crate::push::PushEvent::AccountNeedsReauth {
+                        account_id: acc.id.0,
+                    },
+                );
                 let _ = st
                     .store
-                    .audit(Some(acc.user_id), "system", "account.needs_reauth", serde_json::json!({ "account": acc.id }), None)
+                    .audit(
+                        Some(acc.user_id),
+                        "system",
+                        "account.needs_reauth",
+                        serde_json::json!({ "account": acc.id }),
+                        None,
+                    )
                     .await;
                 return;
             }
@@ -371,12 +487,18 @@ async fn worker(
                 }
                 failures += 1;
                 let wait = match &e {
-                    ProviderError::RateLimited { retry_after: Some(d) } => (*d).max(backoff(failures)),
+                    ProviderError::RateLimited {
+                        retry_after: Some(d),
+                    } => (*d).max(backoff(failures)),
                     _ => backoff(failures),
                 };
                 tracing::warn!(error = %e, failures, wait_secs = wait.as_secs(), "sync failed, backing off");
                 // Rate limits are expected during a big import: only flag them if they persist.
-                let threshold = if matches!(e, ProviderError::RateLimited { .. }) { 8 } else { 3 };
+                let threshold = if matches!(e, ProviderError::RateLimited { .. }) {
+                    8
+                } else {
+                    3
+                };
                 if failures >= threshold && acc.status != AccountStatus::Degraded {
                     set_status(&st, &acc, AccountStatus::Degraded, Some(&e.to_string())).await;
                     acc.status = AccountStatus::Degraded;
@@ -401,6 +523,7 @@ async fn worker(
             }
             cmd = cmds.recv() => match cmd {
                 Some(WorkerCmd::SyncNow) => {}
+                Some(WorkerCmd::StoreSent(raw)) => pending_sent.push(raw),
                 None => return,
             },
             _ = shutdown.changed() => return,
@@ -423,7 +546,12 @@ const MAX_ACTION_ATTEMPTS: i32 = 12;
 /// Apply queued actions (`pending_actions`) at the provider, oldest first,
 /// concurrently with sync. Drains on start and whenever woken.
 /// The local state was already updated; the next sync reconciles either way.
-async fn action_loop(st: AppState, acc: Account, provider: Arc<dyn MailProvider>, mut wake: mpsc::UnboundedReceiver<()>) {
+async fn action_loop(
+    st: AppState,
+    acc: Account,
+    provider: Arc<dyn MailProvider>,
+    mut wake: mpsc::UnboundedReceiver<()>,
+) {
     let st = &st;
     let acc = &acc;
     // IMAP message references name the folder and UID, so a move makes the
@@ -454,7 +582,9 @@ async fn action_loop(st: AppState, acc: Account, provider: Arc<dyn MailProvider>
                 let retry = match &outcome {
                     Ok(()) => {
                         tracing::debug!(action = ?p.action, "provider action applied");
-                        if acc.provider == ProviderKind::Imap && !matches!(p.action, RemoteAction::SetFlags { .. }) {
+                        if acc.provider == ProviderKind::Imap
+                            && !matches!(p.action, RemoteAction::SetFlags { .. })
+                        {
                             refs_moved = true;
                         }
                         actions::done(&mut tx, p.id).await?;
@@ -538,11 +668,24 @@ fn store_err(e: impl std::fmt::Display) -> ProviderError {
 }
 
 impl StoreSink {
-    async fn upsert(&mut self, message: mailmux_core::RemoteMessageRef, raw: Option<Bytes>) -> anyhow::Result<()> {
+    async fn upsert(
+        &mut self,
+        message: mailmux_core::RemoteMessageRef,
+        raw: Option<Bytes>,
+    ) -> anyhow::Result<()> {
         let mut tx = self.st.store.user_tx(self.user).await?;
-        if raw.is_none() && messages::copy_exists(&mut tx, self.account, &message.remote_id).await? {
-            messages::update_copy(&mut tx, self.user, self.account, &message.remote_id, &message.mailboxes, &message.flags, self.authoritative)
-                .await?;
+        if raw.is_none() && messages::copy_exists(&mut tx, self.account, &message.remote_id).await?
+        {
+            messages::update_copy(
+                &mut tx,
+                self.user,
+                self.account,
+                &message.remote_id,
+                &message.mailboxes,
+                &message.flags,
+                self.authoritative,
+            )
+            .await?;
             tx.commit().await?;
             return Ok(());
         }
@@ -578,7 +721,11 @@ impl StoreSink {
             subject: subject.clone(),
             normalized_subject: parsed.normalized_subject.clone(),
             from_addr: parsed.from.as_ref().map(addr).unwrap_or_default(),
-            from_name: parsed.from.as_ref().and_then(|a| a.name.clone()).unwrap_or_default(),
+            from_name: parsed
+                .from
+                .as_ref()
+                .and_then(|a| a.name.clone())
+                .unwrap_or_default(),
             to_addrs: parsed.to.iter().map(addr).collect(),
             cc_addrs: parsed.cc.iter().map(addr).collect(),
             bcc_addrs: parsed.bcc.iter().map(addr).collect(),
@@ -588,7 +735,11 @@ impl StoreSink {
             body_text: parsed.text_body.clone(),
             has_attachments: parsed.attachments.iter().any(|a| !a.is_inline),
             sender_verified: parsed.dmarc_pass(),
-            attachment_names: parsed.attachments.iter().filter_map(|a| a.filename.clone()).collect(),
+            attachment_names: parsed
+                .attachments
+                .iter()
+                .filter_map(|a| a.filename.clone())
+                .collect(),
             recipient_names: parsed
                 .to
                 .iter()
@@ -597,15 +748,25 @@ impl StoreSink {
                 .filter_map(|a| a.name.clone().map(|n| (a.address.clone(), n)))
                 .collect(),
         };
-        let out = messages::ingest(&mut tx, self.user, self.account, &message.remote_id, &message.mailboxes, &message.flags, &new)
-            .await?;
+        let out = messages::ingest(
+            &mut tx,
+            self.user,
+            self.account,
+            &message.remote_id,
+            &message.mailboxes,
+            &message.flags,
+            &new,
+        )
+        .await?;
         if out.created {
             let mut input = mailmux_threading::MessageInput::new(out.message_id, self.account);
             input.message_id = parsed.message_id.clone();
             input.in_reply_to = parsed.in_reply_to.clone();
             input.references = parsed.references.clone();
             input.normalized_subject = parsed.normalized_subject.clone();
-            input.subject_is_reply = !subject.trim().eq_ignore_ascii_case(parsed.normalized_subject.trim());
+            input.subject_is_reply = !subject
+                .trim()
+                .eq_ignore_ascii_case(parsed.normalized_subject.trim());
             input.participants = parsed.participants();
             input.date = new.date;
             input.provider_thread = message.thread_hint.clone();
@@ -643,15 +804,24 @@ impl StoreSink {
             SyncEvent::Upsert { message, raw } => self.upsert(message, raw).await?,
             SyncEvent::Update(m) => {
                 let mut tx = self.st.store.user_tx(self.user).await?;
-                messages::update_copy(&mut tx, self.user, self.account, &m.remote_id, &m.mailboxes, &m.flags, self.authoritative)
-                    .await?;
+                messages::update_copy(
+                    &mut tx,
+                    self.user,
+                    self.account,
+                    &m.remote_id,
+                    &m.mailboxes,
+                    &m.flags,
+                    self.authoritative,
+                )
+                .await?;
                 tx.commit().await?;
             }
             SyncEvent::Remove { remote_id } => {
                 let mut tx = self.st.store.user_tx(self.user).await?;
                 // IMAP (non-authoritative copies): a removal may be half of a move.
                 let defer = !self.authoritative;
-                let o = messages::remove_copy(&mut tx, self.user, self.account, &remote_id, defer).await?;
+                let o = messages::remove_copy(&mut tx, self.user, self.account, &remote_id, defer)
+                    .await?;
                 if defer {
                     self.needs_gc = true;
                 }
@@ -674,7 +844,10 @@ impl StoreSink {
                 let mut tx = self.st.store.user_tx(self.user).await?;
                 let n = messages::begin_rescan(&mut tx, self.account).await?;
                 tx.commit().await?;
-                tracing::info!(copies = n, "full re-list started; unseen copies are removed at the end");
+                tracing::info!(
+                    copies = n,
+                    "full re-list started; unseen copies are removed at the end"
+                );
             }
             SyncEvent::RescanEnd => {
                 let mut tx = self.st.store.user_tx(self.user).await?;
@@ -688,10 +861,22 @@ impl StoreSink {
             SyncEvent::Progress { done, total } => {
                 let mut tx = self.st.store.user_tx(self.user).await?;
                 let complete = total.is_some_and(|t| done >= t);
-                accounts::set_import_progress(&mut tx, self.account, serde_json::json!({ "done": done, "total": total }), complete)
-                    .await?;
+                accounts::set_import_progress(
+                    &mut tx,
+                    self.account,
+                    serde_json::json!({ "done": done, "total": total }),
+                    complete,
+                )
+                .await?;
                 tx.commit().await?;
-                self.st.notify(self.user, Event::ImportProgress { account_id: self.account.0, done, total });
+                self.st.notify(
+                    self.user,
+                    Event::ImportProgress {
+                        account_id: self.account.0,
+                        done,
+                        total,
+                    },
+                );
             }
         }
         Ok(())
@@ -703,10 +888,12 @@ impl SyncSink for StoreSink {
     async fn event(&mut self, event: SyncEvent) -> Result<(), ProviderError> {
         // Provider errors raised while handling (e.g. fetch_raw) keep their kind,
         // so an auth failure still flips the account to needs_reauth.
-        self.handle(event).await.map_err(|e| match e.downcast::<ProviderError>() {
-            Ok(pe) => pe,
-            Err(e) => store_err(e),
-        })
+        self.handle(event)
+            .await
+            .map_err(|e| match e.downcast::<ProviderError>() {
+                Ok(pe) => pe,
+                Err(e) => store_err(e),
+            })
     }
 
     async fn checkpoint(&mut self, cursor: &SyncCursor) -> Result<(), ProviderError> {

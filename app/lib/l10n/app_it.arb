@@ -6,7 +6,7 @@
   "accountsEmpty": "Nessun account di posta. Aggiungine uno per iniziare.",
   "addAccount": "Aggiungi account",
   "addGmailAccount": "Aggiungi account Gmail",
-  "addImapAccount": "Aggiungi account IMAP",
+  "addImapAccount": "Aggiungi account IMAP o POP3",
   "admin": "Amministrazione",
   "appPasswordHint": "Questo provider richiede una password per le app se la verifica in due passaggi è attiva.",
   "appearance": "Aspetto",
@@ -393,5 +393,12 @@
   "forwardSkipped": "Troppo grandi per l'inoltro: {names}",
   "moreMessageActions": "Altro",
   "hapticFeedback": "Vibrazione al tocco",
-  "hapticFeedbackHint": "Vibrazioni leggere per swipe e tocchi"
+  "hapticFeedbackHint": "Vibrazioni leggere per swipe e tocchi",
+  "protocolLabel": "Protocollo posta in arrivo",
+  "pop3Server": "Posta in arrivo (POP3)",
+  "pop3Hint": "POP3 scarica solo la posta in arrivo. Cartelle e stato di lettura restano in Mailmux; la posta inviata viene salvata qui. Meglio IMAP, se il provider lo offre.",
+  "pop3NoPreset": "Questo provider non offre POP3.",
+  "pop3LeaveOnServer": "Lascia i messaggi sul server",
+  "pop3DeleteAfterDays": "Elimina dal server dopo (giorni)",
+  "pop3DeleteHint": "0 li elimina appena scaricati. Mailmux conserva la sua copia."
 }

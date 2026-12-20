@@ -41,7 +41,8 @@ pub struct SendRequest {
     /// The client's editing format, handed back when a queued message is
     /// taken back for editing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) format: Option<String>,    /// What the user typed in that format (Markdown or HTML source); `text`
+    pub(crate) format: Option<String>,
+    /// What the user typed in that format (Markdown or HTML source); `text`
     /// and `html` are what gets sent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) source: Option<String>,
@@ -62,12 +63,22 @@ impl SendTiming {
     /// `None` for an immediate send.
     pub(crate) fn resolve(&self, now: DateTime<Utc>) -> ApiResult<Option<DateTime<Utc>>> {
         match (self.send_at, self.delay_secs) {
-            (Some(_), Some(_)) => Err(ApiError::BadRequest("give send_at or delay_secs, not both".into())),
+            (Some(_), Some(_)) => Err(ApiError::BadRequest(
+                "give send_at or delay_secs, not both".into(),
+            )),
             (None, None) | (None, Some(0)) => Ok(None),
-            (None, Some(d)) if d <= MAX_DELAY_SECS => Ok(Some(now + chrono::Duration::seconds(d.into()))),
-            (None, Some(_)) => Err(ApiError::BadRequest(format!("delay_secs is at most {MAX_DELAY_SECS}"))),
-            (Some(at), None) if at < now - chrono::Duration::minutes(1) => Err(ApiError::BadRequest("send_at is in the past".into())),
-            (Some(at), None) if at > now + chrono::Duration::days(366) => Err(ApiError::BadRequest("send_at is more than a year away".into())),
+            (None, Some(d)) if d <= MAX_DELAY_SECS => {
+                Ok(Some(now + chrono::Duration::seconds(d.into())))
+            }
+            (None, Some(_)) => Err(ApiError::BadRequest(format!(
+                "delay_secs is at most {MAX_DELAY_SECS}"
+            ))),
+            (Some(at), None) if at < now - chrono::Duration::minutes(1) => {
+                Err(ApiError::BadRequest("send_at is in the past".into()))
+            }
+            (Some(at), None) if at > now + chrono::Duration::days(366) => Err(
+                ApiError::BadRequest("send_at is more than a year away".into()),
+            ),
             (Some(at), None) => Ok(Some(at.max(now))),
         }
     }
@@ -83,7 +94,9 @@ pub struct SendBody {
 
 fn valid_addr(a: &str) -> bool {
     let a = a.trim();
-    let Some((local, domain)) = a.rsplit_once('@') else { return false };
+    let Some((local, domain)) = a.rsplit_once('@') else {
+        return false;
+    };
     !local.is_empty() && domain.contains('.') && !a.contains(['\r', '\n', '<', '>', ',', ' ', '"'])
 }
 
@@ -100,7 +113,10 @@ pub(crate) fn parse_recipient(s: &str) -> Option<(Option<String>, String)> {
     if !valid_addr(addr) || name.contains(['\r', '\n', '<', '>', '"']) {
         return None;
     }
-    Some(((!name.is_empty()).then(|| name.to_string()), addr.to_string()))
+    Some((
+        (!name.is_empty()).then(|| name.to_string()),
+        addr.to_string(),
+    ))
 }
 
 fn header_list(list: &[String]) -> Vec<Address<'static>> {
@@ -123,7 +139,10 @@ pub(crate) fn build_message(
     reply: Option<(String, Vec<String>)>,
     files: &[OutFile],
 ) -> Vec<u8> {
-    let domain = from_addr.rsplit_once('@').map(|(_, d)| d).unwrap_or("mailmux.local");
+    let domain = from_addr
+        .rsplit_once('@')
+        .map(|(_, d)| d)
+        .unwrap_or("mailmux.local");
     let mid = format!("{}@{}", Uuid::now_v7().simple(), domain);
     let to = header_list(req_to);
     let cc = header_list(req_cc);
@@ -137,7 +156,10 @@ pub(crate) fn build_message(
         .to(Address::new_list(to))
         .subject(subject)
         .message_id(mid)
-        .header("User-Agent", mail_builder::headers::raw::Raw::new("Mailmux"))
+        .header(
+            "User-Agent",
+            mail_builder::headers::raw::Raw::new("Mailmux"),
+        )
         .body(mime_body(text, html, files));
     if !cc.is_empty() {
         b = b.cc(Address::new_list(cc));
@@ -159,7 +181,8 @@ pub(crate) fn build_message(
 /// leaving out each layer that would hold a single part.
 fn mime_body<'x>(text: &'x str, html: Option<&'x str>, files: &'x [OutFile]) -> MimePart<'x> {
     let text_part = MimePart::new("text/plain", text);
-    let (inline, attached): (Vec<&OutFile>, Vec<&OutFile>) = files.iter().partition(|f| f.cid.is_some());
+    let (inline, attached): (Vec<&OutFile>, Vec<&OutFile>) =
+        files.iter().partition(|f| f.cid.is_some());
     let mut core = match html {
         Some(h) => {
             let html_part = MimePart::new("text/html", h);
@@ -188,15 +211,24 @@ fn mime_body<'x>(text: &'x str, html: Option<&'x str>, files: &'x [OutFile]) -> 
     if !rest.is_empty() {
         let mut parts = vec![core];
         for f in rest {
-            parts.push(MimePart::new(f.content_type.as_str(), f.data.as_slice()).attachment(f.filename.as_str()));
+            parts.push(
+                MimePart::new(f.content_type.as_str(), f.data.as_slice())
+                    .attachment(f.filename.as_str()),
+            );
         }
         core = MimePart::new("multipart/mixed", parts);
     }
     core
 }
 
-pub async fn send(State(st): State<AppState>, user: AuthUser, Json(body): Json<SendBody>) -> ApiResult<Json<serde_json::Value>> {
-    send_or_queue(&st, user.id, &body.req, &body.timing).await.map(Json)
+pub async fn send(
+    State(st): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<SendBody>,
+) -> ApiResult<Json<serde_json::Value>> {
+    send_or_queue(&st, user.id, &body.req, &body.timing)
+        .await
+        .map(Json)
 }
 
 /// Sends now, or validates and queues in the outbox for later.
@@ -242,7 +274,11 @@ fn recipients(req: &SendRequest) -> ApiResult<Vec<String>> {
 }
 
 /// Validate, build and send a message through the account's provider.
-pub(crate) async fn send_mail(st: &AppState, user_id: mailmux_core::UserId, req: &SendRequest) -> ApiResult<()> {
+pub(crate) async fn send_mail(
+    st: &AppState,
+    user_id: mailmux_core::UserId,
+    req: &SendRequest,
+) -> ApiResult<()> {
     let rcpts = recipients(req)?;
 
     let mut tx = st.store.user_tx(user_id).await?;
@@ -250,10 +286,11 @@ pub(crate) async fn send_mail(st: &AppState, user_id: mailmux_core::UserId, req:
     let reply = match req.in_reply_to_message {
         Some(id) => {
             let m = messages::get_message(&mut tx, MessageId(id)).await?;
-            let refs: Vec<String> = sqlx::query_scalar("SELECT references_hdr FROM messages WHERE id = $1")
-                .bind(id)
-                .fetch_one(&mut *tx)
-                .await?;
+            let refs: Vec<String> =
+                sqlx::query_scalar("SELECT references_hdr FROM messages WHERE id = $1")
+                    .bind(id)
+                    .fetch_one(&mut *tx)
+                    .await?;
             m.message_id_hdr.map(|p| (p, refs))
         }
         None => None,
@@ -262,7 +299,11 @@ pub(crate) async fn send_mail(st: &AppState, user_id: mailmux_core::UserId, req:
 
     let files = crate::api::uploads::load(st, user_id, &req.attachments).await?;
     let provider = crate::sync::provider_for(st, &acc).await?;
-    let bcc: &[String] = if provider.recipients_from_headers() { &req.bcc } else { &[] };
+    let bcc: &[String] = if provider.recipients_from_headers() {
+        &req.bcc
+    } else {
+        &[]
+    };
     let build = |files: &[OutFile]| {
         build_message(
             &acc.display_name,
@@ -277,7 +318,10 @@ pub(crate) async fn send_mail(st: &AppState, user_id: mailmux_core::UserId, req:
             files,
         )
     };
-    let envelope = Envelope { from: acc.email.clone(), to: rcpts.clone() };
+    let envelope = Envelope {
+        from: acc.email.clone(),
+        to: rcpts.clone(),
+    };
     let raw = build(&files);
     let sent = match provider.max_send_size() {
         // Too large for one request: send the message without its files and
@@ -298,8 +342,18 @@ pub(crate) async fn send_mail(st: &AppState, user_id: mailmux_core::UserId, req:
         _ => provider.send(&envelope, &raw).await,
     };
     sent.map_err(|e| ApiError::Upstream(e.to_string()))?;
+    if !provider.capabilities().saves_sent_copy {
+        st.sync
+            .store_sent(acc.id, bytes::Bytes::from(build(&files)));
+    }
     st.store
-        .audit(Some(user_id), "user", "mail.sent", json!({ "account": acc.id, "recipients": rcpts.len() }), None)
+        .audit(
+            Some(user_id),
+            "user",
+            "mail.sent",
+            json!({ "account": acc.id, "recipients": rcpts.len() }),
+            None,
+        )
         .await?;
     st.sync.sync_now(acc.id);
     Ok(())
@@ -333,18 +387,53 @@ mod tests {
 
     #[test]
     fn bcc_header_written_only_when_asked() {
-        let raw = build_message("", "me@example.com", &["a@b.it".into()], &[], &["hidden@c.it".into()], "s", "t", None, None, &[]);
+        let raw = build_message(
+            "",
+            "me@example.com",
+            &["a@b.it".into()],
+            &[],
+            &["hidden@c.it".into()],
+            "s",
+            "t",
+            None,
+            None,
+            &[],
+        );
         let s = String::from_utf8_lossy(&raw).to_lowercase();
-        assert!(s.contains("bcc: <hidden@c.it>") || s.contains("bcc: hidden@c.it"), "{s}");
+        assert!(
+            s.contains("bcc: <hidden@c.it>") || s.contains("bcc: hidden@c.it"),
+            "{s}"
+        );
     }
 
     #[test]
     fn inline_images_go_in_related_and_files_in_mixed() {
         let files = [
-            OutFile { filename: "cat.png".into(), content_type: "image/png".into(), data: b"PNGDATA".to_vec(), cid: Some("u1@mailmux".into()) },
-            OutFile { filename: "notes.pdf".into(), content_type: "application/pdf".into(), data: b"%PDF".to_vec(), cid: None },
+            OutFile {
+                filename: "cat.png".into(),
+                content_type: "image/png".into(),
+                data: b"PNGDATA".to_vec(),
+                cid: Some("u1@mailmux".into()),
+            },
+            OutFile {
+                filename: "notes.pdf".into(),
+                content_type: "application/pdf".into(),
+                data: b"%PDF".to_vec(),
+                cid: None,
+            },
         ];
-        let raw = build_message("", "me@example.com", &["a@b.it".into()], &[], &[], "s", "text", Some("<p><img src=\"cid:u1@mailmux\"></p>"), None, &files);
+        let raw = build_message(
+            "",
+            "me@example.com",
+            &["a@b.it".into()],
+            &[],
+            &[],
+            "s",
+            "text",
+            Some("<p><img src=\"cid:u1@mailmux\"></p>"),
+            None,
+            &files,
+        );
         let s = String::from_utf8_lossy(&raw).to_lowercase();
         let mixed = s.find("multipart/mixed").unwrap();
         let alt = s.find("multipart/alternative").unwrap();
@@ -352,10 +441,24 @@ mod tests {
         assert!(mixed < alt && alt < rel, "nesting order");
         assert!(s.contains("content-id: <u1@mailmux>"));
         let p = mailmux_mime::parse(&raw);
-        assert!(p.attachments.iter().any(|a| a.filename.as_deref() == Some("notes.pdf")));
+        assert!(p
+            .attachments
+            .iter()
+            .any(|a| a.filename.as_deref() == Some("notes.pdf")));
 
         // Without HTML the inline image becomes a plain attachment.
-        let raw = build_message("", "me@example.com", &["a@b.it".into()], &[], &[], "s", "text", None, None, &files[..1]);
+        let raw = build_message(
+            "",
+            "me@example.com",
+            &["a@b.it".into()],
+            &[],
+            &[],
+            "s",
+            "text",
+            None,
+            None,
+            &files[..1],
+        );
         let s = String::from_utf8_lossy(&raw).to_lowercase();
         assert!(s.contains("multipart/mixed") && !s.contains("multipart/related"));
     }
@@ -371,15 +474,27 @@ mod tests {
     #[test]
     fn timing() {
         let now = Utc::now();
-        let t = |send_at: Option<DateTime<Utc>>, delay_secs: Option<u32>| SendTiming { send_at, delay_secs }.resolve(now);
+        let t = |send_at: Option<DateTime<Utc>>, delay_secs: Option<u32>| {
+            SendTiming {
+                send_at,
+                delay_secs,
+            }
+            .resolve(now)
+        };
         assert_eq!(t(None, None).unwrap(), None);
         assert_eq!(t(None, Some(0)).unwrap(), None);
-        assert_eq!(t(None, Some(10)).unwrap(), Some(now + chrono::Duration::seconds(10)));
+        assert_eq!(
+            t(None, Some(10)).unwrap(),
+            Some(now + chrono::Duration::seconds(10))
+        );
         assert!(t(None, Some(MAX_DELAY_SECS + 1)).is_err());
         let later = now + chrono::Duration::hours(3);
         assert_eq!(t(Some(later), None).unwrap(), Some(later));
         // A few seconds late (clock skew, slow submit) just sends now.
-        assert_eq!(t(Some(now - chrono::Duration::seconds(5)), None).unwrap(), Some(now));
+        assert_eq!(
+            t(Some(now - chrono::Duration::seconds(5)), None).unwrap(),
+            Some(now)
+        );
         assert!(t(Some(now - chrono::Duration::hours(1)), None).is_err());
         assert!(t(Some(now + chrono::Duration::days(400)), None).is_err());
         assert!(t(Some(later), Some(5)).is_err());
@@ -388,13 +503,30 @@ mod tests {
     #[test]
     fn named_recipients() {
         assert_eq!(parse_recipient(" a@b.it "), Some((None, "a@b.it".into())));
-        assert_eq!(parse_recipient("Maria Bianchi <maria@b.it>"), Some((Some("Maria Bianchi".into()), "maria@b.it".into())));
-        assert_eq!(parse_recipient("\"Rossi, Mario\" <m@b.it>"), Some((Some("Rossi, Mario".into()), "m@b.it".into())));
+        assert_eq!(
+            parse_recipient("Maria Bianchi <maria@b.it>"),
+            Some((Some("Maria Bianchi".into()), "maria@b.it".into()))
+        );
+        assert_eq!(
+            parse_recipient("\"Rossi, Mario\" <m@b.it>"),
+            Some((Some("Rossi, Mario".into()), "m@b.it".into()))
+        );
         assert_eq!(parse_recipient("<m@b.it>"), Some((None, "m@b.it".into())));
         assert_eq!(parse_recipient("Evil\r\nBcc: x <m@b.it>"), None);
         assert_eq!(parse_recipient("Name <m@b>"), None);
 
-        let raw = build_message("", "me@example.com", &["Rossi, Mario <m@b.it>".into()], &[], &[], "s", "t", None, None, &[]);
+        let raw = build_message(
+            "",
+            "me@example.com",
+            &["Rossi, Mario <m@b.it>".into()],
+            &[],
+            &[],
+            "s",
+            "t",
+            None,
+            None,
+            &[],
+        );
         let p = mailmux_mime::parse(&raw);
         assert_eq!(p.to[0].address, "m@b.it");
         assert_eq!(p.to[0].name.as_deref(), Some("Rossi, Mario"));

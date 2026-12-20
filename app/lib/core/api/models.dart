@@ -262,6 +262,8 @@ class ImapConfig {
     required this.password,
     required this.smtp,
     this.pinnedFingerprint,
+    this.pop3 = false,
+    this.deleteAfterDays,
   });
   final String host;
   final int port;
@@ -270,6 +272,13 @@ class ImapConfig {
   final String password;
   final SmtpSettings smtp;
   final String? pinnedFingerprint;
+
+  /// A POP3 account (`Pop3Config`): same shape plus the fields below.
+  final bool pop3;
+
+  /// POP3: delete downloaded mail from the server after this many days;
+  /// null leaves it there.
+  final int? deleteAfterDays;
 
   ImapConfig copyWith({String? pinnedFingerprint, SmtpSettings? smtp}) =>
       ImapConfig(
@@ -280,6 +289,8 @@ class ImapConfig {
         password: password,
         smtp: smtp ?? this.smtp,
         pinnedFingerprint: pinnedFingerprint ?? this.pinnedFingerprint,
+        pop3: pop3,
+        deleteAfterDays: deleteAfterDays,
       );
 
   Json toJson() => {
@@ -290,6 +301,7 @@ class ImapConfig {
     'auth': {'method': 'password', 'password': password},
     'smtp': smtp.toJson(),
     if (pinnedFingerprint != null) 'pinned_fingerprint': pinnedFingerprint,
+    if (pop3) 'delete_after_days': deleteAfterDays,
   };
 
   factory ImapConfig.fromJson(Json j) => ImapConfig(
@@ -302,6 +314,9 @@ class ImapConfig {
       j['smtp'] is Map<String, dynamic> ? j['smtp'] as Json : const {},
     ),
     pinnedFingerprint: jStringOrNull(j, 'pinned_fingerprint'),
+    deleteAfterDays: j['delete_after_days'] is int
+        ? j['delete_after_days'] as int
+        : null,
   );
 }
 

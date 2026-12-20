@@ -258,7 +258,8 @@ class _AccountCard extends ConsumerWidget {
                   },
                   itemBuilder: (_) => [
                     PopupMenuItem(value: 'sync', child: Text(l.syncNow)),
-                    if (account.provider == 'imap')
+                    if (account.provider == 'imap' ||
+                        account.provider == 'pop3')
                       PopupMenuItem(
                         value: 'reauth',
                         child: Text(l.updateCredentials),
@@ -272,7 +273,7 @@ class _AccountCard extends ConsumerWidget {
               const SizedBox(height: 8),
               Text(l.reauthHint, style: TextStyle(color: cs.onErrorContainer)),
               const SizedBox(height: 8),
-              if (account.provider == 'imap')
+              if (account.provider == 'imap' || account.provider == 'pop3')
                 FilledButton(
                   onPressed: () => Navigator.of(context).push(
                     MaterialPageRoute<void>(

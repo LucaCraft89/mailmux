@@ -6,7 +6,7 @@
   "accountsEmpty": "No mail accounts yet. Add one to start.",
   "addAccount": "Add account",
   "addGmailAccount": "Add Gmail account",
-  "addImapAccount": "Add IMAP account",
+  "addImapAccount": "Add IMAP or POP3 account",
   "admin": "Administration",
   "appPasswordHint": "This provider requires an app password when two-step verification is on.",
   "appearance": "Appearance",
@@ -694,5 +694,12 @@
   "forwardSkipped": "Too large to forward: {names}",
   "moreMessageActions": "More",
   "hapticFeedback": "Haptic feedback",
-  "hapticFeedbackHint": "Subtle vibrations for swipes and taps"
+  "hapticFeedbackHint": "Subtle vibrations for swipes and taps",
+  "protocolLabel": "Incoming mail protocol",
+  "pop3Server": "Incoming mail (POP3)",
+  "pop3Hint": "POP3 downloads the inbox only. Folders and read state live in Mailmux; mail you send is kept here. Prefer IMAP when the provider offers it.",
+  "pop3NoPreset": "This provider does not offer POP3.",
+  "pop3LeaveOnServer": "Leave messages on the server",
+  "pop3DeleteAfterDays": "Delete from the server after (days)",
+  "pop3DeleteHint": "0 deletes them as soon as they are downloaded. Mailmux keeps its copy."
 }

@@ -1,4 +1,4 @@
-//! Generic IMAP + SMTP provider for Mailmux.
+//! Generic IMAP + SMTP provider for Mailmux, and POP3 + SMTP ([`pop3`]).
 //!
 //! [`ImapProvider`] implements [`mailmux_core::MailProvider`]:
 //! - mailbox listing with RFC 6154 SPECIAL-USE roles and name heuristics;
@@ -12,6 +12,7 @@
 mod client;
 pub mod config;
 pub mod error;
+pub mod pop3;
 mod roles;
 mod smtp;
 mod sync;
@@ -23,14 +24,15 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 use bytes::Bytes;
 use mailmux_core::{
-    Capabilities, Envelope, MailProvider, MailboxRole, ProviderError, ProviderKind, RemoteAction, RemoteMailbox,
-    SyncCursor, SyncSink,
+    Capabilities, Envelope, MailProvider, MailboxRole, ProviderError, ProviderKind, RemoteAction,
+    RemoteMailbox, SyncCursor, SyncSink,
 };
 use tokio::sync::{Mutex, MutexGuard};
 
 pub use client::{Caps, ImapSession};
 pub use config::{ImapAuth, ImapConfig, Security, SmtpConfig};
 pub use error::{untrusted_certificate, untrusted_certificate_fingerprint, ImapError};
+pub use pop3::{Pop3Config, Pop3Provider};
 pub use sync::{make_remote_id, parse_remote_id, REMOTE_ID_SEP};
 
 use sync::{flags_to_imap, to_remote_mailboxes, CursorState, SyncRun};
@@ -52,7 +54,10 @@ pub struct ImapProvider {
 
 impl std::fmt::Debug for ImapProvider {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ImapProvider").field("host", &self.cfg.host).field("user", &self.cfg.username).finish()
+        f.debug_struct("ImapProvider")
+            .field("host", &self.cfg.host)
+            .field("user", &self.cfg.username)
+            .finish()
     }
 }
 
@@ -110,26 +115,39 @@ impl ImapProvider {
         let mut s = self.open().await?;
         s.list().await?;
         s.logout().await;
-        smtp::check(&self.cfg).await
+        smtp::check(&(&self.cfg).into()).await
     }
 
-    async fn find_role(conn: &mut ImapSession, role: MailboxRole) -> Result<Option<String>, ImapError> {
+    async fn find_role(
+        conn: &mut ImapSession,
+        role: MailboxRole,
+    ) -> Result<Option<String>, ImapError> {
         let boxes = to_remote_mailboxes(&conn.list().await?);
-        Ok(boxes.into_iter().find(|b| b.role == role && b.selectable).map(|b| b.remote_id))
+        Ok(boxes
+            .into_iter()
+            .find(|b| b.role == role && b.selectable)
+            .map(|b| b.remote_id))
     }
 
     /// Select the message's mailbox read-write and verify UIDVALIDITY.
-    async fn locate(conn: &mut ImapSession, remote_id: &str, read_only: bool) -> Result<(String, u32), ImapError> {
+    async fn locate(
+        conn: &mut ImapSession,
+        remote_id: &str,
+        read_only: bool,
+    ) -> Result<(String, u32), ImapError> {
         let (mailbox, validity, uid) = parse_remote_id(remote_id)?;
         let current = conn.ensure_selected(&mailbox, read_only).await?;
         if current != validity {
-            return Err(ImapError::NotFound(format!("{mailbox}: UIDVALIDITY changed, message reference is stale")));
+            return Err(ImapError::NotFound(format!(
+                "{mailbox}: UIDVALIDITY changed, message reference is stale"
+            )));
         }
         Ok((mailbox, uid))
     }
 
     async fn expunge_one(conn: &mut ImapSession, uid: u32) -> Result<(), ImapError> {
-        conn.uid_store(&uid.to_string(), "+FLAGS.SILENT (\\Deleted)").await?;
+        conn.uid_store(&uid.to_string(), "+FLAGS.SILENT (\\Deleted)")
+            .await?;
         conn.expunge_uids(&uid.to_string()).await
     }
 
@@ -146,23 +164,36 @@ impl ImapProvider {
         match action {
             RemoteAction::SetFlags { remote_id, flags } => {
                 let (_, uid) = Self::locate(conn, remote_id, false).await?;
-                conn.uid_store(&uid.to_string(), &format!("FLAGS.SILENT {}", flags_to_imap(flags)?)).await
+                conn.uid_store(
+                    &uid.to_string(),
+                    &format!("FLAGS.SILENT {}", flags_to_imap(flags)?),
+                )
+                .await
             }
-            RemoteAction::Move { remote_id, to_mailbox } => {
+            RemoteAction::Move {
+                remote_id,
+                to_mailbox,
+            } => {
                 let (mailbox, uid) = Self::locate(conn, remote_id, false).await?;
                 if &mailbox == to_mailbox {
                     return Ok(());
                 }
                 Self::move_one(conn, uid, to_mailbox).await
             }
-            RemoteAction::AddLabel { remote_id, mailbox: label } => {
+            RemoteAction::AddLabel {
+                remote_id,
+                mailbox: label,
+            } => {
                 let (mailbox, uid) = Self::locate(conn, remote_id, false).await?;
                 if &mailbox == label {
                     return Ok(());
                 }
                 conn.uid_copy(&uid.to_string(), label).await
             }
-            RemoteAction::RemoveLabel { remote_id, mailbox: label } => {
+            RemoteAction::RemoveLabel {
+                remote_id,
+                mailbox: label,
+            } => {
                 let (mailbox, _, _) = parse_remote_id(remote_id)?;
                 if &mailbox != label {
                     return Err(ImapError::Unsupported(
@@ -191,7 +222,12 @@ impl MailProvider for ImapProvider {
     }
 
     fn capabilities(&self) -> Capabilities {
-        let push = self.caps.lock().ok().and_then(|c| c.as_ref().map(|c| c.idle())).unwrap_or(true);
+        let push = self
+            .caps
+            .lock()
+            .ok()
+            .and_then(|c| c.as_ref().map(|c| c.idle()))
+            .unwrap_or(true);
         Capabilities {
             multi_label: false,
             native_scheduled_send: false,
@@ -213,7 +249,11 @@ impl MailProvider for ImapProvider {
         settle(&mut g, r)
     }
 
-    async fn sync(&self, cursor: Option<SyncCursor>, sink: &mut dyn SyncSink) -> Result<SyncCursor, ProviderError> {
+    async fn sync(
+        &self,
+        cursor: Option<SyncCursor>,
+        sink: &mut dyn SyncSink,
+    ) -> Result<SyncCursor, ProviderError> {
         let state = CursorState::from_cursor(cursor.as_ref())?;
         let mut g = self.ready(&self.conn).await?;
         let conn = g.as_mut().expect("connected");
@@ -222,7 +262,11 @@ impl MailProvider for ImapProvider {
         settle(&mut g, r)
     }
 
-    async fn wait_for_change(&self, cursor: &SyncCursor, timeout: Duration) -> Result<(), ProviderError> {
+    async fn wait_for_change(
+        &self,
+        cursor: &SyncCursor,
+        timeout: Duration,
+    ) -> Result<(), ProviderError> {
         let deadline = Instant::now() + timeout;
         let mut g = self.ready(&self.idle_conn).await?;
         let conn = g.as_mut().expect("connected");
@@ -261,7 +305,9 @@ impl MailProvider for ImapProvider {
         let conn = g.as_mut().expect("connected");
         let r = async {
             let (mailbox, uid) = Self::locate(conn, remote_id, true).await?;
-            let (items, _) = conn.uid_fetch(&uid.to_string(), "(UID BODY.PEEK[])", None).await?;
+            let (items, _) = conn
+                .uid_fetch(&uid.to_string(), "(UID BODY.PEEK[])", None)
+                .await?;
             items
                 .into_iter()
                 .find(|i| i.uid == uid)
@@ -280,7 +326,7 @@ impl MailProvider for ImapProvider {
     }
 
     async fn send(&self, envelope: &Envelope, raw: &[u8]) -> Result<(), ProviderError> {
-        smtp::send(&self.cfg, envelope, raw).await?;
+        smtp::send(&(&self.cfg).into(), envelope, raw).await?;
         if self.cfg.smtp_saves_sent {
             return Ok(());
         }
