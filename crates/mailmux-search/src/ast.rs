@@ -79,6 +79,9 @@ pub enum Term {
     /// `category:` an inbox category (`primary`, `updates`, `promotions`,
     /// `social`, `forums`), lowercased.
     Category(String),
+    /// `trust:` a trust badge (`suspicious`, `caution`, `normal`,
+    /// `trusted`), lowercased.
+    Trust(String),
     HasAttachment,
     In(Mailbox),
     Is(Flag),

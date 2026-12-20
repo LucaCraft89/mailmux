@@ -258,6 +258,10 @@ impl Parser {
                 "personal" => "primary".into(),
                 _ => lower.clone(),
             }),
+            "trust" => match lower.as_str() {
+                "suspicious" | "caution" | "normal" | "trusted" => Term::Trust(lower.clone()),
+                _ => return Ok(text_term(&format!("{name}:{value}"), quoted)),
+            },
             "has" => match lower.as_str() {
                 "attachment" | "attachments" => Term::HasAttachment,
                 _ => return Ok(text_term(&format!("{name}:{value}"), quoted)),

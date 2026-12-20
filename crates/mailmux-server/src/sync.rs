@@ -766,6 +766,9 @@ impl StoreSink {
         )
         .await?;
         if out.created {
+            // Before the rules run, so `trust:` can match.
+            let trust = crate::trust::assess(&mut tx, &parsed).await?;
+            messages::set_trust(&mut tx, out.message_id, crate::trust::level_str(&trust)).await?;
             let mut input = mailmux_threading::MessageInput::new(out.message_id, self.account);
             input.message_id = parsed.message_id.clone();
             input.in_reply_to = parsed.in_reply_to.clone();
