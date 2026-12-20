@@ -8,6 +8,7 @@ pub mod accounts;
 pub mod actions;
 pub mod audit;
 pub mod avatars;
+pub mod backup;
 pub mod blob;
 pub mod contacts;
 pub mod drafts;

@@ -1290,3 +1290,53 @@ class RuleImportResult {
   final List<({String query, String reason})> skipped;
   final List<String> dropped;
 }
+
+/// One backup file on the server.
+class BackupInfo {
+  const BackupInfo({
+    required this.name,
+    required this.size,
+    required this.createdAt,
+  });
+  final String name;
+  final int size;
+  final DateTime? createdAt;
+
+  /// Why it was taken: `manual`, `pre-migrate` (before an upgrade) or
+  /// empty for scheduled ones.
+  String get tag {
+    final m = RegExp(r'^mailmux-\d{8}T\d{6}Z-?(.*)\.mmbak$').firstMatch(name);
+    return m?.group(1) ?? '';
+  }
+
+  factory BackupInfo.fromJson(Json j) => BackupInfo(
+    name: jString(j, 'name'),
+    size: jInt(j, 'size'),
+    createdAt: jDate(j, 'created_at'),
+  );
+}
+
+class BackupStatus {
+  const BackupStatus({
+    required this.intervalHours,
+    required this.keep,
+    required this.dir,
+    required this.backups,
+  });
+
+  /// 0 means scheduled backups are off.
+  final int intervalHours;
+  final int keep;
+  final String dir;
+  final List<BackupInfo> backups;
+
+  factory BackupStatus.fromJson(Json j) => BackupStatus(
+    intervalHours: jInt(j, 'interval_hours'),
+    keep: jInt(j, 'keep'),
+    dir: jString(j, 'dir'),
+    backups: [
+      for (final b in (j['backups'] as List? ?? const []))
+        BackupInfo.fromJson(b as Json),
+    ],
+  );
+}

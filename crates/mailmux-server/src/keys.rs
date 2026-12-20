@@ -83,3 +83,17 @@ pub fn account_aad(user: UserId) -> Vec<u8> {
 pub fn totp_aad(user: UserId) -> Vec<u8> {
     format!("mailmux:totp:{}", user.0).into_bytes()
 }
+
+const BACKUP_CTX: &[u8] = b"mailmux:backup";
+
+impl Keys {
+    /// A backup's own data key, wrapped with the master key: a backup opens
+    /// only where that key is loaded.
+    pub fn wrap_backup_key(&self, dek: &DataKey) -> anyhow::Result<Vec<u8>> {
+        Ok(dek.wrap_with_keyring(&self.ring, BACKUP_CTX)?.into_bytes())
+    }
+
+    pub fn unwrap_backup_key(&self, wrapped: &[u8]) -> anyhow::Result<DataKey> {
+        Ok(WrappedDataKey::from_bytes(wrapped)?.unwrap_with_keyring(&self.ring, BACKUP_CTX)?)
+    }
+}

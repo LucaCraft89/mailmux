@@ -35,6 +35,9 @@ Times are RFC 3339 UTC strings. Ids are UUID strings.
 | POST | `/admin/users/{id}/password` | `{"new_password"}` | `{"ok":true}` (admin; temporary password, signs the user out everywhere) |
 | POST | `/admin/users/{id}/totp/reset` | | `{"ok":true}` (admin; signs the user out everywhere) |
 | GET | `/admin/users` | (admin) | `[Me]` |
+| GET | `/admin/backups` | (admin) | `{"interval_hours","keep","dir","backups":[{"name","size","created_at"}]}` (newest first; `interval_hours` 0 means scheduled backups are off) |
+| POST | `/admin/backups` | (admin) | `{"name","size","created_at"}` (takes a backup now) |
+| GET | `/admin/backups/{name}` | (admin) | the encrypted backup file |
 | POST | `/admin/users` | (admin) `{"email","password","display_name","admin":bool}` | `Me` |
 
 `Me = {"id","email","display_name","role":"admin"|"user","totp_enabled":bool,"recovery_codes_left":int}`

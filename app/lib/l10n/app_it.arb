@@ -467,5 +467,18 @@
   "categoryUpdates": "Aggiornamenti",
   "categoryForums": "Forum",
   "inboxTabs": "Schede della posta in arrivo",
-  "inboxTabsHint": "Dividi la posta in arrivo in Principale, Promozioni, Social, Aggiornamenti e Forum"
+  "inboxTabsHint": "Dividi la posta in arrivo in Principale, Promozioni, Social, Aggiornamenti e Forum",
+  "backups": "Backup",
+  "backupsIntro": "I backup contengono ciò che i provider di posta non possono restituire: utenti, accessi agli account, regole, contatti, etichette, impostazioni, bozze e invii programmati. La posta si riscarica dopo un ripristino. Ogni backup è cifrato con la chiave principale del server: tienine una copia altrove.",
+  "backupsSchedule": "Ogni {hours} h · conserva gli ultimi {keep}",
+  "backupsOff": "I backup programmati sono disattivati",
+  "backupsFolder": "Cartella: {dir}",
+  "backupNow": "Esegui backup ora",
+  "backupDone": "Backup salvato",
+  "backupDownload": "Scarica",
+  "backupsEmpty": "Ancora nessun backup",
+  "backupRestoreHint": "Per ripristinare, ferma il server ed esegui: mailmux restore <file>",
+  "backupKindManual": "Manuale",
+  "backupKindUpgrade": "Prima dell'aggiornamento",
+  "backupKindScheduled": "Programmato"
 }
