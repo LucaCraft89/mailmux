@@ -310,6 +310,9 @@ impl Api {
                 rb = rb.query(query);
             }
             rb = match body {
+                // Graph's front end answers 411 to a bodiless POST without
+                // an explicit length (e.g. `messages/{id}/send`).
+                Body::None if method == Method::POST => rb.header(reqwest::header::CONTENT_LENGTH, "0"),
                 Body::None => rb,
                 Body::Json(v) => rb.json(v),
                 Body::Text(t) => rb
@@ -435,6 +438,43 @@ impl Api {
         Self::parse(&b, path)
     }
 
+    /// One chunk of an attachment upload session. The session URL carries
+    /// its own authorization, so no bearer token is sent; it must be HTTPS
+    /// (or under the configured API base, for tests).
+    pub(crate) async fn upload_chunk(
+        &self,
+        upload_url: &str,
+        start: usize,
+        data: &[u8],
+        total: usize,
+    ) -> Result<(), GraphError> {
+        let url = url::Url::parse(upload_url)
+            .map_err(|e| GraphError::Permanent(format!("invalid upload URL: {e}")))?;
+        if url.scheme() != "https" && self.checked_link(upload_url).is_err() {
+            return Err(GraphError::Permanent("upload URL is not HTTPS".into()));
+        }
+        let end = start + data.len() - 1;
+        let resp = self
+            .http
+            .put(url)
+            .timeout(RAW_TIMEOUT)
+            .header(reqwest::header::CONTENT_RANGE, format!("bytes {start}-{end}/{total}"))
+            .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
+            .body(data.to_vec())
+            .send()
+            .await?;
+        let status = resp.status();
+        if status.is_success() {
+            return Ok(());
+        }
+        let text = resp.text().await.unwrap_or_default();
+        Err(if status.is_server_error() || status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+            GraphError::Transient(format!("attachment upload failed: {status} {text}"))
+        } else {
+            GraphError::Permanent(format!("attachment upload failed: {status} {text}"))
+        })
+    }
+
     pub(crate) async fn get_bytes(&self, path: &str) -> Result<Bytes, GraphError> {
         self.execute(
             Method::GET,
@@ -455,9 +495,16 @@ impl Api {
     }
 
     /// Raw RFC 5322 message (`GET /me/messages/{id}/$value`).
+    ///
+    /// Deleted Items also holds deleted contacts and calendar entries, which
+    /// the messages API lists as drafts and serves as vCard/iCalendar; those
+    /// are reported as not found so sync skips them.
     pub(crate) async fn mime(&self, id: &str) -> Result<Bytes, GraphError> {
-        self.get_bytes(&format!("me/messages/{}/$value", seg(id)?))
-            .await
+        let body = self.get_bytes(&format!("me/messages/{}/$value", seg(id)?)).await?;
+        if is_vobject(&body) {
+            return Err(GraphError::NotFound(format!("{id} is a contact or calendar entry, not a mail")));
+        }
+        Ok(body)
     }
 
     /// Current folder and state of one message.
@@ -473,7 +520,14 @@ impl Api {
 
 /// Properties fetched for message state (delta pages and single lookups).
 pub(crate) const MESSAGE_SELECT: &str =
-    "id,isRead,flag,parentFolderId,internetMessageId,conversationId,isDraft";
+    "id,isRead,flag,parentFolderId,internetMessageId,conversationId,isDraft,categories";
+
+/// A vCard/iCalendar document (`BEGIN:VCARD`, `BEGIN:VCALENDAR`, …) rather
+/// than a mail, which always starts with header fields.
+fn is_vobject(body: &[u8]) -> bool {
+    let start = body.iter().position(|b| !b.is_ascii_whitespace()).unwrap_or(body.len());
+    body[start..].get(..6).is_some_and(|p| p.eq_ignore_ascii_case(b"BEGIN:"))
+}
 
 /// Percent-encode an id for use as one path segment. Graph ids are base64url
 /// with `=` padding, but never let an id alter the request path.
@@ -533,6 +587,14 @@ pub(crate) struct FollowupFlag {
     pub flag_status: Option<String>,
 }
 
+impl DeltaMessage {
+    /// A mail rather than a contact or calendar entry, which the messages API
+    /// also lists (as drafts) when they sit in Deleted Items.
+    pub(crate) fn is_mail(&self) -> bool {
+        self.internet_message_id.as_deref().is_some_and(|i| !i.trim().is_empty())
+    }
+}
+
 /// A message as returned by delta queries and `GET /me/messages/{id}?$select=…`.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -548,6 +610,13 @@ pub(crate) struct DeltaMessage {
     pub parent_folder_id: Option<String>,
     #[serde(default)]
     pub conversation_id: Option<String>,
+    /// Outlook category names.
+    #[serde(default)]
+    pub categories: Option<Vec<String>>,
+    /// Every mail has one, drafts included (Exchange assigns it); contacts
+    /// and calendar entries kept in Deleted Items do not.
+    #[serde(default)]
+    pub internet_message_id: Option<String>,
     /// Present (e.g. `{"reason":"deleted"}`) when the message left the folder.
     #[serde(rename = "@removed", default)]
     pub removed: Option<serde_json::Value>,
@@ -565,6 +634,15 @@ pub(crate) struct Me {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vobjects_are_not_mail() {
+        assert!(is_vobject(b"BEGIN:VCARD\r\nVERSION:3.0\r\nEND:VCARD\r\n"));
+        assert!(is_vobject(b"\r\nbegin:vcalendar\r\n"));
+        assert!(!is_vobject(b"Subject: BEGIN:VCARD\r\n\r\nx"));
+        assert!(!is_vobject(b"Received: from x\r\n"));
+        assert!(!is_vobject(b""));
+    }
 
     #[test]
     fn segment_encoding() {

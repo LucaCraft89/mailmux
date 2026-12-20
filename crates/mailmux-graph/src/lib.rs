@@ -12,12 +12,14 @@
 //!   survives moves between folders; that id is the `remote_id`;
 //! - mail folders (recursive) as mailboxes, well-known folders mapped to roles,
 //!   Junk Email and Deleted Items only with `include_spam_trash`; Outlook keeps a
-//!   message in exactly one folder (`multi_label = false`);
+//!   message in exactly one folder (`multi_label = false`); Outlook categories
+//!   seen on messages are label mailboxes too (`category:<name>`), set with
+//!   `AddLabel`/`RemoveLabel`;
 //! - per-folder delta queries, checkpointed per page, restarted when Graph
 //!   expires the delta state (410 Gone / `syncStateNotFound`); see [`sync`] for
 //!   the cursor format and event semantics;
-//! - change detection by polling (the trait default; Graph change
-//!   notifications need a public webhook endpoint and are future work);
+//! - change detection by change notifications ([`push`]) when the server has
+//!   a public HTTPS address, by polling otherwise;
 //! - flags via `PATCH`, moves via `/move`, deletes to Deleted Items (and a
 //!   real `DELETE` once there), sending raw MIME via `/me/sendMail` so
 //!   Exchange keeps the Sent copy;
@@ -29,6 +31,7 @@ pub mod config;
 pub mod error;
 pub mod folders;
 pub mod oauth;
+pub mod push;
 pub mod sync;
 
 use std::collections::HashMap;
@@ -149,6 +152,33 @@ impl GraphProvider {
         }
     }
 
+    /// Add or remove one category: Graph replaces the whole list, so it is
+    /// read first and written back only when it changes.
+    async fn set_category(&self, remote_id: &str, mailbox: &str, on: bool) -> Result<(), GraphError> {
+        let name = folders::category_name(mailbox)
+            .ok_or_else(|| GraphError::Permanent(format!("{mailbox} is not a category")))?;
+        let path = format!("me/messages/{}", seg(remote_id)?);
+        let current: serde_json::Value = self
+            .api
+            .get(&path, &[("$select", "categories".into())], None)
+            .await?;
+        let mut cats: Vec<String> = current["categories"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|c| c.as_str().map(str::to_string)).collect())
+            .unwrap_or_default();
+        let had = cats.iter().any(|c| c == name);
+        match (on, had) {
+            (true, false) => cats.push(name.to_string()),
+            (false, true) => cats.retain(|c| c != name),
+            _ => return Ok(()),
+        }
+        let _: serde_json::Value = self
+            .api
+            .send_json(Method::PATCH, &path, Body::Json(json!({ "categories": cats })), REQUEST_TIMEOUT)
+            .await?;
+        Ok(())
+    }
+
     async fn apply_inner(&self, action: &RemoteAction) -> Result<(), GraphError> {
         match action {
             RemoteAction::SetFlags { remote_id, flags } => {
@@ -172,9 +202,11 @@ impl GraphProvider {
                 to_mailbox,
             } => self.move_to(remote_id, to_mailbox).await,
             RemoteAction::Delete { remote_id } => self.delete(remote_id).await,
-            // Rejected in `apply` before reaching here.
-            RemoteAction::AddLabel { .. } | RemoteAction::RemoveLabel { .. } => {
-                Err(GraphError::Permanent("labels are not supported".into()))
+            RemoteAction::AddLabel { remote_id, mailbox } => {
+                self.set_category(remote_id, mailbox, true).await
+            }
+            RemoteAction::RemoveLabel { remote_id, mailbox } => {
+                self.set_category(remote_id, mailbox, false).await
             }
         }
     }
@@ -193,7 +225,8 @@ impl MailProvider for GraphProvider {
             native_scheduled_send: false,
             folders: true,
             saves_sent_copy: true,
-            push: false,
+            // Change notifications, when the server has a public HTTPS address.
+            push: true,
         }
     }
 
@@ -243,16 +276,15 @@ impl MailProvider for GraphProvider {
         Ok(self.api.mime(remote_id).await?)
     }
 
-    /// `AddLabel`/`RemoveLabel` are `Unsupported`: Outlook folders are exclusive
-    /// (use `Move`), and categories are not mapped to mailboxes.
+    /// `AddLabel`/`RemoveLabel` work on categories only: Outlook folders are
+    /// exclusive (use `Move`).
     async fn apply(&self, action: &RemoteAction) -> Result<(), ProviderError> {
-        if matches!(
-            action,
-            RemoteAction::AddLabel { .. } | RemoteAction::RemoveLabel { .. }
-        ) {
-            return Err(ProviderError::Unsupported(
-                "Outlook keeps a message in one folder; use Move instead of labels",
-            ));
+        if let RemoteAction::AddLabel { mailbox, .. } | RemoteAction::RemoveLabel { mailbox, .. } = action {
+            if folders::category_name(mailbox).is_none() {
+                return Err(ProviderError::Unsupported(
+                    "Outlook keeps a message in one folder; use Move instead of labels",
+                ));
+            }
         }
         Ok(self.apply_inner(action).await?)
     }
@@ -270,6 +302,130 @@ impl MailProvider for GraphProvider {
             .send_json(Method::POST, "me/sendMail", Body::Text(b64), RAW_TIMEOUT)
             .await
             .map_err(ProviderError::from)?;
+        Ok(())
+    }
+
+    fn recipients_from_headers(&self) -> bool {
+        true
+    }
+
+    async fn push_subscribe(
+        &self,
+        req: &mailmux_core::PushRequest<'_>,
+    ) -> Result<Option<mailmux_core::PushSubscription>, ProviderError> {
+        Ok(Some(self.subscribe(req).await?))
+    }
+
+    async fn push_renew(
+        &self,
+        id: &str,
+        expires: chrono::DateTime<chrono::Utc>,
+    ) -> Result<mailmux_core::PushSubscription, ProviderError> {
+        Ok(self.renew(id, expires).await?)
+    }
+
+    async fn push_unsubscribe(&self, id: &str) -> Result<(), ProviderError> {
+        Ok(self.unsubscribe(id).await?)
+    }
+
+    fn max_send_size(&self) -> Option<usize> {
+        Some(MAX_MIME_SEND)
+    }
+
+    /// Larger messages: a draft made from `core` (the MIME without its files,
+    /// so threading headers survive), its files attached (small ones inline
+    /// in the request, the rest through upload sessions), then sent. The
+    /// draft is deleted if any step fails.
+    async fn send_with_files(
+        &self,
+        envelope: &Envelope,
+        core: &[u8],
+        files: &[mailmux_core::OutgoingFile],
+    ) -> Result<(), ProviderError> {
+        tracing::debug!(from = %envelope.from, files = files.len(), "sending a large message via a Graph draft");
+        let b64 = base64::engine::general_purpose::STANDARD.encode(core);
+        let draft: serde_json::Value = self
+            .api
+            .send_json(Method::POST, "me/messages", Body::Text(b64), RAW_TIMEOUT)
+            .await
+            .map_err(ProviderError::from)?;
+        let id = draft["id"]
+            .as_str()
+            .ok_or_else(|| ProviderError::Permanent("Graph returned a draft without an id".into()))?
+            .to_string();
+        let sent = self.attach_and_send(&id, files).await;
+        if sent.is_err() {
+            if let Ok(path) = seg(&id).map(|s| format!("me/messages/{s}")) {
+                let _ = self
+                    .api
+                    .send_json::<serde_json::Value>(Method::DELETE, &path, Body::None, REQUEST_TIMEOUT)
+                    .await;
+            }
+        }
+        sent.map_err(ProviderError::from)
+    }
+}
+
+/// Graph caps a request at 4 MB and `sendMail` takes the message base64
+/// encoded (a third larger), so about 3 MB of MIME; a little is kept spare.
+const MAX_MIME_SEND: usize = 2_900_000;
+/// Files up to this size are attached in one request (base64 in JSON).
+const INLINE_ATTACHMENT_MAX: usize = 2_000_000;
+/// Upload session chunk: a multiple of 320 KiB, as Graph requires.
+const UPLOAD_CHUNK: usize = 320 * 1024 * 10;
+
+impl GraphProvider {
+    async fn attach_and_send(&self, id: &str, files: &[mailmux_core::OutgoingFile]) -> Result<(), GraphError> {
+        let msg = format!("me/messages/{}", seg(id)?);
+        for f in files {
+            let inline = f.content_id.is_some();
+            if f.data.len() <= INLINE_ATTACHMENT_MAX {
+                let mut att = json!({
+                    "@odata.type": "#microsoft.graph.fileAttachment",
+                    "name": f.filename,
+                    "contentType": f.content_type,
+                    "contentBytes": base64::engine::general_purpose::STANDARD.encode(&f.data),
+                    "isInline": inline,
+                });
+                if let Some(cid) = &f.content_id {
+                    att["contentId"] = cid.clone().into();
+                }
+                let _: serde_json::Value = self
+                    .api
+                    .send_json(Method::POST, &format!("{msg}/attachments"), Body::Json(att), RAW_TIMEOUT)
+                    .await?;
+                continue;
+            }
+            let mut item = json!({
+                "attachmentType": "file",
+                "name": f.filename,
+                "size": f.data.len(),
+                "contentType": f.content_type,
+                "isInline": inline,
+            });
+            if let Some(cid) = &f.content_id {
+                item["contentId"] = cid.clone().into();
+            }
+            let session: serde_json::Value = self
+                .api
+                .send_json(
+                    Method::POST,
+                    &format!("{msg}/attachments/createUploadSession"),
+                    Body::Json(json!({ "AttachmentItem": item })),
+                    REQUEST_TIMEOUT,
+                )
+                .await?;
+            let url = session["uploadUrl"]
+                .as_str()
+                .ok_or_else(|| GraphError::Permanent("Graph returned no upload URL".into()))?;
+            for (i, chunk) in f.data.chunks(UPLOAD_CHUNK).enumerate() {
+                self.api.upload_chunk(url, i * UPLOAD_CHUNK, chunk, f.data.len()).await?;
+            }
+        }
+        let _: serde_json::Value = self
+            .api
+            .send_json(Method::POST, &format!("{msg}/send"), Body::None, REQUEST_TIMEOUT)
+            .await?;
         Ok(())
     }
 }

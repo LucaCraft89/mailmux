@@ -393,6 +393,7 @@
   "actionNotSpam": "Not spam",
   "actionRestore": "Move to inbox",
   "actionMoveTo": "Move to…",
+  "actionRemoveLabel": "Remove label",
   "undo": "Undo",
   "threadsArchived": "{count, plural, =1{Conversation archived} other{{count} conversations archived}}",
   "@threadsArchived": {
@@ -423,6 +424,28 @@
     "placeholders": {
       "count": {
         "type": "int"
+      }
+    }
+  },
+  "threadsLabeled": "{count, plural, =1{Label {mailbox} added} other{Label {mailbox} added to {count} conversations}}",
+  "@threadsLabeled": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "mailbox": {
+        "type": "String"
+      }
+    }
+  },
+  "threadsUnlabeled": "{count, plural, =1{Label {mailbox} removed} other{Label {mailbox} removed from {count} conversations}}",
+  "@threadsUnlabeled": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "mailbox": {
+        "type": "String"
       }
     }
   },

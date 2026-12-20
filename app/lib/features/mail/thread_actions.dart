@@ -25,6 +25,29 @@ List<ThreadOp> opsForView(MailView view) => view.isMailbox
         null => const [ThreadOp.archive, ThreadOp.trash, ThreadOp.spam],
       };
 
+/// A label rather than a folder: a conversation can carry several and keeps
+/// its folder (Gmail labels, Outlook categories).
+bool isLabel(Mailbox m, String provider) => switch (provider) {
+  'gmail' => m.role == 'custom',
+  'graph' => m.remoteId.startsWith(outlookCategoryPrefix),
+  _ => false,
+};
+
+/// Remote-id prefix of Outlook categories (adding one does not move mail).
+const outlookCategoryPrefix = 'category:';
+
+/// The label the current view shows, or null when it is not a label.
+final viewLabelProvider = Provider.autoDispose<Mailbox?>((ref) {
+  final view = ref.watch(selectedViewProvider);
+  final id = view.mailboxId;
+  if (id == null) return null;
+  final boxes = ref.watch(mailboxesProvider).value ?? const <Mailbox>[];
+  final m = boxes.where((b) => b.id == id).firstOrNull;
+  if (m == null) return null;
+  final provider = ref.watch(accountByIdProvider)[m.accountId]?.provider;
+  return provider != null && isLabel(m, provider) ? m : null;
+});
+
 IconData opIcon(ThreadOp op, MailView view) => switch (op) {
   ThreadOp.archive => Icons.archive_outlined,
   ThreadOp.trash => Icons.delete_outline,
@@ -34,6 +57,7 @@ IconData opIcon(ThreadOp op, MailView view) => switch (op) {
         ? Icons.report_off_outlined
         : Icons.move_to_inbox,
   ThreadOp.move => Icons.drive_file_move_outlined,
+  ThreadOp.unlabel => Icons.label_off_outlined,
 };
 
 String opLabel(AppLocalizations l, ThreadOp op, MailView view) => switch (op) {
@@ -43,6 +67,7 @@ String opLabel(AppLocalizations l, ThreadOp op, MailView view) => switch (op) {
   ThreadOp.inbox =>
     view.folder == Folder.spam ? l.actionNotSpam : l.actionRestore,
   ThreadOp.move => l.actionMoveTo,
+  ThreadOp.unlabel => l.actionRemoveLabel,
 };
 
 /// Icon buttons for every action of [view] plus "Move to…".
@@ -56,7 +81,10 @@ List<Widget> threadActionButtons(
   VoidCallback? onDone,
 }) {
   final l = context.l10n;
+  final label = ref.watch(viewLabelProvider);
   return [
+    if (label != null)
+      unlabelButton(context, ref, label, threadIds, keyPrefix, onDone),
     for (final op in opsForView(view))
       MotionIconButton(
         key: Key('$keyPrefix.${op.name}'),
@@ -87,6 +115,30 @@ List<Widget> threadActionButtons(
   ];
 }
 
+/// "Remove label" for the label [label] the list shows.
+Widget unlabelButton(
+  BuildContext context,
+  WidgetRef ref,
+  Mailbox label,
+  List<String> threadIds,
+  String keyPrefix,
+  VoidCallback? onDone,
+) => MotionIconButton(
+  key: Key('$keyPrefix.unlabel'),
+  tooltip: context.l10n.actionRemoveLabel,
+  icon: Icons.label_off_outlined,
+  onPressed: () {
+    onDone?.call();
+    runThreadAction(
+      context,
+      ref,
+      threadIds: threadIds,
+      op: ThreadOp.unlabel,
+      target: label,
+    );
+  },
+);
+
 /// Applies [op] to [threadIds]: drops them from the current list at once,
 /// closes the reading pane if it showed one of them, and reports the result
 /// in a snackbar (with Undo for archive, trash and spam).
@@ -112,8 +164,12 @@ Future<void> runThreadAction(
   if (ids.contains(container.read(selectedThreadProvider))) {
     container.read(selectedThreadProvider.notifier).select(null);
   }
+  // Adding an Outlook category leaves the conversation where it is.
+  final labels =
+      op == ThreadOp.move &&
+      (target?.remoteId.startsWith(outlookCategoryPrefix) ?? false);
   // Search results may still match afterwards; let the refresh decide.
-  if (!view.isSearch) list.removeLocally(ids);
+  if (!view.isSearch && !labels) list.removeLocally(ids);
 
   // One toast for the latest action: a new one replaces it (same key).
   const key = Key('thread.action');
@@ -140,7 +196,9 @@ Future<void> runThreadAction(
     ThreadOp.trash => l.threadsTrashed(n),
     ThreadOp.spam => l.threadsSpammed(n),
     ThreadOp.inbox => l.threadsRestored(n),
+    ThreadOp.move when labels => l.threadsLabeled(n, target?.name ?? ''),
     ThreadOp.move => l.threadsMoved(n, target?.name ?? ''),
+    ThreadOp.unlabel => l.threadsUnlabeled(n, target?.name ?? ''),
   };
   final accounts = container.read(accountByIdProvider);
   final notes = [
@@ -154,7 +212,10 @@ Future<void> runThreadAction(
   final head = result.changed == 0 ? l.actionNothingChanged : done;
   final undoable =
       result.changed > 0 &&
-      (op == ThreadOp.archive || op == ThreadOp.trash || op == ThreadOp.spam);
+      (op == ThreadOp.archive ||
+          op == ThreadOp.trash ||
+          op == ThreadOp.spam ||
+          op == ThreadOp.unlabel);
   toasts.show(
     [head, ...notes].join('\n'),
     key: key,
@@ -164,19 +225,31 @@ Future<void> runThreadAction(
       ThreadOp.trash => Icons.delete_outline,
       ThreadOp.spam => Icons.report_outlined,
       ThreadOp.inbox => Icons.move_to_inbox_outlined,
+      ThreadOp.move when labels => Icons.label_outline,
       ThreadOp.move => Icons.drive_file_move_outline,
+      ThreadOp.unlabel => Icons.label_off_outlined,
     },
     action: undoable
         ? ToastAction(l.undo, key: const Key('thread.undo'), () async {
             try {
+              // Undo "remove label" by putting the label back.
+              final relabel = op == ThreadOp.unlabel;
               await container
                   .read(apiProvider)
-                  .threadActions(threadIds, ThreadOp.inbox);
+                  .threadActions(
+                    threadIds,
+                    relabel ? ThreadOp.move : ThreadOp.inbox,
+                    mailboxId: relabel ? target?.id : null,
+                  );
               await list.refresh();
               toasts.show(
-                l.threadsRestored(n),
+                relabel
+                    ? l.threadsLabeled(n, target?.name ?? '')
+                    : l.threadsRestored(n),
                 key: key,
-                icon: Icons.move_to_inbox_outlined,
+                icon: relabel
+                    ? Icons.label_outline
+                    : Icons.move_to_inbox_outlined,
               );
             } on ApiException catch (e) {
               fail(e);

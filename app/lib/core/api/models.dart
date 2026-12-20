@@ -378,7 +378,7 @@ class Contact {
 }
 
 /// Conversation actions of `POST /threads/actions`.
-enum ThreadOp { archive, trash, spam, inbox, move }
+enum ThreadOp { archive, trash, spam, inbox, move, unlabel }
 
 class SkippedAccount {
   const SkippedAccount({required this.accountId, required this.reason});

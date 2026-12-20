@@ -172,4 +172,81 @@ pub trait MailProvider: Send + Sync {
 
     /// Submit a message through this account so the provider keeps its Sent copy.
     async fn send(&self, envelope: &Envelope, raw: &[u8]) -> Result<(), ProviderError>;
+
+    /// The provider takes recipients from the message headers rather than
+    /// the envelope (Gmail and Graph APIs), so Bcc must be written as a
+    /// header; the provider strips it before delivery.
+    fn recipients_from_headers(&self) -> bool {
+        false
+    }
+
+    /// Create a webhook subscription; `None` when the provider has no webhooks.
+    async fn push_subscribe(&self, req: &PushRequest<'_>) -> Result<Option<PushSubscription>, ProviderError> {
+        let _ = req;
+        Ok(None)
+    }
+
+    /// Extend a subscription made by [`MailProvider::push_subscribe`].
+    async fn push_renew(
+        &self,
+        id: &str,
+        expires: chrono::DateTime<chrono::Utc>,
+    ) -> Result<PushSubscription, ProviderError> {
+        let _ = (id, expires);
+        Err(ProviderError::Unsupported("webhook push"))
+    }
+
+    /// Delete a subscription; one that is already gone is not an error.
+    async fn push_unsubscribe(&self, id: &str) -> Result<(), ProviderError> {
+        let _ = id;
+        Ok(())
+    }
+
+    /// Largest raw message [`MailProvider::send`] accepts, for providers with
+    /// a lower cap than their message size limit (Microsoft Graph). Larger
+    /// messages go through [`MailProvider::send_with_files`].
+    fn max_send_size(&self) -> Option<usize> {
+        None
+    }
+
+    /// Send `core`, the message without its files, and attach `files`
+    /// separately. Only called when [`MailProvider::max_send_size`] is set.
+    async fn send_with_files(
+        &self,
+        envelope: &Envelope,
+        core: &[u8],
+        files: &[OutgoingFile],
+    ) -> Result<(), ProviderError> {
+        let _ = (envelope, core, files);
+        Err(ProviderError::Unsupported("sending files separately"))
+    }
+}
+
+/// A webhook subscription to ask for (Graph change notifications).
+#[derive(Debug, Clone)]
+pub struct PushRequest<'a> {
+    /// HTTPS URL the provider posts change notifications to.
+    pub notification_url: &'a str,
+    /// HTTPS URL for lifecycle events (renewal needed, subscription removed).
+    pub lifecycle_url: &'a str,
+    /// Secret the provider echoes in every notification.
+    pub client_state: &'a str,
+    pub expires: chrono::DateTime<chrono::Utc>,
+}
+
+/// A live webhook subscription.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PushSubscription {
+    pub id: String,
+    pub expires: chrono::DateTime<chrono::Utc>,
+}
+
+/// An attachment or inline image sent apart from the message body.
+#[derive(Debug, Clone)]
+pub struct OutgoingFile {
+    pub filename: String,
+    pub content_type: String,
+    pub data: Vec<u8>,
+    /// Content-ID (no angle brackets) for an inline image the HTML refers to.
+    pub content_id: Option<String>,
 }

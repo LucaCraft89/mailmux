@@ -10,6 +10,7 @@ use std::collections::{BTreeSet, HashMap};
 use axum::extract::State;
 use axum::Json;
 use mailmux_core::{AccountId, MailboxId, ProviderKind, RemoteAction, ThreadId};
+use mailmux_graph::folders::category_name;
 use mailmux_store::accounts::{self, Mailbox};
 use mailmux_store::messages;
 use serde::{Deserialize, Serialize};
@@ -34,8 +35,11 @@ pub enum ThreadOp {
     Spam,
     /// Back to the inbox from Archive, Trash or Spam (also "undo" for the above).
     Inbox,
-    /// Move to `mailbox_id` (copies in other accounts are skipped).
+    /// Move to `mailbox_id` (copies in other accounts are skipped). For an
+    /// Outlook category this adds the category and leaves the folder alone.
     Move,
+    /// Take the label `mailbox_id` off (Gmail labels, Outlook categories).
+    Unlabel,
 }
 
 #[derive(Deserialize)]
@@ -131,7 +135,10 @@ async fn plan_threads(tx: &mut mailmux_store::Tx, req: &ThreadActionRequest) -> 
     let all = accounts::list_mailboxes(tx, None).await?;
     let target = match (req.op, req.mailbox_id) {
         (ThreadOp::Move, Some(id)) => Some(all.iter().find(|m| m.id.0 == id).ok_or(ApiError::NotFound)?.clone()),
-        (ThreadOp::Move, None) => return Err(ApiError::BadRequest("move needs mailbox_id".into())),
+        (ThreadOp::Unlabel, Some(id)) => Some(all.iter().find(|m| m.id.0 == id).ok_or(ApiError::NotFound)?.clone()),
+        (ThreadOp::Move | ThreadOp::Unlabel, None) => {
+            return Err(ApiError::BadRequest("this action needs mailbox_id".into()))
+        }
         _ => None,
     };
     let mut by_account: HashMap<AccountId, Vec<Mailbox>> = HashMap::new();
@@ -144,10 +151,21 @@ async fn plan_threads(tx: &mut mailmux_store::Tx, req: &ThreadActionRequest) -> 
             let members = messages::message_mailbox_ids(tx, msg.id).await?;
             let mut remove = Vec::new();
             let mut add = Vec::new();
-            for (account, remote_id) in messages::message_copies(tx, msg.id).await? {
+            for (account, remote_id, copy_boxes) in messages::message_copies_with_mailboxes(tx, msg.id).await? {
                 let Some(kind) = kinds.get(&account) else { continue };
                 let boxes = by_account.get(&account).map(Vec::as_slice).unwrap_or(&[]);
-                match plan_copy(req.op, *kind, &remote_id, boxes, &members, target.as_ref()) {
+                // Outlook: two copies of one message (Sent Items and Inbox
+                // for mail to yourself) are planned from their own folder,
+                // so archiving the Inbox copy leaves the sent one alone.
+                let copy_members: Vec<MailboxId>;
+                let members = match (&copy_boxes, *kind) {
+                    (Some(cb), ProviderKind::Graph) => {
+                        copy_members = boxes.iter().filter(|b| cb.contains(&b.remote_id)).map(|b| b.id).collect();
+                        &copy_members
+                    }
+                    _ => &members,
+                };
+                match plan_copy(req.op, *kind, &remote_id, boxes, members, target.as_ref()) {
                     Ok(p) => {
                         out.queue.extend(p.action.map(|a| (account, a)));
                         remove.extend(p.remove);
@@ -190,6 +208,44 @@ pub(crate) fn plan_copy(
     let role = |r: &str| boxes.iter().find(|m| m.role == r);
     let member = |m: &Mailbox| members.contains(&m.id);
     let rid = remote_id.to_string();
+    let is_category = |m: &Mailbox| kind == ProviderKind::Graph && category_name(&m.remote_id).is_some();
+
+    if op == ThreadOp::Unlabel {
+        let t = target.ok_or("no target")?;
+        if !boxes.iter().any(|b| b.id == t.id) {
+            return Err("target mailbox is in another account");
+        }
+        let label = match kind {
+            ProviderKind::Gmail => t.role == "custom",
+            _ => is_category(t),
+        };
+        if !label {
+            return Err("not a label");
+        }
+        if !member(t) {
+            return Ok(CopyPlan::default());
+        }
+        return Ok(CopyPlan {
+            action: Some(RemoteAction::RemoveLabel { remote_id: rid, mailbox: t.remote_id.clone() }),
+            remove: vec![t.id],
+            add: None,
+        });
+    }
+    if let (ThreadOp::Move, Some(t)) = (op, target) {
+        if is_category(t) {
+            if !boxes.iter().any(|b| b.id == t.id) {
+                return Err("target mailbox is in another account");
+            }
+            if member(t) {
+                return Ok(CopyPlan::default());
+            }
+            return Ok(CopyPlan {
+                action: Some(RemoteAction::AddLabel { remote_id: rid, mailbox: t.remote_id.clone() }),
+                remove: Vec::new(),
+                add: Some(t.id),
+            });
+        }
+    }
 
     if kind == ProviderKind::Gmail {
         // Labels: membership is per message, the provider adds/removes labels.
@@ -240,6 +296,7 @@ pub(crate) fn plan_copy(
                     add: Some(inbox.id),
                 }
             }
+            ThreadOp::Unlabel => unreachable!("handled above"),
             ThreadOp::Move => {
                 let t = target.ok_or("no target")?;
                 if !boxes.iter().any(|b| b.id == t.id) {
@@ -262,7 +319,8 @@ pub(crate) fn plan_copy(
         let folder = remote_id.split('\u{1F}').next().unwrap_or("");
         boxes.iter().find(|m| m.remote_id == folder)
     } else {
-        boxes.iter().find(|m| member(m))
+        // Outlook: the folder, not one of the categories.
+        boxes.iter().find(|m| member(m) && !is_category(m))
     };
     let Some(current) = current else { return Ok(CopyPlan::default()) };
     // IMAP: the reference names the folder; if the message already left it
@@ -301,6 +359,7 @@ pub(crate) fn plan_copy(
             }
             move_to(role("inbox").ok_or("no Inbox")?)
         }
+        ThreadOp::Unlabel => unreachable!("handled above"),
         ThreadOp::Move => {
             let t = target.ok_or("no target")?;
             if !boxes.iter().any(|b| b.id == t.id) {
@@ -442,5 +501,36 @@ mod tests {
         let a = Acc::new(&[("AAInbox", "inbox"), ("AAArchive", "archive"), ("AADeleted", "trash"), ("AAJunk", "spam")]);
         let p = plan_copy(ThreadOp::Archive, ProviderKind::Graph, "msg-1", &a.boxes, &[a.get("inbox").id], None).unwrap();
         assert_eq!(p.action, Some(RemoteAction::Move { remote_id: "msg-1".into(), to_mailbox: "AAArchive".into() }));
+    }
+
+    #[test]
+    fn graph_categories_are_labels_not_folders() {
+        let a = Acc::new(&[("AAInbox", "inbox"), ("AAArchive", "archive"), ("category:Work", "custom"), ("category:Red", "custom")]);
+        let (inbox, work, red) = (&a.boxes[0], &a.boxes[2], &a.boxes[3]);
+        let rid = |m: &Mailbox| m.remote_id.clone();
+        // A category listed first among memberships is not taken for the folder.
+        let p = plan_copy(ThreadOp::Archive, ProviderKind::Graph, "m", &a.boxes, &[work.id, inbox.id], None).unwrap();
+        assert_eq!(p.action, Some(RemoteAction::Move { remote_id: "m".into(), to_mailbox: "AAArchive".into() }));
+        assert_eq!(p.remove, vec![inbox.id]);
+        // "Move" to a category adds it and keeps the folder.
+        let p = plan_copy(ThreadOp::Move, ProviderKind::Graph, "m", &a.boxes, &[inbox.id], Some(red)).unwrap();
+        assert_eq!(p, CopyPlan { action: Some(RemoteAction::AddLabel { remote_id: "m".into(), mailbox: rid(red) }), remove: vec![], add: Some(red.id) });
+        assert_eq!(plan_copy(ThreadOp::Move, ProviderKind::Graph, "m", &a.boxes, &[inbox.id, red.id], Some(red)).unwrap(), CopyPlan::default());
+        // Unlabel removes it; a folder is not a label.
+        let p = plan_copy(ThreadOp::Unlabel, ProviderKind::Graph, "m", &a.boxes, &[inbox.id, work.id], Some(work)).unwrap();
+        assert_eq!(p, CopyPlan { action: Some(RemoteAction::RemoveLabel { remote_id: "m".into(), mailbox: rid(work) }), remove: vec![work.id], add: None });
+        assert_eq!(plan_copy(ThreadOp::Unlabel, ProviderKind::Graph, "m", &a.boxes, &[inbox.id], Some(work)).unwrap(), CopyPlan::default());
+        assert_eq!(plan_copy(ThreadOp::Unlabel, ProviderKind::Graph, "m", &a.boxes, &[inbox.id], Some(inbox)), Err("not a label"));
+    }
+
+    #[test]
+    fn gmail_unlabel_only_for_user_labels() {
+        let g = gmail();
+        let label = g.get("custom");
+        let p = plan_copy(ThreadOp::Unlabel, ProviderKind::Gmail, "m", &g.boxes, &[g.get("inbox").id, label.id], Some(label)).unwrap();
+        assert_eq!(p.action, Some(RemoteAction::RemoveLabel { remote_id: "m".into(), mailbox: "Label_1".into() }));
+        assert_eq!(plan_copy(ThreadOp::Unlabel, ProviderKind::Gmail, "m", &g.boxes, &[g.get("inbox").id], Some(g.get("inbox"))), Err("not a label"));
+        let i = imap(false);
+        assert_eq!(plan_copy(ThreadOp::Unlabel, ProviderKind::Imap, &rid("INBOX"), &i.boxes, &[i.get("inbox").id], Some(i.get("custom"))), Err("not a label"));
     }
 }

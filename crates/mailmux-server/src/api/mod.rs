@@ -11,6 +11,7 @@ pub mod oauth;
 mod outbox;
 pub mod push;
 pub mod send;
+pub mod hooks;
 pub mod uploads;
 
 use axum::extract::State;
@@ -87,7 +88,15 @@ pub fn router(state: AppState) -> Router {
         .route("/admin/oauth/{idp}", get(oauth::admin_get).put(oauth::admin_put))
         .route("/threads/actions", post(actions::thread_actions))
         .route("/changes", get(mail::changes))
-        .route("/events", get(mail::events));
+        .route("/events", get(mail::events))
+        .route(
+            "/hooks/graph",
+            post(hooks::graph).layer(axum::extract::DefaultBodyLimit::max(1024 * 1024)),
+        )
+        .route(
+            "/hooks/graph/lifecycle",
+            post(hooks::graph_lifecycle).layer(axum::extract::DefaultBodyLimit::max(1024 * 1024)),
+        );
 
     let web_dir = state.config.web_dir.clone();
     let web = ServeDir::new(&web_dir).fallback(ServeFile::new(web_dir.join("index.html")));

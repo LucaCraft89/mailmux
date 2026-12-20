@@ -4,6 +4,7 @@ mod api;
 mod avatars;
 mod config;
 mod error;
+mod graph_push;
 mod keys;
 mod outbox;
 mod providers;

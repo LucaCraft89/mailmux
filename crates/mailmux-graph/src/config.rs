@@ -56,7 +56,9 @@ pub struct GraphConfig {
     pub refresh_token: String,
     /// Entra ID tenant used for the token endpoint.
     pub tenant: String,
-    /// Also mirror Junk Email and Deleted Items.
+    /// Also mirror Junk Email and Deleted Items. On by default, like Gmail and
+    /// IMAP accounts: without them, deleted mail is not in Mailmux's Trash and
+    /// "undo" after a delete has nothing to bring back.
     pub include_spam_trash: bool,
     /// Graph base URL including the version segment; overridable for tests.
     pub api_base: String,
@@ -84,7 +86,7 @@ struct RawGraphConfig {
     refresh_token: String,
     #[serde(default = "default_tenant")]
     tenant: String,
-    #[serde(default)]
+    #[serde(default = "default_true")]
     include_spam_trash: bool,
     #[serde(default = "default_api_base")]
     api_base: String,
@@ -126,6 +128,10 @@ impl From<RawGraphConfig> for GraphConfig {
 fn default_tenant() -> String {
     DEFAULT_TENANT.to_string()
 }
+fn default_true() -> bool {
+    true
+}
+
 fn default_api_base() -> String {
     DEFAULT_API_BASE.to_string()
 }
@@ -156,7 +162,7 @@ impl GraphConfig {
             client_secret: client_secret.into(),
             refresh_token: refresh_token.into(),
             tenant: default_tenant(),
-            include_spam_trash: false,
+            include_spam_trash: true,
             api_base: default_api_base(),
             token_url: token_url_for_tenant(DEFAULT_TENANT),
             max_concurrency: default_max_concurrency(),
@@ -221,7 +227,7 @@ mod tests {
             (c.max_concurrency, c.page_size, c.rate_limit_retries),
             (4, 100, 5)
         );
-        assert!(!c.include_spam_trash);
+        assert!(c.include_spam_trash, "Junk and Deleted Items are mirrored by default");
         let d = format!("{c:?}");
         assert!(!d.contains("s3cret") && !d.contains("rt-xyz"), "{d}");
         assert!(d.contains("cid"));

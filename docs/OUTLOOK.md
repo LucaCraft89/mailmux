@@ -36,14 +36,48 @@ Users then add accounts from **Accounts → Add Outlook account**.
 
 - Each folder is synced with Graph delta queries, so after the first import only
   changes are fetched. A message's id stays the same when it moves between folders.
-- Junk and Deleted Items are skipped unless the account sets `include_spam_trash`.
+- Junk Email and Deleted Items are mirrored too, like Gmail and IMAP accounts,
+  so deleted mail is in Mailmux's Trash and a delete can be undone. Deleted
+  contacts and calendar entries, which Outlook also keeps in Deleted Items,
+  are skipped.
+- New mail and changes arrive at once when `MAILMUX_PUBLIC_URL` is an
+  `https://` address Microsoft can reach: Mailmux subscribes to change
+  notifications for each Outlook account, renews the subscription every few
+  days, and still checks every 15 minutes in case a notification is lost.
+  A reverse proxy in front of Mailmux must pass `POST /api/v1/hooks/graph`
+  and `/api/v1/hooks/graph/lifecycle` through without authentication (each
+  notification is checked against a per-subscription secret). With an
+  `http://` address, or one Microsoft cannot reach, Mailmux polls every
+  `MAILMUX_POLL_INTERVAL_SECS` (default 60) instead; the log says
+  "Outlook push unavailable" with Microsoft's reason.
+- Outlook categories are labels. A category appears once a message carries
+  it (listing the mailbox's categories would need another permission). "Move
+  to" a category adds it and leaves the conversation in its folder; open the
+  category and use "Remove label" to take it off. Categories are created and
+  coloured in Outlook. After upgrading, each folder is re-listed once (no
+  bodies are downloaded) so existing messages get their categories.
 - Microsoft issues a new refresh token on most refreshes; Mailmux stores each
   one, encrypted, as it arrives.
 - Sending goes through Graph (`sendMail`), which keeps a copy in Sent Items.
-  Graph limits a sent message to about 4 MB including attachments.
+  A message over about 3 MB is sent as a draft instead: the message without its
+  files first, then each file (in chunks, through an upload session, when it is
+  over 2 MB), then the draft is sent. The size cap is then the mailbox's own
+  (about 20 MB on outlook.com, 35 MB or more on Microsoft 365).
+- Bcc recipients are written into the message for Graph to read; Outlook takes
+  them out before delivery.
 
 ## Troubleshooting
 
+- **`unauthorized_client: The client does not exist or is not enabled for
+  consumers`**: either the client ID is wrong (the **Application (client) ID**
+  on the app's Overview page, not the *Secret ID* under Certificates &
+  secrets, which looks the same), or the app does not accept personal
+  accounts. For the latter, set `"requestedAccessTokenVersion": 2` (inside
+  `"api"`) and `"signInAudience": "PersonalMicrosoftAccount"` in the app's
+  Manifest.
+- **"The ability to create applications outside of a directory has been
+  deprecated"**: a personal Microsoft account needs a directory first; sign up
+  for a free Azure account (app registrations cost nothing).
 - **`invalid_client`**: the client secret is wrong or expired. Create a new one
   and save it in Admin.
 - **`invalid_grant`** on an account: the user changed their password, revoked
@@ -51,5 +85,6 @@ Users then add accounts from **Accounts → Add Outlook account**.
 - **`MailboxNotEnabledForRESTAPI`**: the mailbox is on-premises Exchange or
   otherwise not reachable through Graph; add it as an IMAP account instead.
 
-Mailmux's Graph support is tested against a mock server, not yet against a live
-Microsoft tenant. Please report anything that behaves differently.
+Mailmux's Graph support is tested against a mock server and was checked live
+against a personal outlook.com account (sync, send, read/star, archive,
+restore, delete). Microsoft 365 work and school accounts are best-effort.

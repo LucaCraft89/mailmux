@@ -6,7 +6,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use base64::Engine;
 use mailmux_core::{
-    Envelope, Flags, MailProvider, MailboxRole, ProviderError, RemoteAction, SyncCursor, SyncEvent,
+    Envelope, Flags, MailProvider, MailboxRole, OutgoingFile, ProviderError, PushRequest, RemoteAction, SyncCursor, SyncEvent,
     SyncSink,
 };
 use mailmux_graph::{oauth, GraphConfig, GraphCursor, GraphProvider};
@@ -29,6 +29,8 @@ fn config(server: &MockServer) -> GraphConfig {
     c.page_size = 2;
     c.max_concurrency = 4;
     c.requests_per_sec = 0;
+    // Most tests cover the opt-out; `include_spam_trash` below turns it on.
+    c.include_spam_trash = false;
     c.rate_limit_retries = 0;
     c
 }
@@ -182,7 +184,7 @@ async fn mount_initial_delta(server: &MockServer, folder: &str, body: Value, exp
         .and(path(format!("{B}/mailFolders/{folder}/messages/delta")))
         .and(query_param(
             "$select",
-            "id,isRead,flag,parentFolderId,internetMessageId,conversationId,isDraft",
+            "id,isRead,flag,parentFolderId,internetMessageId,conversationId,isDraft,categories",
         ))
         .and(|req: &Request| {
             req.headers
@@ -656,7 +658,7 @@ fn synced_cursor(server: &MockServer, folders: &[&str]) -> SyncCursor {
             json!({"delta_link": link(server, &format!("delta/{id}/d1"))}),
         );
     }
-    SyncCursor(json!({"folders": f, "import": {"done": true, "fetched": 4, "total": 4}}))
+    SyncCursor(json!({"folders": f, "import": {"done": true, "fetched": 4, "total": 4}, "with_categories": true}))
 }
 
 #[tokio::test]
@@ -691,7 +693,7 @@ async fn incremental_delta_reports_adds_updates_moves_and_removals() {
         .and(path(format!("{B}/messages/m3")))
         .and(query_param(
             "$select",
-            "id,isRead,flag,parentFolderId,internetMessageId,conversationId,isDraft",
+            "id,isRead,flag,parentFolderId,internetMessageId,conversationId,isDraft,categories",
         ))
         .respond_with(ResponseTemplate::new(200).set_body_json(msg("m3", "F-WORK", true, false)))
         .expect(1)
@@ -822,6 +824,84 @@ async fn expired_delta_state_restarts_the_folder() {
         cur.0["folders"]["F-IN"]["delta_link"],
         link(&server, "delta/F-IN/fresh")
     );
+}
+
+#[tokio::test]
+async fn categories_become_label_mailboxes_and_old_links_are_relisted_once() {
+    let server = MockServer::start().await;
+    mount_token(&server).await;
+    mount_inbox_only(&server).await;
+    // The stored link predates categories: it must not be followed.
+    mount_link(&server, "delta/F-IN/d1", ResponseTemplate::new(500), 0).await;
+    let mut tagged = msg("m1", "F-IN", true, false);
+    tagged["categories"] = json!(["Red category", "Work"]);
+    let mut plain = msg("m2", "F-IN", false, false);
+    plain["categories"] = json!([]);
+    // A deleted contact: listed as a draft, no Message-ID, its own category.
+    let contact = json!({
+        "id": "c1", "isRead": true, "isDraft": true, "parentFolderId": "F-IN",
+        "conversationId": "conv-c1", "categories": ["Phone contacts"],
+    });
+    mount_initial_delta(
+        &server,
+        "F-IN",
+        json!({"value": [tagged, contact, plain], "@odata.deltaLink": link(&server, "delta/F-IN/fresh")}),
+        1,
+    )
+    .await;
+    let mut old = synced_cursor(&server, &["F-IN"]);
+    old.0.as_object_mut().unwrap().remove("with_categories");
+    let p = provider(&server);
+    let mut rec = Rec::default();
+    let cur = p.sync(Some(old), &mut rec).await.unwrap();
+    assert_eq!(
+        summary(&rec.events),
+        vec![
+            "mailboxes:F-IN",
+            "mailboxes:F-IN,category:Red category,category:Work",
+            "upsert:m1@F-IN+category:Red category+category:Work:noraw",
+            "upsert:m2@F-IN:noraw",
+        ]
+    );
+    assert_eq!(cur.0["with_categories"], true);
+    assert_eq!(cur.0["categories"], json!(["Red category", "Work"]));
+    let c = GraphCursor::from_sync(&cur).unwrap();
+    assert!(c.categories.contains("Work"));
+}
+
+#[tokio::test]
+async fn labels_set_and_clear_outlook_categories() {
+    let server = MockServer::start().await;
+    mount_token(&server).await;
+    Mock::given(method("GET"))
+        .and(path(format!("{B}/messages/m1")))
+        .and(query_param("$select", "categories"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id": "m1", "categories": ["Work"]})))
+        .mount(&server)
+        .await;
+    Mock::given(method("PATCH"))
+        .and(path(format!("{B}/messages/m1")))
+        .and(body_json(json!({"categories": ["Work", "Red category"]})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("PATCH"))
+        .and(path(format!("{B}/messages/m1")))
+        .and(body_json(json!({"categories": []})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let p = provider(&server);
+    let add = |c: &str| RemoteAction::AddLabel { remote_id: "m1".into(), mailbox: format!("category:{c}") };
+    let del = |c: &str| RemoteAction::RemoveLabel { remote_id: "m1".into(), mailbox: format!("category:{c}") };
+    p.apply(&add("Red category")).await.unwrap();
+    p.apply(&add("Work")).await.unwrap(); // already set: no PATCH
+    p.apply(&del("Work")).await.unwrap();
+    p.apply(&del("Blue")).await.unwrap(); // not set: no PATCH
+    let folder = RemoteAction::AddLabel { remote_id: "m1".into(), mailbox: "F-IN".into() };
+    assert!(matches!(p.apply(&folder).await, Err(ProviderError::Unsupported(_))));
 }
 
 #[tokio::test]
@@ -1031,6 +1111,174 @@ async fn send_posts_base64_mime_as_text_plain() {
         )
         .await
         .unwrap();
+}
+
+fn envelope() -> Envelope {
+    Envelope { from: "me@contoso.com".into(), to: vec!["you@example.com".into()] }
+}
+
+#[tokio::test]
+async fn large_send_builds_a_draft_attaches_and_sends() {
+    let server = MockServer::start().await;
+    mount_token(&server).await;
+    let core = b"From: me@contoso.com\r\nTo: you@example.com\r\nSubject: big\r\n\r\nsee files\r\n".to_vec();
+    let b64 = base64::engine::general_purpose::STANDARD.encode(&core);
+    Mock::given(method("POST"))
+        .and(path(format!("{B}/messages")))
+        .and(header("content-type", "text/plain"))
+        .and(body_string(b64))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({"id": "D/1"})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    // Small inline image: one request with the bytes and its Content-ID.
+    Mock::given(method("POST"))
+        .and(path(format!("{B}/messages/D%2F1/attachments")))
+        .and(body_json(json!({
+            "@odata.type": "#microsoft.graph.fileAttachment",
+            "name": "cat.png",
+            "contentType": "image/png",
+            "contentBytes": base64::engine::general_purpose::STANDARD.encode(b"PNG"),
+            "isInline": true,
+            "contentId": "u1@mailmux",
+        })))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({"id": "A1"})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    // Large file: an upload session, then chunks without the bearer token.
+    let big = vec![7u8; 4_000_000];
+    Mock::given(method("POST"))
+        .and(path(format!("{B}/messages/D%2F1/attachments/createUploadSession")))
+        .and(body_json(json!({"AttachmentItem": {
+            "attachmentType": "file", "name": "video.mp4", "size": 4_000_000,
+            "contentType": "video/mp4", "isInline": false,
+        }})))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({"uploadUrl": link(&server, "upload/s1?sig=x")})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let ranges: Arc<Mutex<Vec<(String, usize)>>> = Arc::default();
+    let seen = ranges.clone();
+    Mock::given(method("PUT"))
+        .and(path("/v1.0/upload/s1"))
+        .and(query_param("sig", "x"))
+        .respond_with(move |req: &Request| {
+            assert!(req.headers.get("authorization").is_none(), "upload chunks must not carry the token");
+            let range = req.headers.get("content-range").unwrap().to_str().unwrap().to_string();
+            seen.lock().unwrap().push((range, req.body.len()));
+            ResponseTemplate::new(200)
+        })
+        .expect(2)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(format!("{B}/messages/D%2F1/send")))
+        .and(header("content-length", "0"))
+        .respond_with(ResponseTemplate::new(202))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let p = provider(&server);
+    assert!(p.max_send_size().is_some_and(|m| m * 4 / 3 < 4_000_000));
+    assert!(p.recipients_from_headers());
+    let files = [
+        OutgoingFile { filename: "cat.png".into(), content_type: "image/png".into(), data: b"PNG".to_vec(), content_id: Some("u1@mailmux".into()) },
+        OutgoingFile { filename: "video.mp4".into(), content_type: "video/mp4".into(), data: big, content_id: None },
+    ];
+    p.send_with_files(&envelope(), &core, &files).await.unwrap();
+    let ranges = ranges.lock().unwrap().clone();
+    assert_eq!(
+        ranges,
+        vec![("bytes 0-3276799/4000000".to_string(), 3_276_800), ("bytes 3276800-3999999/4000000".to_string(), 723_200)]
+    );
+}
+
+#[tokio::test]
+async fn failed_large_send_deletes_the_draft() {
+    let server = MockServer::start().await;
+    mount_token(&server).await;
+    Mock::given(method("POST"))
+        .and(path(format!("{B}/messages")))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({"id": "D2"})))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(format!("{B}/messages/D2/attachments")))
+        .respond_with(ResponseTemplate::new(413).set_body_json(json!({"error": {"code": "ErrorMessageSizeExceeded", "message": "too big"}})))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path(format!("{B}/messages/D2")))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(format!("{B}/messages/D2/send")))
+        .respond_with(ResponseTemplate::new(202))
+        .expect(0)
+        .mount(&server)
+        .await;
+    let files = [OutgoingFile { filename: "a.pdf".into(), content_type: "application/pdf".into(), data: b"%PDF".to_vec(), content_id: None }];
+    let err = provider(&server).send_with_files(&envelope(), b"Subject: x\r\n\r\nx", &files).await.unwrap_err();
+    assert!(matches!(err, ProviderError::Permanent(_)), "{err:?}");
+}
+
+#[tokio::test]
+async fn push_subscriptions_are_created_renewed_and_deleted() {
+    let server = MockServer::start().await;
+    mount_token(&server).await;
+    Mock::given(method("POST"))
+        .and(path("/v1.0/subscriptions"))
+        .and(body_json(json!({
+            "changeType": "created,updated,deleted",
+            "notificationUrl": "https://m.example/api/v1/hooks/graph",
+            "lifecycleNotificationUrl": "https://m.example/api/v1/hooks/graph/lifecycle",
+            "resource": "me/messages",
+            "expirationDateTime": "2026-12-25T10:00:00Z",
+            "clientState": "abc",
+        })))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({
+            "id": "sub-1", "expirationDateTime": "2026-12-25T10:00:00.1234567Z"})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("PATCH"))
+        .and(path("/v1.0/subscriptions/sub-1"))
+        .and(body_json(json!({"expirationDateTime": "2026-12-28T10:00:00Z"})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "sub-1", "expirationDateTime": "2026-12-28T10:00:00Z"})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/v1.0/subscriptions/sub-1"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/v1.0/subscriptions/gone"))
+        .respond_with(not_found())
+        .expect(1)
+        .mount(&server)
+        .await;
+    let p = provider(&server);
+    let at = |s: &str| chrono::DateTime::parse_from_rfc3339(s).unwrap().with_timezone(&chrono::Utc);
+    let req = PushRequest {
+        notification_url: "https://m.example/api/v1/hooks/graph",
+        lifecycle_url: "https://m.example/api/v1/hooks/graph/lifecycle",
+        client_state: "abc",
+        expires: at("2026-12-25T10:00:00Z"),
+    };
+    let sub = p.push_subscribe(&req).await.unwrap().unwrap();
+    assert_eq!(sub.id, "sub-1");
+    assert_eq!(sub.expires.timestamp(), at("2026-12-25T10:00:00Z").timestamp());
+    let r = p.push_renew("sub-1", at("2026-12-28T10:00:00Z")).await.unwrap();
+    assert_eq!(r.expires, at("2026-12-28T10:00:00Z"));
+    p.push_unsubscribe("sub-1").await.unwrap();
+    p.push_unsubscribe("gone").await.unwrap();
 }
 
 #[tokio::test]

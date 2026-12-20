@@ -11,6 +11,7 @@ pub mod avatars;
 pub mod blob;
 pub mod contacts;
 pub mod drafts;
+pub mod graph_subs;
 pub mod groups;
 pub mod messages;
 pub mod outbox;
