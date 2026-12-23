@@ -13,6 +13,7 @@ import '../auth/session_controller.dart';
 import '../../core/util/emails.dart';
 import '../compose/body_editor.dart' show filePickerProvider;
 import '../compose/recipient_field.dart';
+import 'carddav_screen.dart';
 
 /// Rows fetched per search; enough for most books, and search narrows it.
 const contactsPage = 300;
@@ -136,6 +137,14 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
       appBar: AppBar(
         title: Text(l.contactsTitle),
         actions: [
+          IconButton(
+            key: const Key('contacts.carddav'),
+            tooltip: l.cardDavTitle,
+            icon: const Icon(Icons.cloud_sync_outlined),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const CardDavScreen()),
+            ),
+          ),
           IconButton(
             key: const Key('contacts.import'),
             tooltip: l.contactsImport,

@@ -24,8 +24,20 @@ String describeError(AppLocalizations l, Object error) {
     UntrustedCertificateException() => l.certUntrustedTitle,
     BadRequestException(message: 'password_required') => l.passwordRequired,
     BadRequestException(:final message) =>
-      message.isEmpty ? l.errorUnexpected : message,
+      cardDavError(l, message) ??
+          (message.isEmpty ? l.errorUnexpected : message),
     ConflictException(:final message) => message,
     ServerException() => l.errorServer,
   };
 }
+
+/// Message for a `carddav_*` code from the server, null for anything else.
+String? cardDavError(AppLocalizations l, String code) => switch (code) {
+  'carddav_url' => l.cardDavErrorUrl,
+  'carddav_auth' => l.cardDavErrorAuth,
+  'carddav_unreachable' => l.cardDavErrorUnreachable,
+  'carddav_not_found' => l.cardDavErrorNotFound,
+  'carddav_too_large' => l.cardDavErrorTooLarge,
+  'carddav_server' => l.cardDavErrorServer,
+  _ => null,
+};

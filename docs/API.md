@@ -110,6 +110,10 @@ Typical: IMAP 993 `tls`, SMTP 465 `tls` or 587 `starttls`.
 | PUT | `/contacts/{email}` | `{"name"}` | the `Contact`, now saved; a non-empty name is kept against the names later mail uses, an empty one hands the name back to mail; brings a removed address back |
 | POST | `/contacts/import` | `{"text"}`: a vCard file (2.1, 3.0 or 4.0: Google, Outlook, Apple, CardDAV exports; up to 32 MiB) | `{"imported","duplicates"}`; every EMAIL of every card is saved under the card's FN (or N) |
 | DELETE | `/contacts/{email}` | | `{"ok":true}`; takes the address out of the address book and suggestions until the user writes to it |
+| GET | `/carddav` | | `[CardDav]`: `{"id","url","username","error"?,"synced_at"?,"contacts"}`; `error` is one of `carddav_auth`, `carddav_unreachable`, `carddav_not_found`, `carddav_too_large`, `carddav_server`, `carddav_url` |
+| POST | `/carddav` | `{"url","username","password"}` (https only; the server's plain address is enough) | the `CardDav`, after its first sync or 12 s, whichever comes first; the same url and username again replaces the password; 400 with one of the codes above when the sign-in or discovery fails |
+| POST | `/carddav/{id}/sync` | | the `CardDav` after syncing now |
+| DELETE | `/carddav/{id}` | | `{"ok":true}`; contacts saved only because of it are no longer saved |
 | GET | `/contact-groups` | | `[{"id","name","members":[addresses],"updated_at"}]`, by name |
 | POST | `/contact-groups` | `{"name","members"?}` (≤1000 addresses, lowercased, repeats dropped) | the group; 409 when the name is taken (case ignored) |
 | PATCH | `/contact-groups/{id}` | `{"name"?,"members"?}` (members replaces the list) | the group |

@@ -1227,5 +1227,49 @@
         "type": "String"
       }
     }
-  }
+  },
+  "cardDavTitle": "Sync from a server",
+  "cardDavIntro": "Mailmux reads your address books from a CardDAV server (Nextcloud, iCloud, Fastmail, Radicale and others) every six hours. It never changes anything on the server. Names you change here and addresses you remove here stay that way.",
+  "cardDavAdd": "Add CardDAV account",
+  "cardDavSignIn": "Sign in again",
+  "cardDavConnect": "Connect",
+  "cardDavUrl": "Server address",
+  "cardDavUsername": "User name",
+  "cardDavPasswordHint": "Use an app password if your provider has them: iCloud and Fastmail require one, as does Nextcloud with two-step sign-in.",
+  "cardDavRequired": "Required",
+  "cardDavFirstSync": "First sync running. Come back in a few minutes.",
+  "cardDavStatus": "{count, plural, =1{1 address} other{{count} addresses}} · synced {when}",
+  "@cardDavStatus": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "cardDavSynced": "{count, plural, =0{Synced: no addresses on the server} =1{Synced 1 address} other{Synced {count} addresses}}",
+  "@cardDavSynced": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cardDavRemoveTitle": "Stop syncing {host}?",
+  "@cardDavRemoveTitle": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "cardDavRemoveBody": "Contacts that came only from this server leave your saved contacts. Those you added or renamed yourself stay. Nothing changes on the server.",
+  "cardDavErrorUrl": "Enter a server address like https://cloud.example.com. It must use https.",
+  "cardDavErrorAuth": "The server refused this user name or password.",
+  "cardDavErrorUnreachable": "Mailmux could not reach the server, or its certificate is not valid.",
+  "cardDavErrorNotFound": "No address book found there. Try the full CardDAV address your provider gives.",
+  "cardDavErrorTooLarge": "The address book is too large to sync.",
+  "cardDavErrorServer": "The server gave an answer Mailmux could not use. Your contacts were left as they were."
 }

@@ -12,6 +12,7 @@ mod keys;
 mod outbox;
 mod providers;
 mod snooze;
+mod carddav;
 mod categories;
 mod trust;
 mod push;
@@ -177,6 +178,7 @@ async fn serve() -> anyhow::Result<()> {
     tokio::spawn(snooze::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(categories::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(trust::run(state.clone(), shutdown_rx.clone()));
+    tokio::spawn(carddav::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(backup::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(api::uploads::gc_loop(state.clone(), shutdown_rx.clone()));
 

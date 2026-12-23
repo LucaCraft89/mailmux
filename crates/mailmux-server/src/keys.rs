@@ -80,6 +80,10 @@ pub fn account_aad(user: UserId) -> Vec<u8> {
     format!("mailmux:account-config:{}", user.0).into_bytes()
 }
 
+pub fn carddav_aad(user: UserId) -> Vec<u8> {
+    format!("mailmux:carddav:{}", user.0).into_bytes()
+}
+
 pub fn totp_aad(user: UserId) -> Vec<u8> {
     format!("mailmux:totp:{}", user.0).into_bytes()
 }
