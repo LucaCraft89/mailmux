@@ -3,11 +3,11 @@
 use calcard::common::PartialDateTime;
 use calcard::icalendar::{
     ICalendar, ICalendarComponent, ICalendarComponentType, ICalendarEntry, ICalendarFrequency, ICalendarMethod,
-    ICalendarParameterName, ICalendarParameterValue, ICalendarParticipationStatus, ICalendarProperty as P, ICalendarStatus,
+    ICalendarParameter, ICalendarParameterName, ICalendarParameterValue, ICalendarParticipationStatus, ICalendarProperty as P, ICalendarStatus,
     ICalendarValue,
 };
 use calcard::{Entry, Parser};
-use chrono::{Days, NaiveDate, NaiveDateTime, SecondsFormat, TimeDelta, TimeZone};
+use chrono::{DateTime, Days, NaiveDate, NaiveDateTime, SecondsFormat, TimeDelta, TimeZone, Utc};
 use mail_parser::{MessageParser, PartType};
 use serde::Serialize;
 
@@ -51,7 +51,24 @@ pub struct Attendee {
 
 /// The first invitation in a raw message. Never panics.
 pub fn invite(raw: &[u8]) -> Option<Invite> {
-    std::panic::catch_unwind(|| {
+    in_calendar(raw, read)
+}
+
+/// The iTIP reply (an iCalendar file) that answers the invitation in a raw
+/// message as `me`. `answer` is `accepted`, `tentative` or `declined`.
+pub fn invite_reply(raw: &[u8], me: &str, answer: &str, now: DateTime<Utc>) -> Option<String> {
+    let status = match answer {
+        "accepted" => ICalendarParticipationStatus::Accepted,
+        "tentative" => ICalendarParticipationStatus::Tentative,
+        "declined" => ICalendarParticipationStatus::Declined,
+        _ => return None,
+    };
+    in_calendar(raw, |ics| reply(ics, me, status.clone(), now))
+}
+
+/// Runs `f` on the message's calendar parts until one gives something.
+fn in_calendar<T>(raw: &[u8], f: impl Fn(&str) -> Option<T>) -> Option<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let msg = MessageParser::default().parse(raw)?;
         msg.parts.iter().filter(|p| super::is_calendar(p)).find_map(|p| {
             let ics = match &p.body {
@@ -59,19 +76,56 @@ pub fn invite(raw: &[u8]) -> Option<Invite> {
                 PartType::Binary(b) | PartType::InlineBinary(b) => String::from_utf8_lossy(b).into_owned(),
                 _ => return None,
             };
-            (ics.len() <= MAX_ICS).then(|| read(&ics)).flatten()
+            (ics.len() <= MAX_ICS).then(|| f(&ics)).flatten()
         })
-    })
+    }))
     .ok()
     .flatten()
 }
 
+fn reply(ics: &str, me: &str, status: ICalendarParticipationStatus, now: DateTime<Utc>) -> Option<String> {
+    let Entry::ICalendar(cal) = Parser::new(ics).entry() else { return None };
+    let ev = main_event(&cal)?;
+    ev.uid()?;
+    let mut root = ICalendarComponent::new(ICalendarComponentType::VCalendar);
+    root.add_property(P::Version, ICalendarValue::Text("2.0".into()));
+    root.add_property(P::Prodid, ICalendarValue::Text("-//Mailmux//EN".into()));
+    root.add_property(P::Method, ICalendarValue::Method(ICalendarMethod::Reply));
+    root.component_ids.push(1);
+    let mut out = ICalendarComponent::new(ICalendarComponentType::VEvent);
+    out.add_dtstamp(PartialDateTime::from_utc_timestamp(now.timestamp()));
+    // What identifies the event, and enough of it for people to read.
+    const KEEP: [P; 9] =
+        [P::Uid, P::Sequence, P::RecurrenceId, P::Dtstart, P::Dtend, P::Duration, P::Summary, P::Location, P::Organizer];
+    out.entries.extend(ev.entries.iter().filter(|e| KEEP.contains(&e.name)).cloned());
+    let name = ev
+        .properties(&P::Attendee)
+        .find(|e| e.calendar_address().is_some_and(|a| a.trim().eq_ignore_ascii_case(me)))
+        .and_then(|e| e.parameter(&ICalendarParameterName::Cn))
+        .and_then(|v| v.as_text())
+        .map(|n| ICalendarParameter::cn(n.to_string()));
+    out.add_property_with_params(
+        P::Attendee,
+        name.into_iter().chain([ICalendarParameter::partstat(status)]),
+        ICalendarValue::Text(format!("mailto:{me}")),
+    );
+    let mut answer = ICalendar { components: vec![root, out] };
+    answer.copy_timezones(&cal);
+    Some(answer.to_string())
+}
+
+/// The event itself rather than a changed occurrence, when both are there.
+fn main_event(cal: &ICalendar) -> Option<&ICalendarComponent> {
+    let mut events = cal.components.iter().filter(|c| c.component_type == ICalendarComponentType::VEvent);
+    let first = events.clone().next();
+    events.find(|e| !e.is_recurrence_override()).or(first)
+}
+
 fn read(ics: &str) -> Option<Invite> {
     let Entry::ICalendar(cal) = Parser::new(ics).entry() else { return None };
+    let ev = main_event(&cal)?;
     let events: Vec<&ICalendarComponent> =
         cal.components.iter().filter(|c| c.component_type == ICalendarComponentType::VEvent).collect();
-    // The event itself rather than a changed occurrence, when both are there.
-    let ev = events.iter().find(|e| !e.is_recurrence_override()).or(events.first())?;
     let method = cal
         .components
         .iter()
@@ -252,6 +306,25 @@ mod tests {
         assert_eq!((span(&i), i.all_day), ((Some("2026-12-24"), None), true));
         assert_eq!(span(&at("DTSTART;VALUE=DATE:20261224\nDTEND;VALUE=DATE:20261227")), (Some("2026-12-24"), Some("2026-12-26")));
         assert_eq!(at("SUMMARY:x\nDTSTART:20261399T990000").start, None);
+    }
+
+    #[test]
+    fn answers() {
+        let mail = |body: &str| {
+            format!("Content-Type: text/calendar\r\n\r\nBEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nBEGIN:VTIMEZONE\r\nTZID:Customized Zone\r\nBEGIN:STANDARD\r\nDTSTART:16010101T000000\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0100\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nBEGIN:VEVENT\r\n{body}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
+        };
+        let now = DateTime::from_timestamp(1_798_000_000, 0).unwrap();
+        let ask = mail("UID:u-1\r\nSEQUENCE:3\r\nSUMMARY:Pranzo\\, poi\\nX-EVIL:1\r\nDTSTART;TZID=Customized Zone:20260701T090000\r\nDESCRIPTION:secret\r\nORGANIZER:mailto:anna@x.example\r\nATTENDEE;CN=Bo:mailto:BO@x.example\r\nATTENDEE;CN=Cy:mailto:cy@x.example");
+        let ics = invite_reply(ask.as_bytes(), "bo@x.example", "accepted", now).unwrap();
+        for line in ["METHOD:REPLY", "UID:u-1", "SEQUENCE:3", "DTSTAMP:20261223T042640Z", "TZOFFSETTO:+0100", "ORGANIZER:mailto:anna@x.example"] {
+            assert!(ics.lines().any(|l| l == line), "{line}\n{ics}");
+        }
+        assert!(!ics.contains("cy@") && !ics.contains("secret") && !ics.lines().any(|l| l.starts_with("X-EVIL")), "{ics}");
+        let back = read(&ics).unwrap();
+        assert_eq!((back.method, back.time_zone.as_deref()), ("reply", Some("Customized Zone")));
+        assert_eq!(back.attendees, [Attendee { name: Some("Bo".into()), address: "bo@x.example".into(), status: "accepted" }]);
+        assert_eq!(invite_reply(ask.as_bytes(), "bo@x.example", "perhaps", now), None);
+        assert_eq!(invite_reply(mail("SUMMARY:no uid").as_bytes(), "bo@x.example", "accepted", now), None);
     }
 
     #[test]

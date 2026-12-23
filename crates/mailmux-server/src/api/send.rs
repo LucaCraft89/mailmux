@@ -5,6 +5,7 @@ use axum::extract::State;
 use axum::Json;
 use chrono::{DateTime, Utc};
 use mail_builder::headers::address::Address;
+use mail_builder::headers::content_type::ContentType;
 use mail_builder::mime::MimePart;
 use mail_builder::MessageBuilder;
 
@@ -127,7 +128,7 @@ fn header_list(list: &[String]) -> Vec<Address<'static>> {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn build_message(
+fn build_message(
     from_name: &str,
     from_addr: &str,
     req_to: &[String],
@@ -138,6 +139,21 @@ pub(crate) fn build_message(
     html: Option<&str>,
     reply: Option<(String, Vec<String>)>,
     files: &[OutFile],
+) -> Vec<u8> {
+    let body = mime_body(text, html, files);
+    build_with(from_name, from_addr, req_to, req_cc, req_bcc, subject, reply, body)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_with(
+    from_name: &str,
+    from_addr: &str,
+    req_to: &[String],
+    req_cc: &[String],
+    req_bcc: &[String],
+    subject: &str,
+    reply: Option<(String, Vec<String>)>,
+    body: MimePart<'_>,
 ) -> Vec<u8> {
     let domain = from_addr
         .rsplit_once('@')
@@ -160,7 +176,7 @@ pub(crate) fn build_message(
             "User-Agent",
             mail_builder::headers::raw::Raw::new("Mailmux"),
         )
-        .body(mime_body(text, html, files));
+        .body(body);
     if !cc.is_empty() {
         b = b.cc(Address::new_list(cc));
     }
@@ -342,20 +358,55 @@ pub(crate) async fn send_mail(
         _ => provider.send(&envelope, &raw).await,
     };
     sent.map_err(|e| ApiError::Upstream(e.to_string()))?;
-    if !provider.capabilities().saves_sent_copy {
-        st.sync
-            .store_sent(acc.id, bytes::Bytes::from(build(&files)));
+    let copy = (!provider.capabilities().saves_sent_copy).then(|| build(&files));
+    sent_now(st, user_id, acc.id, copy, rcpts.len()).await
+}
+
+/// Answers an invitation: a mail to its organizer with the iTIP reply `ics`.
+pub(crate) async fn send_invite_reply(
+    st: &AppState,
+    user_id: mailmux_core::UserId,
+    acc: &accounts::Account,
+    organizer: &str,
+    subject: &str,
+    ics: &str,
+    parent: Option<String>,
+) -> ApiResult<()> {
+    let to = [organizer.to_string()];
+    let calendar = ContentType::new("text/calendar").attribute("method", "REPLY").attribute("charset", "utf-8");
+    let body = MimePart::new(
+        "multipart/alternative",
+        vec![MimePart::new("text/plain", subject), MimePart::new(calendar, ics)],
+    );
+    let raw = build_with(&acc.display_name, &acc.email, &to, &[], &[], subject, parent.map(|p| (p, vec![])), body);
+    let provider = crate::sync::provider_for(st, acc).await?;
+    let envelope = Envelope { from: acc.email.clone(), to: to.to_vec() };
+    provider.send(&envelope, &raw).await.map_err(|e| ApiError::Upstream(e.to_string()))?;
+    let copy = (!provider.capabilities().saves_sent_copy).then_some(raw);
+    sent_now(st, user_id, acc.id, copy, 1).await
+}
+
+/// After a send: files the copy the provider does not keep, and logs it.
+async fn sent_now(
+    st: &AppState,
+    user_id: mailmux_core::UserId,
+    account: AccountId,
+    copy: Option<Vec<u8>>,
+    recipients: usize,
+) -> ApiResult<()> {
+    if let Some(raw) = copy {
+        st.sync.store_sent(account, bytes::Bytes::from(raw));
     }
     st.store
         .audit(
             Some(user_id),
             "user",
             "mail.sent",
-            json!({ "account": acc.id, "recipients": rcpts.len() }),
+            json!({ "account": account, "recipients": recipients }),
             None,
         )
         .await?;
-    st.sync.sync_now(acc.id);
+    st.sync.sync_now(account);
     Ok(())
 }
 

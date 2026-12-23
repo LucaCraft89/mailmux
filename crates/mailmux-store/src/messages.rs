@@ -1123,6 +1123,20 @@ pub async fn dkim_domain(tx: &mut Tx, id: MessageId) -> Result<Option<String>> {
         .flatten())
 }
 
+/// What the user answered to the invitation in a message.
+pub async fn invite_answer(tx: &mut Tx, id: MessageId) -> Result<Option<String>> {
+    Ok(sqlx::query_scalar("SELECT invite_answer FROM messages WHERE id = $1")
+        .bind(id.0)
+        .fetch_optional(&mut **tx)
+        .await?
+        .flatten())
+}
+
+pub async fn set_invite_answer(tx: &mut Tx, id: MessageId, answer: &str) -> Result<()> {
+    sqlx::query("UPDATE messages SET invite_answer = $2 WHERE id = $1").bind(id.0).bind(answer).execute(&mut **tx).await?;
+    Ok(())
+}
+
 /// Stores a message's header category (system transaction).
 pub async fn set_category(tx: &mut Tx, id: MessageId, category: &str) -> Result<()> {
     sqlx::query("UPDATE messages SET category = $2 WHERE id = $1")
@@ -1532,6 +1546,9 @@ mod tests {
             let n: i64 = sqlx::query_scalar(FIND).bind(q).fetch_one(&mut *tx).await.unwrap();
             assert_eq!(n, want, "{q}");
         }
+
+        set_invite_answer(&mut tx, a.message_id, "declined").await.unwrap();
+        assert_eq!(invite_answer(&mut tx, a.message_id).await.unwrap().as_deref(), Some("declined"));
 
         // UIDVALIDITY reset on INBOX keeps the message (Work copy remains).
         reset_mailbox(&mut tx, acc.id, "INBOX").await.unwrap();

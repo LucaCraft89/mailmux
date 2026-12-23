@@ -571,6 +571,17 @@ class MailmuxApi {
   Future<void> unsubscribe(String messageId) =>
       _obj('POST', '/messages/${Uri.encodeComponent(messageId)}/unsubscribe');
 
+  /// Answers the invitation in a message: mails its organizer.
+  Future<void> answerInvite(
+    String messageId,
+    String answer, {
+    required String subject,
+  }) => _obj(
+    'POST',
+    '/messages/${Uri.encodeComponent(messageId)}/invite/answer',
+    body: {'answer': answer, 'subject': subject},
+  );
+
   /// Uploads a file for a draft: an attachment or an inline image.
   Future<Attachment> upload(
     Uint8List bytes, {

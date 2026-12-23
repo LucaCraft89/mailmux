@@ -1374,5 +1374,52 @@
         "type": "int"
       }
     }
+  },
+  "inviteAccept": "Accept",
+  "inviteMaybe": "Maybe",
+  "inviteDecline": "Decline",
+  "inviteAnswerTitle": "Send your answer?",
+  "inviteAnswerText": "{organizer} gets an email from {address}.",
+  "@inviteAnswerText": {
+    "placeholders": {
+      "organizer": {
+        "type": "String"
+      },
+      "address": {
+        "type": "String"
+      }
+    }
+  },
+  "inviteAnswerSent": "Answer sent to {organizer}",
+  "@inviteAnswerSent": {
+    "placeholders": {
+      "organizer": {
+        "type": "String"
+      }
+    }
+  },
+  "inviteSubjectAccepted": "Accepted: {title}",
+  "@inviteSubjectAccepted": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "inviteSubjectTentative": "Maybe: {title}",
+  "@inviteSubjectTentative": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "inviteSubjectDeclined": "Declined: {title}",
+  "@inviteSubjectDeclined": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
   }
 }

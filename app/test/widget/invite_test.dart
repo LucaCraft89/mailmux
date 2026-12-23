@@ -1,9 +1,15 @@
+import 'dart:convert';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:mailmux/core/api/models.dart';
 import 'package:mailmux/features/mail/invite_card.dart';
 import 'package:mailmux/l10n/l10n.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../helpers/fakes.dart';
 
 void main() {
   setUpAll(initializeDateFormatting);
@@ -34,10 +40,12 @@ void main() {
 
   Future<void> show(WidgetTester tester, Map<String, dynamic> j) =>
       tester.pumpWidget(
-        MaterialApp(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: Scaffold(body: InviteCard(invite: Invite.fromJson(j))),
+        ProviderScope(
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(body: InviteCard(invite: Invite.fromJson(j))),
+          ),
         ),
       );
 
@@ -79,5 +87,98 @@ void main() {
 
     await show(tester, {'method': 'cancel', 'title': 'Budget'});
     expect(find.text('Cancelled event'), findsOneWidget);
+  });
+
+  group('answering', () {
+    late List<http.Request> sent;
+    late String? answer;
+    late String level;
+
+    Future<void> open(WidgetTester tester) async {
+      sent = [];
+      answer = null;
+      final row = {
+        'id': 'm0',
+        'account_id': accountId,
+        'thread_id': 't0',
+        'subject': 'Budget',
+        'from_addr': 'anna@x.example',
+        'from_name': 'Anna',
+        'to_addrs': ['me@example.com'],
+        'is_seen': true,
+        'mailboxes': ['inbox:INBOX'],
+      };
+      await pumpApp(
+        tester,
+        stored: {
+          'server_url': 'https://mail.example.com',
+          'session_token': 't',
+        },
+        size: const Size(1400, 900),
+        handler: (req) {
+          if (req.url.path.endsWith('/invite/answer')) {
+            sent.add(req);
+            answer = (jsonDecode(req.body) as Map)['answer'] as String;
+            return jsonResponse({'ok': true});
+          }
+          return switch (req.url.path) {
+            '/api/v1/setup' => jsonResponse({'needs_setup': false}),
+            '/api/v1/auth/me' => jsonResponse(meJson()),
+            '/api/v1/accounts' => jsonResponse([accountJson()]),
+            '/api/v1/mailboxes' => jsonResponse([]),
+            '/api/v1/threads' => jsonResponse([threadJson('t0', 'Budget')]),
+            '/api/v1/threads/t0' => jsonResponse([row]),
+            '/api/v1/messages/m0' => jsonResponse({
+              ...row,
+              'text': 'Join us',
+              'attachments': [],
+              'trust': {'level': level, 'reasons': <Object>[]},
+              'invite': {
+                'method': 'request',
+                'title': 'Budget',
+                'organizer': {'name': 'Anna', 'address': 'anna@x.example'},
+                'answer': answer,
+                'answer_from': 'me@example.com',
+              },
+            }),
+            _ => jsonResponse({'error': 'not found'}, 404),
+          };
+        },
+      );
+      await tester.tap(find.text('Budget').first);
+      await settle(tester);
+    }
+
+    bool selected(WidgetTester tester, String a) =>
+        tester.widget<ChoiceChip>(find.byKey(Key('invite.$a'))).selected;
+
+    testWidgets('asks first, then mails the organizer', (tester) async {
+      level = 'normal';
+      await open(tester);
+      await tester.tap(find.byKey(const Key('invite.declined')));
+      await settle(tester);
+      expect(textContaining('anna@x.example gets an email'), findsWidgets);
+      await tester.tap(find.text('Cancel'));
+      await settle(tester);
+      expect(sent, isEmpty);
+
+      await tester.tap(find.byKey(const Key('invite.accepted')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('invite.confirm')));
+      await settle(tester);
+      expect(jsonDecode(sent.single.body), {
+        'answer': 'accepted',
+        'subject': 'Accepted: Budget',
+      });
+      expect(selected(tester, 'accepted'), isTrue);
+      expect(selected(tester, 'declined'), isFalse);
+    });
+
+    testWidgets('is not offered on suspicious mail', (tester) async {
+      level = 'suspicious';
+      await open(tester);
+      expect(find.byKey(const Key('invite')), findsOneWidget);
+      expect(find.byKey(const Key('invite.accepted')), findsNothing);
+    });
   });
 }
