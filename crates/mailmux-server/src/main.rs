@@ -7,6 +7,8 @@ mod backup;
 mod config;
 mod dkim;
 mod error;
+mod extract;
+mod file_index;
 mod graph_push;
 mod keys;
 mod outbox;
@@ -39,8 +41,15 @@ use crate::keys::Keys;
 use crate::ratelimit::RateLimiter;
 use crate::state::{AppState, Event, Inner};
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
+fn main() -> anyhow::Result<()> {
+    // Reads one untrusted file and exits: before any thread, config or key.
+    if std::env::args().nth(1).as_deref() == Some("extract-text") {
+        return extract::child(std::env::args().nth(2).as_deref());
+    }
+    tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(run())
+}
+
+async fn run() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info,sqlx=warn")))
         .init();
@@ -181,6 +190,7 @@ async fn serve() -> anyhow::Result<()> {
     tokio::spawn(categories::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(trust::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(carddav::run(state.clone(), shutdown_rx.clone()));
+    tokio::spawn(file_index::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(backup::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(api::uploads::gc_loop(state.clone(), shutdown_rx.clone()));
 
