@@ -615,5 +615,7 @@
   "unsubscribeDone": "Richiesta inviata a {sender}",
   "unsubscribeFailed": "Il mittente non ha accettato la richiesta. Riprova più tardi o bloccalo.",
   "unsubscribeOpenPage": "Apri pagina",
-  "unsubscribeWrite": "Scrivi email"
+  "unsubscribeWrite": "Scrivi email",
+  "alwaysShowImages": "Sempre per questo mittente",
+  "stopShowingImages": "Non mostrare più sempre le immagini"
 }

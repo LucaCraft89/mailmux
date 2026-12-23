@@ -1,6 +1,9 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:mailmux/core/api/models.dart';
+import 'package:mailmux/core/prefs/ui_prefs.dart';
 import 'package:mailmux/features/mail/unsubscribe.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -28,9 +31,17 @@ void main() {
     late List<http.Request> requests;
     late Map<String, dynamic> extra;
     late int status;
+    late Map<String, dynamic> prefs;
 
     http.Response route(http.Request req) {
       requests.add(req);
+      if (req.url.path == '/api/v1/prefs') {
+        if (req.method == 'PATCH') {
+          prefs =
+              mergePatch(prefs, jsonDecode(req.body))! as Map<String, dynamic>;
+        }
+        return jsonResponse({'revision': requests.length, 'doc': prefs});
+      }
       final row = {
         'id': 'm0',
         'account_id': accountId,
@@ -81,6 +92,7 @@ void main() {
 
     setUp(() {
       status = 200;
+      prefs = {};
       extra = {
         'list_unsubscribe': {
           'uris': ['https://shop.example/u'],
@@ -121,6 +133,44 @@ void main() {
       expect(asked(), isFalse);
       await tester.tap(find.byKey(const Key('showImages.m0')));
       await settle(tester);
+      expect(asked(), isTrue);
+      expect(find.byKey(const Key('showImages.m0')), findsNothing);
+      expect(prefs, isEmpty);
+    });
+
+    testWidgets('always shows images from a sender until told to stop', (
+      tester,
+    ) async {
+      await open(tester);
+      await tester.tap(find.byKey(const Key('alwaysImages.m0')));
+      await settle(tester);
+      expect(prefs, {
+        'images': {'promo@shop.example': true},
+      });
+      expect(find.byKey(const Key('showImages.m0')), findsNothing);
+      await tester.tap(find.byKey(const Key('messageMore.m0')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('stopImages.m0')));
+      await settle(tester);
+      expect(prefs, {'images': <String, dynamic>{}});
+      expect(find.byKey(const Key('showImages.m0')), findsOneWidget);
+    });
+
+    testWidgets('loads a known sender at once, unless the mail looks forged', (
+      tester,
+    ) async {
+      bool asked() =>
+          requests.any((r) => r.url.queryParameters['images'] == 'true');
+      prefs = {
+        'images': {'promo@shop.example': true},
+      };
+      extra['trust'] = {'level': 'caution', 'reasons': <Object>[]};
+      await open(tester);
+      expect(asked(), isFalse);
+      expect(find.byKey(const Key('showImages.m0')), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      extra.remove('trust');
+      await open(tester);
       expect(asked(), isTrue);
       expect(find.byKey(const Key('showImages.m0')), findsNothing);
     });
