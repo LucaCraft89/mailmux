@@ -1035,19 +1035,62 @@ pub async fn mark_gmail_tabbed(tx: &mut Tx) -> Result<u64> {
 
 /// Messages whose trust badge is not worked out yet, oldest first, across
 /// users (system transaction).
-pub async fn untrusted(tx: &mut Tx, limit: i64) -> Result<Vec<(UserId, MessageId, String)>> {
-    let rows: Vec<(Uuid, Uuid, String)> =
-        sqlx::query_as("SELECT user_id, id, blob_hash FROM messages WHERE trust IS NULL ORDER BY created_at LIMIT $1")
-            .bind(limit)
-            .fetch_all(&mut **tx)
-            .await?;
-    Ok(rows.into_iter().map(|(u, m, h)| (UserId(u), MessageId(m), h)).collect())
+pub async fn untrusted(tx: &mut Tx, limit: i64) -> Result<Vec<Untrusted>> {
+    let rows: Vec<(Uuid, Uuid, Uuid, String, Option<String>)> = sqlx::query_as(
+        "SELECT user_id, account_id, id, blob_hash, dkim_domain FROM messages WHERE trust IS NULL ORDER BY created_at LIMIT $1",
+    )
+    .bind(limit)
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(u, a, m, h, d)| Untrusted {
+            user: UserId(u),
+            account: AccountId(a),
+            id: MessageId(m),
+            blob_hash: h,
+            dkim_domain: d,
+        })
+        .collect())
 }
 
-/// Stores a message's trust badge.
-pub async fn set_trust(tx: &mut Tx, id: MessageId, trust: &str) -> Result<()> {
-    sqlx::query("UPDATE messages SET trust = $2 WHERE id = $1").bind(id.0).bind(trust).execute(&mut **tx).await?;
+/// A message whose trust badge is still to be worked out.
+#[derive(Debug, Clone)]
+pub struct Untrusted {
+    pub user: UserId,
+    pub account: AccountId,
+    pub id: MessageId,
+    pub blob_hash: String,
+    /// What Mailmux's own DKIM check found when it arrived, if it ran.
+    pub dkim_domain: Option<String>,
+}
+
+/// Stores a message's trust badge, whether its sender is verified (brand
+/// logos), and the domain Mailmux's own DKIM check verified, if any.
+pub async fn set_auth(
+    tx: &mut Tx,
+    id: MessageId,
+    trust: &str,
+    sender_verified: bool,
+    dkim_domain: Option<&str>,
+) -> Result<()> {
+    sqlx::query("UPDATE messages SET trust = $2, sender_verified = $3, dkim_domain = $4 WHERE id = $1")
+        .bind(id.0)
+        .bind(trust)
+        .bind(sender_verified)
+        .bind(dkim_domain)
+        .execute(&mut **tx)
+        .await?;
     Ok(())
+}
+
+/// The domain Mailmux's own DKIM check verified when the message arrived.
+pub async fn dkim_domain(tx: &mut Tx, id: MessageId) -> Result<Option<String>> {
+    Ok(sqlx::query_scalar("SELECT dkim_domain FROM messages WHERE id = $1")
+        .bind(id.0)
+        .fetch_optional(&mut **tx)
+        .await?
+        .flatten())
 }
 
 /// Stores a message's header category (system transaction).
@@ -1263,7 +1306,9 @@ mod tests {
         // Trust badges: not worked out yet reads normal; the worst one wins.
         assert_eq!(inbox.iter().find(|t| t.id == t1).unwrap().trust, "normal");
         assert_eq!(untrusted(&mut tx, 10).await.unwrap().len(), 2);
-        set_trust(&mut tx, m1, "suspicious").await.unwrap();
+        set_auth(&mut tx, m1, "suspicious", false, Some("x.example")).await.unwrap();
+        assert_eq!(dkim_domain(&mut tx, m1).await.unwrap().as_deref(), Some("x.example"));
+        assert_eq!(untrusted(&mut tx, 10).await.unwrap().len(), 1);
         let inbox = list_threads(&mut tx, &ThreadQuery { role: Some("inbox"), limit: 50, ..Default::default() }).await.unwrap();
         assert_eq!(inbox.iter().find(|t| t.id == t1).unwrap().trust, "suspicious");
         assert_eq!(labels::unread_counts(&mut tx).await.unwrap(), vec![(work.id, 1)]);

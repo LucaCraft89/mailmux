@@ -46,6 +46,7 @@ pub struct Inner {
     pub push: crate::push::Pusher,
     /// None when `config.avatars` is off.
     pub avatars: Option<crate::avatars::Avatars>,
+    pub dkim: crate::dkim::DkimChecker,
 }
 
 impl std::ops::Deref for AppState {

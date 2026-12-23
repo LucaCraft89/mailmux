@@ -584,5 +584,6 @@
   "cgroupHint": "Scrivi il nome del gruppo in A, Cc o Ccn per aggiungere tutti i membri.",
   "cgroupsEmpty": "Ancora nessun gruppo. Un gruppo rappresenta più indirizzi: scrivi il suo nome quando componi per aggiungerli tutti.",
   "cgroupSaved": "Gruppo {name} salvato",
-  "cgroupDeleted": "Gruppo {name} eliminato"
+  "cgroupDeleted": "Gruppo {name} eliminato",
+  "trustReasonDkimVerified": "Mailmux ha verificato la firma: inviato da {domain} (DKIM)."
 }

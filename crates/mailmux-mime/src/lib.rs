@@ -105,6 +105,15 @@ pub struct ParsedMessage {
 }
 
 impl ParsedMessage {
+    /// The server named at the start of the topmost Authentication-Results
+    /// header ("mx.google.com"), lowercase; None when it names none (as
+    /// Microsoft writes it) or there is no such header.
+    pub fn authserv_id(&self) -> Option<String> {
+        let top = strip_comments(self.authentication_results.first()?);
+        let first = top.split(';').next()?.split_whitespace().next()?;
+        (!first.contains('=')).then(|| first.to_ascii_lowercase())
+    }
+
     /// Did the receiving server report a DMARC pass for the From domain?
     ///
     /// Only the topmost `Authentication-Results` header counts: the receiving
@@ -479,6 +488,14 @@ mod tests {
         }
         raw.push_str(&format!("From: {from}\r\nSubject: x\r\n\r\nbody\r\n"));
         super::parse(raw.as_bytes())
+    }
+
+    #[test]
+    fn authserv_id_is_the_first_word_unless_it_is_a_result() {
+        assert_eq!(with_auth("a@b.it", &["mx.google.com; dkim=pass"]).authserv_id().as_deref(), Some("mx.google.com"));
+        assert_eq!(with_auth("a@b.it", &["Mail.PNLUG.it 1; spf=pass"]).authserv_id().as_deref(), Some("mail.pnlug.it"));
+        assert_eq!(with_auth("a@b.it", &["spf=pass (x) smtp.mailfrom=b.it"]).authserv_id(), None);
+        assert_eq!(with_auth("a@b.it", &[]).authserv_id(), None);
     }
 
     #[test]
