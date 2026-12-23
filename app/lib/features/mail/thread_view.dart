@@ -177,47 +177,50 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
             if (widget.showHeader)
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 12, 8, 4),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        subject.isEmpty ? l.noSubject : subject,
-                        style: Theme.of(context).textTheme.titleLarge,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
+                child: LayoutBuilder(
+                  builder: (context, room) => Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          subject.isEmpty ? l.noSubject : subject,
+                          style: Theme.of(context).textTheme.titleLarge,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
-                    ),
-                    if (msgs.isNotEmpty)
-                      ThreadToolbar(
-                        threadId: widget.threadId,
-                        latest: newestMessage(msgs),
-                        accountIds: {for (final m in msgs) m.accountId},
-                        starred: anyFlagged,
-                        onStar: () async {
-                          Haptics.tick(ref);
-                          try {
-                            await setThreadStar(
-                              ref.read(apiProvider),
-                              widget.threadId,
-                              !anyFlagged,
-                            );
-                            ref.invalidate(
-                              threadMessagesProvider(widget.threadId),
-                            );
-                          } on ApiException catch (e) {
-                            if (context.mounted) _snack(describeError(l, e));
-                          }
-                        },
-                        onMarkedUnread: widget.onClose,
-                      ),
-                    if (widget.onClose != null)
-                      MotionIconButton(
-                        key: const Key('thread.close'),
-                        tooltip: l.close,
-                        icon: widget.closeIcon,
-                        onPressed: widget.onClose,
-                      ),
-                  ],
+                      if (msgs.isNotEmpty)
+                        ThreadToolbar(
+                          threadId: widget.threadId,
+                          room: room.maxWidth,
+                          latest: newestMessage(msgs),
+                          accountIds: {for (final m in msgs) m.accountId},
+                          starred: anyFlagged,
+                          onStar: () async {
+                            Haptics.tick(ref);
+                            try {
+                              await setThreadStar(
+                                ref.read(apiProvider),
+                                widget.threadId,
+                                !anyFlagged,
+                              );
+                              ref.invalidate(
+                                threadMessagesProvider(widget.threadId),
+                              );
+                            } on ApiException catch (e) {
+                              if (context.mounted) _snack(describeError(l, e));
+                            }
+                          },
+                          onMarkedUnread: widget.onClose,
+                        ),
+                      if (widget.onClose != null)
+                        MotionIconButton(
+                          key: const Key('thread.close'),
+                          tooltip: l.close,
+                          icon: widget.closeIcon,
+                          onPressed: widget.onClose,
+                        ),
+                    ],
+                  ),
                 ),
               ),
             Expanded(
@@ -258,9 +261,13 @@ class ThreadToolbar extends ConsumerWidget {
     this.latest,
     this.onMarkedUnread,
     this.onDone,
+    this.room,
   });
 
   final String threadId;
+
+  /// Width the toolbar shares with the subject, if not the window's.
+  final double? room;
 
   /// What Reply, Reply all and Forward act on.
   final MessageRow? latest;
@@ -291,7 +298,7 @@ class ThreadToolbar extends ConsumerWidget {
         if (usable(a) && !chosen.contains(a)) a,
     ];
     // Room for buttons: what is left of the window after the subject.
-    final width = MediaQuery.sizeOf(context).width;
+    final width = room ?? MediaQuery.sizeOf(context).width;
     final fit = width < 600 ? 3 : (width < 1000 ? 4 : chosen.length);
     final shown = chosen.take(fit).toList();
     final menu = [...chosen.skip(fit), ...rest];
@@ -666,7 +673,14 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
             children: [
               if (body.trust case final trust?)
                 TrustBanner(trust: trust, messageId: message.id),
-              if (body.invite case final invite?) InviteCard(invite: invite),
+              if (body.invite case final invite?)
+                InviteCard(
+                  invite: invite,
+                  // Not for likely scams: it would only confirm the address.
+                  messageId: inSpam || body.trust?.level == 'suspicious'
+                      ? null
+                      : message.id,
+                ),
               if (unsubscribe != null)
                 Align(
                   alignment: AlignmentDirectional.centerStart,

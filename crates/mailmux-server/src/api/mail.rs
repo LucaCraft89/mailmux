@@ -119,10 +119,81 @@ pub struct MessageBody {
     list_unsubscribe: Option<mailmux_mime::ListUnsubscribe>,
     has_calendar: bool,
     /// The event the message is about (docs/API.md, `Invite`).
-    invite: Option<mailmux_mime::Invite>,
+    invite: Option<InviteView>,
     remote_content_blocked: bool,
     /// Trust badge and its reasons (docs/API.md, `Trust`).
     trust: mailmux_mime::Trust,
+}
+
+#[derive(Serialize)]
+pub struct InviteView {
+    #[serde(flatten)]
+    invite: mailmux_mime::Invite,
+    /// What the user answered.
+    answer: Option<String>,
+    /// The user's address an answer would come from; null when there is
+    /// nothing to answer.
+    answer_from: Option<String>,
+}
+
+/// The account that answers `invite`, and the organizer's address. The
+/// invited address decides; otherwise the account the mail came to.
+async fn answering(
+    tx: &mut mailmux_store::Tx,
+    account: mailmux_core::AccountId,
+    invite: &mailmux_mime::Invite,
+) -> ApiResult<Option<(accounts::Account, String)>> {
+    if invite.method != "request" {
+        return Ok(None);
+    }
+    let Some((_, organizer)) = invite.organizer.as_ref().and_then(|o| super::send::parse_recipient(&o.address)) else {
+        return Ok(None);
+    };
+    let mut mine = accounts::list_accounts(tx).await?;
+    if mine.iter().any(|a| a.email.eq_ignore_ascii_case(&organizer)) {
+        return Ok(None);
+    }
+    mine.sort_by_key(|a| a.id != account);
+    let invited = |a: &accounts::Account| invite.attendees.iter().any(|p| p.address.eq_ignore_ascii_case(&a.email));
+    let i = mine.iter().position(invited).or_else(|| mine.iter().position(|a| a.id == account));
+    Ok(i.map(|i| (mine.swap_remove(i), organizer)))
+}
+
+#[derive(Deserialize)]
+pub struct AnswerRequest {
+    answer: String,
+    /// Subject and text of the mail, in the user's language.
+    subject: Option<String>,
+}
+
+/// Answers the invitation in a message with a mail to its organizer.
+pub async fn answer_invite(
+    State(st): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+    Json(req): Json<AnswerRequest>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let word = match req.answer.as_str() {
+        "accepted" => "Accepted",
+        "tentative" => "Tentative",
+        "declined" => "Declined",
+        _ => return Err(ApiError::BadRequest("answer is accepted, tentative or declined".into())),
+    };
+    let id = MessageId(id);
+    let (row, raw) = load_raw(&st, &user, id).await?;
+    let nothing = || ApiError::BadRequest("this message has no invitation to answer".into());
+    let invite = mailmux_mime::invite(&raw).ok_or_else(nothing)?;
+    let mut tx = st.store.user_tx(user.id).await?;
+    let (acc, organizer) = answering(&mut tx, row.account_id, &invite).await?.ok_or_else(nothing)?;
+    tx.commit().await?;
+    let ics = mailmux_mime::invite_reply(&raw, &acc.email, &req.answer, Utc::now()).ok_or_else(nothing)?;
+    let subject = req.subject.unwrap_or_else(|| format!("{word}: {}", invite.title.as_deref().unwrap_or(&row.subject)));
+    let subject: String = subject.chars().map(|c| if c.is_control() { ' ' } else { c }).take(300).collect();
+    super::send::send_invite_reply(&st, user.id, &acc, &organizer, &subject, &ics, row.message_id_hdr).await?;
+    let mut tx = st.store.user_tx(user.id).await?;
+    messages::set_invite_answer(&mut tx, id, &req.answer).await?;
+    tx.commit().await?;
+    Ok(Json(json!({ "ok": true })))
 }
 
 #[derive(Deserialize)]
@@ -167,6 +238,14 @@ pub async fn get_message(
         });
     }
     let mut tx = st.store.user_tx(user.id).await?;
+    let invite = match invite {
+        Some(invite) => Some(InviteView {
+            answer: messages::invite_answer(&mut tx, MessageId(id)).await?,
+            answer_from: answering(&mut tx, row.account_id, &invite).await?.map(|(a, _)| a.email),
+            invite,
+        }),
+        None => None,
+    };
     let dkim = messages::dkim_domain(&mut tx, MessageId(id)).await?;
     let auth = crate::trust::AuthFacts::load(&mut tx, row.account_id, &parsed, dkim).await?;
     let trust = crate::trust::assess(&mut tx, &parsed, &auth).await?;

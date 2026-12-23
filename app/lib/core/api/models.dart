@@ -914,6 +914,8 @@ class Invite {
     this.organizer,
     this.attendees = const [],
     this.more = 0,
+    this.answer,
+    this.answerFrom,
   });
 
   /// `request`, `cancel`, `reply`, `counter` or `publish`.
@@ -936,6 +938,13 @@ class Invite {
   final List<InvitePerson> attendees;
   final int more;
 
+  /// What the user answered: `accepted`, `tentative` or `declined`.
+  final String? answer;
+
+  /// The user's address an answer would come from; null when there is
+  /// nothing to answer.
+  final String? answerFrom;
+
   factory Invite.fromJson(Json j) {
     // Times without an offset parse as local ones: shown as written.
     DateTime? time(String key) =>
@@ -955,6 +964,8 @@ class Invite {
           : null,
       attendees: asJsonList(j['attendees']).map(InvitePerson.fromJson).toList(),
       more: jInt(j, 'more'),
+      answer: jStringOrNull(j, 'answer'),
+      answerFrom: jStringOrNull(j, 'answer_from'),
     );
   }
 }

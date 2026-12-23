@@ -635,5 +635,14 @@
   "inviteDeclined": "{name} ha rifiutato",
   "inviteTentative": "{name} ha risposto forse",
   "inviteGuests": "{count, plural, =1{1 invitato} other{{count} invitati}}: {names}",
-  "inviteMore": "{count, plural, =1{Un altro evento nel file} other{Altri {count} eventi nel file}}"
+  "inviteMore": "{count, plural, =1{Un altro evento nel file} other{Altri {count} eventi nel file}}",
+  "inviteAccept": "Accetta",
+  "inviteMaybe": "Forse",
+  "inviteDecline": "Rifiuta",
+  "inviteAnswerTitle": "Inviare la risposta?",
+  "inviteAnswerText": "{organizer} riceverà un'email da {address}.",
+  "inviteAnswerSent": "Risposta inviata a {organizer}",
+  "inviteSubjectAccepted": "Accettato: {title}",
+  "inviteSubjectTentative": "Forse: {title}",
+  "inviteSubjectDeclined": "Rifiutato: {title}"
 }

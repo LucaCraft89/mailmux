@@ -19,7 +19,7 @@ use std::collections::BTreeSet;
 
 pub use subject::normalize_subject;
 pub use category::{classify, Category};
-pub use invite::{invite, Attendee, Invite};
+pub use invite::{invite, invite_reply, Attendee, Invite};
 pub use trust::{assess as assess_trust, AuthSummary, Trust, TrustContext, TrustLevel, TrustReason};
 
 /// Maximum snippet length in characters.
