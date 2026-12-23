@@ -31,7 +31,7 @@ so you need no MX record, no PTR record and no open SMTP port.
 Raw messages, provider credentials and TOTP secrets are encrypted with a
 per-user data key, which is wrapped by the server master key
 (`MAILMUX_MASTER_KEY_FILE`). Searchable metadata (subjects, addresses,
-snippets, the full-text index) lives in PostgreSQL **unencrypted** so that
+snippets, the full-text index with the words of messages and attachments) lives in PostgreSQL **unencrypted** so that
 search works; put the database volume on encrypted storage (LUKS, ZFS native
 encryption, encrypted Proxmox storage). Every per-user table is protected by
 PostgreSQL row-level security, and the server refuses to start as a database

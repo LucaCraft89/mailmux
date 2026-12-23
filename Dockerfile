@@ -26,7 +26,8 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 
 # 3. Runtime: distroless (glibc + CA certificates, no shell, no package
 # manager), matching the bookworm build stage. Runs as uid 65532 ("nonroot").
-# No init needed: the server handles SIGTERM itself and spawns no children.
+# No init needed: the server handles SIGTERM itself and reaps the children
+# it starts to read attachments.
 FROM gcr.io/distroless/cc-debian12:nonroot
 COPY --from=build /mailmux /usr/local/bin/mailmux
 COPY --from=web /app/build/web /usr/share/mailmux/web

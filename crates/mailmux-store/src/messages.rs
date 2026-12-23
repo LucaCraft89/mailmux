@@ -1021,6 +1021,36 @@ pub async fn unclassified(tx: &mut Tx, limit: i64) -> Result<Vec<(UserId, Messag
     Ok(rows.into_iter().map(|(u, m, h)| (UserId(u), MessageId(m), h)).collect())
 }
 
+/// Messages whose files are not in the search index yet, newest first,
+/// across users (system transaction).
+pub async fn files_to_index(tx: &mut Tx, limit: i64) -> Result<Vec<(UserId, MessageId, String)>> {
+    let rows: Vec<(Uuid, Uuid, String)> = sqlx::query_as(
+        "SELECT user_id, id, blob_hash FROM messages
+         WHERE NOT files_indexed AND (has_attachments OR attachment_names <> '{}')
+         ORDER BY created_at DESC LIMIT $1",
+    )
+    .bind(limit)
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(rows.into_iter().map(|(u, m, h)| (UserId(u), MessageId(m), h)).collect())
+}
+
+/// Adds the text found in a message's files to its search index, at the
+/// weight of body text, and marks the message done.
+pub async fn add_file_text(tx: &mut Tx, id: MessageId, text: &str) -> Result<()> {
+    sqlx::query(
+        "UPDATE messages SET files_indexed = true,
+             search_tsv = CASE WHEN $2 = '' THEN search_tsv
+                 ELSE coalesce(search_tsv, ''::tsvector) || setweight(to_tsvector('simple', unaccent(left($2, 200000))), 'D') END
+         WHERE id = $1 AND NOT files_indexed",
+    )
+    .bind(id.0)
+    .bind(text.replace('\0', " "))
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 /// Messages with a Gmail tab are classified by it: mark them so the
 /// background job skips them. Returns how many were marked.
 pub async fn mark_gmail_tabbed(tx: &mut Tx) -> Result<u64> {
@@ -1493,6 +1523,15 @@ mod tests {
         let n: i64 = sqlx::query_scalar("SELECT count(*) FROM messages WHERE search_tsv @@ websearch_to_tsquery('simple', unaccent('citta'))")
             .fetch_one(&mut *tx).await.unwrap();
         assert_eq!(n, 1);
+
+        // Text found in its files is searchable next to the body, once.
+        const FIND: &str = "SELECT count(*) FROM messages WHERE search_tsv @@ websearch_to_tsquery('simple', $1)";
+        add_file_text(&mut tx, a.message_id, "Contratto\0d'affitto perché 4711").await.unwrap();
+        add_file_text(&mut tx, a.message_id, "ignored").await.unwrap();
+        for (q, want) in [("contratto perche 4711 citta", 1i64), ("ignored", 0)] {
+            let n: i64 = sqlx::query_scalar(FIND).bind(q).fetch_one(&mut *tx).await.unwrap();
+            assert_eq!(n, want, "{q}");
+        }
 
         // UIDVALIDITY reset on INBOX keeps the message (Work copy remains).
         reset_mailbox(&mut tx, acc.id, "INBOX").await.unwrap();
