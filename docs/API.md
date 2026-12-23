@@ -94,7 +94,8 @@ Typical: IMAP 993 `tls`, SMTP 465 `tls` or 587 `starttls`.
 | PATCH | `/labels/{id}` | `{"name"?,"color"?}` (`"color": null` clears it) | `Label` |
 | DELETE | `/labels/{id}` | | `{"ok":true}` (comes off every conversation; the mail stays) |
 | POST | `/threads/actions` | `{"thread_ids":[...≤500],"op":"archive"\|"trash"\|"spam"\|"inbox"\|"move"\|"label"\|"unlabel","mailbox_id"?}` | `{"changed":n,"skipped":[{"account_id","reason"}]}` |
-| GET | `/messages/{id}` | | `MessageBody` |
+| GET | `/messages/{id}` | `images=true` fetches remote images through the server and inlines them (public addresses only, tracking pixels skipped, 100 images, 5 MiB each, 20 MiB and 15 s in all) | `MessageBody` |
+| POST | `/messages/{id}/unsubscribe` | | `{"ok":true}` once the sender accepted the one-click request (RFC 8058); 400 when `list_unsubscribe.one_click` is false or has no https address, 502 when the sender refused |
 | GET | `/messages/{id}/raw` | | `message/rfc822` bytes |
 | GET | `/messages/{id}/attachments/{part_index}` | | file download |
 | POST | `/messages/{id}/flags` | `{"seen"?: bool, "flagged"?: bool}` | `{"ok":true}` |

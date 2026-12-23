@@ -338,6 +338,12 @@ final messageBodyProvider = FutureProvider.autoDispose
       return ref.watch(apiProvider).message(id);
     });
 
+/// The same with its remote images, fetched when the user asks for them.
+final messageWithImagesProvider = FutureProvider.autoDispose
+    .family<MessageBody, String>((ref, id) {
+      return ref.watch(apiProvider).message(id, images: true);
+    });
+
 /// Mailmux drafts (`GET /drafts`), newest first. Refetched on live `changed`
 /// events like the thread list; empty on servers that predate drafts.
 final mailmuxDraftsProvider = FutureProvider.autoDispose<List<Draft>>((

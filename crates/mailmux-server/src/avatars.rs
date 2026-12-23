@@ -257,7 +257,7 @@ fn is_public_v4(ip: Ipv4Addr) -> bool {
 }
 
 /// Resolves names for the avatar client, keeping only public addresses.
-struct PublicOnly;
+pub(crate) struct PublicOnly;
 
 impl reqwest::dns::Resolve for PublicOnly {
     fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {

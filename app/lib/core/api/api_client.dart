@@ -557,9 +557,19 @@ class MailmuxApi {
           .map(MessageRow.fromJson)
           .toList();
 
-  Future<MessageBody> message(String id) async => MessageBody.fromJson(
-    await _obj('GET', '/messages/${Uri.encodeComponent(id)}'),
-  );
+  /// With [images] the server fetches remote images into the HTML.
+  Future<MessageBody> message(String id, {bool images = false}) async =>
+      MessageBody.fromJson(
+        await _obj(
+          'GET',
+          '/messages/${Uri.encodeComponent(id)}',
+          query: images ? {'images': 'true'} : null,
+        ),
+      );
+
+  /// One-click unsubscribe: the server asks the sender.
+  Future<void> unsubscribe(String messageId) =>
+      _obj('POST', '/messages/${Uri.encodeComponent(messageId)}/unsubscribe');
 
   /// Uploads a file for a draft: an attachment or an inline image.
   Future<Attachment> upload(

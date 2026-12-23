@@ -1,6 +1,6 @@
 //! Mail endpoints: mailboxes, threads, messages, search, change feed, live events.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::convert::Infallible;
 
 use axum::extract::{Path, Query, State};
@@ -123,21 +123,46 @@ pub struct MessageBody {
     trust: mailmux_mime::Trust,
 }
 
-pub async fn get_message(State(st): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> ApiResult<Json<MessageBody>> {
+#[derive(Deserialize)]
+pub struct MessageParams {
+    /// Fetch remote images and put them in the HTML.
+    #[serde(default)]
+    images: bool,
+}
+
+pub async fn get_message(
+    State(st): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+    Query(p): Query<MessageParams>,
+) -> ApiResult<Json<MessageBody>> {
     let (row, raw) = load_raw(&st, &user, MessageId(id)).await?;
-    let (parsed, html, blocked) = tokio::task::spawn_blocking(move || {
+    let (parsed, mut html, blocked, remote) = tokio::task::spawn_blocking(move || {
         let parsed = mailmux_mime::parse(&raw);
-        let (html, blocked) = match parsed.html_body.as_deref() {
+        let (html, blocked, remote) = match parsed.html_body.as_deref() {
+            Some(h) if p.images => {
+                let (clean, remote) = crate::sanitize::sanitize_with_images(h);
+                (Some(inline_images(&clean, &parsed.attachments, &raw)), false, remote)
+            }
             Some(h) => {
                 let (clean, blocked) = crate::sanitize::sanitize_html(h);
-                (Some(inline_images(&clean, &parsed.attachments, &raw)), blocked)
+                (Some(inline_images(&clean, &parsed.attachments, &raw)), blocked, Vec::new())
             }
-            None => (None, false),
+            None => (None, false, Vec::new()),
         };
-        (parsed, html, blocked)
+        (parsed, html, blocked, remote)
     })
     .await
     .map_err(anyhow::Error::from)?;
+    if let Some(h) = html.as_mut().filter(|_| !remote.is_empty()) {
+        let (at, urls): (Vec<usize>, Vec<String>) = remote.into_iter().enumerate().filter_map(|(i, u)| Some((i, u?))).unzip();
+        let got: HashMap<usize, String> = st.web.images(&urls).await.into_iter().map(|(n, data)| (at[n], data)).collect();
+        // An empty image where one is missing, rather than a broken one.
+        *h = crate::sanitize::inline_cid(h, |id| {
+            let i = crate::sanitize::remote_index(id)?;
+            Some(got.get(&i).cloned().unwrap_or_else(|| BLANK.to_string()))
+        });
+    }
     let mut tx = st.store.user_tx(user.id).await?;
     let dkim = messages::dkim_domain(&mut tx, MessageId(id)).await?;
     let auth = crate::trust::AuthFacts::load(&mut tx, row.account_id, &parsed, dkim).await?;
@@ -153,6 +178,25 @@ pub async fn get_message(State(st): State<AppState>, user: AuthUser, Path(id): P
         remote_content_blocked: blocked,
         trust,
     }))
+}
+
+/// A transparent 1x1 GIF.
+const BLANK: &str = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+
+/// One-click unsubscribe (RFC 8058): the server tells the sender. Mail
+/// that only offers a web page or an address is left to the client.
+pub async fn unsubscribe(State(st): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> ApiResult<Json<serde_json::Value>> {
+    let (_, raw) = load_raw(&st, &user, MessageId(id)).await?;
+    let parsed = tokio::task::spawn_blocking(move || mailmux_mime::parse(&raw)).await.map_err(anyhow::Error::from)?;
+    let url = parsed
+        .list_unsubscribe
+        .filter(|u| u.one_click)
+        .and_then(|u| u.uris.into_iter().find(|u| u.to_ascii_lowercase().starts_with("https:")))
+        .ok_or_else(|| ApiError::BadRequest("this message has no one-click unsubscribe".into()))?;
+    if !st.web.unsubscribe(&url).await {
+        return Err(ApiError::Upstream("the sender did not accept the request".into()));
+    }
+    Ok(Json(json!({ "ok": true })))
 }
 
 /// Inline images referenced as `cid:` become `data:` URIs: the sandboxed

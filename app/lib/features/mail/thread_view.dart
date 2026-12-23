@@ -26,6 +26,7 @@ import '../settings/contacts_screen.dart' show editContact;
 import 'snooze.dart';
 import 'thread_actions.dart';
 import 'trust_badge.dart';
+import 'unsubscribe.dart';
 import '../../core/toast/toast.dart';
 
 /// Phone layout: the thread as its own route.
@@ -564,15 +565,22 @@ class MessageCard extends ConsumerWidget {
   }
 }
 
-class _MessageBodySection extends ConsumerWidget {
+class _MessageBodySection extends ConsumerStatefulWidget {
   const _MessageBodySection({required this.message});
   final MessageRow message;
 
-  Future<void> _download(
-    BuildContext context,
-    WidgetRef ref,
-    AttachmentInfo a,
-  ) async {
+  @override
+  ConsumerState<_MessageBodySection> createState() =>
+      _MessageBodySectionState();
+}
+
+class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
+  MessageRow get message => widget.message;
+
+  /// The user asked for this message's remote images.
+  bool _images = false;
+
+  Future<void> _download(AttachmentInfo a) async {
     final l = context.l10n;
     final toasts = context.toasts;
     try {
@@ -589,10 +597,14 @@ class _MessageBodySection extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final l = context.l10n;
     final cs = Theme.of(context).colorScheme;
     final async = ref.watch(messageBodyProvider(message.id));
+    // The message stays on screen while its images load.
+    final withImages = _images
+        ? ref.watch(messageWithImagesProvider(message.id))
+        : null;
     final highlight = ref.watch(
       threadListProvider(ref.watch(selectedViewProvider))
           .select((s) => s.highlight),
@@ -609,7 +621,9 @@ class _MessageBodySection extends ConsumerWidget {
         ),
         error: (e, _) =>
             Text(describeError(l, e), style: TextStyle(color: cs.error)),
-        data: (body) {
+        data: (plain) {
+          final body = withImages?.value ?? plain;
+          final loadingImages = withImages?.isLoading ?? false;
           final files = body.attachments
               .where((a) => !a.isInline || a.filename != null)
               .toList();
@@ -618,11 +632,27 @@ class _MessageBodySection extends ConsumerWidget {
                 (a) => a.email.toLowerCase() == message.fromAddr.toLowerCase(),
               );
           final inSpam = message.mailboxes.any((m) => m.startsWith('spam:'));
+          // Not for likely scams: it would only confirm the address.
+          final unsubscribe =
+              inSpam || ownAddress || body.trust?.level == 'suspicious'
+              ? null
+              : unsubscribeWay(body.listUnsubscribe);
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (body.trust case final trust?)
                 TrustBanner(trust: trust, messageId: message.id),
+              if (unsubscribe != null)
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    key: Key('unsubscribe.${message.id}'),
+                    onPressed: () =>
+                        unsubscribeFrom(context, ref, message, unsubscribe),
+                    icon: const Icon(Icons.unsubscribe_outlined, size: 18),
+                    label: Text(l.unsubscribe),
+                  ),
+                ),
               if (body.remoteContentBlocked)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
@@ -644,10 +674,32 @@ class _MessageBodySection extends ConsumerWidget {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              l.remoteImagesBlocked,
+                              withImages?.hasError ?? false
+                                  ? describeError(l, withImages!.error!)
+                                  : l.remoteImagesBlocked,
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
                           ),
+                          if (loadingImages)
+                            const Padding(
+                              padding: EdgeInsets.all(12),
+                              child: SizedBox.square(
+                                dimension: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              ),
+                            )
+                          else
+                            TextButton(
+                              key: Key('showImages.${message.id}'),
+                              onPressed: () => _images
+                                  ? ref.invalidate(
+                                      messageWithImagesProvider(message.id),
+                                    )
+                                  : setState(() => _images = true),
+                              child: Text(l.showImages),
+                            ),
                         ],
                       ),
                     ),
@@ -682,7 +734,7 @@ class _MessageBodySection extends ConsumerWidget {
                           '${a.filename ?? l.attachmentUnnamed} · ${_size(a.size)}',
                         ),
                         tooltip: l.download,
-                        onPressed: () => _download(context, ref, a),
+                        onPressed: () => _download(a),
                       ),
                   ],
                 ),
