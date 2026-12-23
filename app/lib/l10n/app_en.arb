@@ -1304,5 +1304,75 @@
   "unsubscribeOpenPage": "Open page",
   "unsubscribeWrite": "Write email",
   "alwaysShowImages": "Always for this sender",
-  "stopShowingImages": "Stop always showing images"
+  "stopShowingImages": "Stop always showing images",
+  "inviteRequest": "Invitation",
+  "inviteCancelled": "Cancelled event",
+  "inviteReply": "Reply to an invitation",
+  "inviteCounter": "New time proposed",
+  "invitePublish": "Event",
+  "inviteAllDay": "all day",
+  "inviteOtherZone": "Time as written by the sender, in the zone \"{zone}\"",
+  "@inviteOtherZone": {
+    "placeholders": {
+      "zone": {
+        "type": "String"
+      }
+    }
+  },
+  "repeatsDaily": "Repeats every day",
+  "repeatsWeekly": "Repeats every week",
+  "repeatsMonthly": "Repeats every month",
+  "repeatsYearly": "Repeats every year",
+  "repeatsOther": "Repeats",
+  "inviteOrganizer": "Organised by {name}",
+  "@inviteOrganizer": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "inviteAccepted": "{name} accepted",
+  "@inviteAccepted": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "inviteDeclined": "{name} declined",
+  "@inviteDeclined": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "inviteTentative": "{name} answered maybe",
+  "@inviteTentative": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "inviteGuests": "{count, plural, =1{1 guest} other{{count} guests}}: {names}",
+  "@inviteGuests": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "inviteMore": "{count, plural, =1{1 more event in the file} other{{count} more events in the file}}",
+  "@inviteMore": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

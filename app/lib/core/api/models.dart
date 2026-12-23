@@ -900,6 +900,82 @@ class ListUnsubscribe {
   );
 }
 
+/// The event a message is about (`Invite` in docs/API.md).
+class Invite {
+  const Invite({
+    required this.method,
+    this.title,
+    this.location,
+    this.start,
+    this.end,
+    this.allDay = false,
+    this.timeZone,
+    this.repeats,
+    this.organizer,
+    this.attendees = const [],
+    this.more = 0,
+  });
+
+  /// `request`, `cancel`, `reply`, `counter` or `publish`.
+  final String method;
+  final String? title;
+  final String? location;
+
+  /// In the reader's time zone, or as written when the event names none
+  /// that is known.
+  final DateTime? start;
+
+  /// The last day, included, when [allDay].
+  final DateTime? end;
+  final bool allDay;
+
+  /// The event's name for a time zone the server does not know.
+  final String? timeZone;
+  final String? repeats;
+  final InvitePerson? organizer;
+  final List<InvitePerson> attendees;
+  final int more;
+
+  factory Invite.fromJson(Json j) {
+    // Times without an offset parse as local ones: shown as written.
+    DateTime? time(String key) =>
+        DateTime.tryParse(jStringOrNull(j, key) ?? '')?.toLocal();
+    final organizer = j['organizer'];
+    return Invite(
+      method: jString(j, 'method', 'publish'),
+      title: jStringOrNull(j, 'title'),
+      location: jStringOrNull(j, 'location'),
+      start: time('start'),
+      end: time('end'),
+      allDay: jBool(j, 'all_day'),
+      timeZone: jStringOrNull(j, 'time_zone'),
+      repeats: jStringOrNull(j, 'repeats'),
+      organizer: organizer is Map<String, dynamic>
+          ? InvitePerson.fromJson(organizer)
+          : null,
+      attendees: asJsonList(j['attendees']).map(InvitePerson.fromJson).toList(),
+      more: jInt(j, 'more'),
+    );
+  }
+}
+
+class InvitePerson {
+  const InvitePerson(this.name, this.address, this.status);
+  final String? name;
+  final String address;
+
+  /// `accepted`, `declined`, `tentative` or `none`.
+  final String status;
+
+  String get label => name ?? address;
+
+  factory InvitePerson.fromJson(Json j) => InvitePerson(
+    jStringOrNull(j, 'name'),
+    jString(j, 'address'),
+    jString(j, 'status', 'none'),
+  );
+}
+
 class MessageBody {
   const MessageBody({
     required this.row,
@@ -910,6 +986,7 @@ class MessageBody {
     required this.hasCalendar,
     required this.remoteContentBlocked,
     this.trust,
+    this.invite,
   });
 
   final MessageRow row;
@@ -924,6 +1001,7 @@ class MessageBody {
 
   /// Null from a server without trust scores.
   final Trust? trust;
+  final Invite? invite;
 
   factory MessageBody.fromJson(Json j) {
     final lu = j['list_unsubscribe'];
@@ -942,6 +1020,9 @@ class MessageBody {
       remoteContentBlocked: jBool(j, 'remote_content_blocked'),
       trust: j['trust'] is Map<String, dynamic>
           ? Trust.fromJson(j['trust'] as Json)
+          : null,
+      invite: j['invite'] is Map<String, dynamic>
+          ? Invite.fromJson(j['invite'] as Json)
           : null,
     );
   }
