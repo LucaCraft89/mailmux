@@ -27,6 +27,7 @@ import '../settings/contacts_screen.dart' show editContact;
 import 'snooze.dart';
 import 'thread_actions.dart';
 import 'trust_badge.dart';
+import 'invite_card.dart';
 import 'unsubscribe.dart';
 import '../../core/toast/toast.dart';
 
@@ -665,6 +666,7 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
             children: [
               if (body.trust case final trust?)
                 TrustBanner(trust: trust, messageId: message.id),
+              if (body.invite case final invite?) InviteCard(invite: invite),
               if (unsubscribe != null)
                 Align(
                   alignment: AlignmentDirectional.centerStart,

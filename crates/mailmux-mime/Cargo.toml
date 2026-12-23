@@ -9,6 +9,7 @@ description = "MIME parsing for Mailmux: a never-panicking wrapper around mail-p
 mail-parser = { version = "0.11", features = ["full_encoding"] }
 serde.workspace = true
 chrono.workspace = true
+calcard = { version = "0.3.14", default-features = false }
 
 [dev-dependencies]
 serde_json.workspace = true

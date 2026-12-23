@@ -118,6 +118,8 @@ pub struct MessageBody {
     attachments: Vec<mailmux_mime::Attachment>,
     list_unsubscribe: Option<mailmux_mime::ListUnsubscribe>,
     has_calendar: bool,
+    /// The event the message is about (docs/API.md, `Invite`).
+    invite: Option<mailmux_mime::Invite>,
     remote_content_blocked: bool,
     /// Trust badge and its reasons (docs/API.md, `Trust`).
     trust: mailmux_mime::Trust,
@@ -137,7 +139,7 @@ pub async fn get_message(
     Query(p): Query<MessageParams>,
 ) -> ApiResult<Json<MessageBody>> {
     let (row, raw) = load_raw(&st, &user, MessageId(id)).await?;
-    let (parsed, mut html, blocked, remote) = tokio::task::spawn_blocking(move || {
+    let (parsed, invite, mut html, blocked, remote) = tokio::task::spawn_blocking(move || {
         let parsed = mailmux_mime::parse(&raw);
         let (html, blocked, remote) = match parsed.html_body.as_deref() {
             Some(h) if p.images => {
@@ -150,7 +152,8 @@ pub async fn get_message(
             }
             None => (None, false, Vec::new()),
         };
-        (parsed, html, blocked, remote)
+        let invite = parsed.has_calendar.then(|| mailmux_mime::invite(&raw)).flatten();
+        (parsed, invite, html, blocked, remote)
     })
     .await
     .map_err(anyhow::Error::from)?;
@@ -175,6 +178,7 @@ pub async fn get_message(
         attachments: parsed.attachments,
         list_unsubscribe: parsed.list_unsubscribe,
         has_calendar: parsed.has_calendar,
+        invite,
         remote_content_blocked: blocked,
         trust,
     }))
