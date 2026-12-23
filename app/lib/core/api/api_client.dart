@@ -670,6 +670,30 @@ class MailmuxApi {
         ),
       );
 
+  /// Address books read from CardDAV servers.
+  Future<List<CardDavSource>> cardDavSources() async =>
+      (await _list('/carddav')).map(CardDavSource.fromJson).toList();
+
+  /// Adds a CardDAV account, or replaces the password of an existing one.
+  Future<CardDavSource> addCardDav(
+    String url,
+    String username,
+    String password,
+  ) async => CardDavSource.fromJson(
+    await _obj(
+      'POST',
+      '/carddav',
+      body: {'url': url, 'username': username, 'password': password},
+    ),
+  );
+
+  Future<CardDavSource> syncCardDav(String id) async => CardDavSource.fromJson(
+    await _obj('POST', '/carddav/${Uri.encodeComponent(id)}/sync'),
+  );
+
+  Future<void> removeCardDav(String id) =>
+      _obj('DELETE', '/carddav/${Uri.encodeComponent(id)}');
+
   Future<List<ContactGroup>> contactGroups() async =>
       (await _list('/contact-groups')).map(ContactGroup.fromJson).toList();
 

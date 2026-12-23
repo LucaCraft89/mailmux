@@ -10,6 +10,7 @@ pub mod audit;
 pub mod avatars;
 pub mod backup;
 pub mod blob;
+pub mod carddav;
 pub mod contact_groups;
 pub mod contacts;
 pub mod drafts;

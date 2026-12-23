@@ -530,6 +530,36 @@ class Contact {
 
 /// A named set of addresses (`/contact-groups`).
 @immutable
+class CardDavSource {
+  const CardDavSource({
+    required this.id,
+    required this.url,
+    required this.username,
+    this.error,
+    this.syncedAt,
+    this.contacts = 0,
+  });
+  final String id;
+  final String url;
+  final String username;
+
+  /// Code of what went wrong last time (`carddav_auth`...), null if fine.
+  final String? error;
+  final DateTime? syncedAt;
+  final int contacts;
+
+  String get host => Uri.tryParse(url)?.host ?? url;
+
+  factory CardDavSource.fromJson(Json j) => CardDavSource(
+    id: jString(j, 'id'),
+    url: jString(j, 'url'),
+    username: jString(j, 'username'),
+    error: j['error'] as String?,
+    syncedAt: jDate(j, 'synced_at'),
+    contacts: jInt(j, 'contacts'),
+  );
+}
+
 class ContactGroup {
   const ContactGroup({
     required this.id,

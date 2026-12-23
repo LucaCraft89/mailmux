@@ -1,6 +1,7 @@
 pub mod accounts;
 pub(crate) mod actions;
 pub mod auth;
+mod carddav;
 mod contact_groups;
 mod contacts;
 pub mod drafts;
@@ -80,6 +81,9 @@ pub fn router(state: AppState) -> Router {
         .route("/contacts", get(contacts::suggest))
         .route("/contact-groups", get(contact_groups::list).post(contact_groups::create))
         .route("/contact-groups/{id}", axum::routing::patch(contact_groups::update).delete(contact_groups::delete))
+        .route("/carddav", get(carddav::list).post(carddav::add))
+        .route("/carddav/{id}", delete(carddav::delete))
+        .route("/carddav/{id}/sync", post(carddav::sync))
         .route("/contacts/book", get(contacts::book))
         .route(
             "/contacts/import",
