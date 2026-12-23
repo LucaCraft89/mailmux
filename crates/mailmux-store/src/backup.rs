@@ -14,6 +14,7 @@ use crate::{Result, Store, StoreError};
 /// with the rows it keeps.
 pub const TABLES: &[(&str, &str)] = &[
     ("users", "TRUE"),
+    ("passkeys", "TRUE"),
     ("settings", "TRUE"),
     ("accounts", "TRUE"),
     ("account_groups", "TRUE"),

@@ -14,6 +14,7 @@ pub mod prefs;
 pub mod mail;
 pub mod oauth;
 mod outbox;
+pub mod passkeys;
 pub mod push;
 pub mod rules;
 mod rules_import;
@@ -46,6 +47,11 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/totp/confirm", post(auth::totp_confirm))
         .route("/auth/totp/disable", post(auth::totp_disable))
         .route("/auth/password", post(auth::change_password))
+        .route("/auth/passkeys", get(passkeys::list).post(passkeys::add_start))
+        .route("/auth/passkeys/confirm", post(passkeys::add_finish))
+        .route("/auth/passkeys/{id}", delete(passkeys::remove))
+        .route("/auth/passkeys/login", post(passkeys::login_start))
+        .route("/auth/passkeys/login/confirm", post(passkeys::login_finish))
         .route("/auth/totp/recovery-codes", post(auth::recovery_codes_regenerate))
         .route("/admin/users", get(auth::admin_list_users).post(auth::admin_create_user))
         .route("/admin/backups", get(backups::list).post(backups::create))

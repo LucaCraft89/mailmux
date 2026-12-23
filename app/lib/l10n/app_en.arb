@@ -1421,5 +1421,41 @@
         "type": "String"
       }
     }
+  },
+  "passkeyLogin": "Sign in with a passkey",
+  "passkeyLoginFailed": "That passkey was not accepted",
+  "passkeysTitle": "Passkeys",
+  "passkeysBody": "Sign in with your fingerprint, face or device PIN instead of your password.",
+  "passkeysNeedUrl": "This server needs an https address (public_url) before it can use passkeys.",
+  "passkeysNeedBrowser": "Add and use passkeys in the web app.",
+  "passkeyAdd": "Add passkey",
+  "passkeyName": "Name",
+  "passkeyAdded": "Passkey added",
+  "passkeyFailed": "The passkey was not added",
+  "passkeyRemove": "Remove",
+  "passkeyRemoveTitle": "Remove {name}?",
+  "@passkeyRemoveTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "passkeyRemoveBody": "It will no longer sign you in to Mailmux. Your device may keep showing it until you delete it there too.",
+  "passkeyNeverUsed": "Added {date}, never used",
+  "@passkeyNeverUsed": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "passkeyLastUsed": "Last used {date}",
+  "@passkeyLastUsed": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
   }
 }

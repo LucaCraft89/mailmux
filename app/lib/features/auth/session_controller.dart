@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
+import '../../core/passkeys/passkeys.dart';
 import '../../core/platform/platform_info.dart';
 import '../../core/providers.dart';
 
@@ -158,6 +159,27 @@ class SessionController extends Notifier<SessionState> {
       totp: totp,
       deviceName: deviceName(),
     );
+    await _loggedIn(server, res);
+  }
+
+  /// Logs in with a passkey. Throws [PasskeyCancelled] when the user, or
+  /// the device, called it off.
+  Future<void> loginWithPasskey() async {
+    final server = state.server!;
+    final api = _api(server);
+    final c = await api.beginPasskeyLogin();
+    final credential = await ref.read(passkeysProvider).get(c.options);
+    await _loggedIn(
+      server,
+      await api.finishPasskeyLogin(
+        id: c.id,
+        credential: credential,
+        deviceName: deviceName(),
+      ),
+    );
+  }
+
+  Future<void> _loggedIn(Uri server, LoginResult res) async {
     final store = ref.read(credentialStoreProvider);
     await store.write(_kServer, server.toString());
     await store.write(_kToken, res.token);

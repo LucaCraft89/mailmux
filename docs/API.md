@@ -20,13 +20,19 @@ Times are RFC 3339 UTC strings. Ids are UUID strings.
 
 | Method | Path | Body | Response |
 | --- | --- | --- | --- |
-| GET | `/setup` | | `{"needs_setup": bool}` |
+| GET | `/setup` | | `{"needs_setup": bool, "passkeys": bool}` (`passkeys`: the server can take them, see below) |
 | POST | `/setup` | `{"email","password","display_name"}` (first admin; password ≥ 12 chars) | `Me` |
 | POST | `/auth/login` | `{"email","password","totp"?,"device_name"}` | `{"token","expires_at","user": Me}` |
 | POST | `/auth/logout` | | `{"ok":true}` |
 | GET | `/auth/me` | | `Me` |
 | GET | `/auth/sessions` | | `[{"id","device_name","created_at","last_seen","current"}]` |
 | DELETE | `/auth/sessions/{id}` | | `{"ok":true}` |
+| POST | `/auth/passkeys/login` | | `Challenge` |
+| POST | `/auth/passkeys/login/confirm` | `{"id","credential","device_name"}` | as `/auth/login`; no password or second factor, the device has checked its owner. 401 when it does not hold |
+| GET | `/auth/passkeys` | | `[{"id","name","created_at","last_used_at"}]` |
+| POST | `/auth/passkeys` | `{"password","code"?}` (`code` when two-factor login is on) | `Challenge` to add one |
+| POST | `/auth/passkeys/confirm` | `{"id","name","credential"}` | the new passkey; 400 `passkey_refused`, 409 when already registered |
+| DELETE | `/auth/passkeys/{id}` | | `{"ok":true}` |
 | POST | `/auth/totp` | | `{"secret","otpauth_uri"}` (enrolment; show QR of `otpauth_uri`) |
 | POST | `/auth/totp/confirm` | `{"secret","code","password"}` | `{"recovery_codes":[10 × "xxxxx-xxxxx"]}`; signs out every other session |
 | POST | `/auth/password` | `{"current_password","new_password","code"?}` | `{"ok":true}`; `code` needed with two-factor login; signs out every other session |
@@ -39,6 +45,8 @@ Times are RFC 3339 UTC strings. Ids are UUID strings.
 | POST | `/admin/backups` | (admin) | `{"name","size","created_at"}` (takes a backup now) |
 | GET | `/admin/backups/{name}` | (admin) | the encrypted backup file |
 | POST | `/admin/users` | (admin) `{"email","password","display_name","admin":bool}` | `Me` |
+
+Passkeys (WebAuthn) need `public_url` to be an `https://` address with a domain name (`http://localhost` also works), and only work on that domain. `Challenge = {"id","options"}`: pass `options` to `navigator.credentials.create` or `.get` as `publicKey` (binary fields are base64url) and send the result back in the shape of its `toJSON()`. A challenge takes one answer, within five minutes.
 
 `Me = {"id","email","display_name","role":"admin"|"user","totp_enabled":bool,"recovery_codes_left":int}`
 

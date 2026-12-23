@@ -22,6 +22,7 @@ pub mod messages;
 pub mod outbox;
 pub mod push;
 pub mod rules;
+pub mod passkeys;
 pub mod sessions;
 pub mod settings;
 pub mod ui_prefs;

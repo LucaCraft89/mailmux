@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/api/api_error.dart';
+import '../../core/passkeys/passkeys.dart';
 import '../../l10n/l10n.dart';
 import 'auth_scaffold.dart';
 import 'session_controller.dart';
@@ -39,6 +40,25 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       c.dispose();
     }
     super.dispose();
+  }
+
+  Future<void> _passkey() async {
+    final l = context.l10n;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await ref.read(sessionProvider.notifier).loginWithPasskey();
+    } on PasskeyCancelled {
+      // The browser has said why.
+    } on UnauthorizedException {
+      if (mounted) setState(() => _error = l.passkeyLoginFailed);
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = describeError(l, e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _submit() async {
@@ -170,6 +190,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       )
                     : Text(_needTotp ? l.verifyButton : l.loginButton),
               ),
+              if (!_needTotp &&
+                  !widget.askServer &&
+                  (ref.watch(passkeysUsableProvider).value ?? false)) ...[
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  key: const Key('login.passkey'),
+                  onPressed: _busy ? null : _passkey,
+                  icon: const Icon(Icons.fingerprint),
+                  label: Text(l.passkeyLogin),
+                ),
+              ],
               if (_needTotp)
                 TextButton(
                   onPressed: () => setState(() {
