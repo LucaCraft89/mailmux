@@ -605,5 +605,15 @@
   "cardDavErrorUnreachable": "Mailmux non riesce a raggiungere il server, o il certificato non è valido.",
   "cardDavErrorNotFound": "Nessuna rubrica trovata a questo indirizzo. Prova l'indirizzo CardDAV completo indicato dal provider.",
   "cardDavErrorTooLarge": "La rubrica è troppo grande per essere sincronizzata.",
-  "cardDavErrorServer": "Il server ha dato una risposta che Mailmux non può usare. I contatti sono rimasti com'erano."
+  "cardDavErrorServer": "Il server ha dato una risposta che Mailmux non può usare. I contatti sono rimasti com'erano.",
+  "showImages": "Mostra immagini",
+  "unsubscribe": "Annulla iscrizione",
+  "unsubscribeTitle": "Annullare l'iscrizione a {sender}?",
+  "unsubscribeOneClick": "Mailmux chiede al mittente di smettere. Può servire qualche giorno.",
+  "unsubscribeByMail": "Questo mittente accetta richieste via email. Mailmux scrive il messaggio, tu lo invii.",
+  "unsubscribeByPage": "Questo mittente usa una pagina web. Completa lì: {host}",
+  "unsubscribeDone": "Richiesta inviata a {sender}",
+  "unsubscribeFailed": "Il mittente non ha accettato la richiesta. Riprova più tardi o bloccalo.",
+  "unsubscribeOpenPage": "Apri pagina",
+  "unsubscribeWrite": "Scrivi email"
 }

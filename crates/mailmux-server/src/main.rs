@@ -22,6 +22,7 @@ mod state;
 mod sync;
 mod threads;
 mod vcard;
+mod web;
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -169,6 +170,7 @@ async fn serve() -> anyhow::Result<()> {
         push: pusher,
         avatars: if cfg.avatars { Some(avatars::Avatars::new(avatars::upstream()?)) } else { None },
         dkim: dkim::DkimChecker::system(),
+        web: web::Web::new()?,
     }));
 
     let (shutdown_tx, shutdown_rx) = watch::channel(false);

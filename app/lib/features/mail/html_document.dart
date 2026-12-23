@@ -28,5 +28,5 @@ double estimateHtmlHeight(String html, String text, double width) {
       .fold<int>(0, (n, l) => n + 1 + l.length ~/ charsPerLine);
   final images = RegExp('<img', caseSensitive: false).allMatches(html).length;
   final tables = RegExp('<table', caseSensitive: false).allMatches(html).length;
-  return (lines * 20.0 + images * 120 + tables * 40 + 48).clamp(160.0, 1400.0);
+  return (lines * 20.0 + images * 240 + tables * 40 + 48).clamp(160.0, 1400.0);
 }

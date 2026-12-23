@@ -1,14 +1,61 @@
 //! HTML mail sanitising. Scripts, handlers, forms and iframes go; remote
-//! images are stripped (blocked by default, loaded later through the image
-//! proxy on request). Clients still render the result in a sandbox under a
+//! images are stripped, or on request fetched by the server and inlined. Clients still render the result in a sandbox under a
 //! strict CSP: this is one layer, not the only one.
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 /// Returns the sanitised HTML and whether any remote content was removed.
 pub fn sanitize_html(html: &str) -> (String, bool) {
+    let (clean, blocked, _) = sanitize(html, false);
+    (clean, blocked)
+}
+
+/// Content-ID standing for the n-th remote image after [`sanitize_with_images`].
+const REMOTE: &str = "mailmux-remote-";
+
+/// Like [`sanitize_html`], but remote images become `cid:` references to
+/// the returned list of addresses, for [`inline_cid`] to fill in
+/// ([`remote_index`]). Tracking pixels are not in the list.
+pub fn sanitize_with_images(html: &str) -> (String, Vec<Option<String>>) {
+    let (clean, _, urls) = sanitize(html, true);
+    let mut urls: Vec<Option<String>> = urls.into_iter().map(Some).collect();
+    for (i, url) in urls.iter_mut().enumerate() {
+        if is_pixel(&clean, i) {
+            *url = None;
+        }
+    }
+    (clean, urls)
+}
+
+/// Position in the list of remote images, for a Content-ID that stands for one.
+pub fn remote_index(cid: &str) -> Option<usize> {
+    cid.strip_prefix(REMOTE)?.parse().ok()
+}
+
+/// Is every use of remote image `i` an invisible or 1x1 `<img>`?
+fn is_pixel(clean: &str, i: usize) -> bool {
+    let needle = format!("\"cid:{REMOTE}{i}\"");
+    let mut uses = clean.match_indices(&needle).peekable();
+    uses.peek().is_some()
+        && uses.all(|(at, _)| {
+            let start = clean[..at].rfind('<').unwrap_or(0);
+            let end = clean[at..].find('>').map_or(clean.len(), |e| at + e);
+            let tag = clean[start..end].to_ascii_lowercase();
+            let attr = |name: &str| {
+                let v = &tag[tag.find(&format!(" {name}=\""))? + name.len() + 3..];
+                Some(v[..v.find('"')?].trim().trim_end_matches("px").to_string())
+            };
+            let tiny = |name| attr(name).is_some_and(|v| v == "0" || v == "1");
+            let style = attr("style").unwrap_or_default().replace(' ', "");
+            tag.starts_with("<img") && ((tiny("width") && tiny("height")) || style.contains("display:none"))
+        })
+}
+
+fn sanitize(html: &str, keep_images: bool) -> (String, bool, Vec<String>) {
+    let urls = Arc::new(Mutex::new(Vec::<String>::new()));
+    let found = urls.clone();
     let blocked = Arc::new(AtomicBool::new(false));
     let b2 = blocked.clone();
     let clean = ammonia::Builder::default()
@@ -27,6 +74,15 @@ pub fn sanitize_html(html: &str) -> (String, bool) {
                     return Some(value.into());
                 }
                 b2.store(true, Ordering::Relaxed);
+                if keep_images && attribute != "srcset" {
+                    let url = if v.starts_with("//") { format!("https:{}", value.trim()) } else { value.trim().to_string() };
+                    let mut list = found.lock().unwrap();
+                    let i = list.iter().position(|u| *u == url).unwrap_or_else(|| {
+                        list.push(url);
+                        list.len() - 1
+                    });
+                    return Some(format!("cid:{REMOTE}{i}").into());
+                }
                 return None;
             }
             if attribute == "style" && value.to_ascii_lowercase().contains("url(") {
@@ -37,7 +93,8 @@ pub fn sanitize_html(html: &str) -> (String, bool) {
         })
         .clean(html)
         .to_string();
-    (clean, blocked.load(Ordering::Relaxed))
+    let urls = std::mem::take(&mut *urls.lock().unwrap());
+    (clean, blocked.load(Ordering::Relaxed), urls)
 }
 
 /// Replace `cid:` references in sanitised HTML (in `src="..."` and
@@ -118,6 +175,20 @@ mod tests {
         assert!(out.contains("cid:logo"));
         assert!(!out.contains("javascript"));
         assert!(!out.contains("iframe"));
+    }
+
+    #[test]
+    fn remote_images_on_request_without_pixels() {
+        let (clean, urls) = sanitize_with_images(concat!(
+            r#"<img src="https://a.example/1.png?a=1&amp;b=2" srcset="https://a.example/2x.png 2x" onerror="x()"><img src="https://a.example/1.png?a=1&amp;b=2">"#,
+            r#"<img src="https://t.example/p" width="1" height="1px"><img src="http://t.example/q" style="display: none">"#,
+            r#"<table><tr><td background="//b.example/bg.gif">x</td></tr></table><img src="cid:own">"#,
+        ));
+        assert_eq!(urls, [Some("https://a.example/1.png?a=1&b=2".into()), None, None, Some("https://b.example/bg.gif".into())]);
+        assert!(!clean.contains("example") && !clean.contains("onerror"), "{clean}");
+        let out = inline_cid(&clean, |id| remote_index(id).map(|i| format!("data:{i}")));
+        assert_eq!(out.matches(r#"src="data:0""#).count(), 2, "{out}");
+        assert!(out.contains(r#"background="data:3""#) && out.contains(r#"src="cid:own""#), "{out}");
     }
 
     #[test]

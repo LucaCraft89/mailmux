@@ -1271,5 +1271,36 @@
   "cardDavErrorUnreachable": "Mailmux could not reach the server, or its certificate is not valid.",
   "cardDavErrorNotFound": "No address book found there. Try the full CardDAV address your provider gives.",
   "cardDavErrorTooLarge": "The address book is too large to sync.",
-  "cardDavErrorServer": "The server gave an answer Mailmux could not use. Your contacts were left as they were."
+  "cardDavErrorServer": "The server gave an answer Mailmux could not use. Your contacts were left as they were.",
+  "showImages": "Show images",
+  "unsubscribe": "Unsubscribe",
+  "unsubscribeTitle": "Unsubscribe from {sender}?",
+  "@unsubscribeTitle": {
+    "placeholders": {
+      "sender": {
+        "type": "String"
+      }
+    }
+  },
+  "unsubscribeOneClick": "Mailmux tells the sender to stop. It can take them a few days.",
+  "unsubscribeByMail": "This sender takes requests by email. Mailmux writes the message; you send it.",
+  "unsubscribeByPage": "This sender uses a web page. Finish there: {host}",
+  "@unsubscribeByPage": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "unsubscribeDone": "Asked {sender} to stop writing to you",
+  "@unsubscribeDone": {
+    "placeholders": {
+      "sender": {
+        "type": "String"
+      }
+    }
+  },
+  "unsubscribeFailed": "The sender did not accept the request. Try again later, or block them.",
+  "unsubscribeOpenPage": "Open page",
+  "unsubscribeWrite": "Write email"
 }

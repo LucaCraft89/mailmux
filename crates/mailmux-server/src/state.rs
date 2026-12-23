@@ -47,6 +47,8 @@ pub struct Inner {
     /// None when `config.avatars` is off.
     pub avatars: Option<crate::avatars::Avatars>,
     pub dkim: crate::dkim::DkimChecker,
+    /// Fetches addresses found in mail.
+    pub web: crate::web::Web,
 }
 
 impl std::ops::Deref for AppState {

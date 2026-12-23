@@ -61,6 +61,7 @@ pub fn router(state: AppState) -> Router {
         .route("/threads/{id}", get(mail::get_thread))
         .route("/threads/{id}/flags", post(mail::update_thread_flags))
         .route("/messages/{id}", get(mail::get_message))
+        .route("/messages/{id}/unsubscribe", post(mail::unsubscribe))
         .route("/messages/{id}/raw", get(mail::get_raw))
         .route("/messages/{id}/attachments/{part}", get(mail::get_attachment))
         .route("/messages/{id}/flags", post(mail::update_flags))
