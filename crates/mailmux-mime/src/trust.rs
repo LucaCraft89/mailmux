@@ -51,6 +51,13 @@ pub struct TrustContext {
     pub known_domains: Vec<String>,
     /// The From name is the user's own, on someone else's address.
     pub own_name: bool,
+    /// The topmost Authentication-Results header may have been written by
+    /// the sender rather than the receiving server (an IMAP or POP3 server
+    /// that adds none of its own): its passes are not believed.
+    pub untrusted_auth_results: bool,
+    /// Signing domain of a DKIM signature that Mailmux verified itself when
+    /// the message arrived, aligned with the From domain.
+    pub dkim_domain: Option<String>,
 }
 
 const STRONG: i8 = -3;
@@ -85,11 +92,16 @@ pub fn assess(msg: &ParsedMessage, cx: &TrustContext) -> Trust {
     let from = msg.from.as_ref().map(|f| f.address.trim().to_lowercase()).unwrap_or_default();
     let from_domain = domain_of(&from).unwrap_or_default();
     let auth = msg.auth_summary();
-    let verified = msg.dmarc_pass();
+    let reported = !cx.untrusted_auth_results && msg.dmarc_pass();
+    let verified = reported || cx.dkim_domain.is_some();
 
-    // Authentication, as the receiving server reported it.
-    if verified {
+    // Authentication, as the receiving server reported it or as Mailmux
+    // checked it. A failure is believed from any header: forging one only
+    // hurts the forger.
+    if reported {
         add("dmarc_pass", Some(from_domain.clone()), 1);
+    } else if let Some(d) = &cx.dkim_domain {
+        add("dkim_verified", Some(d.clone()), 1);
     } else if auth.dmarc.as_deref() == Some("fail") {
         add("dmarc_fail", Some(from_domain.clone()), STRONG);
     } else if auth.spf.as_deref() == Some("fail") || auth.dkim.as_deref() == Some("fail") {
@@ -172,8 +184,14 @@ pub fn assess(msg: &ParsedMessage, cx: &TrustContext) -> Trust {
     }
 
     // Context.
+    // Mail from the user's own address: a copy of what they sent carries no
+    // Authentication-Results, but where the server never adds one, neither
+    // does a scam forging their address ("I hacked your account").
+    let really_own = cx.own && (verified || (!cx.untrusted_auth_results && msg.authentication_results.is_empty()));
     if cx.own {
-        add("from_you", None, 1);
+        if really_own || !cx.untrusted_auth_results {
+            add("from_you", None, 1);
+        }
     } else if cx.sent_to {
         add("known_correspondent", None, 1);
     } else if cx.earlier_received == 0 && !from.is_empty() {
@@ -186,7 +204,7 @@ pub fn assess(msg: &ParsedMessage, cx: &TrustContext) -> Trust {
         TrustLevel::Suspicious
     } else if bad >= 2 {
         TrustLevel::Caution
-    } else if bad == 0 && ((cx.sent_to && verified) || (cx.own && (verified || msg.authentication_results.is_empty()))) {
+    } else if bad == 0 && ((cx.sent_to && verified) || really_own) {
         TrustLevel::Trusted
     } else {
         TrustLevel::Normal
@@ -628,4 +646,27 @@ mod tests {
             AuthSummary { spf: Some("softfail".into()), dkim: Some("pass".into()), dmarc: Some("none".into()) }
         );
     }
+
+    #[test]
+    fn a_forgeable_pass_is_ignored_and_our_own_check_counts() {
+        let forged = "Authentication-Results: mx.google.com; dkim=pass header.i=@bank.it; spf=pass smtp.mailfrom=bank.it; dmarc=pass header.from=bank.it\r\nFrom: info@bank.it\r\nSubject: hi\r\n";
+        let m = msg(forged, None);
+        let cx = TrustContext { sent_to: true, untrusted_auth_results: true, ..Default::default() };
+        let t = assess(&m, &cx);
+        assert!(!codes(&t).contains(&"dmarc_pass"));
+        assert_eq!(t.level, TrustLevel::Normal);
+        let t = assess(&m, &TrustContext { dkim_domain: Some("bank.it".into()), ..cx });
+        assert_eq!(codes(&t), ["dkim_verified", "known_correspondent"]);
+        assert_eq!(t.level, TrustLevel::Trusted);
+        // The user's own address, forged, on a server that stamps nothing.
+        let own = msg("From: me@bank.it\r\nSubject: I hacked you\r\n", None);
+        let t = assess(&own, &TrustContext { own: true, untrusted_auth_results: true, ..Default::default() });
+        assert_eq!((t.level, codes(&t).len()), (TrustLevel::Normal, 0));
+        assert_eq!(assess(&own, &TrustContext { own: true, ..Default::default() }).level, TrustLevel::Trusted);
+        // A failure still counts, whoever wrote it.
+        let m = msg("Authentication-Results: x; dmarc=fail header.from=bank.it\r\nFrom: info@bank.it\r\n", None);
+        let t = assess(&m, &TrustContext { untrusted_auth_results: true, earlier_received: 1, ..Default::default() });
+        assert_eq!(codes(&t), ["dmarc_fail"]);
+    }
+
 }

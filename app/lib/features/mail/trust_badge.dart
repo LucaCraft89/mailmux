@@ -8,6 +8,7 @@ String trustReasonText(AppLocalizations l, TrustReason r) {
   final d = r.detail ?? '';
   return switch (r.code) {
     'dmarc_pass' => l.trustReasonDmarcPass(d),
+    'dkim_verified' => l.trustReasonDkimVerified(d),
     'dmarc_fail' => l.trustReasonDmarcFail(d),
     'auth_fail' => l.trustReasonAuthFail(d),
     'name_address_mismatch' => l.trustReasonNameAddressMismatch(d),

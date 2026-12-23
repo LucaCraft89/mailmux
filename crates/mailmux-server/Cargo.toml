@@ -51,6 +51,9 @@ tower = "0.5"
 image = { version = "0.25", default-features = false, features = ["png", "ico", "jpeg", "gif", "webp"] }
 resvg = { version = "0.45", default-features = false }
 hickory-resolver = { version = "0.26", default-features = false, features = ["tokio", "system-config"] }
+# DKIM/DMARC checks of our own for the trust score (aws-lc rather than the
+# RustCrypto backend, whose `rsa` crate carries an open advisory).
+mail-auth = { version = "0.17", default-features = false, features = ["aws-lc-rs"] }
 psl = "2"
 url = "2"
 

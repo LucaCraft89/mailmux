@@ -1219,5 +1219,13 @@
         "type": "String"
       }
     }
+  },
+  "trustReasonDkimVerified": "Mailmux checked the signature: this was sent by {domain} (DKIM).",
+  "@trustReasonDkimVerified": {
+    "placeholders": {
+      "domain": {
+        "type": "String"
+      }
+    }
   }
 }

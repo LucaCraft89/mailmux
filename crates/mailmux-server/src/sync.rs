@@ -710,6 +710,14 @@ impl StoreSink {
         };
         let raw2 = raw.clone();
         let parsed = tokio::task::spawn_blocking(move || mailmux_mime::parse(&raw2)).await?;
+        // Before the blob lock: DNS lookups may take a while. A first import
+        // leaves its mail to the background job instead of waiting on DNS.
+        let mut auth = crate::trust::AuthFacts::load(&mut tx, self.account, &parsed, None).await?;
+        let check_later = auth.needs_own_check(&parsed) && !self.run_rules;
+        if auth.needs_own_check(&parsed) && !check_later {
+            let from = parsed.from.as_ref().map(|f| f.address.as_str()).unwrap_or_default();
+            auth.dkim_domain = self.st.dkim.aligned_pass(&raw, from).await;
+        }
         let hash = hash_raw(&raw);
         let ct = self.dek.encrypt(&raw, &blob_aad(self.user, &hash))?;
         // Kept until `tx` commits the message row (see `lock_blob_write`).
@@ -740,7 +748,7 @@ impl StoreSink {
             snippet: parsed.snippet.clone(),
             body_text: parsed.text_body.clone(),
             has_attachments: parsed.attachments.iter().any(|a| !a.is_inline),
-            sender_verified: parsed.dmarc_pass(),
+            sender_verified: auth.sender_verified(&parsed),
             category: Some(mailmux_mime::classify(&parsed).as_str().to_string()),
             attachment_names: parsed
                 .attachments
@@ -766,9 +774,18 @@ impl StoreSink {
         )
         .await?;
         if out.created {
-            // Before the rules run, so `trust:` can match.
-            let trust = crate::trust::assess(&mut tx, &parsed).await?;
-            messages::set_trust(&mut tx, out.message_id, crate::trust::level_str(&trust)).await?;
+            if !check_later {
+                // Before the rules run, so `trust:` can match.
+                let trust = crate::trust::assess(&mut tx, &parsed, &auth).await?;
+                messages::set_auth(
+                    &mut tx,
+                    out.message_id,
+                    crate::trust::level_str(&trust),
+                    auth.sender_verified(&parsed),
+                    auth.dkim_domain.as_deref(),
+                )
+                .await?;
+            }
             let mut input = mailmux_threading::MessageInput::new(out.message_id, self.account);
             input.message_id = parsed.message_id.clone();
             input.in_reply_to = parsed.in_reply_to.clone();

@@ -5,6 +5,7 @@ mod api;
 mod avatars;
 mod backup;
 mod config;
+mod dkim;
 mod error;
 mod graph_push;
 mod keys;
@@ -166,6 +167,7 @@ async fn serve() -> anyhow::Result<()> {
         sync: sync_handle,
         push: pusher,
         avatars: if cfg.avatars { Some(avatars::Avatars::new(avatars::upstream()?)) } else { None },
+        dkim: dkim::DkimChecker::system(),
     }));
 
     let (shutdown_tx, shutdown_rx) = watch::channel(false);

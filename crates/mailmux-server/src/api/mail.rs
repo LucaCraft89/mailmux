@@ -139,7 +139,9 @@ pub async fn get_message(State(st): State<AppState>, user: AuthUser, Path(id): P
     .await
     .map_err(anyhow::Error::from)?;
     let mut tx = st.store.user_tx(user.id).await?;
-    let trust = crate::trust::assess(&mut tx, &parsed).await?;
+    let dkim = messages::dkim_domain(&mut tx, MessageId(id)).await?;
+    let auth = crate::trust::AuthFacts::load(&mut tx, row.account_id, &parsed, dkim).await?;
+    let trust = crate::trust::assess(&mut tx, &parsed, &auth).await?;
     tx.commit().await?;
     Ok(Json(MessageBody {
         meta: row,
