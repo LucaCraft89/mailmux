@@ -1302,5 +1302,7 @@
   },
   "unsubscribeFailed": "The sender did not accept the request. Try again later, or block them.",
   "unsubscribeOpenPage": "Open page",
-  "unsubscribeWrite": "Write email"
+  "unsubscribeWrite": "Write email",
+  "alwaysShowImages": "Always for this sender",
+  "stopShowingImages": "Stop always showing images"
 }

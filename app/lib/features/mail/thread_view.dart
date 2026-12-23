@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
 import '../../core/files/file_saver.dart';
+import '../../core/prefs/ui_prefs.dart';
 import '../../core/util/dates.dart';
 import '../../core/util/highlight.dart';
 import '../../l10n/l10n.dart';
@@ -580,6 +581,17 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
   /// The user asked for this message's remote images.
   bool _images = false;
 
+  /// Senders whose images always show, synced (`images.<address>`: true).
+  List<String> get _alwaysPath => [
+    'images',
+    message.fromAddr.trim().toLowerCase(),
+  ];
+
+  void _setAlways(bool on) {
+    if (!on) setState(() => _images = false);
+    ref.read(uiPrefsProvider.notifier).set(_alwaysPath, on ? true : null);
+  }
+
   Future<void> _download(AttachmentInfo a) async {
     final l = context.l10n;
     final toasts = context.toasts;
@@ -601,8 +613,19 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
     final l = context.l10n;
     final cs = Theme.of(context).colorScheme;
     final async = ref.watch(messageBodyProvider(message.id));
+    final inSpam = message.mailboxes.any((m) => m.startsWith('spam:'));
+    final always =
+        ref.watch(uiPrefsProvider.select((p) => p.at(_alwaysPath))) == true;
+    // Not where the sender may be forged: the user can still ask.
+    final level = async.value?.trust?.level;
+    final auto =
+        always &&
+        !inSpam &&
+        (async.value?.remoteContentBlocked ?? false) &&
+        level != 'suspicious' &&
+        level != 'caution';
     // The message stays on screen while its images load.
-    final withImages = _images
+    final withImages = _images || auto
         ? ref.watch(messageWithImagesProvider(message.id))
         : null;
     final highlight = ref.watch(
@@ -624,6 +647,7 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
         data: (plain) {
           final body = withImages?.value ?? plain;
           final loadingImages = withImages?.isLoading ?? false;
+          final flat = TextButton.styleFrom(padding: EdgeInsets.zero);
           final files = body.attachments
               .where((a) => !a.isInline || a.filename != null)
               .toList();
@@ -631,7 +655,6 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
               .any(
                 (a) => a.email.toLowerCase() == message.fromAddr.toLowerCase(),
               );
-          final inSpam = message.mailboxes.any((m) => m.startsWith('spam:'));
           // Not for likely scams: it would only confirm the address.
           final unsubscribe =
               inSpam || ownAddress || body.trust?.level == 'suspicious'
@@ -673,32 +696,58 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
                           ),
                           const SizedBox(width: 8),
                           Expanded(
-                            child: Text(
-                              withImages?.hasError ?? false
-                                  ? describeError(l, withImages!.error!)
-                                  : l.remoteImagesBlocked,
-                              style: Theme.of(context).textTheme.bodySmall,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  withImages?.hasError ?? false
+                                      ? describeError(l, withImages!.error!)
+                                      : l.remoteImagesBlocked,
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                                Wrap(
+                                  spacing: 16,
+                                  children: [
+                                    TextButton(
+                                      key: Key('showImages.${message.id}'),
+                                      style: flat,
+                                      onPressed: loadingImages
+                                          ? null
+                                          : () => withImages != null
+                                                ? ref.invalidate(
+                                                    messageWithImagesProvider(
+                                                      message.id,
+                                                    ),
+                                                  )
+                                                : setState(
+                                                    () => _images = true,
+                                                  ),
+                                      child: Text(l.showImages),
+                                    ),
+                                    if (!always &&
+                                        !inSpam &&
+                                        body.trust?.level != 'suspicious' &&
+                                        message.fromAddr.contains('@'))
+                                      TextButton(
+                                        key: Key('alwaysImages.${message.id}'),
+                                        style: flat,
+                                        onPressed: loadingImages
+                                            ? null
+                                            : () {
+                                                setState(() => _images = true);
+                                                _setAlways(true);
+                                              },
+                                        child: Text(l.alwaysShowImages),
+                                      ),
+                                  ],
+                                ),
+                              ],
                             ),
                           ),
                           if (loadingImages)
-                            const Padding(
-                              padding: EdgeInsets.all(12),
-                              child: SizedBox.square(
-                                dimension: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              ),
-                            )
-                          else
-                            TextButton(
-                              key: Key('showImages.${message.id}'),
-                              onPressed: () => _images
-                                  ? ref.invalidate(
-                                      messageWithImagesProvider(message.id),
-                                    )
-                                  : setState(() => _images = true),
-                              child: Text(l.showImages),
+                            const SizedBox.square(
+                              dimension: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
                             ),
                         ],
                       ),
@@ -808,6 +857,15 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
                             name: message.fromName,
                           ),
                           child: Text(l.addToContacts),
+                        ),
+                      if (always)
+                        MenuItemButton(
+                          key: Key('stopImages.${message.id}'),
+                          leadingIcon: const Icon(
+                            Icons.image_not_supported_outlined,
+                          ),
+                          onPressed: () => _setAlways(false),
+                          child: Text(l.stopShowingImages),
                         ),
                       if (!ownAddress && message.fromAddr.contains('@'))
                         inSpam
