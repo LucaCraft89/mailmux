@@ -86,6 +86,8 @@ PushStrings _pushStrings() {
     snoozeEnded: l.pushSnoozeEnded,
     approvalNeeded: l.pushApprovalNeeded,
     digestReady: l.digestReady,
+    diskLow: l.pushDiskLow,
+    diskFull: l.pushDiskFull,
   );
 }
 

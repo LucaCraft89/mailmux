@@ -61,7 +61,7 @@ url = "2"
 pdf-extract = "0.12.1"
 zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
 quick-xml = { version = "0.43.0", default-features = false }
-rustix = { version = "1.1.7", default-features = false, features = ["process", "std"] }
+rustix = { version = "1.1.7", default-features = false, features = ["fs", "process", "std"] }
 # Passkey login.
 webauthn-rs = { version = "0.6.3", default-features = false, features = ["conditional-ui"] }
 calamine = "0.40.0"

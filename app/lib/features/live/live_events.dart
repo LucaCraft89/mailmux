@@ -19,6 +19,7 @@ class LiveState {
     this.unreachable = false,
     this.goingDown = false,
     this.revision = 0,
+    this.disk = const DiskEvent(DiskLevel.ok, 0),
   });
 
   final bool connected;
@@ -32,16 +33,21 @@ class LiveState {
   /// Bumped on every `changed` event (and on reconnect) so lists refetch.
   final int revision;
 
+  /// Space on the server's disk.
+  final DiskEvent disk;
+
   LiveState copyWith({
     bool? connected,
     bool? unreachable,
     bool? goingDown,
     int? revision,
+    DiskEvent? disk,
   }) => LiveState(
     connected: connected ?? this.connected,
     unreachable: unreachable ?? this.unreachable,
     goingDown: goingDown ?? this.goingDown,
     revision: revision ?? this.revision,
+    disk: disk ?? this.disk,
   );
 }
 
@@ -174,6 +180,8 @@ class LiveEventsController extends Notifier<LiveState> {
         ref.read(accountsProvider.notifier).applyStatus(accountId, status);
       case ImportProgressEvent(:final accountId, :final progress):
         ref.read(accountsProvider.notifier).applyProgress(accountId, progress);
+      case DiskEvent():
+        state = state.copyWith(disk: ev);
       case ServerGoingDownEvent():
         state = state.copyWith(goingDown: true);
       case PrefsChangedEvent(:final revision):

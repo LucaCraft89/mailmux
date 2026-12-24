@@ -15,6 +15,8 @@ class PushStrings {
     required this.snoozeEnded,
     required this.approvalNeeded,
     required this.digestReady,
+    required this.diskLow,
+    required this.diskFull,
   });
 
   final String title;
@@ -24,6 +26,8 @@ class PushStrings {
   final String Function(int count) snoozeEnded;
   final String approvalNeeded;
   final String digestReady;
+  final String diskLow;
+  final String diskFull;
 
   /// Keep in sync with `web/push_sw.js`.
   static final english = PushStrings(
@@ -36,6 +40,8 @@ class PushStrings {
         : '$n snoozed conversations are back',
     approvalNeeded: 'An assistant asks for your approval',
     digestReady: 'Your mail digest is ready',
+    diskLow: "The server's disk is filling up",
+    diskFull: "The server's disk is full: no new mail",
   );
 }
 
@@ -63,6 +69,7 @@ class PushNotice {
   static const snoozeTag = 'mailmux-snooze';
   static const approvalTag = 'mailmux-approval';
   static const digestTag = 'mailmux-digest';
+  static const diskTag = 'mailmux-disk';
 
   @override
   bool operator ==(Object other) =>
@@ -113,6 +120,13 @@ PushNotice? noticeForPayload(Object? payload, PushStrings s) {
         title: s.title,
         body: s.digestReady,
         tag: PushNotice.digestTag,
+      );
+    case 'disk_space':
+      return PushNotice(
+        title: s.title,
+        body: payload['full'] == true ? s.diskFull : s.diskLow,
+        tag: PushNotice.diskTag,
+        renotify: true,
       );
     case 'approval_needed':
       return PushNotice(

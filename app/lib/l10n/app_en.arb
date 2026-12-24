@@ -2234,5 +2234,24 @@
   "aiWritingIntro": "Drafts and the assistant use this one: often a stronger model. Summaries, questions and the digest stay with the model above. If it runs elsewhere, users are asked before their mail goes there.",
   "aiWritingKeyHelp": "Empty for Ollama, or to use the key above at the same address.",
   "aiWritingOffDone": "The model above does the writing again",
-  "protonBridgeHint": "Needs Proton Mail Bridge, set up next to Mailmux (docs/PROTON.md) or on another machine: then change the server names. Use the username and password that Bridge shows, not your Proton password. Mailmux asks you to trust Bridge's own certificate."
+  "protonBridgeHint": "Needs Proton Mail Bridge, set up next to Mailmux (docs/PROTON.md) or on another machine: then change the server names. Use the username and password that Bridge shows, not your Proton password. Mailmux asks you to trust Bridge's own certificate.",
+  "diskFull": "The server's disk is full. New mail waits at your provider until there is space.",
+  "diskFullAdmin": "The server's disk is full ({free} left). No new mail is fetched until you free some space.",
+  "@diskFullAdmin": {
+    "placeholders": {
+      "free": {
+        "type": "String"
+      }
+    }
+  },
+  "diskLow": "The server's disk is filling up: {free} left. Mailmux stops fetching new mail before it is full.",
+  "@diskLow": {
+    "placeholders": {
+      "free": {
+        "type": "String"
+      }
+    }
+  },
+  "pushDiskLow": "The server's disk is filling up",
+  "pushDiskFull": "The server's disk is full: no new mail"
 }

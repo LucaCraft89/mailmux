@@ -55,6 +55,8 @@ void main() {
       snoozeEnded: it.pushSnoozeEnded,
       approvalNeeded: it.pushApprovalNeeded,
       digestReady: it.digestReady,
+      diskLow: it.pushDiskLow,
+      diskFull: it.pushDiskFull,
     );
     expect(
       noticeForPayload({'type': 'new_mail', 'count': 2}, s)!.body,
@@ -72,6 +74,12 @@ void main() {
     expect(enL.pushTestBody, en.test);
     expect(enL.pushApprovalNeeded, en.approvalNeeded);
     expect(enL.digestReady, en.digestReady);
+    expect(enL.pushDiskLow, en.diskLow);
+    expect(enL.pushDiskFull, en.diskFull);
+    expect(
+      noticeForPayload({'type': 'disk_space', 'full': true}, s)!.body,
+      it.pushDiskFull,
+    );
     expect(noticeForPayload({'type': 'digest_ready'}, s)!.body, it.digestReady);
     expect(
       noticeForPayload({'type': 'approval_needed'}, s)!.body,

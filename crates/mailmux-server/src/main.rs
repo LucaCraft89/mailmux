@@ -6,6 +6,7 @@ mod auto_calendar;
 mod avatars;
 mod backup;
 mod config;
+mod disk;
 mod dkim;
 mod error;
 mod extract;
@@ -191,6 +192,7 @@ async fn serve() -> anyhow::Result<()> {
         push: pusher,
         avatars: if cfg.avatars { Some(avatars::Avatars::new(avatars::upstream()?)) } else { None },
         dkim: dkim::DkimChecker::system(),
+        disk: disk::Disk::new(&cfg.data_dir, cfg.disk_reserve_mb),
         embedder: cfg.ai_url.as_deref().map(|u| meaning::Embedder::new(u, &cfg.embed_model)).transpose()?,
         web: web::Web::new()?,
     }));
@@ -198,6 +200,7 @@ async fn serve() -> anyhow::Result<()> {
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let sync_task = tokio::spawn(sync_manager.run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(push_worker.run(state.clone(), shutdown_rx.clone()));
+    tokio::spawn(disk::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(outbox::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(snooze::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(api::digest::run(state.clone(), shutdown_rx.clone()));

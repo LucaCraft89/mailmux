@@ -1928,6 +1928,10 @@ sealed class ServerEvent {
       ImportProgress(done: jInt(j, 'done'), total: jIntOrNull(j, 'total')),
     ),
     'server_going_down' => const ServerGoingDownEvent(),
+    'disk' => DiskEvent(
+      DiskLevel.values.asNameMap()[jString(j, 'level')] ?? DiskLevel.ok,
+      jInt(j, 'free_mb'),
+    ),
     'prefs_changed' => PrefsChangedEvent(jInt(j, 'revision')),
     'outbox_status' => OutboxStatusEvent(
       jString(j, 'outbox_id'),
@@ -1953,6 +1957,17 @@ class ImportProgressEvent extends ServerEvent {
   const ImportProgressEvent(this.accountId, this.progress);
   final String accountId;
   final ImportProgress progress;
+}
+
+/// Space on the server's disk: `low` warns admins, `full` stops new mail.
+enum DiskLevel { ok, low, full }
+
+class DiskEvent extends ServerEvent {
+  const DiskEvent(this.level, this.freeMb);
+  final DiskLevel level;
+
+  /// For admins only; 0 otherwise.
+  final int freeMb;
 }
 
 class ServerGoingDownEvent extends ServerEvent {

@@ -213,6 +213,19 @@ they are not restored.
 Whole-machine snapshots (Proxmox Backup Server, vzdump) are a good second
 layer; for those, also keep `secrets/mailmux_master_key` somewhere else.
 
+## Disk space
+
+A full disk can stop the database, so Mailmux itself leaves 1 GB free. Below
+3 GB admins get a warning in the app and as a notification. Below 1 GB no new
+mail is fetched and nothing is indexed: mail waits at the provider, everyone
+sees why, and Mailmux goes on by itself within about 30 seconds of there being
+room again (a quarter more than the limit). Reading, sending and organising mail still work; undoing a move may have
+to wait until then. The limit in MB is `MAILMUX_DISK_RESERVE_MB` in `.env`; the
+warning comes at three times that, and `0` turns both off.
+
+Only the disk with the `data` volume is watched. Docker keeps the database on
+the same disk unless you moved it; if you did, watch that one yourself.
+
 ## Health
 
 `docker compose ps` shows each container's health. The server answers

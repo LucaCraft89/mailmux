@@ -24,6 +24,9 @@ pub enum Event {
     /// or needs the user (`failed`, with the provider's error).
     OutboxStatus { outbox_id: uuid::Uuid, status: &'static str, error: Option<String> },
     ServerGoingDown,
+    /// Little space on the server's disk (`low`: admins only); `full` stops
+    /// new mail.
+    Disk { level: crate::disk::Level, free_mb: u64 },
 }
 
 #[derive(Debug, Clone)]
@@ -55,6 +58,7 @@ pub struct Inner {
     /// None when `config.avatars` is off.
     pub avatars: Option<crate::avatars::Avatars>,
     pub dkim: crate::dkim::DkimChecker,
+    pub disk: crate::disk::Disk,
     /// None when `config.ai_url` is unset.
     pub embedder: Option<crate::meaning::Embedder>,
     /// Fetches addresses found in mail.

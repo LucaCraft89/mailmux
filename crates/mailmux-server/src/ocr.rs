@@ -88,6 +88,10 @@ pub async fn run(st: AppState, mut shutdown: watch::Receiver<bool>) {
     };
     tracing::info!(%languages, "reading text in scanned attachments");
     loop {
+        tokio::select! {
+            _ = st.disk.room() => {}
+            _ = shutdown.changed() => return,
+        }
         let pause = tokio::select! {
             r = next(&st, &tools) => match r {
                 Ok(true) => Duration::ZERO,
