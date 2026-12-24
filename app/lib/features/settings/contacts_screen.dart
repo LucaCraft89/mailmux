@@ -18,7 +18,7 @@ import 'carddav_screen.dart';
 /// Rows fetched per search; enough for most books, and search narrows it.
 const contactsPage = 300;
 
-typedef ContactQuery = ({String q, bool saved});
+typedef ContactQuery = ({String q, bool saved, bool written});
 
 final contactGroupsProvider = FutureProvider.autoDispose<List<ContactGroup>>(
   (ref) => ref.watch(apiProvider).contactGroups(),
@@ -28,7 +28,12 @@ final contactBookProvider = FutureProvider.autoDispose
     .family<List<Contact>, ContactQuery>(
       (ref, k) => ref
           .watch(apiProvider)
-          .contactBook(q: k.q, saved: k.saved, limit: contactsPage),
+          .contactBook(
+            q: k.q,
+            saved: k.saved,
+            written: k.written,
+            limit: contactsPage,
+          ),
     );
 
 /// Asks for a name and saves [email] to the address book. With [existing]
@@ -70,7 +75,7 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
   Timer? _debounce;
   String _q = '';
 
-  /// 0 everyone, 1 saved, 2 groups.
+  /// 0 everyone, 1 saved, 2 groups, 3 written to.
   int _view = 0;
   bool get _saved => _view == 1;
   bool get _groups => _view == 2;
@@ -132,7 +137,9 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
     final t = Theme.of(context);
     final async = _groups
         ? const AsyncValue<List<Contact>>.data([])
-        : ref.watch(contactBookProvider((q: _q, saved: _saved)));
+        : ref.watch(
+            contactBookProvider((q: _q, saved: _saved, written: _view == 3)),
+          );
     return Scaffold(
       appBar: AppBar(
         title: Text(l.contactsTitle),
@@ -195,8 +202,13 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
                   child: SegmentedButton<int>(
                     key: const Key('contacts.filter'),
                     showSelectedIcon: false,
+                    // Four labels on a phone.
+                    style: SegmentedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                    ),
                     segments: [
                       ButtonSegment(value: 0, label: Text(l.contactsAll)),
+                      ButtonSegment(value: 3, label: Text(l.contactsWritten)),
                       ButtonSegment(value: 1, label: Text(l.contactsSaved)),
                       ButtonSegment(value: 2, label: Text(l.contactGroups)),
                     ],

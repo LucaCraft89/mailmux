@@ -3,7 +3,7 @@
 
 use axum::extract::{Path, Query, State};
 use axum::Json;
-use mailmux_store::contacts::{self, Contact};
+use mailmux_store::contacts::{self, Book, Contact};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -40,6 +40,9 @@ pub struct BookParams {
     /// Only contacts the user saved (added, edited or imported).
     #[serde(default)]
     saved: bool,
+    /// Only people the user wrote to, the most often first.
+    #[serde(default)]
+    written: bool,
     limit: Option<i64>,
     offset: Option<i64>,
 }
@@ -54,7 +57,11 @@ pub async fn book(
     let list = contacts::book(
         &mut tx,
         &p.q,
-        p.saved,
+        match (p.saved, p.written) {
+            (true, _) => Book::Saved,
+            (_, true) => Book::WrittenTo,
+            _ => Book::Everyone,
+        },
         p.limit.unwrap_or(100),
         p.offset.unwrap_or(0),
     )

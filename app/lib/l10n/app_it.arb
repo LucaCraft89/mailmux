@@ -739,5 +739,6 @@
   "emptyTrashAsk": "Eliminare definitivamente tutto il cestino?",
   "emptySpamAsk": "Eliminare definitivamente tutto lo spam?",
   "trashEmptied": "Cestino svuotato",
-  "spamEmptied": "Spam svuotato"
+  "spamEmptied": "Spam svuotato",
+  "contactsWritten": "Destinatari"
 }

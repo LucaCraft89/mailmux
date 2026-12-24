@@ -1689,5 +1689,6 @@
   "emptyTrashAsk": "Delete everything in Trash for good?",
   "emptySpamAsk": "Delete everything in Spam for good?",
   "trashEmptied": "Trash emptied",
-  "spamEmptied": "Spam emptied"
+  "spamEmptied": "Spam emptied",
+  "contactsWritten": "Written to"
 }
