@@ -900,6 +900,7 @@ impl StoreSink {
             input.date = new.date;
             input.provider_thread = message.thread_hint.clone();
             threads::thread_new_message(&mut tx, &self.engine, self.user, input).await?;
+            mailmux_store::tabs::assign(&mut tx, self.user, out.message_id).await?;
             self.new_messages += 1;
             if self.run_rules {
                 self.rule_queue.push(out.message_id);

@@ -3,10 +3,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/haptics.dart';
 import '../../core/prefs/ui_prefs.dart';
+import '../../core/api/models.dart';
 import '../../l10n/l10n.dart';
 import '../accounts/account_scope.dart';
 import 'mail_controllers.dart';
 import 'mail_view.dart';
+import 'tabs.dart';
 import '../theme/theme_settings.dart';
 
 /// Inbox tabs, in the order shown.
@@ -44,11 +46,26 @@ String categoryLabel(AppLocalizations l, String c) => switch (c) {
   _ => l.categoryPrimary,
 };
 
+/// All tabs in the order shown: the user's own ones right after Primary, where
+/// a phone has room for them.
+List<String> tabOrder(List<MailTab> own) => [
+  inboxCategories.first,
+  for (final t in own) t.id,
+  ...inboxCategories.skip(1),
+];
+
+/// The name of any tab. An own one that is gone has none.
+String tabName(AppLocalizations l, String tab, List<MailTab> own) =>
+    inboxCategories.contains(tab)
+    ? categoryLabel(l, tab)
+    : own.where((t) => t.id == tab).firstOrNull?.name ?? '?';
+
 IconData categoryIcon(String c) => switch (c) {
   'promotions' => Icons.sell_outlined,
   'social' => Icons.people_outline,
   'updates' => Icons.info_outline,
   'forums' => Icons.forum_outlined,
+  _ when c != 'primary' => Icons.bookmark_border,
   _ => Icons.inbox_outlined,
 };
 
@@ -68,6 +85,21 @@ class InboxTabs extends ConsumerWidget {
     final counts = view.isUnscoped
         ? ref.watch(unreadCountsProvider).value?.categories
         : null;
+    final tabs = ref.watch(tabsProvider);
+    final own = tabs.value?.tabs ?? const <MailTab>[];
+    if (tabs.hasValue &&
+        !tabs.isLoading &&
+        !inboxCategories.contains(current) &&
+        !own.any((t) => t.id == current)) {
+      // Deleted while it was open.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) {
+          ref
+              .read(selectedViewProvider.notifier)
+              .select(view.withCategory(null));
+        }
+      });
+    }
     return SizedBox(
       height: 48,
       child: LayoutBuilder(
@@ -76,12 +108,16 @@ class InboxTabs extends ConsumerWidget {
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.symmetric(horizontal: 8),
           children: [
-            for (final c in inboxCategories)
+            for (final c in tabOrder(own))
               _Tab(
                 key: Key('inbox.tab.$c'),
                 icon: categoryIcon(c),
-                name: categoryLabel(l, c),
-                showName: box.maxWidth >= 640 || c == current,
+                name: tabName(l, c, own),
+                // Own tabs share one icon.
+                showName:
+                    box.maxWidth >= 640 ||
+                    c == current ||
+                    !inboxCategories.contains(c),
                 count: c == 'primary' ? 0 : counts?[c] ?? 0,
                 selected: c == current,
                 color: color,
@@ -100,7 +136,7 @@ class InboxTabs extends ConsumerWidget {
   }
 }
 
-class _Tab extends StatelessWidget {
+class _Tab extends StatefulWidget {
   const _Tab({
     super.key,
     required this.icon,
@@ -121,7 +157,37 @@ class _Tab extends StatelessWidget {
   final Color color;
 
   @override
+  State<_Tab> createState() => _TabState();
+}
+
+class _TabState extends State<_Tab> {
+  @override
+  void initState() {
+    super.initState();
+    if (widget.selected) _reveal();
+  }
+
+  @override
+  void didUpdateWidget(_Tab old) {
+    super.didUpdateWidget(old);
+    if (widget.selected && !old.selected) _reveal();
+  }
+
+  /// Scrolls the strip until all of this tab shows.
+  void _reveal() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!mounted) return;
+    for (final edge in const [
+      ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+    ]) {
+      Scrollable.ensureVisible(context, alignmentPolicy: edge);
+    }
+  });
+
+  @override
   Widget build(BuildContext context) {
+    final _Tab(:icon, :name, :showName, :count, :selected, :onTap, :color) =
+        widget;
     final t = Theme.of(context);
     final fg = selected ? color : t.colorScheme.onSurfaceVariant;
     final tab = InkWell(

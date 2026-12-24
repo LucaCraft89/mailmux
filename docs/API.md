@@ -119,6 +119,11 @@ mailboxes: archiving takes it out of the Inbox and leaves the others, moving tak
 | POST | `/threads/arrange` | the `undo` of either: takes it back | `{"thread_id":null,"undo"}` |
 | POST | `/threads/snooze` | `{"thread_ids":[...≤1000],"until": RFC 3339 \| null}`. Local only (no provider has snooze): the inbox hides the conversations until `until` (at most ten years ahead), then they return at the top. `null` brings them back now, in their place | `{"changed":n}` |
 | POST | `/threads/labels` | `{"thread_ids":[...≤1000],"label_id","add":bool}`. Puts a Mailmux label on every message of the conversations, or takes it off. Local only: no provider is told | `{"changed":n}` |
+| POST | `/threads/tab` | `{"thread_ids":[…],"tab":"promotions"\|own tab id\|null,"senders":false}` | `{"senders":[address]}`. Shows conversations in another inbox tab; `null`: where they go by themselves. `senders`: all mail of who wrote in them too, stored and to come. Kept in Mailmux, Gmail's own tabs do not change |
+| GET | `/tabs` | | `{"tabs":[{"id","name"}],"senders":[{"address","tab"}]}`: own inbox tabs, and senders with a fixed one. `category` in `/threads`, `/unread` and `ThreadSummary` is a built-in word or the id of an own tab |
+| POST | `/tabs` | `{"name"}` | the tab; 409 if the name is taken. At most 20 |
+| PATCH/DELETE | `/tabs/{id}` | `{"name"}` | the tab / `{"ok":true}`. Mail in a deleted tab goes back to the others |
+| POST | `/tabs/senders` | `{"address","tab":…\|null}` | `{"ok":true}` |
 | GET | `/senders` | | `[SenderEntry]` |
 | POST | `/senders` | `{"pattern","kind":"block"\|"allow","apply"?: bool (default true)}` | `{"entry":SenderEntry,"moved":n}`. Blocking sends the sender's new mail to Spam (no rule touches it) and, with `apply`, moves the newest 2000 already in the inbox; allowing takes their mail out of Spam, now and as it arrives. Nothing is deleted. An address entry wins over its domain's |
 | DELETE | `/senders/{pattern}` | | `{"ok":true}` |
@@ -294,7 +299,7 @@ A rule is a search query (the same language as `/search`) plus actions. Enabled 
 - `Rule = RuleInput + {"id","hits","last_hit_at","webhook_error"}`
 - `SenderEntry = {"pattern","kind","created_at"}`: `pattern` is a lowercase address or `@domain` (which covers its subdomains); `kind` is `block` or `allow`.
 - `Label = {"id","name","color","created_at"}`: a Mailmux label, kept on the server and usable on mail of any account (IMAP and POP3 included). Membership follows the message's Message-ID, so it survives a re-sync, a folder move and a restore from backup. `color` is a palette name (`red`, `orange`, `amber`, `green`, `teal`, `blue`, `indigo`, `purple`, `pink`, `brown`) or `#rrggbb`. Search with `label:name`.
-- `RuleAction = {"type":"archive"|"mark_read"|"star"|"trash"|"spam"|"notify"|"silent"} | {"type":"label","mailbox_id"} | {"type":"add_label","label_id"} | {"type":"webhook","url"}`. `silent`: no notification; `notify`: a notification even if the message skips the inbox or another rule is `silent`. `add_label` puts a Mailmux label on. Importing a Gmail or Thunderbird filter whose label or folder the chosen account lacks makes it a Mailmux label of that name. `label` adds a Gmail label or Outlook category, or moves to an IMAP folder; with `account_id` set, the mailbox must belong to that account.
+- `RuleAction = {"type":"archive"|"mark_read"|"star"|"trash"|"spam"|"notify"|"silent"} | {"type":"label","mailbox_id"} | {"type":"add_label","label_id"} | {"type":"tab","tab":"promotions"…\|own tab id} | {"type":"webhook","url"}`. `silent`: no notification; `notify`: a notification even if the message skips the inbox or another rule is `silent`. `add_label` puts a Mailmux label on. Importing a Gmail or Thunderbird filter whose label or folder the chosen account lacks makes it a Mailmux label of that name. `label` adds a Gmail label or Outlook category, or moves to an IMAP folder; with `account_id` set, the mailbox must belong to that account.
 
 `webhook` sends a `POST` to `url` for each message that arrives (not on `/apply`):
 

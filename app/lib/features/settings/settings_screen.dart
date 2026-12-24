@@ -33,8 +33,10 @@ import '../shell/layout_prefs.dart';
 import 'customize_screen.dart';
 import 'rules_screen.dart';
 import 'signatures_screen.dart';
+import 'tabs_screen.dart';
 import '../mail/inbox_tabs.dart';
 import '../mail/labels.dart';
+import '../mail/tabs.dart';
 import '../mail/senders.dart';
 import 'contacts_screen.dart';
 
@@ -455,6 +457,17 @@ class ThemeSettingsPanel extends ConsumerWidget {
           value: ref.watch(inboxTabsProvider),
           onChanged: (v) => ref.read(inboxTabsProvider.notifier).set(v),
         ),
+        if (ref.watch(canMoveToTabProvider))
+          ListTile(
+            key: const Key('settings.ownTabs'),
+            contentPadding: EdgeInsets.zero,
+            title: Text(l.tabsManage),
+            subtitle: Text(l.tabsManageHint),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(
+              context,
+            ).push(MaterialPageRoute<void>(builder: (_) => const TabsScreen())),
+          ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: Text(l.expressiveStyle),

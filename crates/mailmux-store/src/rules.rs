@@ -21,6 +21,8 @@ pub enum RuleAction {
     Label { mailbox_id: Uuid },
     /// Add a Mailmux label (kept on the server; any account).
     AddLabel { label_id: Uuid },
+    /// Show in another inbox tab: a built-in one or the id of an own one.
+    Tab { tab: String },
     Trash,
     Spam,
     /// Ring the phone, even if it skips the inbox or another rule says not to.

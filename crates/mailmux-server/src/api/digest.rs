@@ -264,8 +264,10 @@ fn source(t: &ThreadSummary) -> Source {
 fn pick(all: Vec<ThreadSummary>, kept: &[Uuid]) -> Picked {
     let mut p = Picked { read: vec![], listed: vec![], more: 0, other: BTreeMap::new() };
     // Mail from people first, then notices, which can matter too.
-    for category in ["primary", "updates"] {
-        for t in all.iter().filter(|t| t.category == category) {
+    // The user's own tabs hold what they care about.
+    let theirs = |t: &ThreadSummary| !mailmux_store::tabs::BUILT_IN.contains(&t.category.as_str());
+    for updates in [false, true] {
+        for t in all.iter().filter(|t| if updates { t.category == "updates" } else { t.category == "primary" || theirs(t) }) {
             if t.trust != "suspicious" && !kept.contains(&t.id.0) && p.read.len() < MAX_THREADS {
                 p.read.push(t.clone());
             } else if p.listed.len() < MAX_LISTED {
@@ -275,7 +277,7 @@ fn pick(all: Vec<ThreadSummary>, kept: &[Uuid]) -> Picked {
             }
         }
     }
-    for t in all.iter().filter(|t| t.category != "primary" && t.category != "updates") {
+    for t in all.iter().filter(|t| t.category != "primary" && t.category != "updates" && !theirs(t)) {
         *p.other.entry(t.category.clone()).or_default() += 1;
     }
     p

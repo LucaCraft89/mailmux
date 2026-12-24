@@ -12,6 +12,7 @@ pub mod avatars;
 mod backups;
 pub mod groups;
 mod labels;
+mod tabs;
 mod senders;
 pub mod sso;
 pub mod ask;
@@ -171,6 +172,10 @@ pub fn router(state: AppState) -> Router {
         .route("/threads/split", post(arrange::split))
         .route("/threads/arrange", post(arrange::arrange))
         .route("/threads/labels", post(labels::apply))
+        .route("/threads/tab", post(tabs::move_threads))
+        .route("/tabs", get(tabs::list).post(tabs::create))
+        .route("/tabs/senders", post(tabs::set_sender))
+        .route("/tabs/{id}", axum::routing::patch(tabs::rename).delete(tabs::delete))
         .route("/labels", get(labels::list).post(labels::create))
         .route("/senders", get(senders::list).post(senders::set))
         .route("/senders/{pattern}", delete(senders::remove))

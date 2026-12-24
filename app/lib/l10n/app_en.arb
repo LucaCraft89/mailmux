@@ -2612,5 +2612,45 @@
   "attachmentPassword": "This file has a password",
   "attachmentLinkAsk": "The file wants to open this address. Open it only if you trust the sender.",
   "quotedShow": "Show quoted text",
-  "quotedHide": "Hide quoted text"
+  "quotedHide": "Hide quoted text",
+  "actionMoveToTab": "Move to tab…",
+  "movedToTab": "Moved to {name}",
+  "@movedToTab": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "tabNew": "New tab",
+  "tabRename": "Rename tab",
+  "tabName": "Name",
+  "tabNameTaken": "You already have a tab with this name",
+  "tabAllFromSender": "All mail from this sender",
+  "tabAllFromSenderHint": "Mail you have and new mail",
+  "tabsManage": "Your tabs",
+  "tabsManageHint": "Make your own tabs, and see which senders always go in one",
+  "tabsOwn": "Your own tabs",
+  "tabsOwnHint": "None yet. Move mail to a tab by hand, by sender or with a rule.",
+  "tabsSenders": "Senders with a fixed tab",
+  "tabsSendersHint": "None yet. Use “Move to tab…” on a conversation and tick “All mail from this sender”.",
+  "tabDeleteTitle": "Delete the tab “{name}”?",
+  "@tabDeleteTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "tabDeleteBody": "No mail is deleted: it goes back to the other tabs.",
+  "ruleActionTab": "Show in inbox tab",
+  "ruleNoTab": "Decide by itself",
+  "ruleActionTabNamed": "Tab {name}",
+  "@ruleActionTabNamed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  }
 }

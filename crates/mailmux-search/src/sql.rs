@@ -197,7 +197,7 @@ impl Builder {
             }
             Term::Category(s) => {
                 let p = self.text(s.clone());
-                format!("mm_category(m.keywords, m.category) = {p}")
+                format!("coalesce(m.category_set, mm_category(m.keywords, m.category)) = {p}")
             }
             Term::Trust(s) => {
                 let p = self.text(s.clone());

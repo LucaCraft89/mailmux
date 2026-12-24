@@ -11,6 +11,7 @@ import 'mail_controllers.dart';
 import 'mail_view.dart';
 import 'mute.dart';
 import 'snooze.dart';
+import 'tabs.dart';
 import 'thread_actions.dart';
 import 'labels.dart';
 
@@ -25,6 +26,7 @@ enum MailAction {
   spam('spam'),
   move('move'),
   label('label'),
+  tab('tab'),
   snooze('snooze'),
   mute('mute'),
   toggleRead('toggle_read'),
@@ -63,6 +65,7 @@ const placeableActions = [
   MailAction.spam,
   MailAction.move,
   MailAction.label,
+  MailAction.tab,
   MailAction.snooze,
   MailAction.mute,
   MailAction.toggleRead,
@@ -184,6 +187,7 @@ ThreadOp? opFor(MailAction a, MailView view) {
 bool actionApplies(MailAction a, MailView view) => switch (a) {
   MailAction.toggleRead || MailAction.star || MailAction.label => true,
   MailAction.snooze || MailAction.mute => snoozeApplies(view),
+  MailAction.tab => view.folder == Folder.inbox && !view.isSearch,
   _ when a.composes => true,
   MailAction.none => false,
   _ => opFor(a, view) != null,
@@ -202,6 +206,7 @@ IconData actionIcon(
   MailAction.star => starred ? Icons.star : Icons.star_border,
   MailAction.snooze => Icons.snooze,
   MailAction.label => Icons.label_outline,
+  MailAction.tab => Icons.tab,
   _ when a.composes => actionSettingsIcon(a),
   MailAction.none => Icons.block,
   MailAction.auto => switch (opFor(a, view)) {
@@ -224,6 +229,7 @@ String actionLabel(
   MailAction.star => starred ? l.unstar : l.star,
   MailAction.snooze => l.actionSnooze,
   MailAction.label => l.actionLabel,
+  MailAction.tab => l.actionMoveToTab,
   _ when a.composes => actionName(l, a),
   MailAction.none => l.actionNone,
   MailAction.auto => l.actionAuto,
@@ -235,6 +241,7 @@ String actionName(AppLocalizations l, MailAction a) => switch (a) {
   MailAction.toggleRead => l.actionReadUnread,
   MailAction.mute => l.actionMute,
   MailAction.label => l.actionLabel,
+  MailAction.tab => l.actionMoveToTab,
   MailAction.star => l.star,
   MailAction.snooze => l.actionSnooze,
   MailAction.reply => l.reply,
@@ -249,6 +256,7 @@ String actionName(AppLocalizations l, MailAction a) => switch (a) {
 IconData actionSettingsIcon(MailAction a) => switch (a) {
   MailAction.toggleRead => Icons.mark_email_unread_outlined,
   MailAction.label => Icons.label_outline,
+  MailAction.tab => Icons.tab,
   MailAction.star => Icons.star_border,
   MailAction.snooze => Icons.snooze,
   MailAction.mute => muteIcon(true),
@@ -320,6 +328,8 @@ Future<bool> runRowAction(
         current: {thread.id: thread.labels},
       );
       return false;
+    case MailAction.tab:
+      return moveToTab(context, ref, threadIds: [thread.id]);
     case MailAction.snooze:
       final at = snoozeAt ?? await pickSnoozeTime(context);
       if (at == null || !context.mounted) return false;

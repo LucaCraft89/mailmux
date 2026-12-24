@@ -12,7 +12,9 @@ import '../accounts/accounts_controller.dart';
 import '../auth/session_controller.dart';
 import '../compose/body_editor.dart' show filePickerProvider;
 import '../mail/mail_controllers.dart';
+import '../mail/inbox_tabs.dart';
 import '../mail/labels.dart';
+import '../mail/tabs.dart';
 
 final rulesProvider = FutureProvider.autoDispose<List<MailRule>>(
   (ref) => ref.watch(apiProvider).rules(),
@@ -27,6 +29,7 @@ String describeActions(
   List<RuleAction> actions,
   Map<String, Mailbox> boxes, [
   Map<String, MailLabel> labels = const {},
+  List<MailTab> tabs = const [],
 ]) => actions
     .map(
       (a) => switch (a.type) {
@@ -44,6 +47,7 @@ String describeActions(
         'add_label' => l.ruleActionMailmuxLabelNamed(
           labels[a.labelId]?.name ?? '?',
         ),
+        'tab' => l.ruleActionTabNamed(tabName(l, a.tab ?? '', tabs)),
         _ => a.type,
       },
     )
@@ -70,6 +74,7 @@ class RulesScreen extends ConsumerWidget {
     };
     final accounts = ref.watch(accountByIdProvider);
     final labels = ref.watch(labelByIdProvider);
+    final tabs = ref.watch(ownTabsProvider);
     return Scaffold(
       appBar: AppBar(
         title: Text(l.rules),
@@ -153,7 +158,7 @@ class RulesScreen extends ConsumerWidget {
                     TextSpan(
                       text: [
                         r.query,
-                        describeActions(l, r.actions, boxes, labels),
+                        describeActions(l, r.actions, boxes, labels, tabs),
                         if (r.accountId case final id?)
                           accounts[id]?.label ?? '',
                         if (r.hits > 0) l.ruleHits(r.hits),
@@ -517,12 +522,16 @@ class _RuleEditorState extends ConsumerState<RuleEditor> {
   late String? _account = widget.rule?.accountId ?? widget.initialAccount;
   late final Set<String> _flags = {
     for (final a in widget.rule?.actions ?? const <RuleAction>[])
-      if (a.type != 'label' && a.type != 'add_label') a.type,
+      if (a.type != 'label' && a.type != 'add_label' && a.type != 'tab') a.type,
   };
   late String? _mmLabel = widget.rule?.actions
       .where((a) => a.type == 'add_label')
       .firstOrNull
       ?.labelId;
+  late String? _tab = widget.rule?.actions
+      .where((a) => a.type == 'tab')
+      .firstOrNull
+      ?.tab;
   late String? _label = widget.rule?.actions
       .where((a) => a.type == 'label')
       .firstOrNull
@@ -588,6 +597,12 @@ class _RuleEditorState extends ConsumerState<RuleEditor> {
     // Labels first: archiving from the inbox should not lose the mail.
     if (_label case final id?) RuleAction.label(id),
     if (_mmLabel case final id?) RuleAction.addLabel(id),
+    // One deleted since goes from the rule.
+    if (_tab case final t?
+        when inboxCategories.contains(t) ||
+            ref.read(tabsProvider).value == null ||
+            ref.read(ownTabsProvider).any((x) => x.id == t))
+      RuleAction.toTab(t),
     for (final t in const [
       'mark_read',
       'star',
@@ -669,6 +684,7 @@ class _RuleEditorState extends ConsumerState<RuleEditor> {
         if (_ruleTarget(m) && (_account == null || m.accountId == _account)) m,
     ];
     if (_label != null && !targets.any((m) => m.id == _label)) _label = null;
+    final tabs = ref.watch(ownTabsProvider);
     final mmLabelsAsync = ref.watch(labelsProvider);
     final mmLabels = mmLabelsAsync.value ?? const <MailLabel>[];
     // A deleted label drops out once the list is in.
@@ -825,6 +841,33 @@ class _RuleEditorState extends ConsumerState<RuleEditor> {
                   ],
                   onChanged: (v) => setState(() => _mmLabel = v),
                 ),
+                if (ref.watch(tabsProvider).value != null) ...[
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String?>(
+                    key: const Key('rule.tab'),
+                    initialValue:
+                        inboxCategories.contains(_tab) ||
+                            tabs.any((t) => t.id == _tab)
+                        ? _tab
+                        : null,
+                    decoration: InputDecoration(
+                      labelText: l.ruleActionTab,
+                      prefixIcon: const Icon(Icons.tab),
+                    ),
+                    items: [
+                      DropdownMenuItem(value: null, child: Text(l.ruleNoTab)),
+                      for (final t in tabOrder(tabs))
+                        DropdownMenuItem(
+                          value: t,
+                          child: Text(
+                            tabName(l, t, tabs),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: (v) => setState(() => _tab = v),
+                  ),
+                ],
                 const SizedBox(height: 8),
                 check('archive', l.ruleActionArchive, Icons.archive_outlined),
                 check(
