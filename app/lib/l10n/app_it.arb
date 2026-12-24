@@ -852,7 +852,7 @@
   "aiInsert": "Inserisci",
   "aiDraftText": "Bozza",
   "aiConsentTitle": "Inviare la posta a {host}?",
-  "aiConsentBody": "Il modello linguistico di questo server è gestito da {host}. Quando chiedi un riassunto o una bozza, l'intera conversazione viene inviata lì e valgono le regole di quell'azienda. Non viene inviato nulla se non lo chiedi.",
+  "aiConsentBody": "Il modello linguistico di questo server è gestito da {host}. Quando chiedi un riassunto o una bozza, l'intera conversazione viene inviata lì, per una bozza anche come di solito saluti quella persona e ti congedi, e valgono le regole di quell'azienda. Non viene inviato nulla se non lo chiedi.",
   "aiConsentYes": "Accetto",
   "aiShow": "IA: assistente, riassunti, bozze, risposte e riepilogo",
   "aiShowHint": "Mostra i pulsanti nelle conversazioni e quando scrivi. La posta va al modello solo quando lo chiedi, o per il riepilogo giornaliero se lo attivi.",

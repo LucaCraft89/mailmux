@@ -999,6 +999,25 @@ pub async fn get_message(tx: &mut Tx, id: MessageId) -> Result<MessageRow> {
     row.as_ref().map(row_to_message).ok_or(StoreError::NotFound)
 }
 
+/// The newest messages one of the user's addresses `own` sent to `person`,
+/// not in the conversation `but`; without those kept from a model `outside`.
+/// All addresses in lowercase.
+pub async fn sent_to(tx: &mut Tx, own: &[String], person: &str, but: Option<Uuid>, outside: bool, limit: i64) -> Result<Vec<MessageId>> {
+    let open = if outside { crate::ai_private::OPEN } else { "true" };
+    let ids: Vec<Uuid> = sqlx::query_scalar(&format!(
+        "SELECT m.id FROM messages m WHERE m.from_addr = ANY($1) AND $2 = ANY(m.to_addrs) AND NOT m.is_draft
+           AND m.thread_id IS DISTINCT FROM $3 AND {open}
+         ORDER BY m.date DESC NULLS LAST LIMIT $4"
+    ))
+    .bind(own)
+    .bind(person)
+    .bind(but)
+    .bind(limit)
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(ids.into_iter().map(MessageId).collect())
+}
+
 /// The messages of `threads` stored by `as_of` (all of them without it).
 pub async fn stored_by(tx: &mut Tx, threads: &[Uuid], as_of: Option<DateTime<Utc>>) -> Result<Vec<MessageId>> {
     let ids: Vec<Uuid> = sqlx::query_scalar(

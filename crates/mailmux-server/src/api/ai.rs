@@ -514,6 +514,8 @@ pub struct DraftReq {
     message_id: Option<Uuid>,
     /// What to say, in the user's words.
     ask: String,
+    /// Write as in the user's earlier mail to this address.
+    like_to: Option<String>,
     /// The app's language.
     #[serde(default)]
     lang: String,
@@ -545,11 +547,29 @@ pub async fn draft(State(st): State<AppState>, user: AuthUser, Json(req): Json<D
             "\"ask Tom about parking, and say thanks\" become \"Hi Tom,\\n\\nIs there somewhere to park near your place? Thanks a lot!\\n\\n{me}\""
         ),
     };
+    let in_thread = match req.message_id {
+        Some(id) => {
+            let mut tx = st.store.user_tx(user.id).await?;
+            let m = messages::get_message(&mut tx, MessageId(id)).await?;
+            tx.commit().await?;
+            m.thread_id
+        }
+        None => None,
+    };
+    let how = match &req.like_to {
+        Some(p) => habits(&st, &user, &owner, p, in_thread, !m.own()).await?.told(me),
+        None => String::new(),
+    };
+    // Its greeting and closing would win over the user's own.
+    let (example, parts) = match how.is_empty() {
+        true => (format!("Example: the notes {example}."), format!("a greeting, the text and the name {me} at the end")),
+        false => (String::new(), "greeting, text and closing".to_string()),
+    };
     let mut system = format!(
         "You are the secretary of {me}. You write e-mails for them; they read and correct each one before it is sent.\n\
          {me} gives you notes: what they want to say, in a few words. Turn the notes into a complete, polite message in full sentences, \
-         addressed directly to the other person. Every point of the notes must be in it. Example: the notes {example}.\n\
-         Give only the text of the message: a greeting, the text and the name {me} at the end. No subject, no quoted text, no remarks, no \
+         addressed directly to the other person. Every point of the notes must be in it. {example}\n\
+         Give only the text of the message: {parts}. No subject, no quoted text, no remarks, no \
          formatting. Keep it short, in the tone the people use with each other. Invent nothing: where a fact, date or decision is \
          missing, put a short note in [square brackets].\n"
     );
@@ -588,12 +608,85 @@ pub async fn draft(State(st): State<AppState>, user: AuthUser, Json(req): Json<D
     } else {
         system += &format!("Write in {lang} unless the notes ask for another language.");
     }
+    if !how.is_empty() {
+        text = format!("{}\n\n{text}", fence(&format!("How {me} writes to this person."))(&how));
+    }
     let ask = visible(ask);
     text += &match req.message_id {
-        Some(_) => format!("The notes of {me} for the answer: \"{ask}\"\n\nWrite the message, to {to_whom}."),
+        Some(_) => format!("The notes of {me} for the answer: \"{ask}\"\n\nWrite the message, to {to_whom}, in the language of the last message."),
         None => format!("The notes of {me}: \"{ask}\"\n\nWrite the message."),
     };
+    if !how.is_empty() {
+        text += &format!(" Begin and end it as {me} does with this person, and match that tone in between. Say what the notes say and nothing else.");
+    }
     Ok(answer(st, m, json!([{ "role": "system", "content": system }, { "role": "user", "content": text }])).into_response())
+}
+
+/// How the user greets someone and signs off. Nothing else of older mail
+/// goes to the model: small ones take facts from it.
+#[derive(Debug, Default, PartialEq)]
+struct Habits {
+    greeting: Option<String>,
+    closing: Option<String>,
+}
+
+impl Habits {
+    fn told(&self, me: &str) -> String {
+        let g = self.greeting.iter().map(|g| format!("How {me} begins:\n{g}"));
+        let c = self.closing.iter().map(|c| format!("How {me} ends:\n{c}"));
+        g.chain(c).collect::<Vec<_>>().join("\n\n")
+    }
+
+    /// What at least two of the messages, newest first, have in common.
+    fn of(texts: &[String]) -> Habits {
+        let often = |found: Vec<String>| {
+            let times = |f: &String| found.iter().filter(|o| o.to_lowercase() == f.to_lowercase()).count();
+            let most = found.iter().map(times).max().filter(|n| *n > 1)?;
+            found.iter().find(|f| times(f) == most).cloned()
+        };
+        // Not a sentence, nor a signature with a phone number or a site.
+        let fits = |p: &str, lines: usize| {
+            p.lines().count() <= lines
+                && p.lines().all(|l| l.chars().count() <= 60 && l.split_whitespace().count() <= 6)
+                && !p.contains(|c: char| c.is_ascii_digit() || matches!(c, '@' | '/' | '?' | '['))
+        };
+        let (mut first, mut last) = (Vec::new(), Vec::new());
+        for t in texts {
+            let t = t.replace("\r\n", "\n");
+            let t = t.split("\n-- \n").next().unwrap_or_default();
+            let mut parts: Vec<String> = vec![String::new()];
+            for l in t.lines().map(str::trim) {
+                match (l.is_empty(), parts.last_mut()) {
+                    (false, Some(p)) => *p += &format!("{}{l}", if p.is_empty() { "" } else { "\n" }),
+                    _ => parts.push(String::new()),
+                }
+            }
+            parts.retain(|p| !p.is_empty());
+            if let Some(l) = parts.first().filter(|p| parts.len() > 1 || p.contains('\n')).and_then(|p| p.lines().next()).filter(|l| fits(l, 1)) {
+                first.push(l.to_string());
+            }
+            if let Some(p) = parts.iter().skip(1).next_back().filter(|p| fits(p, 3)) {
+                last.push(p.clone());
+            }
+        }
+        Habits { greeting: often(first), closing: often(last) }
+    }
+}
+
+/// The user's habits with `person`, from the last messages to them.
+async fn habits(st: &AppState, user: &AuthUser, owner: &Owner, person: &str, but: Option<ThreadId>, outside: bool) -> ApiResult<Habits> {
+    let own: Vec<String> = owner.addresses.iter().map(|a| a.to_lowercase()).collect();
+    let mut tx = st.store.user_tx(user.id).await?;
+    let ids = messages::sent_to(&mut tx, &own, &person.trim().to_lowercase(), but.map(|t| t.0), outside, 8).await?;
+    tx.commit().await?;
+    let mut texts = Vec::new();
+    for id in ids {
+        // Not worth failing for.
+        let Ok((_, raw)) = load_raw(st, user.id, id).await else { continue };
+        let parsed = tokio::task::spawn_blocking(move || mailmux_mime::parse(&raw)).await.map_err(anyhow::Error::from)?;
+        texts.push(unquoted(&parsed.text_body));
+    }
+    Ok(Habits::of(&texts))
 }
 
 pub(super) async fn ready(st: &AppState, user: &AuthUser, job: Job) -> ApiResult<Model> {
@@ -888,6 +981,27 @@ pub async fn private_put(State(st): State<AppState>, user: AuthUser, Json(mut p)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn habits_are_what_messages_share() {
+        let of = |t: &[&str]| {
+            let h = Habits::of(&t.iter().map(|t| t.to_string()).collect::<Vec<_>>());
+            (h.greeting.unwrap_or_default(), h.closing.unwrap_or_default())
+        };
+        let s = |a: &str, b: &str| (a.to_string(), b.to_string());
+        assert_eq!(
+            of(&["ehilà zoe!!\n\nla bici è pronta\n\na prestissimo,\nL.", "Ciao\n\ncinema?\n\nL.", "Ehilà Zoe!!\r\n\r\ngrazie\r\n\r\nA prestissimo,\r\nL.\r\n-- \r\nLuca"]),
+            s("ehilà zoe!!", "a prestissimo,\nL.")
+        );
+        // Once is no habit.
+        assert_eq!(of(&["Hi Tom,\n\nyes\n\nBye"]), s("", ""));
+        // Nothing with a number, an address or a whole sentence goes out.
+        let t = "Your order 12 is here\n\nyes\n\nLuca\n+39 055 1234";
+        assert_eq!(of(&[t, t]), s("", ""));
+        let t = "I will be in Rome on Friday with Anna\n\nok\n\nwrite me@x.example";
+        assert_eq!(of(&[t, t]), s("", ""));
+        assert_eq!(of(&["ok", "ok", "", "\n\n"]), s("", ""));
+    }
 
     #[test]
     fn mail_leaves_the_network_only_encrypted() {

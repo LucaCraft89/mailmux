@@ -312,6 +312,7 @@ void main() {
       expect(asked.single.$1, 'draft');
       expect(asked.single.$2, {
         'message_id': 'm0',
+        'like_to': 'alice@example.com',
         'ask': 'say yes',
         'lang': 'en',
         'host': 'ollama',

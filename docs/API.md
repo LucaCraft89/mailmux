@@ -319,7 +319,7 @@ A rule is a search query (the same language as `/search`) plus actions. Enabled 
 |---|---|---|---|
 | GET | `/ai` | | `{"model","host","own"}`; `model` is null when there is none, `own` says it runs in the server's own network. `writing`, the same for the model of drafts and the assistant, is there when that is another |
 | POST | `/ai/summary` | `{"thread_id","lang"}` (`lang`: the app's language, `en`, `it`…) | a stream, see below |
-| POST | `/ai/draft` | `{"message_id"?,"ask","lang"}`: an answer to a message, or a new one saying what `ask` says (at most 2,000 characters) | a stream |
+| POST | `/ai/draft` | `{"message_id"?,"ask","lang","like_to"?}`: an answer to a message, or a new one saying what `ask` says (at most 2,000 characters). With an address in `like_to`, the draft begins and ends the way the user usually writes to it: the greeting and closing that at least two of the last eight messages to it share go to the model too (not from mail kept from AI) | a stream |
 | POST | `/ai/ask` | `{"question","lang"}` (at most 500 characters) | a stream, see below |
 | GET, PUT | `/ai/private` | `{"account_ids","label_ids","people"}` | the same |
 | POST | `/ai/chat` | `{"message","history"}` (at most 4000 characters) | a stream, see below |

@@ -774,11 +774,13 @@ class MailmuxApi {
   /// The text of an answer to [messageId], or of a new message, in parts.
   Stream<String> aiDraft({
     String? messageId,
+    String? likeTo,
     required String ask,
     required String lang,
     required String host,
   }) => _written('/ai/draft', {
     'message_id': ?messageId,
+    'like_to': ?likeTo,
     'ask': ask,
     'lang': lang,
     'host': host,
