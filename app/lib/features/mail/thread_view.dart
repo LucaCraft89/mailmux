@@ -11,14 +11,13 @@ import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
 import '../../core/prefs/ui_prefs.dart';
 import '../../core/util/dates.dart';
-import '../../core/util/highlight.dart';
 import '../../l10n/l10n.dart';
 import '../accounts/accounts_controller.dart';
 import '../auth/session_controller.dart';
 import 'attachments.dart';
 import 'compose_actions.dart';
 import 'destroy.dart';
-import 'html_view.dart';
+import 'message_text.dart';
 import 'mail_actions.dart';
 import 'labels.dart';
 import 'mail_controllers.dart';
@@ -865,22 +864,12 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
                     ),
                   ),
                 ),
-              if (body.html != null)
-                MailHtmlView(html: body.html!, text: body.text)
-              else
-                PlainTextBody(
-                  text: body.text,
-                  highlight: highlight.isEmpty
-                      ? null
-                      : highlightSpans(
-                          body.text,
-                          highlight,
-                          TextStyle(
-                            backgroundColor: cs.tertiaryContainer,
-                            color: cs.onTertiaryContainer,
-                          ),
-                        ),
-                ),
+              MessageText(
+                html: body.html,
+                text: body.text,
+                highlight: highlight,
+                fold: !isForwardSubject(message.subject),
+              ),
               if (files.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 AttachmentChips(

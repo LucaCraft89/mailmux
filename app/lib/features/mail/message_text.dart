@@ -1,0 +1,105 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/util/highlight.dart';
+import '../../l10n/l10n.dart';
+import 'html_view.dart';
+import 'quoted.dart';
+
+export 'quoted.dart' show isForwardSubject;
+
+/// What a message says. The older mail that a reply carries at its end is
+/// folded away behind a button.
+class MessageText extends StatefulWidget {
+  const MessageText({
+    super.key,
+    required this.html,
+    required this.text,
+    this.highlight = const [],
+    this.fold = true,
+  });
+  final String? html;
+  final String text;
+
+  /// Words searched for; they show in plain text.
+  final List<String> highlight;
+  final bool fold;
+
+  @override
+  State<MessageText> createState() => _MessageTextState();
+}
+
+class _MessageTextState extends State<MessageText> {
+  int? _cut;
+  bool _all = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _find();
+  }
+
+  @override
+  void didUpdateWidget(MessageText old) {
+    super.didUpdateWidget(old);
+    if (old.html != widget.html ||
+        old.text != widget.text ||
+        old.fold != widget.fold) {
+      _find();
+    }
+  }
+
+  void _find() {
+    final html = widget.html;
+    _cut = !widget.fold
+        ? null
+        : html != null
+        ? quoteStartHtml(html)
+        : quoteStartText(widget.text);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    final cs = Theme.of(context).colorScheme;
+    final html = widget.html;
+    final cut = _all ? null : _cut;
+    final Widget body;
+    if (html != null) {
+      final shown = cut == null ? html : html.substring(0, cut);
+      body = MailHtmlView(
+        html: shown,
+        text: cut == null ? widget.text : textOfHtml(shown),
+      );
+    } else {
+      final shown = cut == null
+          ? widget.text
+          : widget.text.substring(0, cut).trimRight();
+      body = PlainTextBody(
+        text: shown,
+        highlight: widget.highlight.isEmpty
+            ? null
+            : highlightSpans(
+                shown,
+                widget.highlight,
+                TextStyle(
+                  backgroundColor: cs.tertiaryContainer,
+                  color: cs.onTertiaryContainer,
+                ),
+              ),
+      );
+    }
+    if (_cut == null) return body;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        body,
+        TextButton.icon(
+          key: const Key('quotedText'),
+          onPressed: () => setState(() => _all = !_all),
+          icon: Icon(_all ? Icons.unfold_less : Icons.unfold_more, size: 18),
+          label: Text(_all ? l.quotedHide : l.quotedShow),
+        ),
+      ],
+    );
+  }
+}

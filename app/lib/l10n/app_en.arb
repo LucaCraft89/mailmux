@@ -2610,5 +2610,7 @@
   "attachmentNoText": "No text found in this file. Download it to open it.",
   "attachmentUnreadable": "This file can't be shown here. Download it to open it.",
   "attachmentPassword": "This file has a password",
-  "attachmentLinkAsk": "The file wants to open this address. Open it only if you trust the sender."
+  "attachmentLinkAsk": "The file wants to open this address. Open it only if you trust the sender.",
+  "quotedShow": "Show quoted text",
+  "quotedHide": "Hide quoted text"
 }
