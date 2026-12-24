@@ -16,7 +16,7 @@ use chrono::Utc;
 use futures::StreamExt;
 use mailmux_core::UserId;
 use mailmux_store::agents::Agent;
-use mailmux_store::contacts;
+use mailmux_store::{ai_private, contacts};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::sync::mpsc;
@@ -48,8 +48,9 @@ pub struct ChatReq {
     history: Vec<Value>,
 }
 
-/// The user's own assistant sees what the user sees, but for Spam.
-fn own_agent(user: UserId) -> Agent {
+/// The user's own assistant sees what the user sees, but for Spam and, when
+/// its model runs `outside` this server, what they keep from those.
+fn own_agent(user: UserId, outside: bool) -> Agent {
     Agent {
         id: Uuid::nil(),
         user_id: user,
@@ -57,6 +58,7 @@ fn own_agent(user: UserId) -> Agent {
         account_ids: None,
         label_ids: None,
         can_change: true,
+        outside,
         created_at: Utc::now(),
         last_used: None,
     }
@@ -75,7 +77,12 @@ pub async fn chat(State(st): State<AppState>, user: AuthUser, Json(req): Json<Ch
         return Err(ApiError::BadRequest(format!("write 1 to {MAX_MESSAGE} characters")));
     }
     let m = ai::ready(&st, &user).await?;
-    let mut messages = recent(req.history);
+    // What was read for another model, or before the user kept it back, must
+    // not go to this one.
+    let mut tx = st.store.user_tx(user.id).await?;
+    let made_for = json!({ "role": "made_for", "host": m.host(), "kept": ai_private::get(&mut tx).await? });
+    tx.commit().await?;
+    let mut messages = if req.history.first() == Some(&made_for) { recent(req.history) } else { Vec::new() };
     messages.push(json!({ "role": "user", "content": text }));
     let said: Vec<String> = messages.iter().filter(|m| m["role"] == "user").filter_map(|m| m["content"].as_str()).map(str::to_lowercase).collect();
     let said = said.join("\n");
@@ -84,7 +91,8 @@ pub async fn chat(State(st): State<AppState>, user: AuthUser, Json(req): Json<Ch
     tokio::spawn(async move {
         let run = async {
             let end = match (Chat { st, m, user: id, say: tx.clone(), said }).run(messages).await {
-                Ok(history) => {
+                Ok(mut history) => {
+                    history.insert(0, made_for);
                     let _ = tx.send(json!({ "history": history })).await;
                     json!({ "done": true })
                 }
@@ -186,7 +194,7 @@ impl Chat {
         let Ok(mut args) = serde_json::from_str::<Value>(if c.args.trim().is_empty() { "{}" } else { &c.args }) else {
             return "The arguments are not JSON.".into();
         };
-        let (st, me) = (&self.st, own_agent(self.user));
+        let (st, me) = (&self.st, own_agent(self.user, !self.m.own()));
         let target = args["id"].as_str().and_then(|s| Uuid::parse_str(s).ok());
         let out = match c.name.as_str() {
             "list_accounts" => mcp::list_accounts(st, &me).await,
@@ -341,7 +349,7 @@ fn tools(by_meaning: bool) -> Value {
 
 /// The user confirmed a proposal: the same as `organise_mail` takes.
 pub async fn confirm(State(st): State<AppState>, user: AuthUser, Json(args): Json<Value>) -> ApiResult<Json<Value>> {
-    let (done, all) = mcp::organise(&st, &own_agent(user.id), &args).await?;
+    let (done, all) = mcp::organise(&st, &own_agent(user.id, false), &args).await?;
     Ok(Json(json!({ "changed": done, "skipped": all - done })))
 }
 

@@ -17,6 +17,7 @@ import '../theme/theme_screen.dart';
 import '../ai/ai.dart';
 import '../ai/digest.dart';
 import 'agents_screen.dart';
+import 'ai_private_screen.dart';
 import 'calendar_screen.dart';
 import 'push_settings.dart';
 import 'password_settings.dart';
@@ -188,6 +189,24 @@ class SettingsScreen extends ConsumerWidget {
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute<void>(
                         builder: (_) => const AgentsScreen(),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Card.outlined(
+                  clipBehavior: Clip.antiAlias,
+                  child: ListTile(
+                    key: const Key('settings.aiPrivate'),
+                    leading: const Icon(Icons.visibility_off_outlined),
+                    title: Text(l.aiPrivateTitle),
+                    subtitle: Text(l.aiPrivateHint),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const AiPrivateScreen(),
                       ),
                     ),
                   ),

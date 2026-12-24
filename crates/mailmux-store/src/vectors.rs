@@ -21,15 +21,26 @@ pub struct Todo {
     pub from: String,
 }
 
+fn open(outside: bool) -> &'static str {
+    if outside { crate::ai_private::OPEN } else { "true" }
+}
+
+/// Rules put labels on new mail a moment after it is stored. Where a label
+/// keeps mail back, wait for them.
+const SETTLED: &str = "(m.created_at < now() - interval '10 minutes'
+    OR NOT EXISTS (SELECT 1 FROM ai_private s WHERE s.user_id = m.user_id AND s.label_ids <> '{}'))";
+
 /// Messages without a vector of `model`, newest first, across users (system
-/// transaction).
-pub async fn todo(tx: &mut Tx, model: &str, limit: i64) -> Result<Vec<Todo>> {
-    let rows: Vec<(Uuid, Uuid, String, String, String)> = sqlx::query_as(
+/// transaction). For a model `outside` this server, none that are kept from it.
+pub async fn todo(tx: &mut Tx, model: &str, limit: i64, outside: bool) -> Result<Vec<Todo>> {
+    let rows: Vec<(Uuid, Uuid, String, String, String)> = sqlx::query_as(&format!(
         "SELECT m.user_id, m.id, m.blob_hash, m.subject, coalesce(nullif(m.from_name, ''), m.from_addr)
          FROM messages m LEFT JOIN message_vectors v ON v.message_id = m.id AND v.model = $1
-         WHERE v.message_id IS NULL AND NOT m.is_draft
+         WHERE v.message_id IS NULL AND NOT m.is_draft AND {} AND {}
          ORDER BY m.date DESC NULLS LAST LIMIT $2",
-    )
+        open(outside),
+        if outside { SETTLED } else { "true" }
+    ))
     .bind(model)
     .bind(limit)
     .fetch_all(&mut **tx)
@@ -39,11 +50,12 @@ pub async fn todo(tx: &mut Tx, model: &str, limit: i64) -> Result<Vec<Todo>> {
 }
 
 /// How many of the user's messages have no vector of `model` yet.
-pub async fn pending(tx: &mut Tx, model: &str) -> Result<i64> {
-    Ok(sqlx::query_scalar(
+pub async fn pending(tx: &mut Tx, model: &str, outside: bool) -> Result<i64> {
+    Ok(sqlx::query_scalar(&format!(
         "SELECT count(*) FROM messages m LEFT JOIN message_vectors v ON v.message_id = m.id AND v.model = $1
-         WHERE v.message_id IS NULL AND NOT m.is_draft",
-    )
+         WHERE v.message_id IS NULL AND NOT m.is_draft AND {}",
+        open(outside)
+    ))
     .bind(model)
     .fetch_one(&mut **tx)
     .await?)
@@ -151,11 +163,11 @@ mod tests {
         // Its own name: other tests' messages have no vector of it either.
         let model = format!("m{}", Uuid::new_v4());
         let mut tx = store.user_tx(a).await.unwrap();
-        assert_eq!(pending(&mut tx, &model).await.unwrap(), 4);
+        assert_eq!(pending(&mut tx, &model, false).await.unwrap(), 4);
         for (id, v) in ids.iter().zip([Some(vec![3.0, 4.0]), Some(vec![0.0, 2.0]), None, Some(vec![1.0, 0.0, 0.0])]) {
             put(&mut tx, *id, &model, v.and_then(unit).as_deref()).await.unwrap();
         }
-        assert_eq!(pending(&mut tx, &model).await.unwrap(), 0);
+        assert_eq!(pending(&mut tx, &model, false).await.unwrap(), 0);
         tx.commit().await.unwrap();
         let mut tx = store.user_tx(b).await.unwrap();
         put(&mut tx, theirs[0], &model, Some(&[1.0, 0.0])).await.unwrap();
@@ -173,7 +185,7 @@ mod tests {
         tx.commit().await.unwrap();
 
         let mut tx = store.system_tx().await.unwrap();
-        let todo = todo(&mut tx, &model, 10_000).await.unwrap();
+        let todo = todo(&mut tx, &model, 10_000, false).await.unwrap();
         assert!(!todo.iter().any(|t| ids.contains(&t.id)));
     }
 

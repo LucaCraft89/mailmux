@@ -6,6 +6,7 @@
 use axum::extract::{Path, State};
 use axum::Json;
 use mailmux_core::ThreadId;
+use mailmux_store::ai_private;
 use mailmux_store::labels::{self, Label};
 use serde::Deserialize;
 use serde_json::json;
@@ -95,6 +96,10 @@ pub async fn update(
 
 pub async fn delete(State(st): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> ApiResult<Json<serde_json::Value>> {
     let mut tx = st.store.user_tx(user.id).await?;
+    if ai_private::get(&mut tx).await?.label_ids.contains(&id) {
+        // Without it that mail would be open to them.
+        return Err(ApiError::Conflict("label_keeps_mail_from_ai".into()));
+    }
     labels::delete(&mut tx, id).await?;
     tx.commit().await?;
     st.notify(user.id, Event::Changed { seq_hint: None });

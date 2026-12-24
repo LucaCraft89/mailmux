@@ -532,7 +532,7 @@ pub async fn search(State(st): State<AppState>, user: AuthUser, Query(p): Query<
             let page = messages::SearchPage { before: None, before_id: None, next_placeholder: 3 };
             let mut threads = messages::search_threads(&mut tx, "m.thread_id = ANY($2)", |q| q.bind(ids.clone()), MAX_BY_MEANING, page).await?;
             threads.sort_by_key(|t| ids.iter().position(|i| *i == t.id.0));
-            let pending = vectors::pending(&mut tx, e.model()).await?;
+            let pending = vectors::pending(&mut tx, e.model(), e.outside).await?;
             tx.commit().await?;
             return Ok(Json(SearchResponse { threads, highlight: vec![], meaning: true, by_meaning: Some(ByMeaning { pending }) }));
         }

@@ -76,6 +76,7 @@ pub fn router(state: AppState) -> Router {
         .route("/ai/summary", post(ai::summary))
         .route("/ai/draft", post(ai::draft))
         .route("/ai/ask", post(ask::answer))
+        .route("/ai/private", get(ai::private_get).put(ai::private_put))
         .route("/ai/chat", post(chat::chat))
         .route("/ai/chat/confirm", post(chat::confirm))
         .route("/ai/digest", get(digest::get).post(digest::ask).delete(digest::clear))

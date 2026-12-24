@@ -946,5 +946,17 @@
   "chatTo": "A: {people}",
   "chatOpenDraft": "Controlla e invia",
   "chatConsentBody": "Il modello linguistico di questo server è gestito da {host}. L'assistente cerca ciò che serve per le tue domande: i messaggi che gli scrivi e la posta che trova, da ovunque tranne lo Spam, vengono inviati lì; valgono le regole di quell'azienda.",
-  "aiNoTools": "Questo modello linguistico non può cercare nella posta. L'amministratore può sceglierne uno che supporta gli strumenti."
+  "aiNoTools": "Questo modello linguistico non può cercare nella posta. L'amministratore può sceglierne uno che supporta gli strumenti.",
+  "aiPrivateTitle": "Tieni la posta lontana dall'IA",
+  "aiPrivateHint": "Persone, etichette e account che nessuna IA esterna al tuo server può leggere",
+  "aiPrivateIntro": "Questa posta non viene mai inviata a un modello linguistico fuori dal tuo server, e gli assistenti che colleghi non la vedono. Se un messaggio corrisponde, è esclusa l'intera conversazione. Il testo copiato in un'altra conversazione non viene riconosciuto.",
+  "aiPrivateOwn": "Il modello configurato ora ({model}) è sul tuo server, quindi può comunque leggere questa posta quando lo usi.",
+  "aiPrivatePeople": "Da o a queste persone",
+  "aiPrivatePersonHint": "nome@example.com o @example.com",
+  "aiPrivateBadPerson": "Non è un indirizzo né un @dominio.",
+  "aiPrivateLabels": "Con queste etichette",
+  "aiPrivateAccounts": "In questi account",
+  "aiPrivateRefused": "Tieni questa conversazione lontana dalle IA esterne al tuo server. Puoi cambiarlo in Impostazioni, Tieni la posta lontana dall'IA.",
+  "aiPrivateLabelUsed": "Questa etichetta tiene la posta lontana dall'IA. Prima toglila da quell'elenco, in Impostazioni, Tieni la posta lontana dall'IA.",
+  "aiPrivateAdd": "Aggiungi"
 }

@@ -603,6 +603,11 @@ class MailmuxApi {
     'skipped',
   );
 
+  Future<AiPrivate> aiPrivate() async =>
+      AiPrivate.fromJson(await _obj('GET', '/ai/private'));
+  Future<void> setAiPrivate(AiPrivate p) =>
+      _json('PUT', '/ai/private', body: p.toJson());
+
   Future<DigestState> digest() async =>
       DigestState.fromJson(await _obj('GET', '/ai/digest'));
 

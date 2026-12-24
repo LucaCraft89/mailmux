@@ -1160,6 +1160,46 @@ class AskSource {
   );
 }
 
+/// Mail kept from language models and assistants outside the server.
+class AiPrivate {
+  const AiPrivate({
+    this.accountIds = const [],
+    this.labelIds = const [],
+    this.people = const [],
+  });
+  final List<String> accountIds;
+  final List<String> labelIds;
+
+  /// Addresses, or `@domain`.
+  final List<String> people;
+
+  factory AiPrivate.fromJson(Json j) {
+    List<String> l(String k) =>
+        (j[k] as List?)?.whereType<String>().toList() ?? const [];
+    return AiPrivate(
+      accountIds: l('account_ids'),
+      labelIds: l('label_ids'),
+      people: l('people'),
+    );
+  }
+
+  Json toJson() => {
+    'account_ids': accountIds,
+    'label_ids': labelIds,
+    'people': people,
+  };
+
+  AiPrivate copyWith({
+    List<String>? accountIds,
+    List<String>? labelIds,
+    List<String>? people,
+  }) => AiPrivate(
+    accountIds: accountIds ?? this.accountIds,
+    labelIds: labelIds ?? this.labelIds,
+    people: people ?? this.people,
+  );
+}
+
 /// What the assistant looked up: a search, or a message it read.
 class ChatLookup {
   const ChatLookup({this.query = '', this.mail});

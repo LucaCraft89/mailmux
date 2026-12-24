@@ -58,6 +58,7 @@ String describeAiError(AppLocalizations l, Object e) => switch (e) {
     'ai_nothing' => l.aiNothing,
     'ai_broke_off' => l.aiBrokeOff,
     'ai_no_tools' => l.aiNoTools,
+    'ai_private' => l.aiPrivateRefused,
     _ => l.aiRefused,
   },
   RateLimitedException() => l.aiTooMany,

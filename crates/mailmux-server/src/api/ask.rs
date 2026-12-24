@@ -100,7 +100,7 @@ impl Question {
     async fn read(&self, words: &[String]) -> ApiResult<(Vec<Value>, Vec<Found>)> {
         let owner = ai::owner(&self.st, self.user).await?;
         let (mut sources, mut found) = (Vec::new(), Vec::new());
-        for id in find(&self.st, self.user, &self.q, words).await? {
+        for id in find(&self.st, self.user, &self.q, words, !self.m.own()).await? {
             let Ok((row, raw)) = load_raw(&self.st, self.user, id).await else { continue };
             let parsed = tokio::task::spawn_blocking(move || mailmux_mime::parse(&raw)).await.map_err(anyhow::Error::from)?;
             let line = |s: &str| visible(s).replace(['\r', '\n', '\t'], " ");
@@ -193,7 +193,7 @@ fn words(q: &str, more: &str) -> Vec<String> {
 
 /// By words and, where it is set up, by meaning: what is high in either
 /// list comes first.
-async fn find(st: &AppState, user: UserId, q: &str, words: &[String]) -> ApiResult<Vec<MessageId>> {
+async fn find(st: &AppState, user: UserId, q: &str, words: &[String], outside: bool) -> ApiResult<Vec<MessageId>> {
     let mut near = Vec::new();
     // Without it there are still the words.
     if let Some((e, Ok(to))) = match &st.embedder {
@@ -201,11 +201,11 @@ async fn find(st: &AppState, user: UserId, q: &str, words: &[String]) -> ApiResu
         None => None,
     } {
         let mut tx = st.store.user_tx(user).await?;
-        near = e.good(vectors::nearest(&mut tx, ask::READABLE, |q| q, 1, e.model(), &to, 2 * MAX_FOUND as i64).await?);
+        near = e.good(vectors::nearest(&mut tx, &ask::readable(outside), |q| q, 1, e.model(), &to, 2 * MAX_FOUND as i64).await?);
         tx.commit().await?;
     }
     let mut tx = st.store.user_tx(user).await?;
-    let worded = ask::mentioning(&mut tx, words, 2 * MAX_FOUND as i64).await?;
+    let worded = ask::mentioning(&mut tx, words, 2 * MAX_FOUND as i64, outside).await?;
     tx.commit().await?;
     Ok(merged(&worded, &near))
 }

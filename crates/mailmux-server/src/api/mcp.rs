@@ -487,7 +487,7 @@ pub(super) async fn search_mail(st: &AppState, agent: &Agent, args: &Value) -> A
             let ids: Vec<Uuid> = e.good(near).into_iter().map(|t| t.1 .0).collect();
             let mut found = agents::search(&mut tx, agent, "m.id = ANY($4)", |q| q.bind(ids.clone()), account, None, limit).await?;
             found.sort_by_key(|m| ids.iter().position(|i| *i == m.id.0));
-            pending = vectors::pending(&mut tx, e.model()).await?;
+            pending = vectors::pending(&mut tx, e.model(), e.outside).await?;
             found
         }
         None => agents::search(&mut tx, agent, &where_sql, |q| bind(q, filter.params), account, before, limit + 1).await?,

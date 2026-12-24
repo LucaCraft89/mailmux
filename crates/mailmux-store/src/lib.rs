@@ -33,6 +33,7 @@ pub mod uploads;
 pub mod spam;
 pub mod sso;
 pub mod trash_requests;
+pub mod ai_private;
 pub mod ask;
 pub mod digests;
 pub mod users;

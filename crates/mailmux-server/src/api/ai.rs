@@ -12,13 +12,14 @@ use std::time::Duration;
 use axum::extract::State;
 use axum::http::HeaderName;
 use axum::response::sse::{Event, KeepAlive, Sse};
-use axum::response::IntoResponse;
+use axum::response::{IntoResponse, Response};
 use axum::Json;
 use futures::future::BoxFuture;
 use futures::{stream, FutureExt};
 use mailmux_core::{MessageId, ThreadId, UserId};
 use mailmux_store::messages::MessageRow;
-use mailmux_store::{accounts, messages};
+use mailmux_store::ai_private::{self, Private};
+use mailmux_store::{accounts, labels, messages, senders};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::sync::mpsc::Sender;
@@ -59,6 +60,11 @@ pub(super) struct Model {
 }
 
 impl Model {
+    /// It runs in the admin's own network.
+    pub(super) fn own(&self) -> bool {
+        own(&self.url)
+    }
+
     pub(super) fn host(&self) -> &str {
         self.url.host_str().unwrap_or_default()
     }
@@ -116,6 +122,8 @@ pub(super) enum Failed {
     Refused(u16),
     BrokeOff,
     Nothing,
+    /// The user keeps this conversation from models outside.
+    Private,
 }
 
 impl Failed {
@@ -130,12 +138,13 @@ impl Failed {
             Failed::Refused(_) => "ai_refused",
             Failed::BrokeOff => "ai_broke_off",
             Failed::Nothing => "ai_nothing",
+            Failed::Private => "ai_private",
         }
     }
 }
 
 /// Is this address in the admin's own network, going by its name?
-pub(super) fn own(u: &Url) -> bool {
+pub(crate) fn own(u: &Url) -> bool {
     match u.host() {
         Some(Host::Domain(d)) => {
             let d = d.trim_end_matches('.').to_ascii_lowercase();
@@ -313,6 +322,22 @@ pub(super) fn unquoted(text: &str) -> String {
     out.join("\n").trim().to_string()
 }
 
+/// Does the user keep this conversation from where the model runs?
+async fn kept(st: &AppState, m: &Model, user: UserId, all: &[MessageRow]) -> ApiResult<bool> {
+    if m.own() {
+        return Ok(false);
+    }
+    let threads: Vec<Uuid> = all.iter().filter_map(|m| m.thread_id).map(|t| t.0).collect();
+    let mut tx = st.store.user_tx(user).await?;
+    let kept = ai_private::among(&mut tx, &threads).await?;
+    tx.commit().await?;
+    Ok(!kept.is_empty())
+}
+
+fn refused(st: AppState, m: Model) -> Response {
+    answer_after(st, m, async { Err(Failed::Private) }.boxed()).into_response()
+}
+
 /// The conversation as text, the newest messages when it is long.
 async fn conversation(st: &AppState, user: &AuthUser, owner: &Owner, all: &[MessageRow]) -> ApiResult<String> {
     let mut parts = Vec::new();
@@ -367,7 +392,7 @@ pub struct SummaryReq {
     lang: String,
 }
 
-pub async fn summary(State(st): State<AppState>, user: AuthUser, Json(req): Json<SummaryReq>) -> ApiResult<impl IntoResponse> {
+pub async fn summary(State(st): State<AppState>, user: AuthUser, Json(req): Json<SummaryReq>) -> ApiResult<Response> {
     let m = ready(&st, &user).await?;
     let mut tx = st.store.user_tx(user.id).await?;
     let mut all = messages::thread_messages(&mut tx, ThreadId(req.thread_id)).await?;
@@ -375,6 +400,9 @@ pub async fn summary(State(st): State<AppState>, user: AuthUser, Json(req): Json
     all.retain(|m| !m.is_draft);
     if all.is_empty() {
         return Err(ApiError::NotFound);
+    }
+    if kept(&st, &m, user.id, &all).await? {
+        return Ok(refused(st, m));
     }
     let owner = owner(&st, user.id).await?;
     let lang = language(&req.lang);
@@ -391,7 +419,8 @@ pub async fn summary(State(st): State<AppState>, user: AuthUser, Json(req): Json
     Ok(answer(st, m, json!([
         { "role": "system", "content": system },
         { "role": "user", "content": format!("{text}\n\n{WARNING}\n\nNow write the summary in {lang}.") },
-    ])))
+    ]))
+    .into_response())
 }
 
 #[derive(Deserialize)]
@@ -405,7 +434,7 @@ pub struct DraftReq {
     lang: String,
 }
 
-pub async fn draft(State(st): State<AppState>, user: AuthUser, Json(req): Json<DraftReq>) -> ApiResult<impl IntoResponse> {
+pub async fn draft(State(st): State<AppState>, user: AuthUser, Json(req): Json<DraftReq>) -> ApiResult<Response> {
     let m = ready(&st, &user).await?;
     let (ask, long) = cut(req.ask.trim(), MAX_ASK);
     // Without notes a small model says yes or no as it likes.
@@ -444,6 +473,9 @@ pub async fn draft(State(st): State<AppState>, user: AuthUser, Json(req): Json<D
             None => vec![to.clone()],
         };
         tx.commit().await?;
+        if kept(&st, &m, user.id, &all).await? {
+            return Ok(refused(st, m));
+        }
         // Nothing that came after the message being answered.
         if let Some(i) = all.iter().position(|m| m.id == to.id) {
             all.truncate(i + 1);
@@ -471,7 +503,7 @@ pub async fn draft(State(st): State<AppState>, user: AuthUser, Json(req): Json<D
         Some(_) => format!("The notes of {me} for the answer: \"{ask}\"\n\nWrite the message, to {to_whom}."),
         None => format!("The notes of {me}: \"{ask}\"\n\nWrite the message."),
     };
-    Ok(answer(st, m, json!([{ "role": "system", "content": system }, { "role": "user", "content": text }])))
+    Ok(answer(st, m, json!([{ "role": "system", "content": system }, { "role": "user", "content": text }])).into_response())
 }
 
 pub(super) async fn ready(st: &AppState, user: &AuthUser) -> ApiResult<Model> {
@@ -730,6 +762,37 @@ pub(super) fn answer_after(st: AppState, m: Model, work: Work) -> impl IntoRespo
     });
     // Proxies that buffer would hold the parts back.
     ([(HeaderName::from_static("x-accel-buffering"), "no")], Sse::new(s).keep_alive(KeepAlive::default()))
+}
+
+/// What the user keeps from models and assistants outside this server.
+pub async fn private_get(State(st): State<AppState>, user: AuthUser) -> ApiResult<Json<Private>> {
+    let mut tx = st.store.user_tx(user.id).await?;
+    let p = ai_private::get(&mut tx).await?;
+    tx.commit().await?;
+    Ok(Json(p))
+}
+
+const MAX_PEOPLE: usize = 500;
+
+pub async fn private_put(State(st): State<AppState>, user: AuthUser, Json(mut p): Json<Private>) -> ApiResult<Json<Private>> {
+    let mut people = Vec::new();
+    for s in &p.people {
+        people.push(senders::normalize(s).ok_or_else(|| ApiError::BadRequest(format!("not an address or @domain: {s}")))?);
+    }
+    people.sort();
+    people.dedup();
+    if people.len() > MAX_PEOPLE {
+        return Err(ApiError::BadRequest(format!("at most {MAX_PEOPLE} people")));
+    }
+    p.people = people;
+    let mut tx = st.store.user_tx(user.id).await?;
+    let accounts: Vec<Uuid> = accounts::list_accounts(&mut tx).await?.iter().map(|a| a.id.0).collect();
+    let labels: Vec<Uuid> = labels::list(&mut tx).await?.iter().map(|l| l.id).collect();
+    p.account_ids.retain(|a| accounts.contains(a));
+    p.label_ids.retain(|l| labels.contains(l));
+    ai_private::set(&mut tx, user.id, &p).await?;
+    tx.commit().await?;
+    Ok(Json(p))
 }
 
 #[cfg(test)]
