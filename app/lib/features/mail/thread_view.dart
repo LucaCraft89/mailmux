@@ -816,8 +816,15 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
                   alignment: AlignmentDirectional.centerStart,
                   child: TextButton.icon(
                     key: Key('unsubscribe.${message.id}'),
-                    onPressed: () =>
-                        unsubscribeFrom(context, ref, message, unsubscribe),
+                    onPressed: () => unsubscribeFrom(
+                      context,
+                      ref,
+                      messageId: message.id,
+                      accountId: message.accountId,
+                      address: message.fromAddr,
+                      name: message.fromLabel,
+                      way: unsubscribe,
+                    ),
                     icon: const Icon(Icons.unsubscribe_outlined, size: 18),
                     label: Text(l.unsubscribe),
                   ),

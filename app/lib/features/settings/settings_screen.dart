@@ -39,6 +39,7 @@ import 'tabs_screen.dart';
 import '../mail/inbox_tabs.dart';
 import '../mail/labels.dart';
 import '../mail/tabs.dart';
+import '../mail/newsletters.dart';
 import '../mail/senders.dart';
 import 'contacts_screen.dart';
 
@@ -150,6 +151,24 @@ class SettingsScreen extends ConsumerWidget {
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute<void>(
                         builder: (_) => const CalendarScreen(),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Card.outlined(
+                  clipBehavior: Clip.antiAlias,
+                  child: ListTile(
+                    key: const Key('settings.newsletters'),
+                    leading: const Icon(Icons.unsubscribe_outlined),
+                    title: Text(l.newsletters),
+                    subtitle: Text(l.newslettersHint),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const NewslettersScreen(),
                       ),
                     ),
                   ),

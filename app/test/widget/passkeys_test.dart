@@ -88,6 +88,7 @@ void main() {
   const button = Key('login.passkey');
   Future<void> tap(WidgetTester tester, Finder f) async {
     await tester.ensureVisible(f);
+    await tester.pump();
     await tester.tap(f);
     await settle(tester);
   }

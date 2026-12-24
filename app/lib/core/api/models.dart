@@ -1582,6 +1582,65 @@ class ListUnsubscribe {
   );
 }
 
+/// A sender one can unsubscribe from (`GET /newsletters`).
+class Newsletter {
+  const Newsletter({
+    required this.accountId,
+    required this.address,
+    required this.name,
+    required this.messages,
+    required this.read,
+    required this.messageId,
+    this.lastDate,
+    this.way,
+    this.unsubscribedAt,
+    this.accepted = false,
+  });
+  final String accountId;
+  final String address;
+  final String name;
+
+  /// In the last days, and how many of them were read.
+  final int messages;
+  final int read;
+
+  /// The latest message.
+  final String messageId;
+  final DateTime? lastDate;
+  final ListUnsubscribe? way;
+  final DateTime? unsubscribedAt;
+
+  /// The sender took the request to stop.
+  final bool accepted;
+
+  String get label => name.isNotEmpty ? name : address;
+
+  /// Goes on although it was asked to stop, after a few days to do so.
+  bool get stillWrites {
+    final at = unsubscribedAt;
+    final last = lastDate;
+    return at != null &&
+        last != null &&
+        last.isAfter(at.add(const Duration(days: 3)));
+  }
+
+  factory Newsletter.fromJson(Json j) => Newsletter(
+    accountId: jString(j, 'account_id'),
+    address: jString(j, 'address'),
+    name: jString(j, 'name'),
+    messages: jInt(j, 'messages'),
+    read: jInt(j, 'read'),
+    messageId: jString(j, 'message_id'),
+    lastDate: jDate(j, 'last_date'),
+    way: switch (j['list_unsubscribe']) {
+      final Json u => ListUnsubscribe.fromJson(u),
+      _ => null,
+    },
+    unsubscribedAt: jDate(j, 'unsubscribed_at'),
+    accepted: jBool(j, 'accepted'),
+  );
+}
+
 /// The event a message is about (`Invite` in docs/API.md).
 class Invite {
   const Invite({
