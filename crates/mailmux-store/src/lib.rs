@@ -6,6 +6,7 @@
 
 pub mod accounts;
 pub mod actions;
+pub mod agents;
 pub mod audit;
 pub mod avatars;
 pub mod backup;

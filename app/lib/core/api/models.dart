@@ -591,6 +591,32 @@ class CardDavSource {
   );
 }
 
+/// An AI assistant that may read mail with its own key.
+class Agent {
+  const Agent({
+    required this.id,
+    required this.name,
+    this.accountIds,
+    this.lastUsed,
+  });
+  final String id;
+  final String name;
+
+  /// Null: every account.
+  final List<String>? accountIds;
+  final DateTime? lastUsed;
+
+  factory Agent.fromJson(Json j) => Agent(
+    id: jString(j, 'id'),
+    name: jString(j, 'name'),
+    accountIds: (j['account_ids'] as List?)?.whereType<String>().toList(),
+    lastUsed: jDate(j, 'last_used'),
+  );
+}
+
+/// A new assistant with its key, which the server does not show again.
+typedef NewAgent = ({Agent agent, String key});
+
 /// The calendar events are added to.
 class CalendarTarget {
   const CalendarTarget({

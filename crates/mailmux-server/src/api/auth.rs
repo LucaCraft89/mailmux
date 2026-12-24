@@ -59,7 +59,7 @@ impl FromRequestParts<AppState> for AdminUser {
     }
 }
 
-fn bearer(h: &HeaderMap) -> Option<String> {
+pub(super) fn bearer(h: &HeaderMap) -> Option<String> {
     let v = h.get(axum::http::header::AUTHORIZATION)?.to_str().ok()?;
     v.strip_prefix("Bearer ").map(|s| s.trim().to_string())
 }
@@ -73,7 +73,7 @@ pub fn token_hash(token: &str) -> Vec<u8> {
     Sha256::digest(token.as_bytes()).to_vec()
 }
 
-fn new_token() -> String {
+pub(super) fn new_token() -> String {
     let mut b = [0u8; 32];
     rand::thread_rng().fill_bytes(&mut b);
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b)
@@ -419,7 +419,8 @@ pub struct ChangePassword {
 }
 
 /// Change your own password. Needs the current one (and a second-factor
-/// code when two-factor login is on); signs out every other session.
+/// code when two-factor login is on); signs out every other session and
+/// disconnects AI assistants.
 pub async fn change_password(
     State(st): State<AppState>,
     user: AuthUser,
@@ -432,7 +433,8 @@ pub async fn change_password(
     }
     set_password(&st, user.id, &req.new_password).await?;
     let revoked = st.store.revoke_other_sessions(user.id, Some(user.session_id)).await?;
-    st.store.audit(Some(user.id), "user", "password.changed", json!({ "sessions_revoked": revoked }), None).await?;
+    let agents = st.store.remove_agents(user.id).await?;
+    st.store.audit(Some(user.id), "user", "password.changed", json!({ "sessions_revoked": revoked, "agents_removed": agents }), None).await?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -455,6 +457,7 @@ pub async fn admin_set_password(
     set_password(&st, target, &req.new_password).await?;
     let keep = (target == admin.id).then_some(admin.session_id);
     st.store.revoke_other_sessions(target, keep).await?;
+    st.store.remove_agents(target).await?;
     st.store.audit(Some(admin.id), "admin", "user.password_set", json!({ "user": id }), None).await?;
     st.store.audit(Some(target), "user", "password.set_by_admin", json!({ "admin": admin.id }), None).await?;
     Ok(Json(json!({ "ok": true })))

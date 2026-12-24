@@ -1,5 +1,6 @@
 pub mod accounts;
 pub(crate) mod actions;
+mod agents;
 pub mod auth;
 pub mod calendar;
 mod carddav;
@@ -14,6 +15,7 @@ mod senders;
 pub mod sso;
 pub mod prefs;
 pub mod mail;
+pub mod mcp;
 pub mod oauth;
 mod outbox;
 pub mod passkeys;
@@ -138,6 +140,8 @@ pub fn router(state: AppState) -> Router {
         .route("/senders", get(senders::list).post(senders::set))
         .route("/senders/{pattern}", delete(senders::remove))
         .route("/labels/{id}", axum::routing::patch(labels::update).delete(labels::delete))
+        .route("/agents", get(agents::list).post(agents::create))
+        .route("/agents/{id}", delete(agents::remove))
         .route("/rules", get(rules::list).post(rules::create))
         .route("/rules/order", axum::routing::put(rules::reorder))
         .route("/rules/import", post(rules::import))
@@ -164,6 +168,7 @@ pub fn router(state: AppState) -> Router {
 
     let mut router = Router::new()
         .nest("/api/v1", api)
+        .route("/mcp", post(mcp::handle).layer(axum::extract::DefaultBodyLimit::max(mcp::MAX_BODY)))
         .route("/healthz", get(|| async { "ok" }))
         .route("/readyz", get(readyz))
         .fallback_service(web)

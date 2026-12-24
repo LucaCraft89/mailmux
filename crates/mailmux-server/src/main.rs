@@ -182,6 +182,7 @@ async fn serve() -> anyhow::Result<()> {
         passkeys: api::passkeys::Passkeys::new(cfg.public_url.as_deref()),
         sso: Default::default(),
         login_limiter: RateLimiter::new(10, Duration::from_secs(15 * 60)),
+        agent_limiter: RateLimiter::new(api::mcp::PER_MINUTE, Duration::from_secs(60)),
         sync: sync_handle,
         push: pusher,
         avatars: if cfg.avatars { Some(avatars::Avatars::new(avatars::upstream()?)) } else { None },

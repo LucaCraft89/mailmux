@@ -907,6 +907,26 @@ class MailmuxApi {
   }
 
   /// Address books read from CardDAV servers.
+  /// Where assistants connect.
+  String get mcpAddress =>
+      server.replace(path: '${server.path}/mcp').toString();
+
+  Future<List<Agent>> agents() async =>
+      (await _list('/agents')).map(Agent.fromJson).toList();
+
+  /// [accountIds] null: every account.
+  Future<NewAgent> createAgent(String name, List<String>? accountIds) async {
+    final j = await _obj(
+      'POST',
+      '/agents',
+      body: {'name': name, 'account_ids': accountIds},
+    );
+    return (agent: Agent.fromJson(asJson(j['agent'])), key: jString(j, 'key'));
+  }
+
+  Future<void> removeAgent(String id) =>
+      _obj('DELETE', '/agents/${Uri.encodeComponent(id)}');
+
   Future<List<CardDavSource>> cardDavSources() async =>
       (await _list('/carddav')).map(CardDavSource.fromJson).toList();
 

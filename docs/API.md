@@ -251,6 +251,26 @@ A rule is a search query (the same language as `/search`) plus actions. Enabled 
 - `Label = {"id","name","color","created_at"}`: a Mailmux label, kept on the server and usable on mail of any account (IMAP and POP3 included). Membership follows the message's Message-ID, so it survives a re-sync, a folder move and a restore from backup. `color` is a palette name (`red`, `orange`, `amber`, `green`, `teal`, `blue`, `indigo`, `purple`, `pink`, `brown`) or `#rrggbb`. Search with `label:name`.
 - `RuleAction = {"type":"archive"|"mark_read"|"star"|"trash"|"spam"} | {"type":"label","mailbox_id"} | {"type":"add_label","label_id"}`. `add_label` puts a Mailmux label on. Importing a Gmail or Thunderbird filter whose label or folder the chosen account lacks makes it a Mailmux label of that name. `label` adds a Gmail label or Outlook category, or moves to an IMAP folder; with `account_id` set, the mailbox must belong to that account.
 
+## AI assistants
+
+| Method | Path | Body | Response |
+| --- | --- | --- | --- |
+| GET | `/agents` | | `[Agent]` |
+| POST | `/agents` | `{"name","account_ids"?}` (`account_ids`: the accounts it may read; null: all, also ones added later) | `{"agent": Agent, "key"}`; the key is not shown again |
+| DELETE | `/agents/{id}` | | `{"ok":true}`; its key stops working at once |
+
+- `Agent = {"id","name","account_ids","created_at","last_used"}`. At most 20. Changing the password removes them all.
+
+`POST /mcp` (outside `/api/v1`) is an MCP server over Streamable HTTP. It takes
+`Authorization: Bearer <key>`, only keys made here; these keys open nothing else.
+Protocol versions 2026-07-28 (stateless), 2025-11-25 and 2025-06-18. OAuth is not
+there yet, so clients that can only sign in that way cannot connect.
+
+- Tools, all read-only: `list_accounts`, `search_mail` (`query` as in the app's search, `account`, `limit`, `cursor`), `read_message`, `read_conversation`.
+- Mail comes between marks with a random number, without invisible characters, and is labelled as data. That makes it harder for a message to instruct the assistant, not impossible.
+- Spam cannot be read; Trash only when asked for. 120 requests a minute per key.
+- Each tool call is in the audit log as `agent:<id>`, with the message or conversation id but not the search words.
+
 ## Conversation actions
 
 `POST /threads/actions` applies to every message of the listed conversations, per provider copy:

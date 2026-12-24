@@ -133,6 +133,8 @@ void main() {
         findsOneWidget,
       );
 
+      await tester.ensureVisible(find.byKey(const Key('totp.disable')));
+      await settle(tester);
       await tester.tap(find.byKey(const Key('totp.disable')));
       await settle(tester);
       await tester.enterText(
