@@ -32,6 +32,9 @@ pub struct DraftContent {
     #[serde(default)]
     pub text: String,
     pub html: Option<String>,
+    /// One of the account's `aliases` to write from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
     pub in_reply_to_message: Option<Uuid>,
     #[serde(default)]
     pub attachments: Vec<crate::api::uploads::AttachmentRef>,
@@ -224,6 +227,7 @@ pub async fn send(
     let c = d.content;
     let req = SendRequest {
         account_id,
+        from: c.from,
         to: c.to,
         cc: c.cc,
         bcc: c.bcc,

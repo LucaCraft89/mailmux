@@ -9,6 +9,7 @@ import '../auth/session_controller.dart';
 import 'account_groups.dart';
 import 'accounts_controller.dart';
 import 'add_account_screen.dart';
+import 'aliases.dart';
 import 'export_mail.dart';
 import 'reconnect.dart';
 import 'spam_filter.dart';
@@ -223,6 +224,8 @@ class _AccountCard extends ConsumerWidget {
                         _sync(context, ref);
                       case 'reauth':
                         reconnectAccount(context, ref, account);
+                      case 'aliases':
+                        editAliases(context, account);
                       case 'export':
                         exportMail(context, account);
                       case 'delete':
@@ -239,6 +242,7 @@ class _AccountCard extends ConsumerWidget {
                             : l.updateCredentials,
                       ),
                     ),
+                    PopupMenuItem(value: 'aliases', child: Text(l.aliases)),
                     PopupMenuItem(value: 'export', child: Text(l.exportMail)),
                     PopupMenuItem(value: 'delete', child: Text(l.delete)),
                   ],
@@ -284,6 +288,14 @@ class _AccountCard extends ConsumerWidget {
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ],
+            if (account.aliases.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  l.aliasesAlso(account.aliases.join(', ')),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
             SpamFilterTile(account: account),
           ],
         ),

@@ -30,7 +30,7 @@ const HAS_MAIN: &str = "EXISTS (SELECT 1 FROM contacts m WHERE m.user_id = c.use
 /// else its sender.
 pub async fn record(tx: &mut Tx, user: UserId, msg: &NewMessage) -> Result<()> {
     let from = msg.from_addr.to_lowercase();
-    let own: Vec<String> = sqlx::query_scalar("SELECT lower(email) FROM accounts").fetch_all(&mut **tx).await?;
+    let own: Vec<String> = crate::accounts::own_addresses(tx).await?;
     let is_own = |a: &str| own.iter().any(|o| o == a);
     if is_own(&from) {
         // An out-of-office reply makes nobody known.
@@ -113,7 +113,7 @@ pub async fn known(tx: &mut Tx, emails: &[String]) -> Result<Vec<String>> {
     let low: Vec<String> = emails.iter().map(|e| e.to_lowercase()).collect();
     Ok(sqlx::query_scalar(
         "SELECT lower(email) FROM contacts WHERE lower(email) = ANY($1)
-         UNION SELECT lower(email) FROM accounts WHERE lower(email) = ANY($1)
+         UNION SELECT email FROM own_addresses WHERE email = ANY($1)
          -- Others who got the same mail are no contacts yet.
          UNION SELECT lower(a) FROM messages, unnest(to_addrs || cc_addrs) AS a WHERE lower(a) = ANY($1)",
     )
@@ -126,7 +126,7 @@ pub async fn known(tx: &mut Tx, emails: &[String]) -> Result<Vec<String>> {
 pub async fn written_to(tx: &mut Tx, emails: &[String]) -> Result<Vec<String>> {
     Ok(sqlx::query_scalar(
         "SELECT email FROM contacts WHERE email = ANY($1) AND sent_count > 0
-         UNION SELECT lower(email) FROM accounts WHERE lower(email) = ANY($1)",
+         UNION SELECT email FROM own_addresses WHERE email = ANY($1)",
     )
     .bind(emails)
     .fetch_all(&mut **tx)
@@ -233,7 +233,7 @@ pub async fn set_others(tx: &mut Tx, user: UserId, email: &str, others: &[String
     sqlx::query(
         "INSERT INTO contacts (user_id, email, main)
          SELECT $1, o, $2 FROM (SELECT DISTINCT unnest($3::text[]) AS o) l
-         WHERE o NOT IN (SELECT lower(email) FROM accounts)
+         WHERE o NOT IN (SELECT email FROM own_addresses)
          ON CONFLICT (user_id, email) DO UPDATE SET main = $2, hidden = false",
     )
     .bind(user.0)
@@ -321,7 +321,7 @@ pub struct SenderFacts {
 /// are shared by too many senders to mean anything.
 pub async fn sender_facts(tx: &mut Tx, email: &str, name: &str) -> Result<SenderFacts> {
     let email = email.trim().to_lowercase();
-    let own: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM accounts WHERE lower(email) = $1)")
+    let own: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM own_addresses WHERE email = $1)")
         .bind(&email)
         .fetch_one(&mut **tx)
         .await?;
@@ -360,7 +360,7 @@ pub async fn sender_facts(tx: &mut Tx, email: &str, name: &str) -> Result<Sender
                      UNION ALL SELECT display_name FROM users WHERE id = nullif(current_setting('mailmux.user_id', true), '')::uuid
                  ) d WHERE position(' ' in trim(n)) > 0 AND lower(regexp_replace(trim(n), '\\s+', ' ', 'g')) = lower($1)
                  UNION ALL
-                 SELECT 1 FROM accounts a,
+                 SELECT 1 FROM own_addresses a,
                      LATERAL (VALUES (split_part(lower(a.email), '@', 1)),
                                      (regexp_replace(split_part(lower(a.email), '@', 1), '[0-9._-]+$', ''))) l(n)
                  WHERE length(l.n) >= 5 AND l.n = lower($1))",

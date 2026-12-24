@@ -725,9 +725,7 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
               .where((a) => !a.isInline || a.filename != null)
               .toList();
           final ownAddress = (ref.watch(accountsProvider).value ?? const [])
-              .any(
-                (a) => a.email.toLowerCase() == message.fromAddr.toLowerCase(),
-              );
+              .any((a) => a.isMe(message.fromAddr));
           // Not for likely scams: it would only confirm the address.
           final unsubscribe =
               inSpam || ownAddress || body.trust?.level == 'suspicious'

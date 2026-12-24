@@ -10,7 +10,7 @@ use uuid::Uuid;
 use crate::api::auth::AuthUser;
 use crate::error::{ApiError, ApiResult};
 use crate::keys::account_aad;
-use crate::state::AppState;
+use crate::state::{AppState, Event};
 
 #[derive(Deserialize)]
 pub struct NewAccount {
@@ -163,6 +163,49 @@ pub async fn spam_filter(State(st): State<AppState>, user: AuthUser) -> ApiResul
     let s = spam::status(&mut tx).await?;
     tx.commit().await?;
     Ok(Json(s))
+}
+
+#[derive(Deserialize)]
+pub struct SetAliases {
+    aliases: Vec<String>,
+}
+
+const MAX_ALIASES: usize = 50;
+
+/// The account's further addresses: mail from them is the user's own, and
+/// they can be written from.
+pub async fn set_aliases(
+    State(st): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+    Json(req): Json<SetAliases>,
+) -> ApiResult<Json<Account>> {
+    let id = AccountId(id);
+    let mut tx = st.store.user_tx(user.id).await?;
+    let others: Vec<Account> = accounts::list_accounts(&mut tx).await?;
+    let acc = others.iter().find(|a| a.id == id).ok_or(ApiError::NotFound)?;
+    let mut list = Vec::new();
+    for a in &req.aliases {
+        let a = a.trim().to_lowercase();
+        if !super::send::valid_addr(&a) {
+            return Err(ApiError::BadRequest(format!("invalid address: {a}")));
+        }
+        if others.iter().any(|o| o.id != id && o.is_me(&a)) {
+            return Err(ApiError::BadRequest("alias_taken".into()));
+        }
+        if !acc.email.eq_ignore_ascii_case(&a) && !list.contains(&a) {
+            list.push(a);
+        }
+    }
+    if list.len() > MAX_ALIASES {
+        return Err(ApiError::BadRequest("too many addresses".into()));
+    }
+    accounts::set_aliases(&mut tx, id, &list).await?;
+    let acc = accounts::get_account(&mut tx, id).await?;
+    tx.commit().await?;
+    st.threads.invalidate(user.id).await;
+    st.notify(user.id, Event::Changed { seq_hint: None });
+    Ok(Json(acc))
 }
 
 #[derive(Deserialize)]

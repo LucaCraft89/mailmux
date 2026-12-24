@@ -136,7 +136,16 @@ class Account {
     required this.lastSyncAt,
     required this.color,
     this.spamFilter = false,
+    this.aliases = const [],
   });
+
+  /// Further addresses that reach this mailbox, lower case.
+  final List<String> aliases;
+
+  bool isMe(String address) {
+    final a = address.trim().toLowerCase();
+    return email.toLowerCase() == a || aliases.contains(a);
+  }
 
   /// New mail goes through the filter that learns from reported spam.
   final bool spamFilter;
@@ -175,11 +184,12 @@ class Account {
     ImportProgress? importProgress,
     bool? importDone,
     bool? spamFilter,
+    String? email,
   }) => Account(
     id: id,
     userId: userId,
     provider: provider,
-    email: email,
+    email: email ?? this.email,
     displayName: displayName,
     status: status ?? this.status,
     statusDetail: statusDetail,
@@ -188,6 +198,7 @@ class Account {
     lastSyncAt: lastSyncAt,
     color: color,
     spamFilter: spamFilter ?? this.spamFilter,
+    aliases: aliases,
   );
 
   factory Account.fromJson(Json j) => Account(
@@ -203,6 +214,7 @@ class Account {
     lastSyncAt: jDate(j, 'last_sync_at'),
     color: jStringOrNull(j, 'color'),
     spamFilter: jBool(j, 'spam_filter'),
+    aliases: jStringList(j, 'aliases'),
   );
 }
 
@@ -2029,6 +2041,7 @@ class SendRequest {
     required this.subject,
     required this.text,
     this.html,
+    this.from,
     this.inReplyToMessage,
     this.attachments = const [],
     this.format,
@@ -2041,6 +2054,9 @@ class SendRequest {
   final String subject;
   final String text;
   final String? html;
+
+  /// One of the account's other addresses to write from.
+  final String? from;
   final String? inReplyToMessage;
   final List<Attachment> attachments;
 
@@ -2059,6 +2075,7 @@ class SendRequest {
     if (inReplyToMessage != null) 'in_reply_to_message': inReplyToMessage,
     if (attachments.isNotEmpty)
       'attachments': [for (final a in attachments) a.toJson()],
+    'from': ?from,
     'format': ?format,
     'source': ?source,
   };
@@ -2072,6 +2089,7 @@ class SendRequest {
     subject: jString(j, 'subject'),
     text: jString(j, 'text'),
     html: jStringOrNull(j, 'html'),
+    from: jStringOrNull(j, 'from'),
     inReplyToMessage: jStringOrNull(j, 'in_reply_to_message'),
     attachments: Attachment.listFrom(j),
     format: jStringOrNull(j, 'format'),
@@ -2277,6 +2295,7 @@ class Draft {
     this.subject = '',
     this.text = '',
     this.html,
+    this.from,
     this.inReplyToMessage,
     this.attachments = const [],
     this.format,
@@ -2298,6 +2317,9 @@ class Draft {
   final String subject;
   final String text;
   final String? html;
+
+  /// One of the account's other addresses to write from.
+  final String? from;
   final String? inReplyToMessage;
   final List<Attachment> attachments;
   final String? format;
@@ -2321,6 +2343,7 @@ class Draft {
     subject: jString(j, 'subject'),
     text: jString(j, 'text'),
     html: jStringOrNull(j, 'html'),
+    from: jStringOrNull(j, 'from'),
     inReplyToMessage: jStringOrNull(j, 'in_reply_to_message'),
     attachments: Attachment.listFrom(j),
     format: jStringOrNull(j, 'format'),
@@ -2342,6 +2365,7 @@ class Draft {
     'text': text,
     'html': html,
     'in_reply_to_message': inReplyToMessage,
+    'from': ?from,
     'attachments': [for (final a in attachments) a.toJson()],
     'format': ?format,
     'source': ?source,
@@ -2358,6 +2382,7 @@ class DraftSave {
     this.subject = '',
     this.text = '',
     this.html,
+    this.from,
     this.inReplyToMessage,
     this.attachments = const [],
     this.format,
@@ -2371,6 +2396,9 @@ class DraftSave {
   final String subject;
   final String text;
   final String? html;
+
+  /// One of the account's other addresses to write from.
+  final String? from;
   final String? inReplyToMessage;
   final List<Attachment> attachments;
   final String? format;
@@ -2387,6 +2415,7 @@ class DraftSave {
     'text': text,
     'html': html,
     'in_reply_to_message': inReplyToMessage,
+    'from': ?from,
     'attachments': [for (final a in attachments) a.toJson()],
     'format': ?format,
     'source': ?source,

@@ -159,7 +159,8 @@ pub struct InviteView {
 }
 
 /// The account that answers `invite`, and the organizer's address. The
-/// invited address decides; otherwise the account the mail came to.
+/// invited address decides, and is the one that answers; otherwise the
+/// account the mail came to.
 pub(crate) async fn answering(
     tx: &mut mailmux_store::Tx,
     account: mailmux_core::AccountId,
@@ -172,12 +173,15 @@ pub(crate) async fn answering(
         return Ok(None);
     };
     let mut mine = accounts::list_accounts(tx).await?;
-    if mine.iter().any(|a| a.email.eq_ignore_ascii_case(&organizer)) {
+    if mine.iter().any(|a| a.is_me(&organizer)) {
         return Ok(None);
     }
     mine.sort_by_key(|a| a.id != account);
-    let invited = |a: &accounts::Account| invite.attendees.iter().any(|p| p.address.eq_ignore_ascii_case(&a.email));
-    let i = mine.iter().position(invited).or_else(|| mine.iter().position(|a| a.id == account));
+    let invited = |a: &accounts::Account| invite.attendees.iter().map(|p| &p.address).find(|p| a.is_me(p));
+    if let Some((i, me)) = mine.iter().enumerate().find_map(|(i, a)| Some((i, invited(a)?))) {
+        return Ok(Some((mine.swap_remove(i).writing_as(me), organizer)));
+    }
+    let i = mine.iter().position(|a| a.id == account);
     Ok(i.map(|i| (mine.swap_remove(i), organizer)))
 }
 

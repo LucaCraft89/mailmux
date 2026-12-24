@@ -52,6 +52,23 @@ pub struct Account {
     pub color: Option<String>,
     /// New mail goes through the filter in `spam.rs`.
     pub spam_filter: bool,
+    /// Further addresses that reach this mailbox, lower case.
+    pub aliases: Vec<String>,
+}
+
+impl Account {
+    pub fn is_me(&self, address: &str) -> bool {
+        let a = address.trim();
+        self.email.eq_ignore_ascii_case(a) || self.aliases.iter().any(|x| x.eq_ignore_ascii_case(a))
+    }
+
+    /// The same account writing from another of its addresses.
+    pub fn writing_as(mut self, address: &str) -> Self {
+        if let Some(a) = self.aliases.iter().find(|x| x.eq_ignore_ascii_case(address.trim())) {
+            self.email = a.clone();
+        }
+        self
+    }
 }
 
 fn row_to_account(r: &sqlx::postgres::PgRow) -> Account {
@@ -71,7 +88,18 @@ fn row_to_account(r: &sqlx::postgres::PgRow) -> Account {
         last_sync_at: r.get("last_sync_at"),
         color: r.get("color"),
         spam_filter: r.get("spam_filter"),
+        aliases: r.get::<Option<Vec<String>>, _>("aliases").unwrap_or_default(),
     }
+}
+
+pub async fn set_aliases(tx: &mut Tx, id: AccountId, aliases: &[String]) -> Result<()> {
+    sqlx::query("UPDATE accounts SET aliases = $2 WHERE id = $1").bind(id.0).bind(aliases).execute(&mut **tx).await?;
+    Ok(())
+}
+
+/// Every address of the user, lower case.
+pub async fn own_addresses(tx: &mut Tx) -> Result<Vec<String>> {
+    Ok(sqlx::query_scalar("SELECT email FROM own_addresses").fetch_all(&mut **tx).await?)
 }
 
 fn provider_str(p: ProviderKind) -> String {
@@ -230,4 +258,47 @@ pub async fn list_mailboxes(tx: &mut Tx, account: Option<AccountId>) -> Result<V
             selectable: r.get("selectable"),
         })
         .collect())
+}
+
+#[cfg(test)]
+mod alias_tests {
+    use super::*;
+    use crate::messages::{ingest, NewMessage};
+    use crate::users::{NewUser, Role};
+    use mailmux_core::{Flags, MailboxRole, RemoteMailbox};
+
+    #[tokio::test]
+    #[ignore = "needs postgres"]
+    async fn mail_from_an_alias_is_the_users_own() {
+        let store = crate::testutil::store().await;
+        let n = uuid::Uuid::new_v4().simple().to_string();
+        let mut users = Vec::new();
+        for i in 0..2 {
+            let email = format!("al{i}{n}@example.com");
+            let new = NewUser { id: UserId::new(), email: &email, display_name: "", password_hash: None, role: Role::User, wrapped_dek: b"k" };
+            users.push(store.create_user(new).await.unwrap().id);
+        }
+        let u = users[0];
+        let mut tx = store.user_tx(u).await.unwrap();
+        let acc = create_account(&mut tx, u, ProviderKind::Imap, &format!("Me{n}@example.com"), "", b"c").await.unwrap();
+        assert_eq!(own_addresses(&mut tx).await.unwrap(), [format!("me{n}@example.com")]);
+        let alias = format!("shop{n}@example.com");
+        set_aliases(&mut tx, acc.id, std::slice::from_ref(&alias)).await.unwrap();
+        let acc = get_account(&mut tx, acc.id).await.unwrap();
+        assert!(acc.is_me(&format!(" SHOP{n}@example.com")) && !acc.is_me("x@example.com"));
+        assert_eq!(own_addresses(&mut tx).await.unwrap().len(), 2);
+
+        let inbox = RemoteMailbox { remote_id: "INBOX".into(), name: "INBOX".into(), role: MailboxRole::Inbox, delimiter: None, selectable: true };
+        sync_mailboxes(&mut tx, u, acc.id, &[inbox]).await.unwrap();
+        let m = NewMessage { blob_hash: n.clone(), from_addr: alias.clone(), to_addrs: vec!["friend@x.example".into()], ..Default::default() };
+        ingest(&mut tx, u, acc.id, "INBOX/1", &["INBOX".into()], &Flags::default(), &m).await.unwrap();
+        assert!(crate::contacts::is_known(&mut tx, "friend@x.example").await.unwrap());
+        assert!(crate::contacts::sender_facts(&mut tx, &alias, "").await.unwrap().own);
+        assert_eq!(acc.clone().writing_as("nobody@x.example").email, acc.email);
+        assert_eq!(acc.writing_as(&alias).email, alias);
+        tx.commit().await.unwrap();
+
+        let mut tx = store.user_tx(users[1]).await.unwrap();
+        assert!(own_addresses(&mut tx).await.unwrap().is_empty(), "nobody else's");
+    }
 }

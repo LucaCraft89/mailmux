@@ -2764,5 +2764,32 @@
     }
   },
   "awaySavedOn": "Automatic replies are set",
-  "awaySavedOff": "Automatic replies are off"
+  "awaySavedOff": "Automatic replies are off",
+  "aliases": "Other addresses",
+  "aliasesIntro": "Addresses whose mail also arrives in {email}. Mail from them counts as yours, replies come from the one that was written to, and you can choose them when writing. Your provider must let you send from them.",
+  "@aliasesIntro": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
+  },
+  "aliasesField": "One address per line",
+  "aliasesAlso": "Also {addresses}",
+  "@aliasesAlso": {
+    "placeholders": {
+      "addresses": {
+        "type": "String"
+      }
+    }
+  },
+  "aliasInvalid": "{address} is not an email address",
+  "@aliasInvalid": {
+    "placeholders": {
+      "address": {
+        "type": "String"
+      }
+    }
+  },
+  "aliasTaken": "One of these belongs to another of your accounts."
 }

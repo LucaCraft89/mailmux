@@ -106,6 +106,18 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
   );
   late bool _showCc = widget.draft.cc.isNotEmpty || widget.draft.bcc.isNotEmpty;
   String? _accountId;
+
+  /// One of the account's other addresses, null for the main one.
+  late String? _from = widget.draft.from;
+
+  /// The account, with the address that is written from.
+  Account? get _account {
+    final a = (ref.read(accountsProvider).value ?? const <Account>[])
+        .where((a) => a.id == _accountId)
+        .firstOrNull;
+    return a?.copyWith(email: _from);
+  }
+
   bool _sending = false;
   String? _error;
 
@@ -122,7 +134,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
   late bool _signs = widget.draft.sign;
 
   /// The account and format [_signature] is for.
-  (String, BodyFormat)? _signedFor;
+  (String, String?, BodyFormat)? _signedFor;
 
   /// As it stands in the body; replaced when the account or format changes,
   /// unless the user has edited it.
@@ -131,12 +143,10 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
 
   void _sign() {
     final id = _accountId;
-    if (!_signs || id == null || _signedFor == (id, _format)) return;
-    final account = (ref.read(accountsProvider).value ?? const <Account>[])
-        .where((a) => a.id == id)
-        .firstOrNull;
+    if (!_signs || id == null || _signedFor == (id, _from, _format)) return;
+    final account = _account;
     if (account == null) return;
-    _signedFor = (id, _format);
+    _signedFor = (id, _from, _format);
     final d = widget.draft;
     final block = signatureBlock(
       fillSignature(
@@ -319,6 +329,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
     final out = renderOutgoing(_body.text, _format, _attachments);
     return DraftSave(
       accountId: _accountId,
+      from: _from,
       to: _recipients(_to),
       cc: _recipients(_cc),
       bcc: _recipients(_bcc),
@@ -519,6 +530,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
       _format = BodyFormat.parse(d.format);
       _attachments = [...d.attachments];
       if (d.accountId != null) _accountId = d.accountId;
+      _from = d.from;
       if (d.cc.isNotEmpty || d.bcc.isNotEmpty) _showCc = true;
       _revision = d.revision;
       _savedSnapshot = _snapshot(_content());
@@ -655,6 +667,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
         result = await _api.send(
           SendRequest(
             accountId: _accountId!,
+            from: _from,
             to: _to.addresses,
             cc: _cc.addresses,
             bcc: _bcc.addresses,
@@ -754,9 +767,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
   Future<void> _insertSaved() async {
     final text = await pickSavedText(context);
     if (text == null || !mounted) return;
-    final account = (ref.read(accountsProvider).value ?? const <Account>[])
-        .where((a) => a.id == _accountId)
-        .firstOrNull;
+    final account = _account;
     final filled = account == null
         ? text
         : fillSignature(
@@ -818,8 +829,13 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
         !accounts.any((a) => a.id == _accountId)) {
       _accountId = accounts.first.id;
     }
+    // Taken off the account since.
+    if (_from != null &&
+        accounts.any((a) => a.id == _accountId && !a.aliases.contains(_from))) {
+      _from = null;
+    }
     // The accounts have only now arrived, or another one was picked.
-    if (_signs && _signedFor != (_accountId, _format)) {
+    if (_signs && _signedFor != (_accountId, _from, _format)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && !_finished) _sign();
       });
@@ -941,26 +957,35 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
                   else
                     // A newer draft may change the account: rebuild the menu.
                     KeyedSubtree(
-                      key: ValueKey(_loadGeneration),
-                      child: DropdownButtonFormField<String>(
+                      key: ValueKey((
+                        _loadGeneration,
+                        [for (final a in accounts) '${a.id}${a.aliases}']
+                            .join(),
+                      )),
+                      child: DropdownButtonFormField<(String, String?)>(
                         key: const Key('compose.from'),
-                        initialValue: _accountId,
+                        initialValue: (_accountId!, _from),
                         isExpanded: true,
                         decoration: InputDecoration(labelText: l.fromLabel),
                         items: [
                           for (final a in accounts)
-                            DropdownMenuItem(
-                              value: a.id,
-                              child: Text(
-                                a.displayName.isEmpty
-                                    ? a.email
-                                    : '${a.displayName} <${a.email}>',
-                                overflow: TextOverflow.ellipsis,
+                            for (final alias in [null, ...a.aliases])
+                              DropdownMenuItem(
+                                value: (a.id, alias),
+                                child: Text(
+                                  a.displayName.isEmpty
+                                      ? alias ?? a.email
+                                      : '${a.displayName} <${alias ?? a.email}>',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
-                            ),
                         ],
                         onChanged: (v) {
-                          setState(() => _accountId = v);
+                          if (v == null) return;
+                          setState(() {
+                            _accountId = v.$1;
+                            _from = v.$2;
+                          });
                           _accountDirty = true;
                           _onEdit();
                         },

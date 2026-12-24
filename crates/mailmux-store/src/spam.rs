@@ -138,7 +138,7 @@ pub async fn detect(tx: &mut Tx, ids: &[Uuid]) -> Result<Vec<Uuid>> {
                 ORDER BY left(s.pattern, 1) = '@', length(s.pattern) DESC LIMIT 1) IS DISTINCT FROM 'allow'
            AND (m.trust = 'suspicious' OR NOT (
                 EXISTS (SELECT 1 FROM contacts c WHERE c.email = m.from_addr AND (c.sent_count > 0 OR c.saved))
-                OR EXISTS (SELECT 1 FROM accounts o WHERE lower(o.email) = m.from_addr)))
+                OR EXISTS (SELECT 1 FROM own_addresses o WHERE o.email = m.from_addr)))
            -- An answer to the user's own mail.
            AND NOT EXISTS (SELECT 1 FROM messages p JOIN message_mailboxes mm ON mm.message_id = p.id
                            JOIN mailboxes mb ON mb.id = mm.mailbox_id AND mb.role = 'sent'

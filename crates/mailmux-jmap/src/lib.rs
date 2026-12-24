@@ -122,11 +122,11 @@ impl JmapProvider {
         }
     }
 
-    /// The identity mail from this account's address is sent as.
-    async fn identity(&self, submission: &str) -> Result<String, JmapError> {
+    /// The identity mail from `me` is sent as.
+    async fn identity(&self, submission: &str, me: &str) -> Result<String, JmapError> {
         let r = self.api.call(vec![("Identity/get", json!({ "accountId": submission, "ids": null }))]).await?;
         let list = r[0]["list"].as_array().cloned().unwrap_or_default();
-        let me = self.api.config().email.trim().to_ascii_lowercase();
+        let me = me.trim().to_ascii_lowercase();
         let any = me.rsplit_once('@').map(|(_, d)| format!("*@{d}")).unwrap_or_default();
         let is = |want: &str| {
             let of = |i: &&Value| i["email"].as_str().is_some_and(|e| e.eq_ignore_ascii_case(want));
@@ -147,13 +147,13 @@ impl JmapProvider {
             return Err(JmapError::Permanent("this sign-in may only read mail".into()));
         }
         self.fetch_mailboxes().await?;
-        self.identity(&self.submission().await?).await?;
+        self.identity(&self.submission().await?, &self.api.config().email).await?;
         Ok(())
     }
 
     async fn send_inner(&self, envelope: &Envelope, raw: &[u8]) -> Result<(), JmapError> {
         let submission = self.submission().await?;
-        let identity = self.identity(&submission).await?;
+        let identity = self.identity(&submission, &envelope.from).await?;
         let s = self.api.session().await?;
         let sent = self.role(MailboxRole::Sent).await?;
         let first = self.role(MailboxRole::Drafts).await?.or(sent.clone());

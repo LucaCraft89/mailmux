@@ -6,6 +6,7 @@ import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
 import '../../core/toast/toast.dart';
 import '../../core/util/dates.dart';
+import '../../core/util/emails.dart';
 import '../../l10n/l10n.dart';
 import '../accounts/accounts_controller.dart';
 import '../auth/session_controller.dart';
@@ -40,6 +41,22 @@ Future<String?> _bodyText(
   }
 }
 
+/// The other address of the account that [msg] was written to, or from: the
+/// answer comes from it. Null for the main one.
+String? _writtenTo(WidgetRef ref, MessageRow msg) {
+  final account = (ref.read(accountsProvider).value ?? const <Account>[])
+      .where((a) => a.id == msg.accountId)
+      .firstOrNull;
+  if (account == null || account.aliases.isEmpty) return null;
+  final mine = [
+    msg.fromAddr,
+    ...msg.toAddrs,
+    ...msg.ccAddrs,
+  ].map(bareAddress).where(account.isMe);
+  final first = mine.firstOrNull;
+  return account.aliases.contains(first) ? first : null;
+}
+
 /// Opens the composer with a reply (or reply-all) to [msg]. [bodyText] is
 /// fetched when not given.
 Future<void> replyToMessage(
@@ -54,14 +71,17 @@ Future<void> replyToMessage(
   final l = context.l10n;
   final locale = Localizations.localeOf(context).toLanguageTag();
   final own = {
-    for (final a in ref.read(accountsProvider).value ?? const <Account>[])
+    for (final a in ref.read(accountsProvider).value ?? const <Account>[]) ...[
       a.email.toLowerCase(),
+      ...a.aliases,
+    ],
   };
   final draft = ComposeDraft.reply(
     msg: msg,
     bodyText: text,
     all: all,
     ownAddresses: own,
+    from: _writtenTo(ref, msg),
     attribution: l.replyAttribution(
       formatFullDate(msg.date, locale: locale),
       msg.fromLabel,
@@ -107,6 +127,7 @@ Future<void> forwardMessage(
       : '${msg.fromName} <${msg.fromAddr}>';
   final draft = ComposeDraft.forward(
     msg: msg,
+    from: _writtenTo(ref, msg),
     header: [
       l.forwardedMessage,
       l.forwardFrom(from),

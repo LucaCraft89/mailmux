@@ -79,6 +79,7 @@ wrong code with `400 wrong_code` (not 401, so clients do not treat it as a dead 
 | GET | `/accounts/{id}/config` | | stored `ImapConfig` without credentials (`auth` keeps only `method`) |
 | PUT | `/accounts/{id}/config` | `ImapConfig` (reconnect). An empty or missing password keeps the stored one while `host` and `smtp.host` are unchanged, else `400 password_required` | `{"ok":true}` |
 | POST | `/accounts/{id}/sync` | | `{"ok":true}` |
+| PUT | `/accounts/{id}/aliases` | `{"aliases":[address]}`: all of them, at most 50 | the `Account` with its `aliases`: further addresses that reach its mailbox. Mail from them is the user's own, and `from` can name one when sending; the provider has to allow it. 400 `alias_taken`: an address of another account |
 | POST | `/accounts/{id}/export` | `{"mailbox_id"?}`: one folder, or all mail of the account | `{"ticket","messages"}` |
 | GET | `/export/{ticket}` | without a session, for 5 minutes | the mail as an mbox file (mboxrd). Read and starred are in `Status` and `X-Status`, the folders in `X-Gmail-Labels`. Messages whose file is lost are listed in a last message. 429 while three exports are being written |
 | PUT | `/accounts/{id}/spam-filter` | `{"enabled"}`: the filter that learns from the user's own mail; IMAP and POP3 only, off by default. `400 no_spam_folder` | `SpamFilter` |
@@ -162,7 +163,7 @@ mailboxes: archiving takes it out of the Inbox and leaves the others, moving tak
 | POST | `/contacts/import` | `{"text"}`: a vCard file (2.1, 3.0 or 4.0: Google, Outlook, Apple, CardDAV exports; up to 32 MiB) | `{"imported","duplicates"}`; every EMAIL of every card is saved under the card's FN (or N) |
 | DELETE | `/contacts/{email}` | | `{"ok":true}`; takes the address out of the address book and suggestions until the user writes to it |
 | GET | `/away` | | null before it was ever set up, or the out-of-office reply: `{"enabled","starts","ends","subject","text","accounts":[id],"known_only","active","answered","answered_who":[address]}`; `active`: it answers right now; `answered`: how many got it since it was turned on, `answered_who`: the latest 100 |
-| PUT | `/away` | `{"enabled","starts","ends","subject","text","accounts":[id],"known_only"?}` (`ends`: the first moment without it, within two years; to turn it on: a subject, a text, an account and an end to come) | the same as GET. Sends plain text, once to each person until it is turned on anew, about a minute after their mail came in, at most 200 a day. Only for mail that arrived meanwhile, reached the inbox and names the account in To or Cc; never to lists, automatic or bulk mail, blocked senders or senders with a warning (RFC 3834). `known_only`: only people the user has written to or saved. The original's subject follows `subject` |
+| PUT | `/away` | `{"enabled","starts","ends","subject","text","accounts":[id],"known_only"?}` (`ends`: the first moment without it, within two years; to turn it on: a subject, a text, an account and an end to come) | the same as GET. Sends plain text, once to each person until it is turned on anew, about a minute after their mail came in, at most 200 a day. Only for mail that arrived meanwhile, reached the inbox and names the account or one of its `aliases` in To or Cc (the reply comes from that address); never to lists, automatic or bulk mail, blocked senders or senders with a warning (RFC 3834). `known_only`: only people the user has written to or saved. The original's subject follows `subject` |
 | GET | `/calendar` | | `Calendar` or null: `{"kind":"caldav"\|"google","url","username","calendars":[{"url","name"}],"calendar","auto","error"\|null}`, the calendar events are added to (`calendar`: the chosen one's `url`; `auto`: events in new mail are added without being asked; `error`: why that last failed, one of the codes below) |
 | PUT | `/calendar` | `{"url","username","password"}` (https only; the server's plain address is enough) | the `Calendar`, with every calendar the user can add events to; 400 `caldav_url`, `caldav_auth`, `caldav_unreachable`, `caldav_not_found` or `caldav_server` |
 | POST | `/calendar/google` | `{"login_hint"?}` | `{"auth_url"}`: Google's consent page, to use Google Calendar instead (the OAuth client of `/admin/oauth/google`) |
@@ -231,7 +232,7 @@ The subject and other headers are not covered. Text that travels inside an S/MIM
 `html` is already sanitised server-side (no scripts, no remote images); still render it in a sandboxed view
 with JavaScript disabled. Inline images referenced as `cid:` are replaced by `data:` URIs (raster types only; at most 5 MB each, 15 MB per message).
 
-`SendRequest = {"account_id","to":[string],"cc":[string],"bcc":[string],"subject","text","html"?,"in_reply_to_message"?: uuid,"attachments"?:[AttachmentRef],"format"?,"source"?}` (each address `a@b.c` or `Name <a@b.c>`)
+`SendRequest = {"account_id","from"?: one of the account's aliases,"to":[string],"cc":[string],"bcc":[string],"subject","text","html"?,"in_reply_to_message"?: uuid,"attachments"?:[AttachmentRef],"format"?,"source"?}` (each address `a@b.c` or `Name <a@b.c>`)
 (`in_reply_to_message` sets In-Reply-To/References from that stored message.)
 
 `AttachmentRef = {"upload_id","filename","content_type","size","inline"}`. Files come from `POST /uploads`
@@ -259,7 +260,7 @@ Each `data:` line is JSON with a `type`:
 
 ## Drafts
 
-`Draft = {"id","account_id"|null,"revision","created_at","updated_at","to":[],"cc":[],"bcc":[],"subject","text","html"|null,"in_reply_to_message"|null,"attachments":[AttachmentRef],"format"|null,"source"|null}`.
+`Draft = {"id","account_id"|null,"from"?,"revision","created_at","updated_at","to":[],"cc":[],"bcc":[],"subject","text","html"|null,"in_reply_to_message"|null,"attachments":[AttachmentRef],"format"|null,"source"|null}`.
 `DraftSave` is the same without `id` and timestamps (`revision` only on update). Content is
 encrypted with the user's key. Drafts are kept by Mailmux and synced across its clients;
 they are not yet copied to the provider's Drafts folder.

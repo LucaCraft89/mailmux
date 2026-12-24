@@ -193,7 +193,7 @@ pub async fn senders_of(tx: &mut Tx, threads: &[Uuid]) -> Result<Vec<String>> {
     Ok(sqlx::query_scalar(
         "SELECT DISTINCT lower(m.from_addr) FROM messages m
          WHERE m.thread_id = ANY($1) AND m.from_addr LIKE '%@%'
-           AND NOT EXISTS (SELECT 1 FROM accounts a WHERE lower(a.email) = lower(m.from_addr))
+           AND NOT EXISTS (SELECT 1 FROM own_addresses a WHERE a.email = lower(m.from_addr))
          ORDER BY 1",
     )
     .bind(threads)
