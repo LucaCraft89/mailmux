@@ -434,6 +434,19 @@ async fn file_of(st: &AppState, user: &AuthUser, id: Uuid, part: u32, infected: 
     Ok((att, bytes))
 }
 
+/// Longest side of an attached picture's small copy: sharp in a tile on a
+/// phone, some tens of kB.
+const THUMBNAIL: u32 = 480;
+
+/// A small JPEG copy of an attached picture; 400 for what is none.
+pub async fn attachment_thumbnail(State(st): State<AppState>, user: AuthUser, Path((id, part)): Path<(Uuid, u32)>) -> ApiResult<impl IntoResponse> {
+    let (_, bytes) = file_of(&st, &user, id, part, false).await?;
+    let small = crate::api::theme_files::thumbnail(bytes, THUMBNAIL)
+        .await?
+        .ok_or_else(|| ApiError::BadRequest("not a picture that can be read".into()))?;
+    Ok(([(header::CONTENT_TYPE, "image/jpeg"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff")], small))
+}
+
 /// The text of an Office, PDF or text attachment, to look at without the
 /// program for it; null when it has none.
 pub async fn attachment_text(State(st): State<AppState>, user: AuthUser, Path((id, part)): Path<(Uuid, u32)>) -> ApiResult<Json<serde_json::Value>> {

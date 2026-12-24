@@ -1293,6 +1293,15 @@ class MailmuxApi {
     query: {if (infected) 'infected': 'true'},
   )).bodyBytes;
 
+  /// A small copy of an attached picture.
+  Future<Uint8List> attachmentThumbnail(
+    String messageId,
+    int partIndex,
+  ) async => (await _send(
+    'GET',
+    '/messages/${Uri.encodeComponent(messageId)}/attachments/$partIndex/thumbnail',
+  )).bodyBytes;
+
   /// The text of an Office or text attachment (null if it has none), and
   /// whether it is only the start.
   Future<({String? text, bool cut})> attachmentText(

@@ -127,7 +127,7 @@ void main() {
 
   testWidgets('without a scanner nothing is said', (tester) async {
     final calls = await show(tester, null, scanned: false);
-    expect(calls, isEmpty);
+    expect(calls.where((c) => !c.endsWith('/thumbnail')), isEmpty);
     expect(find.textContaining('virus'), findsNothing);
   });
 }

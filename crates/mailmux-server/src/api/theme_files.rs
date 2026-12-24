@@ -32,9 +32,15 @@ const MAX_SIDE: u32 = 2560;
 /// One picture at a time: a large one takes a lot of memory.
 static DECODING: Semaphore = Semaphore::const_new(1);
 
-/// The picture as a JPEG of at most [`MAX_SIDE`], upright, and without what
+/// A small copy of a picture, or null if it cannot be read.
+pub(crate) async fn thumbnail(bytes: Vec<u8>, side: u32) -> anyhow::Result<Option<Vec<u8>>> {
+    let _one = DECODING.acquire().await.context("closed")?;
+    Ok(tokio::task::spawn_blocking(move || picture(&bytes, side)).await?.ok())
+}
+
+/// The picture as a JPEG of at most `side` pixels, upright, and without what
 /// cameras add (place, time, device).
-fn picture(bytes: &[u8]) -> anyhow::Result<Vec<u8>> {
+fn picture(bytes: &[u8], side: u32) -> anyhow::Result<Vec<u8>> {
     let mut r = image::ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(16_384);
@@ -44,8 +50,8 @@ fn picture(bytes: &[u8]) -> anyhow::Result<Vec<u8>> {
     let mut d = r.into_decoder()?;
     let turned = d.orientation()?;
     let mut img = DynamicImage::from_decoder(d)?;
-    if img.width().max(img.height()) > MAX_SIDE {
-        img = img.resize(MAX_SIDE, MAX_SIDE, image::imageops::FilterType::Triangle);
+    if img.width().max(img.height()) > side {
+        img = if side < 1000 { img.thumbnail(side, side) } else { img.resize(side, side, image::imageops::FilterType::Triangle) };
     }
     img.apply_orientation(turned);
     // Transparent parts turn white, not black.
@@ -82,7 +88,7 @@ pub async fn put(State(st): State<AppState>, user: AuthUser, Path(kind): Path<St
         body.to_vec()
     } else {
         let _one = DECODING.acquire().await.context("closed")?;
-        tokio::task::spawn_blocking(move || picture(&body))
+        tokio::task::spawn_blocking(move || picture(&body, MAX_SIDE))
             .await
             .context("picture")?
             .map_err(|_| ApiError::BadRequest("a JPEG, PNG, GIF or WebP picture is needed".into()))?
@@ -128,12 +134,14 @@ mod tests {
         big.put_pixel(0, 0, image::Rgba([0, 0, 0, 255]));
         let mut png = Vec::new();
         DynamicImage::from(big).write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
-        let out = picture(&png).unwrap();
+        let out = picture(&png, MAX_SIDE).unwrap();
         assert_eq!(image::guess_format(&out).unwrap(), image::ImageFormat::Jpeg);
         let img = image::load_from_memory(&out).unwrap().into_rgb8();
         assert_eq!(img.dimensions(), (2560, 640));
         assert!(img.get_pixel(2000, 300).0.iter().all(|c| *c > 250));
-        assert!(picture(b"<svg/>").is_err());
+        assert!(picture(b"<svg/>", MAX_SIDE).is_err());
+        let small = image::load_from_memory(&picture(&png, 480).unwrap()).unwrap();
+        assert_eq!((small.width(), small.height()), (480, 120));
     }
 
     #[test]
@@ -147,7 +155,7 @@ mod tests {
         with.extend(((exif.len() + 2) as u16).to_be_bytes());
         with.extend(exif);
         with.extend(&jpeg[2..]);
-        let out = picture(&with).unwrap();
+        let out = picture(&with, MAX_SIDE).unwrap();
         let img = image::load_from_memory(&out).unwrap();
         assert_eq!((img.width(), img.height()), (20, 40));
         assert!(!out.windows(4).any(|w| w == b"Exif"));

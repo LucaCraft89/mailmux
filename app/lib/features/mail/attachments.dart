@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -17,6 +18,22 @@ final virusScanProvider = FutureProvider.autoDispose
     .family<Map<int, FileCheck>, String>(
       (ref, id) => ref.watch(apiProvider).scanAttachments(id),
     );
+
+/// Small copies of attached pictures, by message and part; kept for a while
+/// so that going back and forth between conversations loads them once.
+final _thumbnailProvider = FutureProvider.autoDispose
+    .family<Uint8List, (String, int)>((ref, p) async {
+      final bytes = await ref
+          .watch(apiProvider)
+          .attachmentThumbnail(p.$1, p.$2);
+      final link = ref.keepAlive();
+      final timer = Timer(const Duration(minutes: 10), link.close);
+      ref.onDispose(timer.cancel);
+      return bytes;
+    }, retry: (_, _) => null);
+
+/// Pictures shown as such; the others of a long list are chips.
+const _maxTiles = 12;
 
 String fileSize(int bytes) {
   if (bytes < 1024) return '$bytes B';
@@ -96,6 +113,14 @@ class AttachmentChips extends ConsumerWidget {
       for (final a in files)
         if (found[a.partIndex]?.virus case final virus?) (a, virus),
     ];
+    final pictures = files
+        .where(
+          (a) =>
+              previewKind(a) == PreviewKind.image &&
+              found[a.partIndex]?.virus == null,
+        )
+        .take(_maxTiles)
+        .toList();
     final unchecked = files.any((a) => found[a.partIndex]?.checked == false);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -147,12 +172,32 @@ class AttachmentChips extends ConsumerWidget {
               ),
             ),
           ),
+        if (pictures.isNotEmpty)
+          Padding(
+            padding: EdgeInsets.only(
+              bottom: pictures.length < files.length ? 8 : 0,
+            ),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final a in pictures)
+                  _PictureTile(
+                    messageId: messageId,
+                    file: a,
+                    onTap: () => _open(context, ref, a),
+                  ),
+              ],
+            ),
+          ),
         Wrap(
           spacing: 8,
           runSpacing: 8,
           children: [
             for (final a in files)
-              if (found[a.partIndex]?.virus != null)
+              if (pictures.contains(a))
+                ...[]
+              else if (found[a.partIndex]?.virus != null)
                 ActionChip(
                   avatar: Icon(
                     Icons.bug_report_outlined,
@@ -205,6 +250,73 @@ class AttachmentChips extends ConsumerWidget {
             ),
           ),
       ],
+    );
+  }
+}
+
+class _PictureTile extends ConsumerWidget {
+  const _PictureTile({
+    required this.messageId,
+    required this.file,
+    required this.onTap,
+  });
+  final String messageId;
+  final AttachmentInfo file;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = context.l10n;
+    final t = Theme.of(context);
+    final cs = t.colorScheme;
+    final name = file.filename ?? l.attachmentUnnamed;
+    final bytes = ref
+        .watch(_thumbnailProvider((messageId, file.partIndex)))
+        .value;
+    final icon = Icon(Icons.image_outlined, color: cs.onSurfaceVariant);
+    return Tooltip(
+      message: '$name · ${fileSize(file.size)}',
+      excludeFromSemantics: true,
+      child: Material(
+        key: Key('picture.${file.partIndex}'),
+        color: cs.surfaceContainerHigh,
+        borderRadius: Corners.of(context, 12),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox(
+            width: 132,
+            child: Column(
+              children: [
+                SizedBox(
+                  width: 132,
+                  height: 96,
+                  child: bytes == null
+                      ? icon
+                      : Image.memory(
+                          bytes,
+                          fit: BoxFit.cover,
+                          excludeFromSemantics: true,
+                          errorBuilder: (_, _, _) => icon,
+                        ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 6,
+                  ),
+                  child: Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.textTheme.bodySmall,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
