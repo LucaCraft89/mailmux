@@ -15,6 +15,7 @@ class PushStrings {
     required this.snoozeEnded,
     required this.approvalNeeded,
     required this.digestReady,
+    required this.notSent,
     required this.diskLow,
     required this.diskFull,
   });
@@ -26,6 +27,7 @@ class PushStrings {
   final String Function(int count) snoozeEnded;
   final String approvalNeeded;
   final String digestReady;
+  final String notSent;
   final String diskLow;
   final String diskFull;
 
@@ -40,6 +42,7 @@ class PushStrings {
         : '$n snoozed conversations are back',
     approvalNeeded: 'An assistant asks for your approval',
     digestReady: 'Your mail digest is ready',
+    notSent: 'A message was not sent',
     diskLow: "The server's disk is filling up",
     diskFull: "The server's disk is full: no new mail",
   );
@@ -69,6 +72,7 @@ class PushNotice {
   static const snoozeTag = 'mailmux-snooze';
   static const approvalTag = 'mailmux-approval';
   static const digestTag = 'mailmux-digest';
+  static const notSentTag = 'mailmux-not-sent';
   static const diskTag = 'mailmux-disk';
 
   @override
@@ -120,6 +124,13 @@ PushNotice? noticeForPayload(Object? payload, PushStrings s) {
         title: s.title,
         body: s.digestReady,
         tag: PushNotice.digestTag,
+      );
+    case 'not_sent':
+      return PushNotice(
+        title: s.title,
+        body: s.notSent,
+        tag: PushNotice.notSentTag,
+        renotify: true,
       );
     case 'disk_space':
       return PushNotice(

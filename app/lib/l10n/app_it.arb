@@ -969,5 +969,11 @@
   "diskFullAdmin": "Il disco del server è pieno ({free} liberi). Mailmux non scarica nuova posta finché non liberi spazio.",
   "diskLow": "Il disco del server si sta riempiendo: {free} liberi. Mailmux smette di scaricare nuova posta prima che sia pieno.",
   "pushDiskLow": "Il disco del server si sta riempiendo",
-  "pushDiskFull": "Il disco del server è pieno: niente nuova posta"
+  "pushDiskFull": "Il disco del server è pieno: niente nuova posta",
+  "unsentOne": "Un messaggio non è stato inviato: {subject}",
+  "unsentMany": "{count} messaggi non sono stati inviati",
+  "unsentOpen": "Apri Posta in uscita",
+  "sendErrorLate": "il server era spento all'ora prevista",
+  "sendErrorInterrupted": "l'invio è stato interrotto. Controlla Inviati prima di riprovare",
+  "pushNotSent": "Un messaggio non è stato inviato"
 }

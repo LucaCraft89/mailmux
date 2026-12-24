@@ -45,6 +45,8 @@ pub enum PushEvent {
     ApprovalNeeded,
     /// The overview of the day's mail is there.
     DigestReady,
+    /// A queued message was not sent and needs the user.
+    NotSent,
     /// To admins: the server's disk is running out, or did (`full`).
     DiskSpace { full: bool },
     Test,
@@ -133,7 +135,7 @@ impl Pusher {
         let body = serde_json::to_vec(event)?;
         let urgency = match event {
             PushEvent::NewMail { .. } | PushEvent::SnoozeEnded { .. } | PushEvent::DigestReady | PushEvent::Test => "normal",
-            PushEvent::AccountNeedsReauth { .. } | PushEvent::ApprovalNeeded | PushEvent::DiskSpace { .. } => "high",
+            PushEvent::AccountNeedsReauth { .. } | PushEvent::ApprovalNeeded | PushEvent::NotSent | PushEvent::DiskSpace { .. } => "high",
         };
         let (mut ok, mut failed) = (0, 0);
         for sub in subs {

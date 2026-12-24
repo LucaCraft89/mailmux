@@ -301,7 +301,7 @@ Every fault below has a defined behaviour before any code is written; the design
 | Push service down (FCM, UnifiedPush distributor) | Clients fall back to the persistent connection while open and to periodic polling in the background |
 | Phone or PC offline | Reading from the local cache; actions queue in the outbox and replay later |
 | Two devices edit one draft | Version check; the later save wins and the other copy is kept as a conflict draft |
-| Scheduled send missed during an outage | Overdue policy: send at once within the lateness window, ask beyond it |
+| Scheduled send missed during an outage | Done: up to an hour late it is sent at once, beyond that it is held and the user is asked |
 | Rule or forward loop | Loop detection by hop count and message fingerprint; forwarding rules are off by default |
 | AI model unreachable | Rules, search and sync keep working; AI jobs queue and retry; the UI shows which features are degraded |
 | Malformed or hostile MIME and HTML | Tolerant parser stores the raw message untouched; the view falls back to sanitised text |

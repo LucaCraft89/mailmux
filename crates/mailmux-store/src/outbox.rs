@@ -116,6 +116,22 @@ pub async fn failed(tx: &mut Tx, id: Uuid, error: &str, retry_at: Option<DateTim
     Ok(())
 }
 
+pub const LATE: &str = "the server was not running when it was due";
+
+/// Messages more than `grace` overdue (the server was off, or an old backup
+/// was restored) are not sent unasked: they may no longer be true, or have
+/// gone out already. Marks them failed; returns whose they are.
+pub async fn hold_late(tx: &mut Tx, grace: chrono::Duration) -> Result<Vec<(UserId, Uuid)>> {
+    let rows: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "UPDATE outbox SET status = 'failed', last_error = $1 WHERE status = 'pending' AND send_at < $2 RETURNING user_id, id",
+    )
+    .bind(LATE)
+    .bind(Utc::now() - grace)
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(rows.into_iter().map(|(u, id)| (UserId(u), id)).collect())
+}
+
 pub const INTERRUPTED: &str = "interrupted while sending: check Sent before retrying";
 
 /// After a restart, messages caught mid-send may or may not have gone out:
@@ -185,5 +201,20 @@ mod tests {
         sys.commit().await.unwrap();
         let mut tx = store.user_tx(u.id).await.unwrap();
         assert!(list(&mut tx).await.unwrap().iter().all(|r| r.status == "failed"));
+
+        // Overdue: a little is sent, a lot is held until the user says so.
+        let (little, lot) = (Uuid::new_v4(), Uuid::new_v4());
+        insert(&mut tx, little, u.id, acc.id, b"d", Utc::now() - chrono::Duration::minutes(50), &[]).await.unwrap();
+        insert(&mut tx, lot, u.id, acc.id, b"e", Utc::now() - chrono::Duration::minutes(70), &[]).await.unwrap();
+        tx.commit().await.unwrap();
+        let mut sys = store.system_tx().await.unwrap();
+        let held = hold_late(&mut sys, chrono::Duration::hours(1)).await.unwrap();
+        assert!(held.contains(&(u.id, lot)) && !held.iter().any(|(_, id)| *id == little));
+        sys.commit().await.unwrap();
+        let mut tx = store.user_tx(u.id).await.unwrap();
+        assert!(send_now(&mut tx, lot).await.unwrap());
+        tx.commit().await.unwrap();
+        let mut sys = store.system_tx().await.unwrap();
+        assert!(!hold_late(&mut sys, chrono::Duration::hours(1)).await.unwrap().iter().any(|(who, _)| *who == u.id));
     }
 }

@@ -55,6 +55,7 @@ void main() {
       snoozeEnded: it.pushSnoozeEnded,
       approvalNeeded: it.pushApprovalNeeded,
       digestReady: it.digestReady,
+      notSent: it.pushNotSent,
       diskLow: it.pushDiskLow,
       diskFull: it.pushDiskFull,
     );
@@ -74,6 +75,8 @@ void main() {
     expect(enL.pushTestBody, en.test);
     expect(enL.pushApprovalNeeded, en.approvalNeeded);
     expect(enL.digestReady, en.digestReady);
+    expect(enL.pushNotSent, en.notSent);
+    expect(noticeForPayload({'type': 'not_sent'}, s)!.body, it.pushNotSent);
     expect(enL.pushDiskLow, en.diskLow);
     expect(enL.pushDiskFull, en.diskFull);
     expect(

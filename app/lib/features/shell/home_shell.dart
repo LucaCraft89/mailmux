@@ -123,6 +123,7 @@ class HomeShell extends ConsumerWidget {
                 children: [
                   const LiveBanner(),
                   const ReauthBanner(),
+                  const UnsentBanner(),
                   const ApprovalBanner(),
                   const DigestBanner(),
                   Expanded(child: listPane),
@@ -266,6 +267,7 @@ class HomeShell extends ConsumerWidget {
                       children: [
                         const LiveBanner(),
                         const ReauthBanner(),
+                        const UnsentBanner(),
                         const ApprovalBanner(),
                         const DigestBanner(),
                         Expanded(

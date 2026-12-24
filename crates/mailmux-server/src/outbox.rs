@@ -12,11 +12,14 @@ use uuid::Uuid;
 use crate::api::send::{send_mail, SendRequest};
 use crate::error::{ApiError, ApiResult};
 use crate::keys::outbox_aad;
+use crate::push::PushEvent;
 use crate::state::{AppState, Event};
 
 /// Provider errors are retried this many times before the message is
 /// marked failed for the user to look at.
 const MAX_ATTEMPTS: i32 = 5;
+/// A message this much overdue asks before it goes.
+const GRACE: chrono::Duration = chrono::Duration::hours(1);
 
 pub async fn queue(st: &AppState, user: UserId, req: &SendRequest, at: DateTime<Utc>) -> ApiResult<Uuid> {
     let id = Uuid::now_v7();
@@ -61,8 +64,7 @@ pub async fn run(st: AppState, mut shutdown: watch::Receiver<bool>) {
         Ok(users) => {
             for (u, id) in users {
                 tracing::warn!(user = %u, outbox = %id, "outbox message was interrupted while sending");
-                st.notify(u, Event::OutboxStatus { outbox_id: id, status: "failed", error: Some(outbox::INTERRUPTED.into()) });
-                st.notify(u, Event::Changed { seq_hint: None });
+                not_sent(&st, u, id, outbox::INTERRUPTED);
             }
         }
         Err(e) => tracing::error!(error = ?e, "outbox recovery failed"),
@@ -76,8 +78,13 @@ pub async fn run(st: AppState, mut shutdown: watch::Receiver<bool>) {
         }
         let due = async {
             let mut tx = st.store.system_tx().await?;
+            let late = outbox::hold_late(&mut tx, GRACE).await?;
             let rows = outbox::claim_due(&mut tx, 10).await?;
             tx.commit().await?;
+            for (u, id) in late {
+                tracing::warn!(user = %u, outbox = %id, "queued message long overdue; asking the user");
+                not_sent(&st, u, id, outbox::LATE);
+            }
             anyhow::Ok(rows)
         }
         .await;
@@ -92,6 +99,13 @@ pub async fn run(st: AppState, mut shutdown: watch::Receiver<bool>) {
             deliver(&st, row).await;
         }
     }
+}
+
+/// Tells the user, wherever they are, that a message needs them.
+fn not_sent(st: &AppState, user: UserId, id: Uuid, why: &str) {
+    st.notify(user, Event::OutboxStatus { outbox_id: id, status: "failed", error: Some(why.into()) });
+    st.notify(user, Event::Changed { seq_hint: None });
+    st.push.send(user, PushEvent::NotSent);
 }
 
 async fn deliver(st: &AppState, row: OutboxRow) {
@@ -121,10 +135,12 @@ async fn deliver(st: &AppState, row: OutboxRow) {
         (Ok(()), Ok(())) => tracing::info!(outbox = %row.id, "queued message sent"),
         (Err(e), Ok(())) => tracing::warn!(error = %e, outbox = %row.id, attempts = row.attempts, "queued message not sent"),
     }
+    if let (Err(e), Some(None)) = (&result, next) {
+        return not_sent(st, row.user_id, row.id, &e.to_string());
+    }
     let (status, error) = match (&result, next) {
         (Ok(()), _) => ("sent", None),
-        (Err(e), Some(Some(_))) => ("retrying", Some(e.to_string())),
-        (Err(e), _) => ("failed", Some(e.to_string())),
+        (Err(e), _) => ("retrying", Some(e.to_string())),
     };
     st.notify(row.user_id, Event::OutboxStatus { outbox_id: row.id, status, error });
     st.notify(row.user_id, Event::Changed { seq_hint: None });

@@ -16,6 +16,7 @@ import '../auth/session_controller.dart';
 import '../live/live_events.dart';
 import 'compose_draft.dart';
 import 'compose_screen.dart';
+import 'send_toasts.dart';
 
 // ---- Undo-send delay ----
 
@@ -151,6 +152,69 @@ Future<void> takeBackAndEdit(
   }
 }
 
+// ---- Banner ----
+
+/// Failed messages the user put off in this session.
+final _putOffProvider = NotifierProvider<_PutOff, Set<String>>(_PutOff.new);
+
+class _PutOff extends Notifier<Set<String>> {
+  @override
+  Set<String> build() => const {};
+  void add(Iterable<String> ids) => state = {...state, ...ids};
+}
+
+/// "A message was not sent" above the panes: it may have failed while no app
+/// was open.
+class UnsentBanner extends ConsumerWidget {
+  const UnsentBanner({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = context.l10n;
+    final cs = Theme.of(context).colorScheme;
+    final putOff = ref.watch(_putOffProvider);
+    final failed = [
+      for (final i in ref.watch(outboxProvider).value ?? const <OutboxItem>[])
+        if (i.status == OutboxStatus.failed && !putOff.contains(i.id)) i,
+    ];
+    Widget? banner;
+    if (failed.isNotEmpty) {
+      final subject = failed.first.subject;
+      banner = MaterialBanner(
+        key: const Key('banner.unsent'),
+        backgroundColor: cs.errorContainer,
+        leading: Icon(Icons.error_outline, color: cs.onErrorContainer),
+        content: Text(
+          failed.length > 1
+              ? l.unsentMany(failed.length)
+              : l.unsentOne(subject.isEmpty ? l.noSubject : subject),
+          maxLines: 3,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(color: cs.onErrorContainer),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () =>
+                ref.read(_putOffProvider.notifier).add(failed.map((i) => i.id)),
+            child: Text(l.later),
+          ),
+          FilledButton.tonal(
+            key: const Key('banner.unsent.open'),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const OutboxScreen()),
+            ),
+            child: Text(l.unsentOpen),
+          ),
+        ],
+      );
+    }
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 250),
+      child: banner ?? const SizedBox(width: double.infinity),
+    );
+  }
+}
+
 // ---- Outbox screen ----
 
 class OutboxScreen extends ConsumerWidget {
@@ -204,7 +268,7 @@ class _OutboxTile extends ConsumerWidget {
     final theme = Theme.of(context);
     final status = switch (item.status) {
       OutboxStatus.sending => l.outboxSending,
-      OutboxStatus.failed => l.outboxFailed(item.lastError ?? ''),
+      OutboxStatus.failed => l.outboxFailed(sendError(l, item.lastError)),
       OutboxStatus.pending when item.lastError != null => l.outboxRetrying(
         item.lastError!,
       ),
