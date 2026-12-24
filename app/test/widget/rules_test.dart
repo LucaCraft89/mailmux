@@ -183,6 +183,14 @@ void main() {
     await tester.tap(find.byKey(const Key('rule.action.mark_read')));
     await tester.tap(find.byKey(const Key('rule.action.star')));
     await settle(tester);
+    // One replaces the other.
+    for (final t in ['silent', 'notify']) {
+      final box = find.byKey(Key('rule.action.$t'));
+      await tester.ensureVisible(box);
+      await settle(tester);
+      await tester.tap(box);
+      await settle(tester);
+    }
     await tester.tap(find.byKey(const Key('rule.save')));
     await settle(tester);
 
@@ -195,6 +203,7 @@ void main() {
       'actions': [
         {'type': 'mark_read'},
         {'type': 'star'},
+        {'type': 'notify'},
       ],
     });
     expect(find.byType(RuleEditor), findsNothing);

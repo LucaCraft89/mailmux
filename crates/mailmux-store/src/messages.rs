@@ -1186,8 +1186,22 @@ pub async fn add_file_text(tx: &mut Tx, id: MessageId, text: &str) -> Result<()>
 }
 
 /// How many of `ids` are unread.
-pub async fn count_unread(tx: &mut Tx, ids: &[Uuid]) -> Result<u64> {
-    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM messages WHERE id = ANY($1) AND NOT is_seen").bind(ids).fetch_one(&mut **tx).await?;
+/// Which of the new messages `ids` to notify about: unread ones in an inbox
+/// but not `silent`, and `loud` ones anywhere but in Spam and Trash.
+pub async fn count_to_notify(tx: &mut Tx, ids: &[Uuid], loud: &[Uuid], silent: &[Uuid]) -> Result<u64> {
+    let n: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM messages m WHERE m.id = ANY($1) AND NOT m.is_seen
+           AND NOT EXISTS (SELECT 1 FROM message_mailboxes mm JOIN mailboxes mb ON mb.id = mm.mailbox_id
+                           WHERE mm.message_id = m.id AND mb.role IN ('spam', 'trash'))
+           AND (m.id = ANY($2) OR (NOT m.id = ANY($3)
+                AND EXISTS (SELECT 1 FROM message_mailboxes mm JOIN mailboxes mb ON mb.id = mm.mailbox_id
+                            WHERE mm.message_id = m.id AND mb.role = 'inbox')))",
+    )
+    .bind(ids)
+    .bind(loud)
+    .bind(silent)
+    .fetch_one(&mut **tx)
+    .await?;
     Ok(n as u64)
 }
 
@@ -1867,5 +1881,42 @@ mod tests {
         remove_copy(&mut tx, u.id, acc.id, "Work\u{1F}1\u{1F}9", false).await.unwrap();
         assert!(get_message(&mut tx, a.message_id).await.is_err());
         tx.commit().await.unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore = "needs postgres"]
+    async fn what_to_notify_about() {
+        let store = crate::testutil::store().await;
+        let email = format!("n{}@example.com", Uuid::new_v4());
+        let new = crate::users::NewUser {
+            id: UserId::new(),
+            email: &email,
+            display_name: "N",
+            password_hash: None,
+            role: crate::users::Role::User,
+            wrapped_dek: b"k",
+        };
+        let u = store.create_user(new).await.unwrap().id;
+        let mut tx = store.user_tx(u).await.unwrap();
+        let acc = crate::accounts::create_account(&mut tx, u, ProviderKind::Imap, "n@x.example", "", b"c").await.unwrap();
+        let mb = |r: &str, role| mailmux_core::RemoteMailbox { remote_id: r.into(), name: r.into(), role, delimiter: None, selectable: true };
+        use mailmux_core::MailboxRole::*;
+        let boxes = [mb("INBOX", Inbox), mb("Junk", Spam), mb("Lists", Custom)];
+        crate::accounts::sync_mailboxes(&mut tx, u, acc.id, &boxes).await.unwrap();
+        let mut ids = Vec::new();
+        for (n, (at, seen)) in [("INBOX", false), ("INBOX", true), ("Junk", false), ("Lists", false)].into_iter().enumerate() {
+            let m = NewMessage { blob_hash: format!("n{n}"), message_id_hdr: Some(format!("<n{n}@x>")), ..Default::default() };
+            let flags = Flags { seen, ..Default::default() };
+            ids.push(ingest(&mut tx, u, acc.id, &format!("{at}\u{1F}1\u{1F}{n}"), &[at.into()], &flags, &m).await.unwrap().message_id.0);
+        }
+        let (inbox, junk, list) = (ids[0], ids[2], ids[3]);
+        for (loud, silent, want) in [
+            (vec![], vec![], 1),
+            (vec![], vec![inbox], 0),
+            (vec![inbox], vec![inbox], 1),
+            (vec![list, junk], vec![], 2),
+        ] {
+            assert_eq!(count_to_notify(&mut tx, &ids, &loud, &silent).await.unwrap(), want, "{loud:?} {silent:?}");
+        }
     }
 }
