@@ -629,6 +629,9 @@ pub async fn events(State(st): State<AppState>, user: AuthUser) -> Sse<impl Stre
         let event = Event::Disk { level, free_mb: if admin { s.free_mb } else { 0 } };
         Ok(SseEvent::default().json_data(&event).unwrap_or_default())
     });
+    let clock = WatchStream::new(st.clock.subscribe())
+        .filter(move |_| admin)
+        .map(|ahead_secs| Ok(SseEvent::default().json_data(&Event::Clock { ahead_secs }).unwrap_or_default()));
     let stream = BroadcastStream::new(st.events.subscribe()).filter_map(move |ev| match ev {
         Ok(e) if e.user == uid => Some(Ok(SseEvent::default().json_data(&e.event).unwrap_or_default())),
         // Lagged receivers get a generic "changed" so the client re-syncs via /changes.
@@ -648,6 +651,6 @@ pub async fn events(State(st): State<AppState>, user: AuthUser) -> Sse<impl Stre
         // After the event itself has gone out.
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     };
-    let live = futures::StreamExt::take_until(stream.merge(disk), Box::pin(stop));
+    let live = futures::StreamExt::take_until(stream.merge(disk).merge(clock), Box::pin(stop));
     Sse::new(live).keep_alive(KeepAlive::default())
 }

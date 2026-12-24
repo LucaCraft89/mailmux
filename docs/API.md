@@ -216,6 +216,7 @@ Each `data:` line is JSON with a `type`:
 - `{"type":"account_status","account_id","status"}`
 - `{"type":"import_progress","account_id","done","total"}`
 - `{"type":"disk","level","free_mb"}`: space on the server's disk, sent on connecting and when it changes. `full`: no new mail is fetched until there is room; `low`: a warning, which only admins get (others see `ok`, and never `free_mb`)
+- `{"type":"clock","ahead_secs"}`: admins only, sent on connecting and when it changes: how far the server's clock is ahead (behind: negative), 0 when it is right
 - `{"type":"server_going_down"}`: show a banner; queue actions until `/readyz` answers again
 
 ## Health

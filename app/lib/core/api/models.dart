@@ -1936,6 +1936,7 @@ sealed class ServerEvent {
       DiskLevel.values.asNameMap()[jString(j, 'level')] ?? DiskLevel.ok,
       jInt(j, 'free_mb'),
     ),
+    'clock' => ClockEvent(jInt(j, 'ahead_secs')),
     'prefs_changed' => PrefsChangedEvent(jInt(j, 'revision')),
     'outbox_status' => OutboxStatusEvent(
       jString(j, 'outbox_id'),
@@ -1972,6 +1973,12 @@ class DiskEvent extends ServerEvent {
 
   /// For admins only; 0 otherwise.
   final int freeMb;
+}
+
+/// How far the server's clock is ahead; 0 when it is right. Admins only.
+class ClockEvent extends ServerEvent {
+  const ClockEvent(this.aheadSecs);
+  final int aheadSecs;
 }
 
 class ServerGoingDownEvent extends ServerEvent {

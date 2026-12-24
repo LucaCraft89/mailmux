@@ -226,6 +226,16 @@ warning comes at three times that, and `0` turns both off.
 Only the disk with the `data` volume is watched. Docker keeps the database on
 the same disk unless you moved it; if you did, watch that one yourself.
 
+## Clock
+
+A clock that is wrong by more than about 30 seconds refuses two-factor codes
+and sends scheduled mail at the wrong time. Mailmux asks a public time server
+(`time.cloudflare.com`, UDP port 123) every six hours and shows admins a
+warning if the clock is off. It cannot set the clock: containers use the
+host's, so turn on time synchronisation there (`timedatectl set-ntp true`).
+`MAILMUX_TIME_SERVER` in `.env` names another server, or `off` for none. If
+the port is blocked there is no warning.
+
 ## Health
 
 `docker compose ps` shows each container's health. The server answers

@@ -50,6 +50,8 @@ pub struct Config {
     /// Free disk space to leave: below it no new mail is fetched. 0: fetch
     /// until the disk is full.
     pub disk_reserve_mb: u64,
+    /// Where to ask for the time, to notice a wrong clock; None: nowhere.
+    pub time_server: Option<String>,
 }
 
 impl Default for Config {
@@ -74,6 +76,7 @@ impl Default for Config {
             backup_interval_hours: 24,
             backup_keep: 14,
             disk_reserve_mb: 1024,
+            time_server: Some("time.cloudflare.com".into()),
         }
     }
 }
@@ -143,6 +146,13 @@ impl Config {
         if let Ok(v) = std::env::var("MAILMUX_DISK_RESERVE_MB") {
             if !v.trim().is_empty() {
                 cfg.disk_reserve_mb = v.trim().parse()?;
+            }
+        }
+        if let Ok(v) = std::env::var("MAILMUX_TIME_SERVER") {
+            match v.trim() {
+                "" => {}
+                "off" => cfg.time_server = None,
+                v => cfg.time_server = Some(v.into()),
             }
         }
         if let Ok(v) = std::env::var("MAILMUX_POLL_INTERVAL_SECS") {

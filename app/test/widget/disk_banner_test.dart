@@ -14,7 +14,7 @@ void main() {
     _ => jsonResponse({'error': 'not found'}, 404),
   };
 
-  testWidgets('a full disk shows until there is room; low can be closed', (
+  testWidgets('a full disk shows until there is room; warnings can be closed', (
     tester,
   ) async {
     final sse = SilentSse();
@@ -51,5 +51,30 @@ void main() {
     expect(textContaining('New mail waits'), findsWidgets);
     await disk('ok', 0);
     expect(full, findsNothing);
+
+    Future<void> clock(int ahead) async {
+      sse.controllers.last.add(
+        SseMessage('{"type":"clock","ahead_secs":$ahead}'),
+      );
+      await settle(tester);
+    }
+
+    final wrong = find.byKey(const Key('banner.clock'));
+    await clock(200);
+    expect(textContaining('3 minutes fast'), findsWidgets);
+    await clock(-7300);
+    expect(textContaining('2 hours slow'), findsWidgets);
+    await tester.tap(
+      find.descendant(of: wrong, matching: find.byType(TextButton)),
+    );
+    await settle(tester);
+    expect(wrong, findsNothing);
+    await clock(-7400);
+    expect(wrong, findsNothing);
+    await clock(0);
+    await clock(45);
+    expect(textContaining('45 seconds fast'), findsWidgets);
+    await clock(0);
+    expect(wrong, findsNothing);
   });
 }
