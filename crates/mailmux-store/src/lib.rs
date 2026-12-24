@@ -23,6 +23,7 @@ pub mod graph_subs;
 pub mod groups;
 pub mod labels;
 pub mod senders;
+pub mod storage;
 pub mod messages;
 pub mod outbox;
 pub mod push;

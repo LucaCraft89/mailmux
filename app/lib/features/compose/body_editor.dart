@@ -67,7 +67,8 @@ String guessContentType(String name) {
 String formatSize(int bytes) {
   if (bytes < 1024) return '$bytes B';
   if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(0)} KB';
-  return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  if (bytes < 1 << 30) return '${(bytes / (1 << 20)).toStringAsFixed(1)} MB';
+  return '${(bytes / (1 << 30)).toStringAsFixed(1)} GB';
 }
 
 // ---- Text editing commands ----

@@ -2964,5 +2964,44 @@
     }
   },
   "newsletterStillWrites": "Still writing. You can block this sender.",
-  "newsletterShow": "Show the mail"
+  "newsletterShow": "Show the mail",
+  "storage": "Storage",
+  "storageSettingHint": "What takes up space in your accounts",
+  "storageQuota": "{used} of {limit} used",
+  "@storageQuota": {
+    "placeholders": {
+      "used": {
+        "type": "String"
+      },
+      "limit": {
+        "type": "String"
+      }
+    }
+  },
+  "storageMail": "{count, plural, one{1 message} other{{count} messages}}, {size}",
+  "@storageMail": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "storageLargest": "Largest conversations",
+  "storageHint": "Deleted mail goes to Trash. The space is free once Trash is emptied.",
+  "storageDelete": "Delete {count} ({size})",
+  "@storageDelete": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "showMore": "Show more",
+  "showLess": "Show less"
 }

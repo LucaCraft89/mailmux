@@ -41,6 +41,7 @@ import '../mail/labels.dart';
 import '../mail/tabs.dart';
 import '../mail/newsletters.dart';
 import '../mail/senders.dart';
+import '../mail/storage.dart';
 import 'contacts_screen.dart';
 
 final sessionsProvider = FutureProvider.autoDispose<List<SessionInfo>>(
@@ -169,6 +170,24 @@ class SettingsScreen extends ConsumerWidget {
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute<void>(
                         builder: (_) => const NewslettersScreen(),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Card.outlined(
+                  clipBehavior: Clip.antiAlias,
+                  child: ListTile(
+                    key: const Key('settings.storage'),
+                    leading: const Icon(Icons.storage_outlined),
+                    title: Text(l.storage),
+                    subtitle: Text(l.storageSettingHint),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const StorageScreen(),
                       ),
                     ),
                   ),

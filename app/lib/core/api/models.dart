@@ -1582,6 +1582,69 @@ class ListUnsubscribe {
   );
 }
 
+/// How much mail an account or folder holds.
+class StorageUse {
+  const StorageUse({
+    required this.id,
+    this.role = '',
+    this.name = '',
+    required this.messages,
+    required this.bytes,
+    this.folders = const [],
+  });
+
+  /// Of the account or the folder.
+  final String id;
+  final String role;
+  final String name;
+  final int messages;
+  final int bytes;
+
+  /// The largest first.
+  final List<StorageUse> folders;
+
+  factory StorageUse.fromJson(Json j) => StorageUse(
+    id: jString(j, j.containsKey('mailbox_id') ? 'mailbox_id' : 'account_id'),
+    role: jString(j, 'role'),
+    name: jString(j, 'name'),
+    messages: jInt(j, 'messages'),
+    bytes: jInt(j, 'bytes'),
+    folders: [
+      for (final f in j['folders'] as List? ?? const <Object>[])
+        StorageUse.fromJson(f as Json),
+    ],
+  );
+}
+
+/// One of the largest conversations.
+class LargeThread {
+  const LargeThread({
+    required this.id,
+    required this.subject,
+    required this.from,
+    required this.messages,
+    required this.bytes,
+    this.date,
+  });
+  final String id;
+  final String subject;
+
+  /// Who sent its largest message.
+  final String from;
+  final int messages;
+  final int bytes;
+  final DateTime? date;
+
+  factory LargeThread.fromJson(Json j) => LargeThread(
+    id: jString(j, 'thread_id'),
+    subject: jString(j, 'subject'),
+    from: jString(j, 'from'),
+    messages: jInt(j, 'messages'),
+    bytes: jInt(j, 'bytes'),
+    date: jDate(j, 'date'),
+  );
+}
+
 /// A sender one can unsubscribe from (`GET /newsletters`).
 class Newsletter {
   const Newsletter({

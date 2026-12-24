@@ -1238,5 +1238,14 @@
   "newsletterAccepted": "Disiscritto il {date}",
   "newsletterStarted": "Hai iniziato a disiscriverti il {date}",
   "newsletterStillWrites": "Scrive ancora. Puoi bloccare questo mittente.",
-  "newsletterShow": "Mostra la posta"
+  "newsletterShow": "Mostra la posta",
+  "storage": "Spazio",
+  "storageSettingHint": "Cosa occupa spazio nei tuoi account",
+  "storageQuota": "{used} di {limit} usati",
+  "storageMail": "{count, plural, one{1 messaggio} other{{count} messaggi}}, {size}",
+  "storageLargest": "Conversazioni più grandi",
+  "storageHint": "La posta eliminata va nel Cestino. Lo spazio si libera quando il Cestino viene svuotato.",
+  "storageDelete": "Elimina {count} ({size})",
+  "showMore": "Mostra altro",
+  "showLess": "Mostra meno"
 }

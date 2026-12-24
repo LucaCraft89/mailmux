@@ -24,7 +24,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use futures::StreamExt;
 use mailmux_core::{
-    Capabilities, Envelope, FolderChange, MailProvider, MailboxRole, ProviderError, ProviderKind, RemoteAction, RemoteMailbox, SyncCursor, SyncSink, FOLDER_EXISTS,
+    Capabilities, Envelope, FolderChange, MailProvider, MailboxRole, ProviderError, ProviderKind, Quota, RemoteAction, RemoteMailbox, SyncCursor, SyncSink, FOLDER_EXISTS,
     FOLDER_NOT_EMPTY,
 };
 use serde_json::{json, Value};
@@ -286,6 +286,20 @@ impl MailProvider for JmapProvider {
         let list = self.identities(&submission).await?;
         // `*@domain` stands for a whole domain.
         Ok(list.iter().filter_map(|i| i["email"].as_str()).filter(|e| !e.starts_with('*')).map(str::to_string).collect())
+    }
+
+    async fn quota(&self) -> Result<Option<Quota>, ProviderError> {
+        let s = self.api.session().await?;
+        if !s.quota {
+            return Ok(None);
+        }
+        let r = self.api.call(vec![("Quota/get", json!({ "accountId": s.account, "ids": null }))]).await?.remove(0);
+        // Of several limits, the fullest.
+        let all = r["list"].as_array().into_iter().flatten().filter(|q| {
+            q["resourceType"] == "octets" && q["types"].as_array().is_none_or(|t| t.iter().any(|t| t == "Email" || t == "Mail"))
+        });
+        let all = all.filter_map(|q| Some(Quota { used: q["used"].as_u64()?, limit: q["hardLimit"].as_u64().filter(|l| *l > 0)? }));
+        Ok(all.max_by(|a, b| (a.used as f64 / a.limit as f64).total_cmp(&(b.used as f64 / b.limit as f64))))
     }
 
     async fn change_folder(&self, change: &FolderChange) -> Result<Option<String>, ProviderError> {

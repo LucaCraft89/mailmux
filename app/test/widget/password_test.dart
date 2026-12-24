@@ -21,7 +21,7 @@ void main() {
       tester,
       stored: loggedIn(),
       requests: reqs,
-      size: const Size(1400, 2800),
+      size: const Size(1400, 4000),
       handler: (req) {
         switch (req.url.path) {
           case '/api/v1/setup':
