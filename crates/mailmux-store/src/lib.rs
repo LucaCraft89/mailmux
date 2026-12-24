@@ -27,6 +27,7 @@ pub mod storage;
 pub mod messages;
 pub mod outbox;
 pub mod push;
+pub mod quiet;
 pub mod rules;
 pub mod passkeys;
 pub mod sessions;

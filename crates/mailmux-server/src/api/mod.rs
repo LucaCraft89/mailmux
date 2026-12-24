@@ -185,6 +185,7 @@ pub fn router(state: AppState) -> Router {
         .route("/push/subscriptions/{id}", axum::routing::delete(push::delete))
         .route("/push/unsubscribe", post(push::unsubscribe))
         .route("/push/test", post(push::test))
+        .route("/push/quiet", get(push::quiet).put(push::set_quiet))
         .route("/oauth/{idp}/status", get(oauth::status))
         .route("/oauth/{idp}/start", post(oauth::start))
         .route("/oauth/{idp}/callback", get(oauth::callback))

@@ -1247,5 +1247,11 @@
   "storageHint": "La posta eliminata va nel Cestino. Lo spazio si libera quando il Cestino viene svuotato.",
   "storageDelete": "Elimina {count} ({size})",
   "showMore": "Mostra altro",
-  "showLess": "Mostra meno"
+  "showLess": "Mostra meno",
+  "quietHours": "Ore di silenzio",
+  "quietHoursHint": "Le notifiche di nuova posta aspettano e arrivano insieme alla fine. Le regole impostate per notificare sempre, la posta posticipata e i problemi di invio arrivano comunque.",
+  "quietFrom": "Dalle",
+  "quietTo": "Alle",
+  "quietWeekends": "Tutto il giorno sabato e domenica",
+  "quietSame": "Scegli due orari diversi"
 }

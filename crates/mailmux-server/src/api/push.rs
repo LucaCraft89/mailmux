@@ -3,6 +3,7 @@
 use axum::extract::{Path, State};
 use axum::Json;
 use mailmux_store::push::{self, NewSubscription, PushSubscription};
+use mailmux_store::quiet::{self, Quiet};
 use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
@@ -89,4 +90,22 @@ pub async fn unsubscribe(State(st): State<AppState>, user: AuthUser, Json(req): 
 pub async fn test(State(st): State<AppState>, user: AuthUser) -> ApiResult<Json<serde_json::Value>> {
     let (delivered, failed) = st.push.deliver(&st, user.id, &PushEvent::Test).await?;
     Ok(Json(json!({ "delivered": delivered, "failed": failed })))
+}
+
+/// Quiet hours; null until they are set.
+pub async fn quiet(State(st): State<AppState>, user: AuthUser) -> ApiResult<Json<Option<Quiet>>> {
+    let mut tx = st.store.user_tx(user.id).await?;
+    let q = quiet::get(&mut tx).await?;
+    tx.commit().await?;
+    Ok(Json(q))
+}
+
+pub async fn set_quiet(State(st): State<AppState>, user: AuthUser, Json(q): Json<Quiet>) -> ApiResult<Json<serde_json::Value>> {
+    if !q.valid() {
+        return Err(ApiError::BadRequest("starts and ends are different minutes of the day, utc_offset is in minutes".into()));
+    }
+    let mut tx = st.store.user_tx(user.id).await?;
+    quiet::set(&mut tx, user.id, &q).await?;
+    tx.commit().await?;
+    Ok(Json(json!({ "ok": true })))
 }

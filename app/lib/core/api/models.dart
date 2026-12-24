@@ -1582,6 +1582,58 @@ class ListUnsubscribe {
   );
 }
 
+/// When notifications wait.
+class QuietHours {
+  const QuietHours({
+    this.on = false,
+    this.starts = 22 * 60,
+    this.ends = 7 * 60,
+    this.weekends = false,
+    this.utcOffset = 0,
+  });
+  final bool on;
+
+  /// Minutes after midnight; over midnight if [ends] is the smaller one.
+  final int starts;
+  final int ends;
+
+  /// All of Saturday and Sunday too.
+  final bool weekends;
+
+  /// Minutes ahead of UTC.
+  final int utcOffset;
+
+  QuietHours copyWith({
+    bool? on,
+    int? starts,
+    int? ends,
+    bool? weekends,
+    int? utcOffset,
+  }) => QuietHours(
+    on: on ?? this.on,
+    starts: starts ?? this.starts,
+    ends: ends ?? this.ends,
+    weekends: weekends ?? this.weekends,
+    utcOffset: utcOffset ?? this.utcOffset,
+  );
+
+  factory QuietHours.fromJson(Json j) => QuietHours(
+    on: jBool(j, 'on'),
+    starts: jInt(j, 'starts'),
+    ends: jInt(j, 'ends'),
+    weekends: jBool(j, 'weekends'),
+    utcOffset: jInt(j, 'utc_offset'),
+  );
+
+  Json toJson() => {
+    'on': on,
+    'starts': starts,
+    'ends': ends,
+    'weekends': weekends,
+    'utc_offset': utcOffset,
+  };
+}
+
 /// How much mail an account or folder holds.
 class StorageUse {
   const StorageUse({

@@ -2112,6 +2112,15 @@ class MailmuxApi {
   Future<void> unsubscribePush(String endpoint) =>
       _json('POST', '/push/unsubscribe', body: {'endpoint': endpoint});
 
+  /// Null until they are set.
+  Future<QuietHours?> quietHours() async {
+    final j = await _json('GET', '/push/quiet');
+    return j is Json ? QuietHours.fromJson(j) : null;
+  }
+
+  Future<void> setQuietHours(QuietHours q) =>
+      _json('PUT', '/push/quiet', body: q.toJson());
+
   Future<PushTestResult> testPush() async =>
       PushTestResult.fromJson(await _obj('POST', '/push/test'));
 
