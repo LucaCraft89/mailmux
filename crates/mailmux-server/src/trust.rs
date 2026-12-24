@@ -142,9 +142,11 @@ async fn batch(st: &AppState) -> anyhow::Result<usize> {
             None => ("normal", false, None),
         };
         let mut tx = st.store.user_tx(m.user).await?;
-        messages::set_auth(&mut tx, m.id, level, verified, dkim.as_deref()).await?;
+        let shows = messages::set_auth(&mut tx, m.id, level, verified, dkim.as_deref()).await?;
         tx.commit().await?;
-        users.insert(m.user);
+        if shows {
+            users.insert(m.user);
+        }
     }
     for user in users {
         st.notify(user, Event::Changed { seq_hint: None });

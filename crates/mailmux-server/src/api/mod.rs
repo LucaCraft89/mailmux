@@ -37,7 +37,9 @@ use axum::extract::State;
 use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
 use serde_json::json;
-use axum::http::{header, HeaderValue, Method};
+use axum::http::{header, Extensions, HeaderMap, HeaderValue, Method, StatusCode, Version};
+use tower_http::compression::predicate::{Predicate, SizeAbove};
+use tower_http::compression::CompressionLayer;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::services::{ServeDir, ServeFile};
@@ -202,6 +204,7 @@ pub fn router(state: AppState) -> Router {
         .route("/healthz", get(|| async { "ok" }))
         .route("/readyz", get(readyz))
         .fallback_service(web)
+        .layer(CompressionLayer::new().compress_when(SizeAbove::new(1024).and(compressible)))
         .layer(RequestBodyLimitLayer::new(50 * 1024 * 1024))
         .layer(TraceLayer::new_for_http());
     if !state.config.cors_origins.is_empty() {
@@ -216,6 +219,18 @@ pub fn router(state: AppState) -> Router {
     router.with_state(state)
 }
 
+/// Lists, mail bodies and the app itself. Not attachments and pictures (mostly
+/// compressed already), nor event streams, which must go out as they come.
+fn compressible(_: StatusCode, _: Version, headers: &HeaderMap, _: &Extensions) -> bool {
+    let kind = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("");
+    let kind = kind.split(';').next().unwrap_or("").trim();
+    !headers.contains_key(header::CONTENT_DISPOSITION)
+        && matches!(
+            kind,
+            "application/json" | "text/html" | "text/css" | "text/javascript" | "application/javascript" | "application/wasm" | "font/otf" | "font/ttf"
+        )
+}
+
 /// CSP for the web app. Mail HTML is shown in sandboxed srcdoc iframes, which
 /// inherit this policy, so remote content stays blocked there too.
 const APP_CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; \
@@ -226,5 +241,27 @@ async fn readyz(State(st): State<AppState>) -> (axum::http::StatusCode, Json<ser
     match sqlx::query_scalar::<_, i32>("SELECT 1").fetch_one(st.store.pool()).await {
         Ok(_) => (axum::http::StatusCode::OK, Json(json!({ "database": "ok" }))),
         Err(_) => (axum::http::StatusCode::SERVICE_UNAVAILABLE, Json(json!({ "database": "unreachable" }))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compresses_text_but_not_streams_or_files() {
+        let check = |kind: &str, attachment: bool| {
+            let mut h = HeaderMap::new();
+            h.insert(header::CONTENT_TYPE, kind.parse().unwrap());
+            if attachment {
+                h.insert(header::CONTENT_DISPOSITION, HeaderValue::from_static("attachment"));
+            }
+            compressible(StatusCode::OK, Version::HTTP_11, &h, &Extensions::new())
+        };
+        assert!(check("application/json", false));
+        assert!(check("text/html; charset=utf-8", false));
+        assert!(!check("text/event-stream", false));
+        assert!(!check("image/png", false));
+        assert!(!check("text/html", true));
     }
 }

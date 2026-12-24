@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import '../../core/haptics.dart';
 import '../../core/motion/motion.dart';
 import '../../core/widgets/sender_avatar.dart';
@@ -53,11 +55,50 @@ class _ThreadListState extends ConsumerState<ThreadList> {
   final _entering = <String>{};
   final _dismissed = <String>{};
 
+  /// The rows of the last build, by thread.
+  List<String> _shown = const [];
+
+  /// A row in view that keeps its place in [items]: what the list must not
+  /// move when rows come or go above it. Null at the top of the list, where
+  /// new mail should push the rest down.
+  ({String id, double height})? _anchor(List<ThreadSummary> items) {
+    final list = context.findRenderObject();
+    if (list is! RenderBox || !list.hasSize || !_scroll.hasClients) return null;
+    if (_scroll.offset <= 0) return null;
+    final dates = {for (final t in _prev) t.id: t.lastDateRaw};
+    final stays = {
+      for (final t in items)
+        if (dates.containsKey(t.id) && dates[t.id] == t.lastDateRaw) t.id,
+    };
+    ({String id, double height, double top})? best;
+    void visit(Element e) {
+      final key = e.widget.key;
+      if (key is ValueKey<String> && stays.contains(key.value)) {
+        final box = e.findRenderObject();
+        if (box is RenderBox && box.attached && box.hasSize) {
+          final top = box.localToGlobal(Offset.zero, ancestor: list).dy;
+          if (top + box.size.height > 0 &&
+              top < (best?.top ?? double.infinity)) {
+            best = (id: key.value, height: box.size.height, top: top);
+          }
+        }
+        return;
+      }
+      e.visitChildren(visit);
+    }
+
+    (context as Element).visitChildren(visit);
+    final b = best;
+    return b == null ? null : (id: b.id, height: b.height);
+  }
+
   List<({ThreadSummary thread, bool leaving})> _rows(
     List<ThreadSummary> items,
   ) {
     final animate = _prevView == widget.view && !reduceMotion(context);
     final now = {for (final t in items) t.id};
+    final changed = _prevView == widget.view && !identical(items, _prev);
+    final keep = changed ? _anchor(items) : null;
     _dismissed.removeWhere(now.contains);
     if (!animate) {
       _leaving.clear();
@@ -77,6 +118,15 @@ class _ThreadListState extends ConsumerState<ThreadList> {
         if (!before.contains(items[i].id)) _entering.add(items[i].id);
       }
       _leaving.removeWhere((id, _) => now.contains(id));
+      if (keep != null) {
+        // Out of sight above: no motion, which would move what is in view.
+        final at = items.indexWhere((t) => t.id == keep.id);
+        final above = {for (final t in items.take(at)) t.id};
+        _entering.removeAll(above);
+        _leaving.removeWhere(
+          (_, r) => r.after == null || above.contains(r.after),
+        );
+      }
     }
     _prev = items;
     _prevView = widget.view;
@@ -86,7 +136,7 @@ class _ThreadListState extends ConsumerState<ThreadList> {
       (after[e.after != null && now.contains(e.after) ? e.after : null] ??= [])
           .add(e.thread);
     }
-    return [
+    final rows = [
       for (final t in after[null] ?? const <ThreadSummary>[])
         (thread: t, leaving: true),
       for (final t in items) ...[
@@ -95,6 +145,17 @@ class _ThreadListState extends ConsumerState<ThreadList> {
           (thread: g, leaving: true),
       ],
     ];
+    final shown = [for (final r in rows) r.thread.id];
+    if (keep != null) {
+      final from = _shown.indexOf(keep.id);
+      final by = shown.indexOf(keep.id) - from;
+      if (from >= 0 && by != 0) {
+        final p = _scroll.position;
+        p.correctPixels(max(0, p.pixels + by * keep.height));
+      }
+    }
+    _shown = shown;
+    return rows;
   }
 
   @override

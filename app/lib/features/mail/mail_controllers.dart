@@ -141,6 +141,7 @@ class ThreadListController extends Notifier<ThreadListState> {
   final MailView view;
 
   static const pageSize = 50;
+  static const maxPage = 200;
   int _generation = 0;
 
   /// The inbox tab to fetch: the view's, else Primary while tabs are on.
@@ -163,12 +164,13 @@ class ThreadListController extends Notifier<ThreadListState> {
     return const ThreadListState();
   }
 
+  /// Fetches the list again, as far down as it is already loaded.
   Future<void> refresh() async {
     final gen = ++_generation;
     final api = ref.read(apiProvider);
     try {
       if (view.isSearch) {
-        final limit = state.items.length.clamp(pageSize, 200);
+        final limit = state.items.length.clamp(pageSize, maxPage);
         final r = await api.search(
           view.query!,
           limit: limit,
@@ -177,19 +179,24 @@ class ThreadListController extends Notifier<ThreadListState> {
           meaning: view.byMeaning,
         );
         if (!ref.mounted || gen != _generation) return;
-        state = ThreadListState(
-          items: r.threads,
-          loading: false,
+        final (items, more) = await _downTo(
+          r.threads,
           // Found by meaning is a single page.
-          hasMore: r.pending == null && r.threads.length >= limit,
+          r.pending == null && r.threads.length >= limit,
+          gen,
+        );
+        if (!ref.mounted || gen != _generation) return;
+        state = ThreadListState(
+          items: items,
+          loading: false,
+          hasMore: more,
           highlight: r.highlight,
           canSearchMeaning: r.canSearchMeaning,
           pending: r.pending ?? 0,
         );
       } else {
-        // Keep what the user already scrolled through (up to the API max).
-        final limit = state.items.length.clamp(pageSize, 200);
-        final items = await api.threads(
+        final limit = state.items.length.clamp(pageSize, maxPage);
+        final first = await api.threads(
           role: view.folder?.name,
           account: view.accountId,
           group: view.groupId,
@@ -199,19 +206,72 @@ class ThreadListController extends Notifier<ThreadListState> {
           limit: limit,
         );
         if (!ref.mounted || gen != _generation) return;
-        state = ThreadListState(
-          items: items,
-          loading: false,
-          hasMore: items.length >= limit,
-        );
+        final (items, more) = await _downTo(first, first.length >= limit, gen);
+        if (!ref.mounted || gen != _generation) return;
+        state = ThreadListState(items: items, loading: false, hasMore: more);
       }
     } on ApiException catch (e) {
       if (e is UnauthorizedException) {
         unawaited(ref.read(sessionProvider.notifier).expire());
       }
       if (!ref.mounted || gen != _generation) return;
-      state = state.copyWith(loading: false, error: e);
+      state = state.copyWith(loading: false, loadingMore: false, error: e);
     }
+  }
+
+  /// Adds pages to [items] until they reach as far as the list does now, so
+  /// a refresh does not move someone who scrolled a long way down.
+  Future<(List<ThreadSummary>, bool more)> _downTo(
+    List<ThreadSummary> items,
+    bool more,
+    int gen,
+  ) async {
+    while (more && items.length < state.items.length) {
+      final limit = (state.items.length - items.length).clamp(
+        pageSize,
+        maxPage,
+      );
+      final page = await _page(items.last, limit);
+      if (!ref.mounted || gen != _generation || page == null) break;
+      items = _append(items, page);
+      more = page.length >= limit;
+    }
+    return (items, more);
+  }
+
+  List<ThreadSummary> _append(
+    List<ThreadSummary> items,
+    List<ThreadSummary> page,
+  ) {
+    final seen = {for (final t in items) t.id};
+    return [...items, ...page.where((t) => !seen.contains(t.id))];
+  }
+
+  /// The [limit] threads after [last]; null if it has no date to go by.
+  Future<List<ThreadSummary>?> _page(ThreadSummary last, int limit) async {
+    final before = last.lastDateRaw;
+    if (before == null) return null;
+    final api = ref.read(apiProvider);
+    return view.isSearch
+        ? (await api.search(
+            view.query!,
+            before: before,
+            beforeId: last.id,
+            limit: limit,
+            account: view.accountId,
+            group: view.groupId,
+          )).threads
+        : await api.threads(
+            role: view.folder?.name,
+            account: view.accountId,
+            group: view.groupId,
+            mailboxId: view.mailboxId,
+            label: view.labelId,
+            category: _category,
+            before: before,
+            beforeId: last.id,
+            limit: limit,
+          );
   }
 
   Future<void> loadMore() async {
@@ -219,41 +279,15 @@ class ThreadListController extends Notifier<ThreadListState> {
     if (s.loading || s.loadingMore || !s.hasMore || s.items.isEmpty) {
       return;
     }
-    final cursor = s.items.last.lastDateRaw;
-    if (cursor == null) {
-      state = s.copyWith(hasMore: false);
-      return;
-    }
     state = s.copyWith(loadingMore: true, clearError: true);
     final gen = _generation;
     try {
-      final api = ref.read(apiProvider);
-      final more = view.isSearch
-          ? (await api.search(
-              view.query!,
-              before: cursor,
-              beforeId: s.items.last.id,
-              limit: pageSize,
-              account: view.accountId,
-              group: view.groupId,
-            )).threads
-          : await api.threads(
-              role: view.folder?.name,
-              account: view.accountId,
-              group: view.groupId,
-              mailboxId: view.mailboxId,
-              label: view.labelId,
-              category: _category,
-              before: cursor,
-              beforeId: s.items.last.id,
-              limit: pageSize,
-            );
+      final more = await _page(s.items.last, pageSize);
       if (!ref.mounted || gen != _generation) return;
-      final seen = {for (final t in state.items) t.id};
       state = state.copyWith(
-        items: [...state.items, ...more.where((t) => !seen.contains(t.id))],
+        items: more == null ? null : _append(state.items, more),
         loadingMore: false,
-        hasMore: more.length >= pageSize,
+        hasMore: more != null && more.length >= pageSize,
       );
     } on ApiException catch (e) {
       if (!ref.mounted) return;
@@ -271,6 +305,7 @@ class ThreadListController extends Notifier<ThreadListState> {
   void removeLocally(Set<String> ids) {
     _generation++; // an in-flight refresh would bring them back
     state = state.copyWith(
+      loadingMore: false,
       items: [
         for (final t in state.items)
           if (!ids.contains(t.id)) t,

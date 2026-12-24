@@ -1225,22 +1225,27 @@ pub struct Untrusted {
 }
 
 /// Stores a message's trust badge, whether its sender is verified (brand
-/// logos), and the domain Mailmux's own DKIM check verified, if any.
+/// logos), and the domain Mailmux's own DKIM check verified, if any. True if
+/// that shows (no badge yet looks like a normal one).
 pub async fn set_auth(
     tx: &mut Tx,
     id: MessageId,
     trust: &str,
     sender_verified: bool,
     dkim_domain: Option<&str>,
-) -> Result<()> {
-    sqlx::query("UPDATE messages SET trust = $2, sender_verified = $3, dkim_domain = $4 WHERE id = $1")
-        .bind(id.0)
-        .bind(trust)
-        .bind(sender_verified)
-        .bind(dkim_domain)
-        .execute(&mut **tx)
-        .await?;
-    Ok(())
+) -> Result<bool> {
+    let shows: Option<bool> = sqlx::query_scalar(
+        "UPDATE messages m SET trust = $2, sender_verified = $3, dkim_domain = $4
+         FROM (SELECT id, trust, sender_verified FROM messages WHERE id = $1 FOR UPDATE) o
+         WHERE m.id = o.id RETURNING coalesce(o.trust, 'normal') <> $2 OR o.sender_verified <> $3",
+    )
+    .bind(id.0)
+    .bind(trust)
+    .bind(sender_verified)
+    .bind(dkim_domain)
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(shows.unwrap_or(false))
 }
 
 /// The domain Mailmux's own DKIM check verified when the message arrived.

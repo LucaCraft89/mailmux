@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:mailmux/core/sse/sse_client.dart';
 import 'package:mailmux/core/widgets/sender_avatar.dart';
 import 'package:mailmux/features/mail/thread_list.dart';
 import 'package:material_ui/material_ui.dart';
@@ -185,5 +186,96 @@ void main() {
       find.descendant(of: avatar, matching: find.byIcon(Icons.check)),
       findsOneWidget,
     );
+  });
+
+  testWidgets('new mail leaves a list that is scrolled down where it is', (
+    tester,
+  ) async {
+    final sse = SilentSse();
+    final requests = <http.Request>[];
+    // 400 threads, a minute apart, on a server with pages like the real one.
+    Map<String, dynamic> row(int i) => threadJson(
+      't$i',
+      'Thread $i',
+      date: DateTime.utc(
+        2026,
+        12,
+        1,
+      ).subtract(Duration(minutes: i)).toIso8601String(),
+    );
+    final all = [for (var i = 0; i < 400; i++) row(i)];
+    await pumpApp(
+      tester,
+      stored: loggedIn(),
+      sse: sse,
+      requests: requests,
+      handler: (r) {
+        if (r.url.path != '/api/v1/threads') return route(r);
+        final q = r.url.queryParameters;
+        final from = q['before'] == null
+            ? 0
+            : all.indexWhere((t) => t['id'] == q['before_id']) + 1;
+        return jsonResponse(
+          all.skip(from).take(int.parse(q['limit']!)).toList(),
+        );
+      },
+    );
+    final list = find.descendant(
+      of: find.byType(ThreadList),
+      matching: find.byType(Scrollable),
+    );
+    final pos = tester.state<ScrollableState>(list.first).position;
+    while (pos.pixels < 21000) {
+      pos.jumpTo(pos.maxScrollExtent);
+      await settle(tester, 4);
+    }
+    pos.jumpTo(20500);
+    await settle(tester);
+    final seen = tester
+        .widgetList<ThreadTile>(find.byType(ThreadTile))
+        .elementAt(6)
+        .thread
+        .id;
+    final tile = find.byKey(ValueKey(seen));
+    final at = tester.getTopLeft(tile);
+    expect(int.parse(seen.substring(1)), greaterThan(200));
+
+    // Two new threads, and one far up is gone.
+    all
+      ..insertAll(0, [row(-2), row(-1)])
+      ..removeAt(50);
+    int loads() => requests
+        .where(
+          (r) =>
+              r.url.path == '/api/v1/threads' &&
+              r.url.queryParameters['before'] == null,
+        )
+        .length;
+    final before = loads();
+    for (var i = 0; i < 10; i++) {
+      sse.controllers.last.add(const SseMessage('{"type":"changed"}'));
+    }
+    await tester.pump();
+    await tester.pump();
+    await tester.pump();
+    expect(tester.getTopLeft(tile), at);
+    await settle(tester);
+    expect(tester.getTopLeft(tile), at);
+    expect(loads(), before + 1, reason: 'the first change, at once');
+    await tester.pump(const Duration(seconds: 2));
+    await settle(tester);
+    expect(loads(), before + 2, reason: 'and the rest together');
+    await tester.pump(const Duration(seconds: 5));
+    expect(loads(), before + 2);
+    expect(tester.getTopLeft(tile), at);
+
+    // At the top, new mail shows at once.
+    pos.jumpTo(0);
+    await settle(tester);
+    all.insert(0, row(-3));
+    sse.controllers.last.add(const SseMessage('{"type":"changed"}'));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('t-3')), findsOneWidget);
+    expect(pos.pixels, 0);
   });
 }
