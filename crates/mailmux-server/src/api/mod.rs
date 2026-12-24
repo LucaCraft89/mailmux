@@ -11,6 +11,7 @@ mod backups;
 pub mod groups;
 mod labels;
 mod senders;
+pub mod sso;
 pub mod prefs;
 pub mod mail;
 pub mod oauth;
@@ -53,6 +54,13 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/passkeys/{id}", delete(passkeys::remove))
         .route("/auth/passkeys/login", post(passkeys::login_start))
         .route("/auth/passkeys/login/confirm", post(passkeys::login_finish))
+        .route("/auth/sso", get(sso::status))
+        .route("/auth/sso/login", post(sso::login_start))
+        .route("/auth/sso/login/finish", post(sso::login_finish))
+        .route("/auth/sso/link", post(sso::link_start).delete(sso::unlink))
+        .route("/auth/sso/link/finish", post(sso::link_finish))
+        .route("/auth/sso/callback", get(sso::callback))
+        .route("/admin/sso", get(sso::admin_get).put(sso::admin_put).delete(sso::admin_delete))
         .route("/auth/totp/recovery-codes", post(auth::recovery_codes_regenerate))
         .route("/admin/users", get(auth::admin_list_users).post(auth::admin_create_user))
         .route("/admin/backups", get(backups::list).post(backups::create))

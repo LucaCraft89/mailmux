@@ -20,7 +20,7 @@ Times are RFC 3339 UTC strings. Ids are UUID strings.
 
 | Method | Path | Body | Response |
 | --- | --- | --- | --- |
-| GET | `/setup` | | `{"needs_setup": bool, "passkeys": bool}` (`passkeys`: the server can take them, see below) |
+| GET | `/setup` | | `{"needs_setup": bool, "passkeys": bool, "sso": string|null}` (`passkeys`: the server can take them; `sso`: the name of the provider users can sign in through; see below) |
 | POST | `/setup` | `{"email","password","display_name"}` (first admin; password ≥ 12 chars) | `Me` |
 | POST | `/auth/login` | `{"email","password","totp"?,"device_name"}` | `{"token","expires_at","user": Me}` |
 | POST | `/auth/logout` | | `{"ok":true}` |
@@ -33,6 +33,15 @@ Times are RFC 3339 UTC strings. Ids are UUID strings.
 | POST | `/auth/passkeys` | `{"password","code"?}` (`code` when two-factor login is on) | `Challenge` to add one |
 | POST | `/auth/passkeys/confirm` | `{"id","name","credential"}` | the new passkey; 400 `passkey_refused`, 409 when already registered |
 | DELETE | `/auth/passkeys/{id}` | | `{"ok":true}` |
+| GET | `/auth/sso` | | `{"name"\|null,"link":{"name","created_at","last_used_at"}\|null}`: the provider, and the user's account there |
+| POST | `/auth/sso/login` | | `{"url","key"}`; 400 `sso_unreachable` |
+| POST | `/auth/sso/login/finish` | `{"state","code","key","device_name"}` | as `/auth/login`; no second factor, that is up to the provider. 400 `sso_unlinked` when no user has linked that account, else `sso_failed` |
+| POST | `/auth/sso/link` | `{"password","code"?}` | `{"url","key"}`, to link an account (replaces the earlier one) |
+| POST | `/auth/sso/link/finish` | `{"state","code","key"}` | `{"ok":true}`; 409 `sso_taken` when another user has it |
+| DELETE | `/auth/sso/link` | | `{"ok":true}` |
+| GET | `/admin/sso` | (admin) | `{"configured","name","issuer","client_id","redirect_uri"}` |
+| PUT | `/admin/sso` | (admin) `{"name","issuer","client_id","client_secret"?}` | `{"ok":true}`; asks the provider first, 400 `sso_provider: ...` when that fails. Without a secret the stored one stays |
+| DELETE | `/admin/sso` | (admin) | `{"ok":true}` |
 | POST | `/auth/totp` | | `{"secret","otpauth_uri"}` (enrolment; show QR of `otpauth_uri`) |
 | POST | `/auth/totp/confirm` | `{"secret","code","password"}` | `{"recovery_codes":[10 × "xxxxx-xxxxx"]}`; signs out every other session |
 | POST | `/auth/password` | `{"current_password","new_password","code"?}` | `{"ok":true}`; `code` needed with two-factor login; signs out every other session |
@@ -47,6 +56,8 @@ Times are RFC 3339 UTC strings. Ids are UUID strings.
 | POST | `/admin/users` | (admin) `{"email","password","display_name","admin":bool}` | `Me` |
 
 Passkeys (WebAuthn) need `public_url` to be an `https://` address with a domain name (`http://localhost` also works), and only work on that domain. `Challenge = {"id","options"}`: pass `options` to `navigator.credentials.create` or `.get` as `publicKey` (binary fields are base64url) and send the result back in the shape of its `toJSON()`. A challenge takes one answer, within five minutes.
+
+Single sign-on (OpenID Connect) needs `public_url`. Open `url` in the browser and keep `key` there; the provider sends the browser back to `<public_url>/#sso?state=...&code=...` (`code` is empty when it refused), and `finish` takes those with the `key`, once, within 15 minutes. Users link their account while signed in: accounts are not matched by e-mail address nor created.
 
 `Me = {"id","email","display_name","role":"admin"|"user","totp_enabled":bool,"recovery_codes_left":int}`
 

@@ -194,6 +194,56 @@ class MailmuxApi {
   Future<void> removePasskey(String id) =>
       _json('DELETE', '/auth/passkeys/${Uri.encodeComponent(id)}');
 
+  Future<String?> ssoName() async =>
+      jStringOrNull(await _obj('GET', '/setup'), 'sso');
+
+  Future<SsoStatus> sso() async =>
+      SsoStatus.fromJson(await _obj('GET', '/auth/sso'));
+
+  Future<SsoStart> beginSsoLogin() async =>
+      SsoStart.fromJson(await _obj('POST', '/auth/sso/login'));
+
+  Future<LoginResult> finishSsoLogin({
+    required String state,
+    required String code,
+    required String key,
+    required String deviceName,
+  }) async => LoginResult.fromJson(
+    await _obj(
+      'POST',
+      '/auth/sso/login/finish',
+      body: {
+        'state': state,
+        'code': code,
+        'key': key,
+        'device_name': deviceName,
+      },
+    ),
+  );
+
+  Future<SsoStart> beginSsoLink({
+    required String password,
+    String code = '',
+  }) async => SsoStart.fromJson(
+    await _obj(
+      'POST',
+      '/auth/sso/link',
+      body: {'password': password, 'code': code},
+    ),
+  );
+
+  Future<void> finishSsoLink({
+    required String state,
+    required String code,
+    required String key,
+  }) => _obj(
+    'POST',
+    '/auth/sso/link/finish',
+    body: {'state': state, 'code': code, 'key': key},
+  );
+
+  Future<void> removeSsoLink() => _json('DELETE', '/auth/sso/link');
+
   Future<Me> setup({
     required String email,
     required String password,
@@ -427,6 +477,28 @@ class MailmuxApi {
       'tenant': ?tenant,
     },
   );
+
+  Future<SsoAdminConfig> adminSso() async =>
+      SsoAdminConfig.fromJson(await _obj('GET', '/admin/sso'));
+
+  /// An empty [clientSecret] keeps the stored one.
+  Future<void> adminSetSso({
+    required String name,
+    required String issuer,
+    required String clientId,
+    required String clientSecret,
+  }) => _json(
+    'PUT',
+    '/admin/sso',
+    body: {
+      'name': name,
+      'issuer': issuer,
+      'client_id': clientId,
+      'client_secret': clientSecret,
+    },
+  );
+
+  Future<void> adminRemoveSso() => _json('DELETE', '/admin/sso');
 
   // ---- Mail ----
 

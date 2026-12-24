@@ -63,7 +63,8 @@ pub fn parse_url(typed: &str) -> Result<Url, DavError> {
     Ok(u)
 }
 
-fn secure(u: &Url) -> bool {
+/// https, or plain http to this machine.
+pub(crate) fn secure(u: &Url) -> bool {
     match u.scheme() {
         "https" => u.has_host(),
         "http" => match u.host() {

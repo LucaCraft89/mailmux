@@ -7,6 +7,8 @@ import 'features/auth/login_screen.dart';
 import 'features/auth/session_controller.dart';
 import 'features/auth/setup_screen.dart';
 import 'features/auth/unreachable_screen.dart';
+import 'core/sso/sso.dart';
+import 'core/toast/toast.dart';
 import 'core/toast/toast_host.dart';
 import 'features/compose/file_intake.dart';
 import 'features/live/live_events.dart';
@@ -51,6 +53,19 @@ class AuthGate extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final phase = ref.watch(sessionProvider.select((s) => s.phase));
     if (phase == SessionPhase.loggedIn) ref.watch(liveEventsProvider);
+    ref.listen(ssoOutcomeProvider, (_, o) {
+      // Failed sign-ins show on the login screen instead.
+      if (o == null || ref.read(sessionProvider).token == null) return;
+      final l = context.l10n;
+      switch (o) {
+        case SsoOutcome.linked:
+          context.toasts.show(l.ssoLinked, tone: ToastTone.success);
+        case SsoOutcome.taken:
+          context.toasts.error(l.ssoTaken);
+        case SsoOutcome.unlinked || SsoOutcome.failed:
+          context.toasts.error(l.ssoFailed);
+      }
+    });
     final child = switch (phase) {
       SessionPhase.loading => const Scaffold(
         body: Center(child: LoadingIndicator()),

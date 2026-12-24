@@ -15,6 +15,7 @@ import 'calendar_screen.dart';
 import 'push_settings.dart';
 import 'password_settings.dart';
 import 'passkey_settings.dart';
+import 'sso_settings.dart';
 import 'totp_settings.dart';
 import '../theme/theme_settings.dart';
 import '../../core/toast/toast.dart';
@@ -186,6 +187,7 @@ class SettingsScreen extends ConsumerWidget {
                     Divider(height: 32),
                     PasskeyPanel(),
                     Divider(height: 32),
+                    SsoPanel(),
                     TotpPanel(),
                   ],
                 ),

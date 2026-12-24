@@ -17,7 +17,7 @@ The full product plan lives in `docs/PLAN.md` . This file tracks phases and gate
 ## Phase 2: Tier 1 providers + clients → public beta (in progress: Gmail provider, Flutter web app working end to end)
 - Gmail API and Microsoft Graph providers, OAuth wizard, token-health dashboard (sign-in health: reconnect banner, one-tap Reconnect with the account preselected, push alert)
 - Flutter app (Android, Windows, web/PWA): inbox, thread view, composer, search, offline cache
-- Push (UnifiedPush, FCM, Web Push), outage handling, passkeys (done in the web app; Android and Windows apps still to come)/TOTP/OIDC
+- Push (UnifiedPush, FCM, Web Push), outage handling, passkeys (done in the web app; Android and Windows apps still to come), TOTP, single sign-on with OpenID Connect (done in the web app)
 - **Gate:** apps replace the maintainer's current mail clients.
 
 ## Phase 3: Organisation layer

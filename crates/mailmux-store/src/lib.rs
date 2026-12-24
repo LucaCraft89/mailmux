@@ -28,6 +28,7 @@ pub mod sessions;
 pub mod settings;
 pub mod ui_prefs;
 pub mod uploads;
+pub mod sso;
 pub mod users;
 
 use mailmux_core::UserId;

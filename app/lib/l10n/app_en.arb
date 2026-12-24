@@ -1540,5 +1540,64 @@
         "type": "String"
       }
     }
-  }
+  },
+  "ssoTitle": "Single sign-on",
+  "ssoLogin": "Sign in with {name}",
+  "@ssoLogin": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "ssoBody": "Link your account there to sign in without your Mailmux password.",
+  "ssoNeedBrowser": "Link your account from the web app.",
+  "ssoLink": "Link",
+  "ssoUnlink": "Unlink",
+  "ssoContinue": "Continue",
+  "ssoLinkTitle": "Link your {name} account",
+  "@ssoLinkTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "ssoLinkBody": "You sign in at {name} next. After that, whoever can sign in to that account can also open Mailmux, without your two-factor code.",
+  "@ssoLinkBody": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "ssoUnlinkTitle": "Unlink your {name} account?",
+  "@ssoUnlinkTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "ssoUnlinkBody": "You can still sign in with your password. Devices already signed in stay signed in.",
+  "ssoLinked": "Account linked",
+  "ssoTaken": "That account is already linked to another user",
+  "ssoUnlinked": "That account isn't linked to a Mailmux user yet. Sign in with your password, then link it in Settings, under Security.",
+  "ssoFailed": "Single sign-on didn't work. Try again.",
+  "ssoUnreachable": "The sign-in provider can't be reached right now",
+  "ssoAdminIntro": "Lets people sign in through Authentik, Keycloak, Authelia, Google or another OpenID Connect provider. Create a confidential web application there with this redirect URI. Each user then links their own account in Settings.",
+  "ssoProviderName": "Name on the button",
+  "ssoIssuer": "Issuer address",
+  "ssoIssuerHelp": "Google: https://accounts.google.com. Others show it as \"issuer\" or \"OpenID configuration\".",
+  "ssoSecretKeep": "Leave empty to keep the stored one.",
+  "ssoProviderError": "The provider didn't answer as expected: {error}",
+  "@ssoProviderError": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "ssoOff": "Turn off",
+  "ssoOffDone": "Single sign-on turned off"
 }

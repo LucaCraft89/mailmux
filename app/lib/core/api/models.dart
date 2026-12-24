@@ -903,6 +903,60 @@ class PasskeyChallenge {
       PasskeyChallenge(jString(j, 'id'), j['options'] as Json? ?? const {});
 }
 
+/// A sign-in at the identity provider under way.
+class SsoStart {
+  const SsoStart({required this.url, required this.key});
+  final String url;
+  final String key;
+
+  factory SsoStart.fromJson(Json j) =>
+      SsoStart(url: jString(j, 'url'), key: jString(j, 'key'));
+}
+
+/// The identity provider and the user's account there.
+class SsoStatus {
+  const SsoStatus({this.name, this.account, this.lastUsedAt});
+  final String? name;
+
+  /// Null when none is linked.
+  final String? account;
+  final DateTime? lastUsedAt;
+
+  factory SsoStatus.fromJson(Json j) {
+    final link = j['link'] as Json?;
+    return SsoStatus(
+      name: jStringOrNull(j, 'name'),
+      account: link == null ? null : jString(link, 'name'),
+      lastUsedAt: link == null
+          ? null
+          : DateTime.tryParse(jString(link, 'last_used_at')),
+    );
+  }
+}
+
+class SsoAdminConfig {
+  const SsoAdminConfig({
+    required this.configured,
+    required this.name,
+    required this.issuer,
+    required this.clientId,
+    required this.redirectUri,
+  });
+  final bool configured;
+  final String name;
+  final String issuer;
+  final String clientId;
+  final String redirectUri;
+
+  factory SsoAdminConfig.fromJson(Json j) => SsoAdminConfig(
+    configured: jBool(j, 'configured'),
+    name: jString(j, 'name'),
+    issuer: jString(j, 'issuer'),
+    clientId: jString(j, 'client_id'),
+    redirectUri: jString(j, 'redirect_uri'),
+  );
+}
+
 class PasskeyInfo {
   const PasskeyInfo({
     required this.id,

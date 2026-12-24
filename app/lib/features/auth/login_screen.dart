@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/api/api_error.dart';
 import '../../core/passkeys/passkeys.dart';
+import '../../core/sso/sso.dart';
 import '../../l10n/l10n.dart';
 import 'auth_scaffold.dart';
 import 'session_controller.dart';
@@ -61,9 +62,26 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     }
   }
 
+  Future<void> _sso() async {
+    final l = context.l10n;
+    ref.read(ssoOutcomeProvider.notifier).set(null);
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await ref.read(sessionProvider.notifier).loginWithSso();
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = describeError(l, e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
     final l = context.l10n;
+    ref.read(ssoOutcomeProvider.notifier).set(null);
     setState(() {
       _busy = true;
       _error = null;
@@ -97,6 +115,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
+    final sso = ref.watch(ssoNameProvider).value;
+    final error =
+        _error ??
+        switch (ref.watch(ssoOutcomeProvider)) {
+          SsoOutcome.unlinked => l.ssoUnlinked,
+          SsoOutcome.failed => l.ssoFailed,
+          _ => null,
+        };
     return AuthScaffold(
       title: l.loginTitle,
       subtitle: _needTotp ? l.loginTotpPrompt : l.loginSubtitle,
@@ -171,10 +197,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       isSecondFactorCode(v ?? '') ? null : l.totpCodeInvalid,
                   onFieldSubmitted: (_) => _submit(),
                 ),
-              if (_error != null) ...[
+              if (error != null) ...[
                 const SizedBox(height: 12),
                 Text(
-                  _error!,
+                  error,
                   key: const Key('login.error'),
                   style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
@@ -199,6 +225,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   onPressed: _busy ? null : _passkey,
                   icon: const Icon(Icons.fingerprint),
                   label: Text(l.passkeyLogin),
+                ),
+              ],
+              if (!_needTotp && !widget.askServer && sso != null) ...[
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  key: const Key('login.sso'),
+                  onPressed: _busy ? null : _sso,
+                  icon: const Icon(Icons.login),
+                  label: Text(l.ssoLogin(sso)),
                 ),
               ],
               if (_needTotp)

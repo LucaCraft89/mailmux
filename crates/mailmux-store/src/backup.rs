@@ -15,6 +15,7 @@ use crate::{Result, Store, StoreError};
 pub const TABLES: &[(&str, &str)] = &[
     ("users", "TRUE"),
     ("passkeys", "TRUE"),
+    ("sso_links", "TRUE"),
     ("settings", "TRUE"),
     ("accounts", "TRUE"),
     ("account_groups", "TRUE"),
