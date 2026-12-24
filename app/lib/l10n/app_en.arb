@@ -2590,5 +2590,25 @@
         "type": "String"
       }
     }
-  }
+  },
+  "attachmentOpen": "Open",
+  "attachmentPrevious": "Previous file",
+  "attachmentNext": "Next file",
+  "attachmentCount": "{n} of {total}",
+  "@attachmentCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "attachmentTextOnly": "Only the text, without layout or pictures. Download the file to see it as it was made.",
+  "attachmentTextCut": "This is only the start of the file.",
+  "attachmentNoText": "No text found in this file. Download it to open it.",
+  "attachmentUnreadable": "This file can't be shown here. Download it to open it.",
+  "attachmentPassword": "This file has a password",
+  "attachmentLinkAsk": "The file wants to open this address. Open it only if you trust the sender."
 }

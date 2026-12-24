@@ -10,6 +10,7 @@ import '../../core/toast/toast.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import '../theme/theme_settings.dart' show Corners;
+import 'attachment_viewer.dart';
 
 /// What the server's virus scanner says, by the attachment's part.
 final virusScanProvider = FutureProvider.autoDispose
@@ -23,7 +24,7 @@ String fileSize(int bytes) {
   return '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';
 }
 
-/// The files of a message, to download, and whether they hold a virus.
+/// The files of a message, to look at or download, and whether they hold a virus.
 class AttachmentChips extends ConsumerWidget {
   const AttachmentChips({
     super.key,
@@ -67,6 +68,21 @@ class AttachmentChips extends ConsumerWidget {
     } catch (_) {
       toasts.error(l.errorUnexpected);
     }
+  }
+
+  void _open(BuildContext context, WidgetRef ref, AttachmentInfo a) {
+    final shown = files.where((f) => previewKind(f) != null).toList();
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (_) => AttachmentViewer(
+          messageId: messageId,
+          files: shown,
+          start: shown.indexOf(a),
+          onDownload: (context, file) => _download(context, ref, file),
+        ),
+      ),
+    );
   }
 
   @override
@@ -153,12 +169,22 @@ class AttachmentChips extends ConsumerWidget {
                 )
               else
                 ActionChip(
-                  avatar: const Icon(Icons.download, size: 18),
+                  avatar: Icon(switch (previewKind(a)) {
+                    PreviewKind.image => Icons.image_outlined,
+                    PreviewKind.pdf => Icons.picture_as_pdf_outlined,
+                    PreviewKind.text ||
+                    PreviewKind.office => Icons.description_outlined,
+                    null => Icons.download,
+                  }, size: 18),
                   label: Text(
                     '${a.filename ?? l.attachmentUnnamed} · ${fileSize(a.size)}',
                   ),
-                  tooltip: l.download,
-                  onPressed: () => _download(context, ref, a),
+                  tooltip: previewKind(a) == null
+                      ? l.download
+                      : l.attachmentOpen,
+                  onPressed: () => previewKind(a) == null
+                      ? _download(context, ref, a)
+                      : _open(context, ref, a),
                 ),
           ],
         ),

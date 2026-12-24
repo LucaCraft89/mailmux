@@ -1097,5 +1097,15 @@
   "virusNone": "Nessun virus noto trovato",
   "virusNoneOthers": "Nessun virus noto trovato negli altri",
   "virusUnchecked": "Controllo antivirus non riuscito",
-  "forwardInfected": "Non inoltrati, virus trovato: {names}"
+  "forwardInfected": "Non inoltrati, virus trovato: {names}",
+  "attachmentOpen": "Apri",
+  "attachmentPrevious": "File precedente",
+  "attachmentNext": "File successivo",
+  "attachmentCount": "{n} di {total}",
+  "attachmentTextOnly": "Solo il testo, senza impaginazione né immagini. Scarica il file per vederlo com'è.",
+  "attachmentTextCut": "Questo è solo l'inizio del file.",
+  "attachmentNoText": "Nessun testo trovato in questo file. Scaricalo per aprirlo.",
+  "attachmentUnreadable": "Questo file non può essere mostrato qui. Scaricalo per aprirlo.",
+  "attachmentPassword": "Questo file ha una password",
+  "attachmentLinkAsk": "Il file vuole aprire questo indirizzo. Aprilo solo se ti fidi del mittente."
 }

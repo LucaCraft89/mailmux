@@ -137,6 +137,7 @@ mailboxes: archiving takes it out of the Inbox and leaves the others, moving tak
 | POST | `/messages/{id}/plans/{n}/calendar` | `{"title","start","end"?,"location"?}`: `start` and `end` both dates (the last day included) or both RFC 3339 times with an offset | the same for an event the user made out of the nth of `plans`; sending it again changes that event |
 | GET | `/messages/{id}/raw` | | `message/rfc822` bytes |
 | GET | `/messages/{id}/attachments/{part_index}` | `infected` | file download. 409 `virus found: …` if the server's scanner finds a virus, unless `infected=true` |
+| GET | `/messages/{id}/attachments/{part_index}/text` | | `{"text"\|null,"cut":bool}`: the text of a PDF, Office, OpenDocument or text file, at most 200 kB (`cut` when there may be more); 400 for other kinds, 409 as above |
 | GET | `/messages/{id}/viruses` | | `{"files":[{"part_index","status":"clean"\|"infected"\|"unchecked","virus"?}]}`: what the scanner says about each attachment. `clean`: nothing known found; `unchecked`: the scanner is down or refuses the file. 404 on a server without one |
 | POST | `/messages/{id}/flags` | `{"seen"?: bool, "flagged"?: bool}` | `{"ok":true}` |
 | GET | `/unread` | | `{"total":n,"accounts":{account_id:n},"groups":{group_id:n},"categories":{"primary":n,...},"labels":{label_id:n}}`: unread inbox conversations (snoozed ones left out); `labels` counts unread conversations per Mailmux label in any mailbox |

@@ -114,6 +114,7 @@ pub fn router(state: AppState) -> Router {
         .route("/messages/{id}/invite/calendar", post(calendar::add_invite))
         .route("/messages/{id}/raw", get(mail::get_raw))
         .route("/messages/{id}/attachments/{part}", get(mail::get_attachment))
+        .route("/messages/{id}/attachments/{part}/text", get(mail::attachment_text))
         .route("/messages/{id}/viruses", get(mail::scan_attachments))
         .route("/messages/{id}/flags", post(mail::update_flags))
         .route("/messages/{id}/forward-files", post(uploads::forward_files))
@@ -244,8 +245,10 @@ fn compressible(_: StatusCode, _: Version, headers: &HeaderMap, _: &Extensions) 
 
 /// CSP for the web app. Mail HTML is shown in sandboxed srcdoc iframes, which
 /// inherit this policy, so remote content stays blocked there too.
+/// The PDF viewer starts its worker from a blob; that inherits this policy
+/// as well.
 const APP_CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; \
-img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self' blob: data: about:; \
+img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; frame-src 'self' blob: data: about:; \
 object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'";
 
 async fn readyz(State(st): State<AppState>) -> (axum::http::StatusCode, Json<serde_json::Value>) {
