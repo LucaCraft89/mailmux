@@ -624,3 +624,17 @@ fn placeholder_start_clamped() {
         "m.search_tsv @@ websearch_to_tsquery('simple', unaccent($1))"
     );
 }
+
+#[test]
+fn words_are_split_from_filters() {
+    let split = |q: &str| {
+        let (words, rest) = crate::split_words(&parse(q).unwrap());
+        (words, build_where(&rest, 1).params.len())
+    };
+    assert_eq!(split("electricity bill from:enel"), ("electricity bill".into(), 1));
+    assert_eq!(split("bolletta OR fattura"), ("bolletta fattura".into(), 0));
+    assert_eq!(split("trip \"flight to Lisbon\" -hotel"), ("trip".into(), 2));
+    assert_eq!(split("rent"), ("rent".into(), 0));
+    assert_eq!(split("from:a OR rent"), (String::new(), 2));
+    assert!(crate::split_words(&parse("from:a").unwrap()).0.is_empty());
+}

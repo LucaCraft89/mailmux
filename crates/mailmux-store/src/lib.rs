@@ -32,6 +32,7 @@ pub mod uploads;
 pub mod spam;
 pub mod sso;
 pub mod users;
+pub mod vectors;
 
 use mailmux_core::UserId;
 use sqlx::postgres::{PgPool, PgPoolOptions};

@@ -14,6 +14,7 @@ mod graph_push;
 mod keys;
 mod ocr;
 mod old_office;
+mod meaning;
 mod outbox;
 mod providers;
 mod snooze;
@@ -188,6 +189,7 @@ async fn serve() -> anyhow::Result<()> {
         push: pusher,
         avatars: if cfg.avatars { Some(avatars::Avatars::new(avatars::upstream()?)) } else { None },
         dkim: dkim::DkimChecker::system(),
+        embedder: cfg.ai_url.as_deref().map(|u| meaning::Embedder::new(u, &cfg.embed_model)).transpose()?,
         web: web::Web::new()?,
     }));
 
@@ -202,6 +204,7 @@ async fn serve() -> anyhow::Result<()> {
     tokio::spawn(spam::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(auto_calendar::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(file_index::run(state.clone(), shutdown_rx.clone()));
+    tokio::spawn(meaning::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(ocr::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(backup::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(api::uploads::gc_loop(state.clone(), shutdown_rx.clone()));

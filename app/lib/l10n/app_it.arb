@@ -811,5 +811,8 @@
   "themePaste": "Usa un tema condiviso",
   "themeCode": "Testo del tema",
   "themeCodeInvalid": "Questo non è un tema di Mailmux",
-  "themeUse": "Usa il tema"
+  "themeUse": "Usa il tema",
+  "searchByMeaning": "Per significato",
+  "searchByMeaningHint": "Trova la posta che parla della stessa cosa con altre parole, a partire dalla più vicina",
+  "searchMeaningPending": "{count, plural, =1{1 messaggio non ancora indicizzato} other{{count} messaggi non ancora indicizzati}}"
 }

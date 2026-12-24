@@ -86,6 +86,33 @@ It reads English and Italian. For others, build with
 `docker compose build --build-arg OCR_LANGUAGES=eng+ita+deu`, using [Tesseract's codes](https://tesseract-ocr.github.io/tessdoc/Data-Files-in-different-versions.html). Outside Docker, install `tesseract` and `pdftoppm` and
 set `MAILMUX_OCR=eng+ita`.
 
+## Search by meaning (optional)
+
+Search can also find mail that says the same thing in other words or in
+another language: `electricity bill` finds "Fattura luce". A small language
+model does this on your own server, without a graphics card, and no mail
+leaves it. Add to `.env`
+
+```bash
+COMPOSE_PROFILES=ai
+MAILMUX_AI_URL=http://ollama:11434
+```
+
+and run `docker compose up -d`. Mailmux has Ollama download the model
+(EmbeddingGemma, about 620 MB; [Google's terms](https://ai.google.dev/gemma/terms)
+apply), then reads your mail in the background, newest first. A message takes
+up to about half a second on four cores and Mailmux rests as long as it works,
+so 100,000 messages can take a day. Allow about 1 GB of memory and 4 KB of
+database per message.
+
+Afterwards a search shows the switch **By meaning**. Ordinary words are looked
+for by meaning; `from:`, `after:`, `"exact phrases"` and `-excluded` still work
+as filters. The start of each message is read (about 1,500 characters), not its attachments.
+
+`MAILMUX_EMBED_MODEL` picks another of [Ollama's embedding models](https://ollama.com/search?c=embedding);
+all mail is then read again. `MAILMUX_AI_URL` may also point to another machine or to a
+different server with OpenAI's `/v1/embeddings`, which then gets to read your mail.
+
 ## Updating
 
 ```bash

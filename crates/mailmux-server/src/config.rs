@@ -35,6 +35,11 @@ pub struct Config {
     /// Languages of the text recognised in scanned attachments, as Tesseract
     /// names them (`eng+ita`). Unset: scans are not read.
     pub ocr: Option<String>,
+    /// Ollama, or another server with OpenAI's embeddings API, for search by
+    /// meaning. It reads the text of all mail. Unset: no such search.
+    pub ai_url: Option<String>,
+    /// The model that turns text into vectors; Ollama downloads it.
+    pub embed_model: String,
     /// Where backups go; default `<data_dir>/backups`. Put it on another
     /// disk or a mounted share: a backup beside the data dies with it.
     pub backup_dir: Option<PathBuf>,
@@ -60,6 +65,8 @@ impl Default for Config {
             cors_origins: Vec::new(),
             avatars: true,
             ocr: None,
+            ai_url: None,
+            embed_model: "embeddinggemma".into(),
             backup_dir: None,
             backup_interval_hours: 24,
             backup_keep: 14,
@@ -111,6 +118,14 @@ impl Config {
         }
         if let Ok(v) = std::env::var("MAILMUX_OCR") {
             cfg.ocr = Some(v.trim().to_string()).filter(|v| !matches!(v.to_ascii_lowercase().as_str(), "" | "0" | "false" | "off" | "no"));
+        }
+        if let Ok(v) = std::env::var("MAILMUX_AI_URL") {
+            cfg.ai_url = Some(v.trim().trim_end_matches('/').to_string()).filter(|v| !v.is_empty());
+        }
+        if let Ok(v) = std::env::var("MAILMUX_EMBED_MODEL") {
+            if !v.trim().is_empty() {
+                cfg.embed_model = v.trim().to_string();
+            }
         }
         if let Ok(v) = std::env::var("MAILMUX_BACKUP_DIR") {
             cfg.backup_dir = Some(v.into());

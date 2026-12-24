@@ -182,3 +182,28 @@ pub fn has_location_filter(node: &Node) -> bool {
         Node::Term(t) => matches!(t, Term::In(_)),
     }
 }
+
+/// Splits a query for search by meaning: its plain words, which say what the
+/// mail is about, and the rest, which stays a filter. Quoted phrases,
+/// excluded words and `from:` and the like are part of the rest.
+pub fn split_words(node: &Node) -> (String, Node) {
+    fn words(n: &Node) -> Option<String> {
+        match n {
+            Node::Term(Term::Text(s)) => Some(s.clone()),
+            Node::Or(v) if !v.is_empty() => Some(v.iter().map(words).collect::<Option<Vec<_>>>()?.join(" ")),
+            _ => None,
+        }
+    }
+    let children = match node {
+        Node::And(v) => v.as_slice(),
+        n => std::slice::from_ref(n),
+    };
+    let (mut about, mut rest) = (Vec::new(), Vec::new());
+    for c in children {
+        match words(c) {
+            Some(w) => about.push(w),
+            None => rest.push(c.clone()),
+        }
+    }
+    (about.join(" "), Node::And(rest).normalize())
+}

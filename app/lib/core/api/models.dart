@@ -1377,13 +1377,30 @@ class TrustReason {
 }
 
 class SearchResult {
-  const SearchResult({required this.threads, required this.highlight});
+  const SearchResult({
+    required this.threads,
+    required this.highlight,
+    this.canSearchMeaning = false,
+    this.pending,
+  });
   final List<ThreadSummary> threads;
   final List<String> highlight;
+
+  /// The server is set up for search by meaning.
+  final bool canSearchMeaning;
+
+  /// Set if these were found by meaning: how many messages it cannot find
+  /// yet.
+  final int? pending;
 
   factory SearchResult.fromJson(Json j) => SearchResult(
     threads: asJsonList(j['threads']).map(ThreadSummary.fromJson).toList(),
     highlight: jStringList(j, 'highlight'),
+    canSearchMeaning: j['meaning'] == true,
+    pending: switch (j['by_meaning']) {
+      {'pending': final int n} => n,
+      _ => null,
+    },
   );
 }
 

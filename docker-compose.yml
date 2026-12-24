@@ -37,6 +37,9 @@ services:
       # The URL users open; needed for Gmail sign-in (see docs/GMAIL.md).
       MAILMUX_PUBLIC_URL: ${MAILMUX_PUBLIC_URL:?run deploy/setup.sh first}
       MAILMUX_TRUSTED_PROXIES: ${MAILMUX_TRUSTED_PROXIES:-}
+      # Search by meaning (docs/DEPLOY.md).
+      MAILMUX_AI_URL: ${MAILMUX_AI_URL:-}
+      MAILMUX_EMBED_MODEL: ${MAILMUX_EMBED_MODEL:-}
     secrets: [mailmux_db_password, mailmux_master_key]
     volumes:
       - data:/var/lib/mailmux
@@ -46,6 +49,15 @@ services:
       test: ["CMD", "/usr/local/bin/mailmux", "healthcheck"]
       interval: 30s
       start_period: 60s
+
+  # Runs language models on this machine. Started only with the profile
+  # `ai`; reachable only by the containers here.
+  ollama:
+    image: ollama/ollama
+    restart: unless-stopped
+    profiles: [ai]
+    volumes:
+      - models:/root/.ollama
 
 secrets:
   pg_superuser_password:
@@ -57,4 +69,5 @@ secrets:
 
 volumes:
   db:
+  models:
   data:

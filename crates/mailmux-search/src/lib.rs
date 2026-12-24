@@ -16,7 +16,7 @@ mod parser;
 mod sql;
 
 pub use ast::{
-    has_location_filter, highlight_terms, AgeUnit, Flag, Mailbox, Node, RelativeAge, Term,
+    has_location_filter, highlight_terms, split_words, AgeUnit, Flag, Mailbox, Node, RelativeAge, Term,
 };
 pub use parser::{
     parse, parse_age, parse_date, parse_size, parse_with, DateOrder, ParseError, ParseOptions,
