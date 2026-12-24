@@ -9,6 +9,7 @@ pub mod actions;
 pub mod agents;
 pub mod audit;
 pub mod avatars;
+pub mod away;
 pub mod backup;
 pub mod blob;
 pub mod calendar;

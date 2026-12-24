@@ -1160,5 +1160,22 @@
   "savedTextName": "Nome",
   "savedTextsEmpty": "Ancora nessun testo salvato. Aggiungine uno che scrivi spesso, come le indicazioni stradali o una risposta che dai sempre. Quando scrivi comparirà un pulsante per inserirlo.",
   "savedTextsFull": "Non c'è spazio per così tanto testo. Accorcialo o eliminane un altro.",
-  "savedTextDeleted": "“{name}” eliminato"
+  "savedTextDeleted": "“{name}” eliminato",
+  "awayTitle": "Fuori sede",
+  "awayHint": "Rispondi in automatico mentre sei via",
+  "awayOnUntil": "Attivo fino al {date}",
+  "awayFrom": "Inizia il {date}",
+  "awaySwitch": "Invia risposte automatiche",
+  "awayIntro": "Chi ti scrive riceve una sola risposta. Newsletter, liste e messaggi automatici non ne ricevono.",
+  "awayFirstDay": "Primo giorno",
+  "awayLastDay": "Ultimo giorno",
+  "awaySubjectHelp": "Dopo viene aggiunto l'oggetto del messaggio a cui rispondi.",
+  "awayText": "La tua risposta",
+  "awayTextHint": "Sono via fino a lunedì, ti rispondo quando torno.",
+  "awayKnownOnly": "Solo persone che conosco",
+  "awayKnownOnlyHint": "Persone a cui hai scritto o salvate nei contatti",
+  "awayAccounts": "Account che rispondono",
+  "awayAnswered": "{count, plural, =1{1 persona ha ricevuto la tua risposta} other{{count} persone hanno ricevuto la tua risposta}}",
+  "awaySavedOn": "Risposte automatiche impostate",
+  "awaySavedOff": "Risposte automatiche disattivate"
 }

@@ -686,6 +686,61 @@ typedef NewAgent = ({Agent agent, String key});
 /// the access goes (null: a program on the user's own computer).
 typedef AgentRequest = ({String name, String? to});
 
+/// The reply sent on its own while the user is away.
+class Away {
+  const Away({
+    required this.enabled,
+    this.active = false,
+    required this.starts,
+    required this.ends,
+    required this.subject,
+    required this.text,
+    required this.accounts,
+    this.knownOnly = false,
+    this.answered = 0,
+    this.answeredWho = const [],
+  });
+
+  final bool enabled;
+
+  /// It answers mail right now.
+  final bool active;
+  final DateTime starts;
+
+  /// The first moment it no longer answers.
+  final DateTime ends;
+  final String subject;
+  final String text;
+
+  /// Ids of the accounts whose mail is answered.
+  final List<String> accounts;
+
+  /// Only people the user wrote to or has in the address book.
+  final bool knownOnly;
+
+  /// How many got it, and the latest of them.
+  final int answered;
+  final List<String> answeredWho;
+
+  DateTime get lastDay {
+    final t = ends.subtract(const Duration(seconds: 1));
+    return DateTime(t.year, t.month, t.day);
+  }
+
+  factory Away.fromJson(Json j) => Away(
+    enabled: jBool(j, 'enabled'),
+    active: jBool(j, 'active'),
+    starts: (jDate(j, 'starts') ?? DateTime(2000)).toLocal(),
+    ends: (jDate(j, 'ends') ?? DateTime(2000)).toLocal(),
+    subject: jString(j, 'subject'),
+    text: jString(j, 'text'),
+    accounts: jStringList(j, 'accounts'),
+    knownOnly: jBool(j, 'known_only'),
+    answered: jInt(j, 'answered'),
+    answeredWho: jStringList(j, 'answered_who'),
+  );
+}
+
 /// The calendar events are added to.
 class CalendarTarget {
   const CalendarTarget({

@@ -21,6 +21,7 @@ import '../theme/theme_screen.dart';
 import '../ai/ai.dart';
 import '../ai/digest.dart';
 import 'agents_screen.dart';
+import 'away_screen.dart';
 import 'ai_private_screen.dart';
 import 'calendar_screen.dart';
 import 'push_settings.dart';
@@ -127,6 +128,13 @@ class SettingsScreen extends ConsumerWidget {
                       ),
                     ),
                   ),
+                ),
+              ),
+              const Padding(
+                padding: EdgeInsets.only(top: 8),
+                child: Card.outlined(
+                  clipBehavior: Clip.antiAlias,
+                  child: AwayTile(),
                 ),
               ),
               Padding(

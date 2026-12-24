@@ -10,7 +10,7 @@ use mail_builder::mime::MimePart;
 use mail_builder::MessageBuilder;
 
 use crate::api::uploads::{AttachmentRef, OutFile};
-use mailmux_core::{AccountId, Envelope, MessageId, OutgoingFile};
+use mailmux_core::{AccountId, Envelope, MessageId, OutgoingFile, ProviderError};
 use mailmux_store::{accounts, messages, outbox};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -412,6 +412,28 @@ pub(crate) async fn send_invite_reply(
     sent_now(st, user_id, acc.id, copy, 1).await
 }
 
+/// A reply that goes out on its own (RFC 3834). No copy is filed where the
+/// provider keeps none.
+pub(crate) async fn send_auto_reply(
+    st: &AppState,
+    acc: &accounts::Account,
+    to: &str,
+    subject: &str,
+    text: &str,
+    reply: Option<(String, Vec<String>)>,
+) -> Result<(), ProviderError> {
+    let to = [to.to_string()];
+    let raw = auto_reply(&acc.display_name, &acc.email, &to, subject, text, reply);
+    let provider = crate::sync::provider_for(st, acc).await.map_err(|e| ProviderError::Transient(e.to_string()))?;
+    provider.send(&Envelope { from: acc.email.clone(), to: to.to_vec() }, &raw).await
+}
+
+fn auto_reply(from_name: &str, from: &str, to: &[String], subject: &str, text: &str, reply: Option<(String, Vec<String>)>) -> Vec<u8> {
+    let mut raw = b"Auto-Submitted: auto-replied\r\nX-Auto-Response-Suppress: All\r\n".to_vec();
+    raw.extend(build_message(from_name, from, to, &[], &[], subject, text, None, reply, &[]));
+    raw
+}
+
 /// After a send: files the copy the provider does not keep, and logs it.
 async fn sent_now(
     st: &AppState,
@@ -439,6 +461,18 @@ async fn sent_now(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_automatic_reply_says_so() {
+        let to = ["a@x.example".to_string()];
+        let raw = auto_reply("Me", "me@y.example", &to, "Città: x", "Back soon", Some(("1@x".into(), vec!["0@x".into()])));
+        let p = mailmux_mime::parse(&raw);
+        assert_eq!(p.auto_submitted.as_deref(), Some("auto-replied"));
+        assert_eq!((p.subject.as_deref(), p.text_body.trim()), (Some("Città: x"), "Back soon"));
+        assert_eq!((p.in_reply_to, p.references.len(), p.to[0].address.as_str()), (vec!["1@x".to_string()], 2, "a@x.example"));
+        // Two of us must not answer each other.
+        assert!(!mailmux_mime::may_auto_reply(&mailmux_mime::parse(&raw), &raw));
+    }
 
     #[test]
     fn builds_reply_with_threading_headers_and_no_bcc() {

@@ -35,6 +35,9 @@ pub struct NewMessage {
     pub sender_verified: bool,
     /// Inbox category from the headers (`primary`, `updates`, ...).
     pub category: Option<String>,
+    /// Sent by a machine (`Auto-Submitted`): it does not mean that the user
+    /// wrote to anyone.
+    pub automatic: bool,
 }
 
 #[derive(Debug, Clone, Copy)]

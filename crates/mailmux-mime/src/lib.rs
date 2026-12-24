@@ -6,6 +6,7 @@
 //! result with whatever fields could be recovered.
 
 mod booking;
+mod auto_reply;
 mod category;
 pub mod cms;
 mod invite;
@@ -23,6 +24,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 pub use subject::normalize_subject;
+pub use auto_reply::may_auto_reply;
 pub use category::{classify, Category};
 pub use booking::{event_file, bookings, Booking};
 pub use parcel::{parcels, Parcel};

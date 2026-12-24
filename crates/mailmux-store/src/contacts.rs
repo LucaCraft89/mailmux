@@ -33,6 +33,10 @@ pub async fn record(tx: &mut Tx, user: UserId, msg: &NewMessage) -> Result<()> {
     let own: Vec<String> = sqlx::query_scalar("SELECT lower(email) FROM accounts").fetch_all(&mut **tx).await?;
     let is_own = |a: &str| own.iter().any(|o| o == a);
     if is_own(&from) {
+        // An out-of-office reply makes nobody known.
+        if msg.automatic {
+            return Ok(());
+        }
         let mut seen = Vec::new();
         for a in msg.to_addrs.iter().chain(&msg.cc_addrs).chain(&msg.bcc_addrs) {
             let a = a.trim().to_lowercase();
@@ -282,6 +286,14 @@ pub async fn hide(tx: &mut Tx, user: UserId, email: &str) -> Result<()> {
     .execute(&mut **tx)
     .await?;
     Ok(())
+}
+
+/// The user wrote to this address, or has it in the address book.
+pub async fn is_known(tx: &mut Tx, email: &str) -> Result<bool> {
+    Ok(sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM contacts WHERE email = lower($1) AND (sent_count > 0 OR saved))")
+        .bind(email)
+        .fetch_one(&mut **tx)
+        .await?)
 }
 
 /// What the address book says about a sender, for the trust score.
