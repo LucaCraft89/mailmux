@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:js_interop';
 import 'dart:math';
 
@@ -7,6 +8,32 @@ import 'package:web/web.dart' as web;
 
 bool htmlViewSupported() => true;
 
+const canPrint = true;
+
+/// Prints [document] from a frame of its own, without scripts like the rest.
+void printDocument(String document) {
+  final f = web.document.createElement('iframe') as web.HTMLIFrameElement;
+  f.setAttribute('sandbox', 'allow-same-origin allow-modals');
+  f.setAttribute('referrerpolicy', 'no-referrer');
+  // Out of sight, but laid out: a hidden frame prints nothing.
+  f.style
+    ..position = 'fixed'
+    ..left = '-10000px'
+    ..width = '800px'
+    ..height = '600px'
+    ..border = 'none';
+  f.addEventListener(
+    'load',
+    ((web.Event _) {
+      f.contentWindow?.print();
+      // Phones print from the frame after the call returned.
+      Timer(const Duration(minutes: 5), () => f.remove());
+    }).toJS,
+  );
+  f.srcdoc = document.toJS;
+  web.document.body?.append(f);
+}
+
 /// A sandboxed iframe: no scripts, no forms and no top navigation. Popups are
 /// allowed, and escape the sandbox, only so that links (which the document
 /// targets at `_blank`) open as normal pages in a new tab. It counts as the
@@ -14,6 +41,7 @@ bool htmlViewSupported() => true;
 /// it can reach back.
 Widget buildHtmlView(
   String document, {
+  required String background,
   required void Function(double height) onHeight,
   required ScrollPosition? Function() scroll,
 }) {
@@ -30,7 +58,7 @@ Widget buildHtmlView(
       f.style.border = 'none';
       f.style.width = '100%';
       f.style.height = '100%';
-      f.style.backgroundColor = '#ffffff';
+      f.style.backgroundColor = background;
       final frame = _Frame(f, onHeight, scroll);
       f.addEventListener('load', ((web.Event _) => frame.loaded()).toJS);
       f.srcdoc = document.toJS;
@@ -114,6 +142,28 @@ class _Frame {
       };
       scroll()?.pointerScroll(e.deltaY * unit);
     });
+    // The app's shortcuts go on working after a click in the mail. Keys held
+    // with Ctrl, Alt or Cmd are the browser's.
+    for (final type in const ['keydown', 'keyup']) {
+      on(type, (o) {
+        final e = o as web.KeyboardEvent;
+        if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+        web.window.dispatchEvent(
+          web.KeyboardEvent(
+            type,
+            web.KeyboardEventInit(
+              key: e.key,
+              code: e.code,
+              location: e.location,
+              repeat: e.repeat,
+              shiftKey: e.shiftKey,
+              bubbles: true,
+              cancelable: true,
+            ),
+          ),
+        );
+      });
+    }
     on('pointerdown', (o) {
       final e = o as web.PointerEvent;
       if (e.pointerType == 'mouse') return;

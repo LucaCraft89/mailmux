@@ -12,9 +12,14 @@ bool htmlViewSupported() =>
     Platform.isIOS ||
     Platform.isMacOS;
 
+const canPrint = false;
+
+void printDocument(String document) {}
+
 /// The view gets no touches that scroll: the page around it takes them.
 Widget buildHtmlView(
   String document, {
+  required String background,
   required void Function(double height) onHeight,
   required ScrollPosition? Function() scroll,
 }) {

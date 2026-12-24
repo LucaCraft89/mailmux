@@ -16,6 +16,7 @@ class MessageText extends StatefulWidget {
     required this.text,
     this.highlight = const [],
     this.fold = true,
+    this.themed = true,
   });
   final String? html;
   final String text;
@@ -23,6 +24,9 @@ class MessageText extends StatefulWidget {
   /// Words searched for; they show in plain text.
   final List<String> highlight;
   final bool fold;
+
+  /// See [MailHtmlView.themed].
+  final bool themed;
 
   @override
   State<MessageText> createState() => _MessageTextState();
@@ -68,6 +72,7 @@ class _MessageTextState extends State<MessageText> {
       final shown = cut == null ? html : html.substring(0, cut);
       body = MailHtmlView(
         html: shown,
+        themed: widget.themed,
         text: cut == null ? widget.text : textOfHtml(shown),
       );
     } else {
