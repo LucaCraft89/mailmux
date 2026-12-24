@@ -591,12 +591,13 @@ class CardDavSource {
   );
 }
 
-/// An AI assistant that may read mail with its own key.
+/// An AI assistant that may use the mail with its own key.
 class Agent {
   const Agent({
     required this.id,
     required this.name,
     this.accountIds,
+    this.canChange = false,
     this.lastUsed,
   });
   final String id;
@@ -604,12 +605,16 @@ class Agent {
 
   /// Null: every account.
   final List<String>? accountIds;
+
+  /// May also organise mail and write drafts.
+  final bool canChange;
   final DateTime? lastUsed;
 
   factory Agent.fromJson(Json j) => Agent(
     id: jString(j, 'id'),
     name: jString(j, 'name'),
     accountIds: (j['account_ids'] as List?)?.whereType<String>().toList(),
+    canChange: j['can_change'] == true,
     lastUsed: jDate(j, 'last_used'),
   );
 }

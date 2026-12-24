@@ -27,7 +27,7 @@ pub mod hooks;
 pub mod uploads;
 
 use axum::extract::State;
-use axum::routing::{delete, get, post};
+use axum::routing::{delete, get, patch, post};
 use axum::{Json, Router};
 use serde_json::json;
 use axum::http::{header, HeaderValue, Method};
@@ -141,7 +141,7 @@ pub fn router(state: AppState) -> Router {
         .route("/senders/{pattern}", delete(senders::remove))
         .route("/labels/{id}", axum::routing::patch(labels::update).delete(labels::delete))
         .route("/agents", get(agents::list).post(agents::create))
-        .route("/agents/{id}", delete(agents::remove))
+        .route("/agents/{id}", patch(agents::update).delete(agents::remove))
         .route("/rules", get(rules::list).post(rules::create))
         .route("/rules/order", axum::routing::put(rules::reorder))
         .route("/rules/import", post(rules::import))

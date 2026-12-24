@@ -749,8 +749,8 @@
   "smartFolderSaved": "{name} è ora nel menu",
   "smartFolderRemoved": "{name} rimossa. Nessun messaggio è stato eliminato.",
   "agentsTitle": "Assistenti IA",
-  "agentsHint": "Permetti a Claude e altri di cercare e leggere la tua posta",
-  "agentsIntro": "Gli assistenti che supportano MCP possono cercare e leggere la tua posta con una chiave creata qui. Non possono inviare, modificare o eliminare nulla e non vedono mai lo Spam. Rimuovendone uno, o cambiando la password, il suo accesso termina subito.",
+  "agentsHint": "Permetti a Claude e ad altri di usare la tua posta",
+  "agentsIntro": "Gli assistenti che supportano MCP possono cercare e leggere la tua posta con una chiave creata qui e, se lo permetti, organizzarla e scrivere bozze. Non possono mai inviare né eliminare nulla e non vedono mai lo Spam. Se ne rimuovi uno, o cambi la password, il suo accesso finisce subito.",
   "agentAdd": "Collega assistente",
   "agentName": "Nome",
   "agentAllAccounts": "Tutti gli account",
@@ -765,5 +765,8 @@
   "agentKey": "Chiave",
   "agentKeySaved": "L'ho copiata",
   "agentRemoveTitle": "Rimuovere {name}?",
-  "agentRemoveBody": "La sua chiave smette subito di funzionare."
+  "agentRemoveBody": "La sua chiave smette subito di funzionare.",
+  "agentCanChange": "Organizza la posta e scrive bozze",
+  "agentCanChangeHint": "Archivia, segna, aggiunge stelle ed etichette. Le bozze le invii tu. Un messaggio scritto per ingannare l'assistente potrebbe far archiviare o segnare come letta altra posta.",
+  "agentClaudeAi": "In claude.ai aggiungi un connettore personalizzato con questo indirizzo e l'intestazione della richiesta Authorization, con valore Bearer seguito da uno spazio e dalla chiave. Il server deve essere raggiungibile da internet."
 }

@@ -17,6 +17,8 @@ pub struct Agent {
     pub name: String,
     /// Accounts it may read; null: all of them.
     pub account_ids: Option<Vec<Uuid>>,
+    /// May also organise mail and write drafts; never send or delete.
+    pub can_change: bool,
     pub created_at: DateTime<Utc>,
     pub last_used: Option<DateTime<Utc>>,
 }
@@ -39,6 +41,7 @@ fn row_to_agent(r: &sqlx::postgres::PgRow) -> Agent {
         user_id: UserId(r.get("user_id")),
         name: r.get("name"),
         account_ids: r.get("account_ids"),
+        can_change: r.get("can_change"),
         created_at: r.get("created_at"),
         last_used: r.get("last_used"),
     }
@@ -49,16 +52,26 @@ pub async fn list(tx: &mut Tx) -> Result<Vec<Agent>> {
     Ok(rows.iter().map(row_to_agent).collect())
 }
 
-pub async fn create(tx: &mut Tx, user: UserId, name: &str, token_hash: &[u8], accounts: Option<&[Uuid]>) -> Result<Agent> {
-    let row = sqlx::query("INSERT INTO agents (id, user_id, name, token_hash, account_ids) VALUES ($1,$2,$3,$4,$5) RETURNING *")
+pub async fn create(tx: &mut Tx, user: UserId, name: &str, token_hash: &[u8], accounts: Option<&[Uuid]>, can_change: bool) -> Result<Agent> {
+    let row = sqlx::query("INSERT INTO agents (id, user_id, name, token_hash, account_ids, can_change) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *")
         .bind(Uuid::now_v7())
         .bind(user.0)
         .bind(name)
         .bind(token_hash)
         .bind(accounts)
+        .bind(can_change)
         .fetch_one(&mut **tx)
         .await?;
     Ok(row_to_agent(&row))
+}
+
+pub async fn set_can_change(tx: &mut Tx, id: Uuid, can_change: bool) -> Result<Option<Agent>> {
+    let row = sqlx::query("UPDATE agents SET can_change = $2 WHERE id = $1 RETURNING *")
+        .bind(id)
+        .bind(can_change)
+        .fetch_optional(&mut **tx)
+        .await?;
+    Ok(row.as_ref().map(row_to_agent))
 }
 
 pub async fn remove(tx: &mut Tx, id: Uuid) -> Result<bool> {
@@ -161,12 +174,15 @@ mod tests {
             ids.push(acc.id.0);
         }
         let hash = Uuid::new_v4().as_bytes().to_vec();
-        create(&mut tx, u.id, "Claude", &hash, Some(&ids[..1])).await.unwrap();
+        let made = create(&mut tx, u.id, "Claude", &hash, Some(&ids[..1]), false).await.unwrap();
+        assert!(!made.can_change);
+        assert!(set_can_change(&mut tx, made.id, true).await.unwrap().unwrap().can_change);
+        assert!(set_can_change(&mut tx, Uuid::new_v4(), true).await.unwrap().is_none());
         tx.commit().await.unwrap();
 
         assert!(store.agent_by_token_hash(b"nope").await.unwrap().is_none());
         let a = store.agent_by_token_hash(&hash).await.unwrap().unwrap();
-        assert!(a.user_id == u.id && a.last_used.is_some());
+        assert!(a.can_change && a.user_id == u.id && a.last_used.is_some());
         let mut tx = store.user_tx(u.id).await.unwrap();
         let subjects = |l: &[MessageRow]| l.iter().map(|m| m.subject.clone()).collect::<Vec<_>>();
         let first = search(&mut tx, &a, "TRUE", |q| q, None, None, 1).await.unwrap();

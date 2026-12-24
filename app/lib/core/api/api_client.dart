@@ -915,14 +915,24 @@ class MailmuxApi {
       (await _list('/agents')).map(Agent.fromJson).toList();
 
   /// [accountIds] null: every account.
-  Future<NewAgent> createAgent(String name, List<String>? accountIds) async {
+  Future<NewAgent> createAgent(
+    String name,
+    List<String>? accountIds, {
+    bool canChange = false,
+  }) async {
     final j = await _obj(
       'POST',
       '/agents',
-      body: {'name': name, 'account_ids': accountIds},
+      body: {'name': name, 'account_ids': accountIds, 'can_change': canChange},
     );
     return (agent: Agent.fromJson(asJson(j['agent'])), key: jString(j, 'key'));
   }
+
+  Future<void> setAgentCanChange(String id, bool canChange) => _obj(
+    'PATCH',
+    '/agents/${Uri.encodeComponent(id)}',
+    body: {'can_change': canChange},
+  );
 
   Future<void> removeAgent(String id) =>
       _obj('DELETE', '/agents/${Uri.encodeComponent(id)}');

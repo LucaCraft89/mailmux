@@ -234,7 +234,7 @@ mod tests {
 #[derive(Default)]
 pub(crate) struct Run {
     touched: BTreeSet<AccountId>,
-    changed: bool,
+    pub(crate) changed: bool,
 }
 
 impl Run {
@@ -328,7 +328,7 @@ impl Run {
         Ok(())
     }
 
-    async fn flags(
+    pub(crate) async fn flags(
         &mut self,
         tx: &mut Tx,
         user: UserId,

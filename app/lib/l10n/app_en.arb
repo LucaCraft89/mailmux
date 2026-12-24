@@ -1713,8 +1713,8 @@
     }
   },
   "agentsTitle": "AI assistants",
-  "agentsHint": "Let Claude and others search and read your mail",
-  "agentsIntro": "Assistants that support MCP can search and read your mail with a key you make here. They cannot send, change or delete anything, and never see Spam. Removing one, or changing your password, ends its access at once.",
+  "agentsHint": "Let Claude and others use your mail",
+  "agentsIntro": "Assistants that support MCP can search and read your mail with a key you make here and, if you allow it, organise it and write drafts. They can never send or delete anything, and never see Spam. Removing one, or changing your password, ends its access at once.",
   "agentAdd": "Connect assistant",
   "agentName": "Name",
   "agentAllAccounts": "All accounts",
@@ -1750,5 +1750,8 @@
       }
     }
   },
-  "agentRemoveBody": "Its key stops working at once."
+  "agentRemoveBody": "Its key stops working at once.",
+  "agentCanChange": "Organise mail and write drafts",
+  "agentCanChangeHint": "Archive, mark, star and label. You send the drafts yourself. A message written to trick the assistant could get other mail archived or marked read.",
+  "agentClaudeAi": "In claude.ai, add a custom connector with this address and the request header Authorization, with the value Bearer followed by a space and the key. Your server must be reachable from the internet."
 }
