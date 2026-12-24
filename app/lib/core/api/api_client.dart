@@ -1153,11 +1153,13 @@ class MailmuxApi {
 
   String _draftPath(String id) => '/drafts/${Uri.encodeComponent(id)}';
 
-  /// Mailmux drafts, newest first.
-  Future<List<Draft>> listDrafts({int? limit}) async => (await _list(
-    '/drafts',
-    query: {'limit': limit?.toString()},
-  )).map(Draft.fromJson).toList();
+  /// Mailmux drafts, newest first; with [asked] only those an assistant
+  /// asks to send.
+  Future<List<Draft>> listDrafts({int? limit, bool asked = false}) async =>
+      (await _list(
+        '/drafts',
+        query: {'limit': limit?.toString(), if (asked) 'asked': 'true'},
+      )).map(Draft.fromJson).toList();
 
   Future<Draft> getDraft(String id) async =>
       Draft.fromJson(await _obj('GET', _draftPath(id)));
@@ -1179,12 +1181,14 @@ class MailmuxApi {
   Future<void> deleteDraft(String id) => _json('DELETE', _draftPath(id));
 
   /// Sends the draft as saved; the server deletes it after a successful send.
+  /// With [revision] only if that is still the current one.
   Future<SendResult> sendDraft(
     String id, {
+    int? revision,
     int? delaySecs,
     DateTime? sendAt,
   }) async {
-    final timing = _timing(delaySecs, sendAt);
+    final timing = {..._timing(delaySecs, sendAt), 'revision': ?revision};
     return _sendResult(
       await _json(
         'POST',

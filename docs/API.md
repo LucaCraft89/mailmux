@@ -156,12 +156,12 @@ Typical: IMAP 993 `tls`, SMTP 465 `tls` or 587 `starttls`.
 | GET | `/outbox` | | `[{"id","account_id","to":[string],"subject","send_at","status":"pending"\|"sending"\|"failed","attempts","last_error"}]` |
 | DELETE | `/outbox/{id}` | | the queued `SendRequest` (undo / edit); `409 already_sending` while it is being sent |
 | POST | `/outbox/{id}/send` | | `{"ok":true}`; a pending or failed message goes now |
-| GET | `/drafts` | `limit` | `[Draft]`, newest first |
+| GET | `/drafts` | `limit`, `asked=true` (only those an assistant asks to send) | `[Draft]`, newest first. One an assistant asks to send has `asked_by` (its name) and `new_recipients` (addresses the user has never written to); saving over it makes it an ordinary draft |
 | POST | `/drafts` | `DraftSave` | `Draft` |
 | GET | `/drafts/{id}` | | `Draft` |
 | PUT | `/drafts/{id}` | `DraftSave` with `revision` (the one you edited) | `Draft`; 409 if another device saved since |
 | DELETE | `/drafts/{id}` | | `{"ok":true}` |
-| POST | `/drafts/{id}/send` | optional `{"delay_secs"}` or `{"send_at"}` as for `/send` | as `/send`; the draft is deleted once sent or queued |
+| POST | `/drafts/{id}/send` | optional `{"delay_secs"}` or `{"send_at"}` as for `/send`; `revision`: send only if the draft is still at it, else 409 | as `/send`; the draft is deleted once sent or queued |
 | GET | `/push/vapid-key` | | `{"public_key"}`: base64url, for `pushManager.subscribe({applicationServerKey})` |
 | GET | `/push/subscriptions` | | `[{"id","kind","device_name","created_at","last_success_at","failures"}]` |
 | POST | `/push/subscriptions` | `{"kind":"webpush"\|"unifiedpush","endpoint","keys":{"p256dh","auth"},"device_name"}` | subscription |
@@ -228,6 +228,7 @@ UnifiedPush distributors on Android. Payloads are content-free wake-ups:
 `{"type":"new_mail","count"}` (coalesced over a few seconds; only for mail that arrives
 after an account's first import), `{"type":"snooze_ended","count"}` (snoozed
 conversations came back), `{"type":"account_needs_reauth","account_id"}`,
+`{"type":"approval_needed"}` (an assistant asks to send a message),
 `{"type":"test"}`. Endpoints must be https (http only for localhost). A subscription the
 push service reports gone (404/410) is removed; one that fails 10 times in a row is dropped.
 
@@ -256,7 +257,7 @@ A rule is a search query (the same language as `/search`) plus actions. Enabled 
 | Method | Path | Body | Response |
 | --- | --- | --- | --- |
 | GET | `/agents` | | `[Agent]` |
-| POST | `/agents` | `{"name","account_ids"?,"label_ids"?,"can_change"?}` (`account_ids`: the accounts it may use; null: all, also ones added later. `label_ids`: only conversations with one of these Mailmux labels; null: no such limit. `can_change`: it may also organise mail and write drafts; false by default) | `{"agent": Agent, "key"}`; the key is not shown again |
+| POST | `/agents` | `{"name","account_ids"?,"label_ids"?,"can_change"?}` (`account_ids`: the accounts it may use; null: all, also ones added later. `label_ids`: only conversations with one of these Mailmux labels; null: no such limit. `can_change`: it may also organise mail, write drafts and ask the user to send one; false by default) | `{"agent": Agent, "key"}`; the key is not shown again |
 | PATCH | `/agents/{id}` | `{"can_change"}` | `Agent`; applies from its next request |
 | DELETE | `/agents/{id}` | | `{"ok":true}`; its key stops working at once |
 
@@ -275,8 +276,9 @@ With `public_url` below a path, the proxy must pass these two on.
 - `GET /agents/requests/{id}` → `{"name","to"}` (`to`: host or scheme the access goes to; null: this computer). `POST` with the same body as `POST /agents` allows it, `DELETE` refuses; both answer `{"url"}`, where to send the browser. A request is good for 15 minutes.
 - `POST /oauth/token` (`authorization_code`, `refresh_token`): keys last an hour, refresh tokens change with each use and end after 90 days unused. Using an old refresh token more than a minute after its successor was issued removes the assistant.
 
-- Tools: `list_accounts`, `list_labels`, `search_mail` (`query` as in the app's search, `account`, `limit`, `cursor`), `read_message`, `read_conversation`.
-- With `can_change` also `organise_mail` (`conversation_ids`, `action`: `archive`, `inbox`, `mark_read`, `mark_unread`, `star`, `unstar`, `add_label`, `remove_label`; `label`) and `create_draft` (`text`, `account` or `reply_to`, `to`, `cc`, `subject`). They touch only messages of its accounts and nothing in Trash or Spam. No tool sends or deletes.
+- Tools: `list_accounts`, `list_labels`, `search_mail` (`query` as in the app's search, `account`, `limit`, `cursor`; `by_meaning` where the server has a model for it), `read_message`, `read_conversation`.
+- With `can_change` also `organise_mail` (`conversation_ids`, `action`: `archive`, `inbox`, `mark_read`, `mark_unread`, `star`, `unstar`, `add_label`, `remove_label`; `label`), `create_draft` (`text`, `account` or `reply_to`, `to`, `cc`, `subject`) and `ask_to_send` (the same fields). They touch only messages of its accounts and nothing in Trash or Spam. No tool deletes.
+- `ask_to_send` saves a draft and tells the user (`approval_needed` push, a banner in the app). It is sent only when they press Send after seeing it; at most 5 can wait. The assistant is not told what they decide.
 - One limited to labels also lists and uses only those labels. A deleted label opens nothing: without any left it sees no mail.
 - Mail comes between marks with a random number, without invisible characters, and is labelled as data. That makes it harder for a message to instruct the assistant, not impossible.
 - Spam cannot be read; Trash only when asked for. 120 requests a minute per key.

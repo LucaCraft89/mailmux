@@ -15,6 +15,7 @@ import '../admin/admin_screen.dart';
 import '../auth/session_controller.dart';
 import '../compose/compose_screen.dart';
 import '../live/live_banner.dart';
+import '../mail/approvals.dart';
 import '../mail/mail_actions.dart';
 import '../mail/mail_controllers.dart';
 import '../mail/mail_view.dart';
@@ -113,6 +114,7 @@ class HomeShell extends ConsumerWidget {
               children: [
                 const LiveBanner(),
                 const ReauthBanner(),
+                const ApprovalBanner(),
                 Expanded(child: listPane),
               ],
             ),
@@ -234,6 +236,7 @@ class HomeShell extends ConsumerWidget {
                     children: [
                       const LiveBanner(),
                       const ReauthBanner(),
+                      const ApprovalBanner(),
                       Expanded(
                         child: Padding(
                           padding: const EdgeInsets.fromLTRB(0, 8, 8, 8),

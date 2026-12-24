@@ -6,6 +6,7 @@ import '../../core/util/dates.dart';
 import '../../l10n/l10n.dart';
 import '../compose/compose_draft.dart';
 import '../compose/compose_screen.dart';
+import 'approvals.dart';
 
 /// Section heading in the Drafts folder ("Mailmux drafts", "From your
 /// accounts").
@@ -40,7 +41,11 @@ class MailmuxDraftTile extends ConsumerWidget {
     final snippet = draft.text.trim().replaceAll(RegExp(r'\s+'), ' ');
     return ListTile(
       key: Key('draft.${draft.id}'),
-      leading: const Icon(Icons.edit_note_outlined),
+      leading: Icon(
+        draft.askedBy == null
+            ? Icons.edit_note_outlined
+            : Icons.approval_outlined,
+      ),
       title: Text(
         to.isEmpty ? l.noRecipients : to.join(', '),
         maxLines: 1,
@@ -48,6 +53,7 @@ class MailmuxDraftTile extends ConsumerWidget {
       ),
       subtitle: Text(
         [
+          if (draft.askedBy case final a?) l.approvalFrom(a),
           draft.subject.isEmpty ? l.noSubject : draft.subject,
           if (snippet.isNotEmpty) snippet,
         ].join(' · '),
@@ -60,7 +66,9 @@ class MailmuxDraftTile extends ConsumerWidget {
               formatRelativeDate(draft.updatedAt, locale: locale),
               style: t.textTheme.labelMedium,
             ),
-      onTap: () => openComposer(context, ComposeDraft.fromDraft(draft)),
+      onTap: () => draft.askedBy == null
+          ? openComposer(context, ComposeDraft.fromDraft(draft))
+          : reviewMessage(context, draft),
     );
   }
 }

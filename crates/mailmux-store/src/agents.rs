@@ -19,7 +19,8 @@ pub struct Agent {
     pub account_ids: Option<Vec<Uuid>>,
     /// Only conversations with one of these labels; null: no such limit.
     pub label_ids: Option<Vec<Uuid>>,
-    /// May also organise mail and write drafts; never send or delete.
+    /// May also organise mail, write drafts and ask the user to send one;
+    /// never send or delete by itself.
     pub can_change: bool,
     pub created_at: DateTime<Utc>,
     pub last_used: Option<DateTime<Utc>>,
@@ -134,9 +135,36 @@ pub async fn remove(tx: &mut Tx, id: Uuid) -> Result<bool> {
 /// Where a page of [`search`] starts: the last message of the one before.
 pub type Cursor = (DateTime<Utc>, Uuid);
 
+/// SQL for the messages `m` the assistant may see, within `account` if
+/// given; `None` when that is none at all. Holds only ids, no placeholders.
+pub fn access_sql(agent: &Agent, account: Option<Uuid>) -> Option<String> {
+    let list = |ids: &[Uuid]| format!("'{{{}}}'::uuid[]", ids.iter().map(Uuid::to_string).collect::<Vec<_>>().join(","));
+    let mut sql = "NOT EXISTS (SELECT 1 FROM message_mailboxes mmx JOIN mailboxes mbx ON mbx.id = mmx.mailbox_id
+                           WHERE mmx.message_id = m.id AND mbx.role = 'spam')"
+        .to_string();
+    let accounts = match (account, &agent.account_ids) {
+        (Some(a), _) if agent.may_read(a) => Some(vec![a]),
+        (Some(_), _) => return None,
+        (None, ids) => ids.clone(),
+    };
+    if let Some(a) = accounts {
+        sql += &format!(" AND m.account_id = ANY({})", list(&a));
+    }
+    if let Some(l) = &agent.label_ids {
+        sql += &format!(
+            " AND EXISTS (
+                SELECT 1 FROM messages ml
+                JOIN label_members lm ON lm.user_id = ml.user_id AND lm.msg_key = mm_msg_key(ml.message_id_hdr, ml.blob_hash)
+                WHERE ml.thread_id = m.thread_id AND lm.label_id = ANY({}))",
+            list(l)
+        );
+    }
+    Some(sql)
+}
+
 /// Messages (not conversations: those can span accounts the assistant may
 /// not read) matching a mailmux-search filter whose placeholders start at
-/// `$6`, newest first.
+/// `$4`, newest first.
 pub async fn search(
     tx: &mut Tx,
     agent: &Agent,
@@ -148,25 +176,15 @@ pub async fn search(
     before: Option<Cursor>,
     limit: i64,
 ) -> Result<Vec<MessageRow>> {
-    let accounts = match (account, &agent.account_ids) {
-        (Some(a), _) if agent.may_read(a) => Some(vec![a]),
-        (Some(_), _) => return Ok(Vec::new()),
-        (None, ids) => ids.clone(),
-    };
+    let Some(access) = access_sql(agent, account) else { return Ok(Vec::new()) };
     let sql = format!(
         "SELECT {MESSAGE_COLS} FROM messages m
          WHERE ({where_sql})
-           AND ($2::uuid[] IS NULL OR m.account_id = ANY($2))
-           AND ($3::timestamptz IS NULL OR m.date IS NULL OR (m.date, m.id) < ($3, $4::uuid))
-           AND NOT EXISTS (SELECT 1 FROM message_mailboxes mmx JOIN mailboxes mbx ON mbx.id = mmx.mailbox_id
-                           WHERE mmx.message_id = m.id AND mbx.role = 'spam')
-           AND ($5::uuid[] IS NULL OR EXISTS (
-                SELECT 1 FROM messages ml
-                JOIN label_members lm ON lm.user_id = ml.user_id AND lm.msg_key = mm_msg_key(ml.message_id_hdr, ml.blob_hash)
-                WHERE ml.thread_id = m.thread_id AND lm.label_id = ANY($5)))
+           AND ($2::timestamptz IS NULL OR m.date IS NULL OR (m.date, m.id) < ($2, $3::uuid))
+           AND {access}
          ORDER BY m.date DESC NULLS LAST, m.id DESC LIMIT $1"
     );
-    let q = sqlx::query(&sql).bind(limit).bind(accounts).bind(before.map(|b| b.0)).bind(before.map(|b| b.1)).bind(&agent.label_ids);
+    let q = sqlx::query(&sql).bind(limit).bind(before.map(|b| b.0)).bind(before.map(|b| b.1));
     let rows = bind(q).fetch_all(&mut **tx).await?;
     Ok(rows.iter().map(row_to_message).collect())
 }
@@ -341,7 +359,7 @@ mod tests {
         assert_eq!(got, ["s00", "s01"]);
         assert!(search(&mut tx, &a, "TRUE", |q| q, Some(ids[1]), None, 10).await.unwrap().is_empty());
         let all = Agent { account_ids: None, ..a.clone() };
-        let seen = search(&mut tx, &all, "m.subject = $6", |q| q.bind("s11".to_string()), None, None, 10).await.unwrap();
+        let seen = search(&mut tx, &all, "m.subject = $4", |q| q.bind("s11".to_string()), None, None, 10).await.unwrap();
         assert_eq!(subjects(&seen), ["s11"]);
         assert!(all.in_reach(&seen[0]) && !a.in_reach(&seen[0]));
 

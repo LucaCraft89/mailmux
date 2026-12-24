@@ -84,6 +84,7 @@ PushStrings _pushStrings() {
     needsReauth: l.pushNeedsReauth,
     test: l.pushTestBody,
     snoozeEnded: l.pushSnoozeEnded,
+    approvalNeeded: l.pushApprovalNeeded,
   );
 }
 

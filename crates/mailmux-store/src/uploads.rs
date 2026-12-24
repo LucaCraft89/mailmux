@@ -143,7 +143,7 @@ mod tests {
         // Two uploads of the same file: the file stays while one is used.
         let twin_old = insert(&mut tx, u, "h-twin", "c", "x/y", 1).await.unwrap();
         let twin_new = insert(&mut tx, u, "h-twin", "c", "x/y", 1).await.unwrap();
-        crate::drafts::create(&mut tx, u, Uuid::now_v7(), None, b"enc", &[in_draft.id]).await.unwrap();
+        crate::drafts::create(&mut tx, u, Uuid::now_v7(), None, b"enc", &[in_draft.id], false).await.unwrap();
         let ids = [in_draft.id, lone.id, twin_old.id];
         sqlx::query("UPDATE uploads SET created_at = now() - interval '30 days' WHERE id = ANY($1)").bind(&ids[..]).execute(&mut *tx).await.unwrap();
         tx.commit().await.unwrap();

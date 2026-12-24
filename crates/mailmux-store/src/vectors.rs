@@ -82,7 +82,7 @@ pub fn unit(mut v: Vec<f32>) -> Option<Vec<f32>> {
 }
 
 /// The conversations closest to `to` among messages matching `where_sql`,
-/// best first, with how close (1: the same). The filter's placeholders start
+/// best first, each with its closest message and how close (1: the same). The filter's placeholders start
 /// at `$1`; `next` is the first one it does not use.
 pub async fn nearest(
     tx: &mut Tx,
@@ -92,20 +92,20 @@ pub async fn nearest(
     model: &str,
     to: &[f32],
     limit: i64,
-) -> Result<Vec<(ThreadId, f64)>> {
+) -> Result<Vec<(ThreadId, MessageId, f64)>> {
     let (vec, m, dims, lim) = (next, next + 1, next + 2, next + 3);
     // The CASE keeps vectors of another size (a model replaced under the
     // same name) from failing the whole search.
     let sql = format!(
-        "SELECT thread_id, max(score) AS score FROM (
-             SELECT m.thread_id, CASE WHEN vector_dims(v.vec) = ${dims} THEN -(v.vec <#> ${vec}::text::vector) END AS score
+        "SELECT thread_id, max(score) AS score, (array_agg(id ORDER BY score DESC, id))[1] AS id FROM (
+             SELECT m.id, m.thread_id, CASE WHEN vector_dims(v.vec) = ${dims} THEN -(v.vec <#> ${vec}::text::vector) END AS score
              FROM message_vectors v JOIN messages m ON m.id = v.message_id
              WHERE v.model = ${m} AND v.vec IS NOT NULL AND m.thread_id IS NOT NULL AND ({where_sql})) s
          WHERE score IS NOT NULL GROUP BY thread_id ORDER BY 2 DESC, 1 LIMIT ${lim}"
     );
     let rows = bind(sqlx::query(&sql)).bind(text(to)).bind(model).bind(to.len() as i32).bind(limit).fetch_all(&mut **tx).await?;
     use sqlx::Row;
-    Ok(rows.iter().map(|r| (ThreadId(r.get("thread_id")), r.get("score"))).collect())
+    Ok(rows.iter().map(|r| (ThreadId(r.get("thread_id")), MessageId(r.get("id")), r.get("score"))).collect())
 }
 
 #[cfg(test)]
@@ -165,7 +165,7 @@ mod tests {
 
         let mut tx = store.user_tx(a).await.unwrap();
         let found = nearest(&mut tx, "m.subject <> $1", |q| q.bind("x"), 2, &model, &[1.0, 0.0], 10).await.unwrap();
-        let scores: Vec<f64> = found.iter().map(|f| (f.1 * 100.0).round()).collect();
+        let scores: Vec<f64> = found.iter().map(|f| (f.2 * 100.0).round()).collect();
         assert_eq!(scores, [60.0, 0.0]);
         let found = nearest(&mut tx, "m.subject <> $1", |q| q.bind("bill"), 2, &model, &[1.0, 0.0], 10).await.unwrap();
         assert_eq!(found.len(), 1);

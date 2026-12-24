@@ -522,16 +522,13 @@ pub async fn search(State(st): State<AppState>, user: AuthUser, Query(p): Query<
         // With only filters there is no meaning to look for.
         if !words.is_empty() {
             tx.commit().await?;
-            let to = e.query(&words).await.map_err(|err| {
-                tracing::warn!(error = ?err, "the model for search by meaning did not answer");
-                ApiError::Upstream("the model for search by meaning did not answer".into())
-            })?;
+            let to = e.search_vector(&words).await?;
             let mut tx = st.store.user_tx(user.id).await?;
             let filter = mailmux_search::build_where(&rest, 1);
             let where_sql = scoped(&filter.sql, &node, accounts);
             let next = 1 + filter.params.len();
             let found = vectors::nearest(&mut tx, &where_sql, |q| bind(q, filter.params), next, e.model(), &to, limit.min(MAX_BY_MEANING)).await?;
-            let ids: Vec<Uuid> = e.good(found).into_iter().map(|t| t.0).collect();
+            let ids: Vec<Uuid> = e.good(found).into_iter().map(|t| t.0 .0).collect();
             let page = messages::SearchPage { before: None, before_id: None, next_placeholder: 3 };
             let mut threads = messages::search_threads(&mut tx, "m.thread_id = ANY($2)", |q| q.bind(ids.clone()), MAX_BY_MEANING, page).await?;
             threads.sort_by_key(|t| ids.iter().position(|i| *i == t.id.0));
@@ -576,7 +573,7 @@ fn scoped(filter: &str, node: &mailmux_search::Node, accounts: Option<Vec<Uuid>>
 
 type PgQuery<'q> = sqlx::query::Query<'q, sqlx::Postgres, sqlx::postgres::PgArguments>;
 
-fn bind(mut q: PgQuery<'_>, params: Vec<mailmux_search::SqlParam>) -> PgQuery<'_> {
+pub(super) fn bind(mut q: PgQuery<'_>, params: Vec<mailmux_search::SqlParam>) -> PgQuery<'_> {
     for p in params {
         q = match p {
             mailmux_search::SqlParam::Text(s) => q.bind(s),

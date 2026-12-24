@@ -95,6 +95,17 @@ pub async fn suggest(tx: &mut Tx, q: &str, limit: i64) -> Result<Vec<Contact>> {
     Ok(rows.iter().map(row_to_contact).collect())
 }
 
+/// Those of `emails` (lower case) the user has written to, or their own.
+pub async fn written_to(tx: &mut Tx, emails: &[String]) -> Result<Vec<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT email FROM contacts WHERE email = ANY($1) AND sent_count > 0
+         UNION SELECT lower(email) FROM accounts WHERE lower(email) = ANY($1)",
+    )
+    .bind(emails)
+    .fetch_all(&mut **tx)
+    .await?)
+}
+
 fn row_to_contact(r: &sqlx::postgres::PgRow) -> Contact {
     Contact {
         email: r.get("email"),
