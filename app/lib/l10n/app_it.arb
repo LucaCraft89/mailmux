@@ -1214,5 +1214,20 @@
   "importFailed": "{count, plural, one{1 non è stato aggiunto} other{{count} non sono stati aggiunti}}",
   "importBroke": "L'importazione si è interrotta. Scegli di nuovo lo stesso file per continuare: niente viene aggiunto due volte.",
   "importNoMail": "In questo file non c'è posta",
-  "importUnsupported": "A questo tipo di account non si può aggiungere posta. Funziona con IMAP, Gmail e JMAP."
+  "importUnsupported": "A questo tipo di account non si può aggiungere posta. Funziona con IMAP, Gmail e JMAP.",
+  "folders": "Cartelle",
+  "folderNew": "Nuova cartella",
+  "folderRename": "Rinomina cartella",
+  "folderName": "Nome",
+  "folderInside": "Dentro",
+  "folderTop": "Nessun'altra cartella",
+  "folderIntro": "Le tue cartelle in questo account. Le modifiche vengono fatte presso il provider di posta, quindi le vedono anche gli altri programmi.",
+  "folderNone": "Non hai ancora cartelle tue",
+  "folderDeleteTitle": "Eliminare “{name}”?",
+  "folderDeleteBody": "Una cartella si può eliminare solo se è vuota.",
+  "folderDeleteBodyLabel": "La posta che contiene resta, senza questa etichetta.",
+  "folderExists": "Esiste già una cartella con questo nome",
+  "folderNotEmpty": "Contiene ancora posta o un'altra cartella. Spostale o eliminale prima.",
+  "folderInRule": "Una regola sposta la posta in questa cartella. Modifica prima la regola.",
+  "folderBadName": "Questo nome non si può usare. Evita / e altri caratteri speciali."
 }

@@ -7,6 +7,7 @@ import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
 import '../../l10n/l10n.dart';
 import '../accounts/accounts_controller.dart';
+import '../accounts/folders.dart';
 import '../auth/session_controller.dart';
 import 'mail_controllers.dart';
 import 'mail_view.dart';
@@ -337,6 +338,11 @@ class _MoveTargetDialog extends ConsumerWidget {
     final accounts = ref.watch(accountByIdProvider);
     final async = ref.watch(mailboxesProvider);
     final multiAccount = accountIds.length != 1;
+    final only = accountIds.length == 1
+        ? accounts[accountIds.single]
+        : accounts.length == 1
+        ? accounts.values.single
+        : null;
     return AlertDialog(
       title: Text(l.moveToTitle),
       contentPadding: const EdgeInsets.symmetric(vertical: 12),
@@ -392,6 +398,15 @@ class _MoveTargetDialog extends ConsumerWidget {
         ),
       ),
       actions: [
+        if (only != null && hasFolders(only))
+          TextButton(
+            key: const Key('moveTarget.new'),
+            onPressed: () async {
+              final m = await editFolder(context, only);
+              if (m != null && context.mounted) Navigator.of(context).pop(m);
+            },
+            child: Text(l.folderNew),
+          ),
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: Text(l.cancel),

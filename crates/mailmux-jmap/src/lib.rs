@@ -24,7 +24,8 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use futures::StreamExt;
 use mailmux_core::{
-    Capabilities, Envelope, MailProvider, MailboxRole, ProviderError, ProviderKind, RemoteAction, RemoteMailbox, SyncCursor, SyncSink,
+    Capabilities, Envelope, FolderChange, MailProvider, MailboxRole, ProviderError, ProviderKind, RemoteAction, RemoteMailbox, SyncCursor, SyncSink, FOLDER_EXISTS,
+    FOLDER_NOT_EMPTY,
 };
 use serde_json::{json, Value};
 
@@ -285,6 +286,39 @@ impl MailProvider for JmapProvider {
         let list = self.identities(&submission).await?;
         // `*@domain` stands for a whole domain.
         Ok(list.iter().filter_map(|i| i["email"].as_str()).filter(|e| !e.starts_with('*')).map(str::to_string).collect())
+    }
+
+    async fn change_folder(&self, change: &FolderChange) -> Result<Option<String>, ProviderError> {
+        let s = self.api.session().await?;
+        let mut args = json!({ "accountId": s.account, "onDestroyRemoveEmails": false });
+        match change {
+            FolderChange::Create { name, parent } => args["create"] = json!({ "m": { "name": name, "parentId": parent, "isSubscribed": true } }),
+            FolderChange::Rename { remote_id, name } => args["update"] = json!({ remote_id: { "name": name } }),
+            FolderChange::Delete { remote_id } => args["destroy"] = json!([remote_id]),
+        }
+        if let FolderChange::Create { name, .. } | FolderChange::Rename { name, .. } = change {
+            let all = self.api.call(vec![("Mailbox/get", json!({ "accountId": s.account, "ids": null, "properties": ["id", "name", "parentId"] }))]).await?.remove(0);
+            let all = all["list"].as_array().cloned().unwrap_or_default();
+            let (me, parent) = match change {
+                FolderChange::Create { parent, .. } => (None, parent.clone()),
+                FolderChange::Rename { remote_id, .. } | FolderChange::Delete { remote_id } => {
+                    let m = all.iter().find(|m| m["id"] == remote_id.as_str());
+                    (Some(remote_id.as_str()), m.and_then(|m| m["parentId"].as_str()).map(str::to_string))
+                }
+            };
+            if all.iter().any(|m| m["name"] == name.as_str() && m["parentId"].as_str() == parent.as_deref() && m["id"].as_str() != me) {
+                return Err(ProviderError::Permanent(FOLDER_EXISTS.into()));
+            }
+        }
+        let r = self.api.call(vec![("Mailbox/set", args)]).await?.remove(0);
+        let refused = ["notCreated", "notUpdated", "notDestroyed"].iter().find_map(|k| r[k].as_object()?.values().next());
+        match (refused, change) {
+            (Some(e), _) if matches!(e["type"].as_str(), Some("mailboxHasEmail" | "mailboxHasChild")) => Err(ProviderError::Permanent(FOLDER_NOT_EMPTY.into())),
+            (Some(e), _) => Err(error::method(e).into()),
+            (None, FolderChange::Create { .. }) => Ok(r["created"]["m"]["id"].as_str().map(str::to_string)),
+            (None, FolderChange::Rename { remote_id, .. }) => Ok(Some(remote_id.clone())),
+            (None, FolderChange::Delete { .. }) => Ok(None),
+        }
     }
 
     async fn import(

@@ -2895,5 +2895,27 @@
   },
   "importBroke": "The import stopped. Choose the same file again to go on: nothing is added twice.",
   "importNoMail": "There is no mail in this file",
-  "importUnsupported": "Mail can't be added to this kind of account. It works with IMAP, Gmail and JMAP."
+  "importUnsupported": "Mail can't be added to this kind of account. It works with IMAP, Gmail and JMAP.",
+  "folders": "Folders",
+  "folderNew": "New folder",
+  "folderRename": "Rename folder",
+  "folderName": "Name",
+  "folderInside": "Inside",
+  "folderTop": "No other folder",
+  "folderIntro": "Your own folders in this account. Changes are made at the mail provider, so other mail programs see them too.",
+  "folderNone": "You have no folders of your own yet",
+  "folderDeleteTitle": "Delete “{name}”?",
+  "@folderDeleteTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "folderDeleteBody": "A folder can only be deleted when it is empty.",
+  "folderDeleteBodyLabel": "The mail in it is kept, without this label.",
+  "folderExists": "There is already a folder with this name",
+  "folderNotEmpty": "There is still mail or another folder in it. Move or delete that first.",
+  "folderInRule": "A rule moves mail to this folder. Change the rule first.",
+  "folderBadName": "This name can't be used. Leave out / and other special characters."
 }

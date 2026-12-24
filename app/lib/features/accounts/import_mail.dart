@@ -11,6 +11,7 @@ import '../../core/files/mbox.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import '../mail/mail_controllers.dart';
+import 'folders.dart';
 
 /// A file on the device that is read piece by piece.
 class MailFile {
@@ -207,9 +208,12 @@ class _ImportDialogState extends ConsumerState<_ImportDialog> {
             children: [
               if (!_busy) Text(l.importMailBody),
               DropdownButtonFormField<String>(
-                key: const Key('import.folder'),
+                // Made anew when a folder is added: it takes its value once.
+                key: Key('import.folder.${folders.length}.$folder'),
                 isExpanded: true,
-                initialValue: folder,
+                initialValue: folders.any((m) => m.id == folder)
+                    ? folder
+                    : null,
                 decoration: InputDecoration(labelText: l.importInto),
                 items: [
                   for (final m in folders)
@@ -220,6 +224,19 @@ class _ImportDialogState extends ConsumerState<_ImportDialog> {
                 ],
                 onChanged: _busy ? null : (v) => setState(() => _folder = v),
               ),
+              if (!_busy && hasFolders(widget.account))
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    key: const Key('import.newFolder'),
+                    onPressed: () async {
+                      final m = await editFolder(context, widget.account);
+                      if (m != null && mounted) setState(() => _folder = m.id);
+                    },
+                    icon: const Icon(Icons.create_new_folder_outlined),
+                    label: Text(l.folderNew),
+                  ),
+                ),
               if (_busy) ...[
                 LinearProgressIndicator(value: _progress),
                 Text(l.importRunning),

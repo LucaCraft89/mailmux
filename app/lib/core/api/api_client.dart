@@ -693,6 +693,31 @@ class MailmuxApi {
     );
   }
 
+  /// Makes a folder at the provider, in the folder [parentId] if given.
+  Future<Mailbox> createFolder(
+    String accountId,
+    String name, {
+    String? parentId,
+  }) async => Mailbox.fromJson(
+    await _obj(
+      'POST',
+      '/accounts/${Uri.encodeComponent(accountId)}/folders',
+      body: {'name': name, 'parent_id': ?parentId},
+    ),
+  );
+
+  Future<Mailbox> renameFolder(String id, String name) async =>
+      Mailbox.fromJson(
+        await _obj(
+          'PUT',
+          '/mailboxes/${Uri.encodeComponent(id)}',
+          body: {'name': name},
+        ),
+      );
+
+  Future<void> deleteFolder(String id) =>
+      _json('DELETE', '/mailboxes/${Uri.encodeComponent(id)}');
+
   /// Files one message from elsewhere in a folder: `added`, `present` or
   /// `deleted` (only marked so in the file).
   Future<String> importMessage(

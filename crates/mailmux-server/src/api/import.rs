@@ -153,15 +153,18 @@ pub async fn add(
     done("added")
 }
 
+/// A connection of its own, so that it does not wait for a sync.
+pub async fn provider(st: &AppState, acc: &accounts::Account) -> ApiResult<Arc<dyn MailProvider>> {
+    if let Some(p) = st.imports.provider(acc.id) {
+        return Ok(p);
+    }
+    let p = crate::sync::provider_for(st, acc).await?;
+    keep(st, acc.id, p.clone());
+    Ok(p)
+}
+
 async fn hand_over(st: &AppState, acc: &accounts::Account, folder: &str, e: &Entry, parsed: &ParsedMessage) -> ApiResult<()> {
-    let provider = match st.imports.provider(acc.id) {
-        Some(p) => p,
-        None => {
-            let p = crate::sync::provider_for(st, acc).await?;
-            keep(st, acc.id, p.clone());
-            p
-        }
-    };
+    let provider = provider(st, acc).await?;
     match provider.import(folder, &e.raw, &e.flags, parsed.date).await {
         Ok(()) => Ok(()),
         // This message will not go; the next one may.

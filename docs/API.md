@@ -138,6 +138,9 @@ mailboxes: archiving takes it out of the Inbox and leaves the others, moving tak
 | POST | `/labels` | `{"name","color"?}` | `Label` (409 if the name exists, ignoring case) |
 | PATCH | `/labels/{id}` | `{"name"?,"color"?}` (`"color": null` clears it) | `Label` |
 | DELETE | `/labels/{id}` | | `{"ok":true}` (comes off every conversation; the mail stays) |
+| POST | `/accounts/{id}/folders` | `{"name","parent_id"?}` | the new mailbox. Made at the provider (IMAP, Gmail as a label, JMAP), in another folder with `parent_id`. 400 `folder_bad_name` (also a `/` or the server's own separator) or `folders_unsupported`; 409 `folder_exists` |
+| PUT | `/mailboxes/{id}` | `{"name"}` | the mailbox, with the same `id`; it stays in the folder it is in. 400 `folder_fixed`: not a folder of the user's own (role `custom`) |
+| DELETE | `/mailboxes/{id}` | | `{"ok":true}`. 409 `folder_not_empty` (mail or folders in it; a Gmail label can always go, its mail stays) or `folder_in_rule` |
 | POST | `/mailboxes/empty` | `{"role":"trash"\|"spam","account"?,"group"?}`: deletes for good all mail there, on the server too (IMAP, POP3 and JMAP; other accounts are skipped with a reason) | as `/threads/actions`, plus `"more":true` when the call must be repeated for the rest |
 | POST | `/threads/actions` | `{"thread_ids":[...≤500],"op":"archive"\|"trash"\|"spam"\|"inbox"\|"move"\|"label"\|"unlabel"\|"destroy","mailbox_id"?}` | `{"changed":n,"skipped":[{"account_id","reason"}]}` |
 | GET | `/messages/{id}` | `images=true` fetches remote images through the server and inlines them (public addresses only, tracking pixels skipped, 100 images, 5 MiB each, 20 MiB and 15 s in all). If the stored file is missing or damaged it is fetched from the provider again; 502 with `mail_file_missing` if that fails | `MessageBody` |

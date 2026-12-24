@@ -109,6 +109,35 @@ pub(crate) fn decode_mutf7(s: &str) -> String {
     out
 }
 
+/// The other way round (RFC 3501, 5.1.3).
+pub(crate) fn encode_mutf7(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut other: Vec<u8> = Vec::new();
+    let flush = |other: &mut Vec<u8>, out: &mut String| {
+        if !other.is_empty() {
+            out.push('&');
+            out.push_str(&base64::engine::general_purpose::STANDARD_NO_PAD.encode(&other[..]).replace('/', ","));
+            out.push('-');
+            other.clear();
+        }
+    };
+    for c in s.chars() {
+        if (' '..='~').contains(&c) {
+            flush(&mut other, &mut out);
+            out.push(c);
+            if c == '&' {
+                out.push('-');
+            }
+        } else {
+            for u in c.encode_utf16(&mut [0; 2]) {
+                other.extend(u.to_be_bytes());
+            }
+        }
+    }
+    flush(&mut other, &mut out);
+    out
+}
+
 /// Display name: last hierarchy component, decoded.
 pub(crate) fn display_name(raw_path: &str, delimiter: Option<&str>) -> String {
     let decoded = decode_mutf7(raw_path);
@@ -128,6 +157,10 @@ mod tests {
         assert_eq!(decode_mutf7("A&-B"), "A&B");
         assert_eq!(decode_mutf7("&ZeVnLIqe-"), "日本語");
         assert_eq!(decode_mutf7("plain"), "plain");
+        assert_eq!(encode_mutf7("Éléments envoyés"), "&AMk-l&AOk-ments envoy&AOk-s");
+        for s in ["A&B", "日本語", "plain", "📧 posta è&", ""] {
+            assert_eq!(decode_mutf7(&encode_mutf7(s)), s);
+        }
     }
 
     #[test]

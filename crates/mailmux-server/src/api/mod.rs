@@ -1,5 +1,6 @@
 pub mod accounts;
 pub mod away;
+pub mod folders;
 pub mod follow_ups;
 pub(crate) mod actions;
 mod arrange;
@@ -114,6 +115,8 @@ pub fn router(state: AppState) -> Router {
         .route("/accounts/{id}/spam-filter", axum::routing::put(accounts::set_spam_filter))
         .route("/spam-filter", get(accounts::spam_filter))
         .route("/mailboxes", get(mail::list_mailboxes))
+        .route("/mailboxes/{id}", axum::routing::put(folders::rename).delete(folders::delete))
+        .route("/accounts/{id}/folders", post(folders::create))
         .route("/threads", get(mail::list_threads))
         .route("/threads/{id}", get(mail::get_thread))
         .route("/threads/{id}/flags", post(mail::update_thread_flags))

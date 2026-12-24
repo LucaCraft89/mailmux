@@ -26,8 +26,8 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 use bytes::Bytes;
 use mailmux_core::{
-    Capabilities, Envelope, MailProvider, ProviderError, ProviderKind, RemoteAction, RemoteMailbox,
-    SyncCursor, SyncSink,
+    Capabilities, Envelope, FolderChange, MailProvider, ProviderError, ProviderKind, RemoteAction, RemoteMailbox,
+    SyncCursor, SyncSink, FOLDER_EXISTS,
 };
 use serde_json::json;
 
@@ -272,6 +272,55 @@ impl MailProvider for GmailProvider {
         let usable = |a: &&serde_json::Value| a["isPrimary"] == true || a["verificationStatus"] == "accepted";
         let list = r["sendAs"].as_array().map(Vec::as_slice).unwrap_or_default();
         Ok(list.iter().filter(usable).filter_map(|a| a["sendAsEmail"].as_str()).map(str::to_string).collect())
+    }
+
+    /// Gmail has labels; one called `A/B` is shown inside `A`.
+    async fn change_folder(&self, change: &FolderChange) -> Result<Option<String>, ProviderError> {
+        let all = self.fetch_labels().await?;
+        let name_of = |id: &str| {
+            let l = all.iter().find(|l| l.remote_id == id && l.role == mailmux_core::MailboxRole::Custom);
+            l.map(|l| l.name.clone()).ok_or_else(|| ProviderError::Permanent("no such label".into()))
+        };
+        let free = |name: &str| match all.iter().any(|l| l.name.eq_ignore_ascii_case(name)) {
+            true => Err(ProviderError::Permanent(FOLDER_EXISTS.into())),
+            false => Ok(()),
+        };
+        let id = match change {
+            FolderChange::Create { name, parent } => {
+                let name = match parent {
+                    Some(p) => format!("{}/{name}", name_of(p)?),
+                    None => name.clone(),
+                };
+                free(&name)?;
+                let r: serde_json::Value = self.api.post("labels", &json!({ "name": name })).await?;
+                r["id"].as_str().map(str::to_string)
+            }
+            FolderChange::Rename { remote_id, name } => {
+                let old = name_of(remote_id)?;
+                let new = match old.rsplit_once('/') {
+                    Some((parent, _)) => format!("{parent}/{name}"),
+                    None => name.clone(),
+                };
+                if !new.eq_ignore_ascii_case(&old) {
+                    free(&new)?;
+                }
+                // Those inside carry its name too.
+                let inside = all.iter().filter_map(|l| Some((&l.remote_id, format!("{new}{}", l.name.strip_prefix(&old).filter(|r| r.starts_with('/'))?))));
+                for (id, name) in std::iter::once((remote_id, new.clone())).chain(inside) {
+                    let _: serde_json::Value =
+                        self.api.json(reqwest::Method::PATCH, &format!("labels/{}", enc(id)), &[], Some(&json!({ "name": name })), api::REQUEST_TIMEOUT).await?;
+                }
+                Some(remote_id.clone())
+            }
+            FolderChange::Delete { remote_id } => {
+                name_of(remote_id)?;
+                let _: serde_json::Value =
+                    self.api.json(reqwest::Method::DELETE, &format!("labels/{}", enc(remote_id)), &[], None, api::REQUEST_TIMEOUT).await?;
+                None
+            }
+        };
+        self.fetch_labels().await?;
+        Ok(id)
     }
 
     async fn import(
