@@ -165,6 +165,39 @@ pub async fn spam_filter(State(st): State<AppState>, user: AuthUser) -> ApiResul
     Ok(Json(s))
 }
 
+/// Addresses that may be further ones of the account: those its provider
+/// names, and those the user already sent mail from.
+pub async fn find_aliases(State(st): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> ApiResult<Json<serde_json::Value>> {
+    let mut tx = st.store.user_tx(user.id).await?;
+    let acc = accounts::get_account(&mut tx, AccountId(id)).await?;
+    let sent = accounts::sent_from(&mut tx, acc.id).await?;
+    let own = accounts::own_addresses(&mut tx).await?;
+    tx.commit().await?;
+    let ask = async { anyhow::Ok(crate::sync::provider_for(&st, &acc).await?.addresses().await?) };
+    let named = match tokio::time::timeout(std::time::Duration::from_secs(10), ask).await {
+        Ok(Ok(l)) => l,
+        // Only suggestions: the user can type them.
+        Ok(Err(e)) => {
+            tracing::warn!(account = %acc.id, error = %e, "the provider's list of addresses could not be read");
+            Vec::new()
+        }
+        Err(_) => Vec::new(),
+    };
+    Ok(Json(json!({ "found": suggested(named, sent, &own) })))
+}
+
+fn suggested(named: Vec<String>, sent: Vec<String>, own: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for a in named.into_iter().chain(sent) {
+        let a = a.trim().to_lowercase();
+        if super::send::valid_addr(&a) && !own.contains(&a) && !out.contains(&a) {
+            out.push(a);
+        }
+    }
+    out.truncate(20);
+    out
+}
+
 #[derive(Deserialize)]
 pub struct SetAliases {
     aliases: Vec<String>,
@@ -248,6 +281,13 @@ pub async fn set_spam_filter(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn suggested_addresses_are_new_ones() {
+        let l = |a: &[&str]| a.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        let got = suggested(l(&["Me@x.example", "Shop@x.example", "*@x.example ok"]), l(&["old@x.example", "shop@x.example"]), &l(&["me@x.example"]));
+        assert_eq!(got, ["shop@x.example", "old@x.example"]);
+    }
     use serde_json::json;
 
     fn cfg(host: &str, smtp: &str, pw: Option<&str>) -> serde_json::Value {

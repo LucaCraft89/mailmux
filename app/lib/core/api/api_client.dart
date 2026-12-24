@@ -643,6 +643,12 @@ class MailmuxApi {
   Future<SpamFilterStatus> spamFilter() async =>
       SpamFilterStatus.fromJson(await _obj('GET', '/spam-filter'));
 
+  /// Addresses that may be further ones of the account.
+  Future<List<String>> findAliases(String accountId) async => jStringList(
+    await _obj('GET', '/accounts/${Uri.encodeComponent(accountId)}/aliases'),
+    'found',
+  );
+
   /// The account's further addresses.
   Future<Account> setAliases(String accountId, List<String> aliases) async =>
       Account.fromJson(

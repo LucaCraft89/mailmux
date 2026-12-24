@@ -101,7 +101,7 @@ pub fn router(state: AppState) -> Router {
         .route("/accounts", get(accounts::list).post(accounts::create))
         .route("/accounts/{id}", delete(accounts::delete))
         .route("/accounts/{id}/config", get(accounts::get_config).put(accounts::update_config))
-        .route("/accounts/{id}/aliases", put(accounts::set_aliases))
+        .route("/accounts/{id}/aliases", get(accounts::find_aliases).put(accounts::set_aliases))
         .route("/accounts/{id}/export", post(export::start))
         .route("/export/{ticket}", get(export::download))
         .route("/accounts/{id}/sync", post(accounts::sync_now))

@@ -1183,5 +1183,6 @@
   "aliasesField": "Un indirizzo per riga",
   "aliasesAlso": "Anche {addresses}",
   "aliasInvalid": "{address} non è un indirizzo email",
-  "aliasTaken": "Uno di questi appartiene a un altro tuo account."
+  "aliasTaken": "Uno di questi appartiene a un altro tuo account.",
+  "aliasesFound": "Trovati per questo account"
 }

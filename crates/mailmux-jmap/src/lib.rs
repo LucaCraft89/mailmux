@@ -122,10 +122,14 @@ impl JmapProvider {
         }
     }
 
+    async fn identities(&self, submission: &str) -> Result<Vec<Value>, JmapError> {
+        let r = self.api.call(vec![("Identity/get", json!({ "accountId": submission, "ids": null }))]).await?;
+        Ok(r[0]["list"].as_array().cloned().unwrap_or_default())
+    }
+
     /// The identity mail from `me` is sent as.
     async fn identity(&self, submission: &str, me: &str) -> Result<String, JmapError> {
-        let r = self.api.call(vec![("Identity/get", json!({ "accountId": submission, "ids": null }))]).await?;
-        let list = r[0]["list"].as_array().cloned().unwrap_or_default();
+        let list = self.identities(submission).await?;
         let me = me.trim().to_ascii_lowercase();
         let any = me.rsplit_once('@').map(|(_, d)| format!("*@{d}")).unwrap_or_default();
         let is = |want: &str| {
@@ -274,6 +278,13 @@ impl MailProvider for JmapProvider {
 
     async fn apply(&self, action: &RemoteAction) -> Result<(), ProviderError> {
         Ok(self.apply_inner(action).await?)
+    }
+
+    async fn addresses(&self) -> Result<Vec<String>, ProviderError> {
+        let submission = self.submission().await?;
+        let list = self.identities(&submission).await?;
+        // `*@domain` stands for a whole domain.
+        Ok(list.iter().filter_map(|i| i["email"].as_str()).filter(|e| !e.starts_with('*')).map(str::to_string).collect())
     }
 
     async fn send(&self, envelope: &Envelope, raw: &[u8]) -> Result<(), ProviderError> {
