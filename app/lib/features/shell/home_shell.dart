@@ -20,6 +20,7 @@ import '../ai/chat.dart';
 import '../ai/digest.dart';
 import '../live/live_banner.dart';
 import '../mail/approvals.dart';
+import '../mail/follow_ups.dart';
 import '../mail/mail_actions.dart';
 import '../mail/mail_controllers.dart';
 import '../mail/mail_view.dart';
@@ -85,17 +86,19 @@ class HomeShell extends ConsumerWidget {
     final twoPane = width >= kMediumWidth;
     final l = context.l10n;
 
-    void openThread(ThreadSummary t) {
+    void openById(String id, String subject) {
       if (twoPane) {
-        ref.read(selectedThreadProvider.notifier).select(t.id);
+        ref.read(selectedThreadProvider.notifier).select(id);
       } else {
         Navigator.of(context).push(
           MaterialPageRoute<void>(
-            builder: (_) => ThreadScreen(threadId: t.id, subject: t.subject),
+            builder: (_) => ThreadScreen(threadId: id, subject: subject),
           ),
         );
       }
     }
+
+    void openThread(ThreadSummary t) => openById(t.id, t.subject);
 
     final listPane = _ListPane(
       view: view,
@@ -127,6 +130,7 @@ class HomeShell extends ConsumerWidget {
                   const ReauthBanner(),
                   const UnsentBanner(),
                   const ApprovalBanner(),
+                  FollowUpBanner(onOpen: openById),
                   const DigestBanner(),
                   Expanded(child: listPane),
                 ],
@@ -271,6 +275,7 @@ class HomeShell extends ConsumerWidget {
                         const ReauthBanner(),
                         const UnsentBanner(),
                         const ApprovalBanner(),
+                        FollowUpBanner(onOpen: openById),
                         const DigestBanner(),
                         Expanded(
                           child: Padding(

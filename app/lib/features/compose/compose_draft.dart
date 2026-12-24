@@ -10,6 +10,7 @@ class ComposeDraft {
   const ComposeDraft({
     this.accountId,
     this.from,
+    this.remindDays,
     this.to = const [],
     this.cc = const [],
     this.bcc = const [],
@@ -31,6 +32,7 @@ class ComposeDraft {
     return ComposeDraft(
       accountId: d.accountId,
       from: d.from,
+      remindDays: d.remindDays,
       to: d.to,
       cc: d.cc,
       bcc: d.bcc,
@@ -50,6 +52,7 @@ class ComposeDraft {
   factory ComposeDraft.fromDraft(Draft d) => ComposeDraft(
     accountId: d.accountId,
     from: d.from,
+    remindDays: d.remindDays,
     to: d.to,
     cc: d.cc,
     bcc: d.bcc,
@@ -68,6 +71,7 @@ class ComposeDraft {
   factory ComposeDraft.fromRequest(SendRequest r) => ComposeDraft(
     accountId: r.accountId,
     from: r.from,
+    remindDays: r.remindDays,
     to: r.to,
     cc: r.cc,
     bcc: r.bcc,
@@ -93,6 +97,9 @@ class ComposeDraft {
 
   /// One of the account's other addresses to write from.
   final String? from;
+
+  /// Bring it up again if nobody has answered after this many days.
+  final int? remindDays;
   final List<String> to;
   final List<String> cc;
   final List<String> bcc;

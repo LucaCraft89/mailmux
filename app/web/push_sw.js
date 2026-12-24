@@ -9,6 +9,7 @@
 //
 // Payloads are content-free wake-ups (docs/API.md, "Push"):
 //   {"type":"new_mail","count":N}, {"type":"snooze_ended","count":N},
+//   {"type":"no_answer","count":N},
 //   {"type":"account_needs_reauth"}, {"type":"approval_needed"},
 //   {"type":"digest_ready"}, {"type":"not_sent"},
 //   {"type":"disk_space","full":bool}, {"type":"test"}
@@ -36,6 +37,14 @@ function noticeFor(data) {
       return {
         body: n === 1 ? 'A snoozed conversation is back' : n + ' snoozed conversations are back',
         tag: 'mailmux-snooze',
+      };
+    }
+    case 'no_answer': {
+      const n = Number.isFinite(data.count) && data.count >= 1 ? Math.floor(data.count) : 1;
+      return {
+        body: n === 1 ? 'A message has had no answer' : n + ' messages have had no answer',
+        tag: 'mailmux-no-answer',
+        renotify: true,
       };
     }
     case 'account_needs_reauth':

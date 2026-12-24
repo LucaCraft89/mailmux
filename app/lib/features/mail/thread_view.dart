@@ -37,6 +37,7 @@ import 'trust_badge.dart';
 import 'booking_card.dart';
 import 'parcel_card.dart';
 import 'plan_card.dart';
+import 'follow_ups.dart';
 import 'invite_card.dart';
 import 'unsubscribe.dart';
 import '../../core/toast/toast.dart';
@@ -777,6 +778,7 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
                   messageId: message.id,
                   from: message.fromAddr,
                 ),
+              FollowUpLine(messageId: message.id),
               if (body.invite case final invite?)
                 InviteCard(
                   invite: invite,

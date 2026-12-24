@@ -5,6 +5,7 @@ mod api;
 mod auto_calendar;
 mod avatars;
 mod away;
+mod follow_ups;
 mod backup;
 mod backup_copy;
 mod clamav;
@@ -227,6 +228,7 @@ async fn serve() -> anyhow::Result<()> {
     tokio::spawn(carddav::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(spam::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(auto_calendar::run(state.clone(), shutdown_rx.clone()));
+    tokio::spawn(follow_ups::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(away::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(file_index::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(meaning::run(state.clone(), shutdown_rx.clone()));

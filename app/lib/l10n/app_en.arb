@@ -2792,5 +2792,61 @@
     }
   },
   "aliasTaken": "One of these belongs to another of your accounts.",
-  "aliasesFound": "Found for this account"
+  "aliasesFound": "Found for this account",
+  "remindMe": "Remind me",
+  "remindOff": "No reminder",
+  "remindIfNoAnswer": "{days, plural, =1{If no answer in 1 day} other{If no answer in {days} days}}",
+  "@remindIfNoAnswer": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "remindWaiting": "Reminder {when} if nobody answers",
+  "@remindWaiting": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "remindCancel": "Cancel reminder",
+  "noAnswerTo": "No answer to “{subject}”",
+  "@noAnswerTo": {
+    "placeholders": {
+      "subject": {
+        "type": "String"
+      }
+    }
+  },
+  "noAnswerSent": "To {people}, {date}",
+  "@noAnswerSent": {
+    "placeholders": {
+      "people": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "noAnswerMore": "{count, plural, =1{and 1 more} other{and {count} more}}",
+  "@noAnswerMore": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "noAnswerDone": "Done",
+  "noAnswerOpen": "Open",
+  "pushNoAnswer": "{count, plural, =1{A message has had no answer} other{{count} messages have had no answer}}",
+  "@pushNoAnswer": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }
