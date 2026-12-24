@@ -1160,6 +1160,84 @@ class AskSource {
   );
 }
 
+/// What the assistant looked up: a search, or a message it read.
+class ChatLookup {
+  const ChatLookup({this.query = '', this.mail});
+  final String query;
+  final DigestSource? mail;
+
+  factory ChatLookup.fromJson(Json j) => ChatLookup(
+    query: jString(j, 'query'),
+    mail: j['mail'] is Json ? DigestSource.fromJson(j['mail'] as Json) : null,
+  );
+}
+
+/// What the assistant would do; only the user can.
+sealed class Proposal {
+  const Proposal();
+
+  static Proposal? fromJson(Json j) => switch (jString(j, 'kind')) {
+    'change' => ChangeProposal(
+      action: jString(j, 'action'),
+      label: jString(j, 'label'),
+      mail: [
+        for (final m in j['mail'] as List<dynamic>? ?? const [])
+          (
+            mail: DigestSource.fromJson(m as Json),
+            date: DateTime.tryParse(jString(m, 'date')),
+          ),
+      ],
+    ),
+    'draft' => DraftProposal(
+      accountId: jString(j, 'account_id'),
+      to: [for (final a in j['to'] as List<dynamic>? ?? const []) '$a'],
+      cc: [for (final a in j['cc'] as List<dynamic>? ?? const []) '$a'],
+      subject: jString(j, 'subject'),
+      text: jString(j, 'text'),
+      inReplyToMessage: j['in_reply_to_message'] as String?,
+    ),
+    _ => null,
+  };
+}
+
+class ChangeProposal extends Proposal {
+  const ChangeProposal({
+    required this.action,
+    required this.mail,
+    this.label = '',
+  });
+  final String action;
+  final String label;
+  final List<({DigestSource mail, DateTime? date})> mail;
+
+  /// What takes it back, where that is exact.
+  String? get undo => switch (action) {
+    'archive' || 'delete' => 'inbox',
+    'inbox' => 'archive',
+    'star' => 'unstar',
+    'add_label' => 'remove_label',
+    'remove_label' => 'add_label',
+    _ => null,
+  };
+}
+
+class DraftProposal extends Proposal {
+  const DraftProposal({
+    required this.accountId,
+    required this.to,
+    required this.cc,
+    required this.subject,
+    required this.text,
+    this.inReplyToMessage,
+  });
+  final String accountId;
+  final List<String> to;
+  final List<String> cc;
+  final String subject;
+  final String text;
+  final String? inReplyToMessage;
+}
+
 /// Mail an assistant asks to move to Trash.
 class TrashRequest {
   const TrashRequest({

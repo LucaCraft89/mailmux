@@ -21,6 +21,7 @@ use mailmux_store::messages::MessageRow;
 use mailmux_store::{accounts, messages};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use tokio::sync::mpsc::Sender;
 use tokio::sync::SemaphorePermit;
 use url::{Host, Url};
 use uuid::Uuid;
@@ -73,13 +74,17 @@ impl Model {
     }
 
     async fn ask(&self, messages: &Value, stream: bool, timeout: Duration) -> Result<reqwest::Response, Failed> {
+        self.post(&json!({ "model": self.model, "messages": messages, "stream": stream }), timeout).await
+    }
+
+    async fn post(&self, body: &Value, timeout: Duration) -> Result<reqwest::Response, Failed> {
         let send = async {
             let url = format!("{}/chat/completions", self.url.as_str().trim_end_matches('/'));
             let mut req = self.client()?.post(url).timeout(timeout);
             if let Some(k) = &self.key {
                 req = req.bearer_auth(k);
             }
-            anyhow::Ok(req.json(&json!({ "model": self.model, "messages": messages, "stream": stream })).send().await?)
+            anyhow::Ok(req.json(body).send().await?)
         };
         let res = send.await.map_err(|e| {
             let timed_out = e.downcast_ref::<reqwest::Error>().is_some_and(|e| e.is_timeout() && !e.is_connect());
@@ -268,6 +273,10 @@ pub(super) struct Owner {
 }
 
 impl Owner {
+    pub(super) fn addresses(&self) -> &[String] {
+        &self.addresses
+    }
+
     pub(super) fn wrote(&self, m: &MessageRow) -> bool {
         self.addresses.iter().any(|a| a.eq_ignore_ascii_case(&m.from_addr))
     }
@@ -494,6 +503,32 @@ struct Reader {
     /// It said it is done.
     done: bool,
     failed: bool,
+    calls: Vec<Call>,
+}
+
+/// A tool the model wants used.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(super) struct Call {
+    pub(super) id: String,
+    pub(super) name: String,
+    /// JSON, as the model wrote it.
+    pub(super) args: String,
+    /// Which of several it is, while they stream.
+    index: u64,
+    /// What some providers want back with it.
+    extra: Option<Value>,
+}
+
+impl Call {
+    pub(super) fn to_json(&self) -> Value {
+        // Not JSON is refused when it comes back.
+        let args = if serde_json::from_str::<Value>(&self.args).is_ok() { &self.args } else { "{}" };
+        let mut v = json!({ "id": self.id, "type": "function", "function": { "name": self.name, "arguments": args } });
+        if let Some(e) = &self.extra {
+            v["extra_content"] = e.clone();
+        }
+        v
+    }
 }
 
 impl Reader {
@@ -517,12 +552,37 @@ impl Reader {
             if c["finish_reason"].is_string() {
                 self.done = true;
             }
+            for t in c["delta"]["tool_calls"].as_array().into_iter().flatten() {
+                self.call(t);
+            }
             self.text.push_str(c["delta"]["content"].as_str().unwrap_or_default());
         }
         let all = visible(shown(&self.text));
         let new = all.get(self.sent..).unwrap_or_default().to_string();
         self.sent = all.len();
         new
+    }
+
+    /// A tool call comes whole or in parts, of which the first has its name.
+    fn call(&mut self, t: &Value) {
+        let (f, index) = (&t["function"], t["index"].as_u64().unwrap_or(0));
+        let args = match &f["arguments"] {
+            Value::String(s) => s.clone(),
+            Value::Null => String::new(),
+            v => v.to_string(),
+        };
+        match f["name"].as_str().filter(|n| !n.is_empty()) {
+            Some(name) => {
+                let id = t["id"].as_str().filter(|i| !i.is_empty()).map_or_else(|| format!("call_{}", uuid::Uuid::new_v4().simple()), String::from);
+                let extra = t.get("extra_content").cloned();
+                self.calls.push(Call { id, name: name.into(), args, index, extra });
+            }
+            None => {
+                if let Some(c) = self.calls.iter_mut().rev().find(|c| c.index == index) {
+                    c.args += &args;
+                }
+            }
+        }
     }
 
     fn too_much(&self) -> bool {
@@ -545,6 +605,38 @@ pub(super) async fn whole(st: &AppState, m: &Model, messages: &Value) -> Result<
         }
     }
     if text.trim().is_empty() { Err(Failed::Nothing) } else { Ok(text) }
+}
+
+/// One turn of a conversation: what the model says, passed on as it comes,
+/// and the tools it wants used.
+pub(super) async fn turn(
+    st: &AppState,
+    m: &Model,
+    messages: &Value,
+    tools: Option<&Value>,
+    say: &Sender<Value>,
+) -> Result<(String, Vec<Call>), Failed> {
+    let _turn = st.ai_turns.acquire().await.map_err(|_| Failed::BrokeOff)?;
+    let mut body = json!({ "model": m.model, "messages": messages, "stream": true });
+    if let Some(t) = tools {
+        body["tools"] = t.clone();
+    }
+    let mut res = m.post(&body, TIMEOUT).await?;
+    let mut r = Reader::default();
+    let mut text = String::new();
+    while !r.done {
+        let b = res.chunk().await.ok().flatten().ok_or(Failed::BrokeOff)?;
+        let new = r.push(&b);
+        if r.failed || r.too_much() {
+            return Err(Failed::BrokeOff);
+        }
+        if !new.is_empty() {
+            text += &new;
+            // Gone: the caller stops by itself.
+            let _ = say.send(json!({ "text": new })).await;
+        }
+    }
+    Ok((text, r.calls))
 }
 
 /// A step on the way to an answer.
@@ -664,6 +756,23 @@ mod tests {
         assert_eq!(unquoted("> Shall we?\nYes\n> When?\nMonday"), "Yes\nMonday");
         assert_eq!(unquoted("Ok\n-----Original Message-----\nFrom: x"), "Ok");
         assert_eq!(unquoted("> only a quote"), "");
+    }
+
+    #[test]
+    fn puts_tool_calls_together() {
+        let mut r = Reader::default();
+        let mut push = |t: Value| r.push(format!("data: {}\n", json!({ "choices": [{ "delta": { "tool_calls": t } }] })).as_bytes());
+        push(json!([{ "index": 0, "id": "a", "function": { "name": "x", "arguments": "" }, "extra_content": { "k": 1 } }]));
+        push(json!([{ "index": 0, "function": { "arguments": "{\"q\":" } }]));
+        push(json!([{ "index": 1, "id": "b", "function": { "name": "y", "arguments": { "z": 1 } } }]));
+        push(json!([{ "index": 0, "function": { "arguments": "2}" } }]));
+        // Whole ones without a number.
+        push(json!([{ "id": "", "function": { "name": "x", "arguments": "no" } }]));
+        let got: Vec<_> = r.calls.iter().map(|c| (c.name.as_str(), c.args.as_str())).collect();
+        assert_eq!(got, [("x", "{\"q\":2}"), ("y", "{\"z\":1}"), ("x", "no")]);
+        assert_eq!(r.calls[0].to_json()["extra_content"]["k"], 1);
+        assert!(!r.calls[2].id.is_empty());
+        assert_eq!(r.calls[2].to_json()["function"]["arguments"], "{}");
     }
 
     #[test]

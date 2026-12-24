@@ -16,6 +16,7 @@ import '../auth/session_controller.dart';
 import '../compose/compose_screen.dart';
 import '../ai/ai.dart';
 import '../ai/ask.dart';
+import '../ai/chat.dart';
 import '../ai/digest.dart';
 import '../live/live_banner.dart';
 import '../mail/approvals.dart';
@@ -869,7 +870,7 @@ class MailDrawer extends ConsumerWidget {
           return;
         }
         final extras = [
-          if (hasAi) ...const [AskScreen(), DigestScreen()],
+          if (hasAi) ...const [ChatScreen(), AskScreen(), DigestScreen()],
           if (outboxCount > 0) const OutboxScreen(),
           const AccountsScreen(),
           const SettingsScreen(),
@@ -1017,6 +1018,11 @@ class MailDrawer extends ConsumerWidget {
           child: Divider(),
         ),
         if (hasAi) ...[
+          NavigationDrawerDestination(
+            key: const Key('drawer.chat'),
+            icon: const Icon(Icons.auto_awesome_outlined),
+            label: Text(l.chatTitle),
+          ),
           NavigationDrawerDestination(
             key: const Key('drawer.ask'),
             icon: const Icon(Icons.question_answer_outlined),

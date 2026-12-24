@@ -18,7 +18,7 @@ use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use chrono::{DateTime, Utc};
-use mailmux_core::{MessageId, ThreadId};
+use mailmux_core::{AccountId, MessageId, ThreadId};
 use mailmux_store::agents::{self, Agent};
 use mailmux_store::messages::{self, MessageRow};
 use mailmux_store::{accounts, drafts, labels, trash_requests, vectors, StoreError, Tx};
@@ -225,8 +225,8 @@ async fn dispatch(st: &AppState, agent: &Agent, modern: bool, method: &str, para
                 "list_accounts" => list_accounts(st, agent).await,
                 "list_labels" => list_labels(st, agent).await,
                 "search_mail" => search_mail(st, agent, args).await,
-                "read_message" => read_message(st, agent, args).await,
-                "read_conversation" => read_conversation(st, agent, args).await,
+                "read_message" => read_message(st, agent, args, MAX_TEXT).await,
+                "read_conversation" => read_conversation(st, agent, args, MAX_CONVERSATION).await,
                 "organise_mail" => organise_mail(st, agent, args).await,
                 "create_draft" => write(st, agent, args, false).await,
                 "ask_to_send" => write(st, agent, args, true).await,
@@ -260,7 +260,7 @@ fn asked(args: &Value) -> Value {
     json!({ "action": action, "conversations": ids })
 }
 
-fn tools(can_change: bool, by_meaning: bool) -> Value {
+pub(super) fn tools(can_change: bool, by_meaning: bool) -> Value {
     let id = |of: &str| json!({ "type": "object", "properties": { "id": { "type": "string", "description": of } }, "required": ["id"], "additionalProperties": false });
     let tool = |name: &str, title: &str, description: &str, schema: Value| {
         json!({
@@ -419,7 +419,7 @@ pub(super) fn cut(s: &str, max: usize) -> (&str, bool) {
     }
 }
 
-async fn list_accounts(st: &AppState, agent: &Agent) -> ApiResult<String> {
+pub(super) async fn list_accounts(st: &AppState, agent: &Agent) -> ApiResult<String> {
     let mut tx = st.store.user_tx(agent.user_id).await?;
     let l = accounts::list_accounts(&mut tx).await?;
     tx.commit().await?;
@@ -440,7 +440,7 @@ fn parse_cursor(s: &str) -> Option<(DateTime<Utc>, Uuid)> {
     Some((DateTime::from_timestamp_micros(d.parse().ok()?)?, Uuid::parse_str(id).ok()?))
 }
 
-async fn search_mail(st: &AppState, agent: &Agent, args: &Value) -> ApiResult<String> {
+pub(super) async fn search_mail(st: &AppState, agent: &Agent, args: &Value) -> ApiResult<String> {
     let mut node = mailmux_search::parse(args["query"].as_str().unwrap_or_default()).map_err(|e| ApiError::BadRequest(e.to_string()))?;
     let mut meant = None;
     if args["by_meaning"].as_bool() == Some(true) {
@@ -523,7 +523,7 @@ fn address(m: &MessageRow) -> String {
     }
 }
 
-fn arg_id(args: &Value) -> ApiResult<Uuid> {
+pub(super) fn arg_id(args: &Value) -> ApiResult<Uuid> {
     args["id"].as_str().and_then(|s| Uuid::parse_str(s.trim()).ok()).ok_or_else(|| bad("id: from search_mail"))
 }
 
@@ -557,7 +557,7 @@ async fn message_text(st: &AppState, agent: &Agent, m: &MessageRow, max: usize) 
     Ok(out)
 }
 
-async fn visible_message(tx: &mut Tx, agent: &Agent, id: Uuid) -> ApiResult<Option<MessageRow>> {
+pub(super) async fn visible_message(tx: &mut Tx, agent: &Agent, id: Uuid) -> ApiResult<Option<MessageRow>> {
     match messages::get_message(tx, MessageId(id)).await {
         Ok(m) => Ok(agents::visible(tx, agent, vec![m]).await?.pop()),
         Err(StoreError::NotFound) => Ok(None),
@@ -565,20 +565,20 @@ async fn visible_message(tx: &mut Tx, agent: &Agent, id: Uuid) -> ApiResult<Opti
     }
 }
 
-async fn visible_conversation(tx: &mut Tx, agent: &Agent, id: Uuid) -> ApiResult<Vec<MessageRow>> {
+pub(super) async fn visible_conversation(tx: &mut Tx, agent: &Agent, id: Uuid) -> ApiResult<Vec<MessageRow>> {
     let all = messages::thread_messages(tx, ThreadId(id)).await?;
     Ok(agents::visible(tx, agent, all).await?)
 }
 
-async fn read_message(st: &AppState, agent: &Agent, args: &Value) -> ApiResult<String> {
+pub(super) async fn read_message(st: &AppState, agent: &Agent, args: &Value, max: usize) -> ApiResult<String> {
     let id = arg_id(args)?;
     let mut tx = st.store.user_tx(agent.user_id).await?;
     let m = visible_message(&mut tx, agent, id).await?.ok_or(ApiError::NotFound)?;
     tx.commit().await?;
-    Ok(fence("One message.")(&message_text(st, agent, &m, MAX_TEXT).await?))
+    Ok(fence("One message.")(&message_text(st, agent, &m, max).await?))
 }
 
-async fn read_conversation(st: &AppState, agent: &Agent, args: &Value) -> ApiResult<String> {
+pub(super) async fn read_conversation(st: &AppState, agent: &Agent, args: &Value, max: usize) -> ApiResult<String> {
     let id = arg_id(args)?;
     let mut tx = st.store.user_tx(agent.user_id).await?;
     let all = visible_conversation(&mut tx, agent, id).await?;
@@ -588,7 +588,7 @@ async fn read_conversation(st: &AppState, agent: &Agent, args: &Value) -> ApiRes
     }
     let total = all.len();
     let mut parts = Vec::new();
-    let mut left = MAX_CONVERSATION;
+    let mut left = max;
     // The newest matter most when it does not all fit.
     for m in all.iter().rev().take(MAX_MESSAGES) {
         if left == 0 {
@@ -608,7 +608,7 @@ fn may_use(agent: &Agent, label: Uuid) -> bool {
     agent.label_ids.as_ref().is_none_or(|ids| ids.contains(&label))
 }
 
-async fn list_labels(st: &AppState, agent: &Agent) -> ApiResult<String> {
+pub(super) async fn list_labels(st: &AppState, agent: &Agent) -> ApiResult<String> {
     let mut tx = st.store.user_tx(agent.user_id).await?;
     let names: Vec<String> = labels::list(&mut tx).await?.into_iter().filter(|l| may_use(agent, l.id)).map(|l| l.name).collect();
     tx.commit().await?;
@@ -616,7 +616,7 @@ async fn list_labels(st: &AppState, agent: &Agent) -> ApiResult<String> {
 }
 
 /// `conversation_ids`, each once.
-fn ids(args: &Value) -> ApiResult<Vec<Uuid>> {
+pub(super) fn ids(args: &Value) -> ApiResult<Vec<Uuid>> {
     let l = args["conversation_ids"].as_array().filter(|l| !l.is_empty() && l.len() <= MAX_CHANGED);
     let mut ids = l
         .and_then(|l| l.iter().map(|v| Uuid::parse_str(v.as_str()?.trim()).ok()).collect::<Option<Vec<_>>>())
@@ -632,7 +632,7 @@ fn is_in(m: &MessageRow, role: &str) -> bool {
 
 /// The conversations as far as the assistant may change them. All or nothing:
 /// an unknown one is an error.
-async fn to_change(tx: &mut Tx, agent: &Agent, ids: &[Uuid]) -> ApiResult<Vec<Vec<MessageRow>>> {
+pub(super) async fn to_change(tx: &mut Tx, agent: &Agent, ids: &[Uuid]) -> ApiResult<Vec<Vec<MessageRow>>> {
     // By message: the user's other accounts can have copies here too.
     let mut found = Vec::new();
     for id in ids {
@@ -663,9 +663,29 @@ async fn ask_to_delete(st: &AppState, agent: &Agent, args: &Value) -> ApiResult<
         .into())
 }
 
+pub(super) fn action(args: &Value) -> ApiResult<&str> {
+    args["action"].as_str().filter(|a| ACTIONS.contains(a)).ok_or_else(|| bad("action: one of the listed ones"))
+}
+
+pub(super) async fn label(tx: &mut Tx, agent: &Agent, args: &Value) -> ApiResult<labels::Label> {
+    let name = args["label"].as_str().unwrap_or_default().trim();
+    let l = labels::find_by_name(tx, name).await?.filter(|l| may_use(agent, l.id));
+    l.ok_or_else(|| bad("label: a name from list_labels; nothing was changed"))
+}
+
 async fn organise_mail(st: &AppState, agent: &Agent, args: &Value) -> ApiResult<String> {
+    let (done, all) = organise(st, agent, args).await?;
+    Ok(if done == all {
+        format!("Done for {done} conversations.")
+    } else {
+        format!("Done for {done} of {all} conversations; the others could not be moved: the account has no folder for it, or an earlier change is still syncing.")
+    })
+}
+
+/// How many conversations it was done for, and of how many.
+pub(super) async fn organise(st: &AppState, agent: &Agent, args: &Value) -> ApiResult<(usize, usize)> {
     let ids = ids(args)?;
-    let action = args["action"].as_str().filter(|a| ACTIONS.contains(a)).ok_or_else(|| bad("action: one of the listed ones"))?;
+    let action = action(args)?;
     let user = agent.user_id;
     let mut tx = st.store.user_tx(user).await?;
     let found = to_change(&mut tx, agent, &ids).await?;
@@ -694,8 +714,7 @@ async fn organise_mail(st: &AppState, agent: &Agent, args: &Value) -> ApiResult<
         }
         "unstar" => run.flags(&mut tx, user, &picked(&|m| m.is_flagged), None, Some(false)).await?,
         _ => {
-            let name = args["label"].as_str().unwrap_or_default().trim();
-            let label = labels::find_by_name(&mut tx, name).await?.filter(|l| may_use(agent, l.id)).ok_or_else(|| bad("label: a name from list_labels; nothing was changed"))?;
+            let label = label(&mut tx, agent, args).await?;
             let msgs: Vec<Uuid> = picked(&|_| true).into_iter().map(|m| m.0).collect();
             if action == "add_label" {
                 labels::add_to_messages(&mut tx, user, label.id, &msgs).await?;
@@ -707,11 +726,7 @@ async fn organise_mail(st: &AppState, agent: &Agent, args: &Value) -> ApiResult<
     run.changed = true;
     tx.commit().await?;
     run.finish(st, user);
-    let done = ids.len() - left;
-    Ok(match left {
-        0 => format!("Done for {done} conversations."),
-        _ => format!("Done for {done} of {} conversations; the others could not be moved: the account has no folder for it, or an earlier change is still syncing.", ids.len()),
-    })
+    Ok((ids.len() - left, ids.len()))
 }
 
 fn addresses(args: &Value, key: &str) -> ApiResult<Vec<String>> {
@@ -732,8 +747,8 @@ fn reply_subject(s: &str) -> String {
     if s.get(..3).is_some_and(|p| p.eq_ignore_ascii_case("re:")) { s.to_string() } else { format!("Re: {s}") }
 }
 
-/// Saves a draft; with `ask` the user is asked to send it.
-async fn write(st: &AppState, agent: &Agent, args: &Value, ask: bool) -> ApiResult<String> {
+/// The message an assistant wrote, checked, and the account to send it from.
+pub(super) async fn composed(st: &AppState, agent: &Agent, args: &Value) -> ApiResult<(AccountId, DraftContent)> {
     // What the user cannot see in the composer must not be in there.
     let text = visible(args["text"].as_str().unwrap_or_default());
     if text.trim().is_empty() || text.chars().count() > MAX_CONVERSATION {
@@ -744,12 +759,6 @@ async fn write(st: &AppState, agent: &Agent, args: &Value, ask: bool) -> ApiResu
     let mut subject = cut(subject.trim(), 500).0.to_string();
     let mut tx = st.store.user_tx(agent.user_id).await?;
     let own = accounts::list_accounts(&mut tx).await?;
-    if drafts::list(&mut tx, false, MAX_DRAFTS).await?.len() as i64 >= MAX_DRAFTS {
-        return Err(bad("there are too many drafts already"));
-    }
-    if ask && drafts::list(&mut tx, true, MAX_ASKED).await?.len() as i64 >= MAX_ASKED {
-        return Err(bad("too many messages already wait for the user's approval"));
-    }
     let original = match args["reply_to"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
         Some(id) => {
             let id = Uuid::parse_str(id).map_err(|_| bad("reply_to: a message id"))?;
@@ -771,9 +780,6 @@ async fn write(st: &AppState, agent: &Agent, args: &Value, ask: bool) -> ApiResu
             subject = reply_subject(&m.subject);
         }
     }
-    if ask && to.is_empty() {
-        return Err(bad("to: who should get it?"));
-    }
     let content = DraftContent {
         to,
         cc,
@@ -781,9 +787,26 @@ async fn write(st: &AppState, agent: &Agent, args: &Value, ask: bool) -> ApiResu
         text,
         in_reply_to_message: original.map(|m| m.id.0),
         format: Some("plain".into()),
-        asked_by: ask.then(|| agent.name.clone()),
         ..Default::default()
     };
+    Ok((account, content))
+}
+
+/// Saves a draft; with `ask` the user is asked to send it.
+async fn write(st: &AppState, agent: &Agent, args: &Value, ask: bool) -> ApiResult<String> {
+    let mut tx = st.store.user_tx(agent.user_id).await?;
+    if drafts::list(&mut tx, false, MAX_DRAFTS).await?.len() as i64 >= MAX_DRAFTS {
+        return Err(bad("there are too many drafts already"));
+    }
+    if ask && drafts::list(&mut tx, true, MAX_ASKED).await?.len() as i64 >= MAX_ASKED {
+        return Err(bad("too many messages already wait for the user's approval"));
+    }
+    tx.commit().await?;
+    let (account, mut content) = composed(st, agent, args).await?;
+    if ask && content.to.is_empty() {
+        return Err(bad("to: who should get it?"));
+    }
+    content.asked_by = ask.then(|| agent.name.clone());
     super::drafts::add(st, agent.user_id, Some(account.0), &content).await?;
     if ask {
         st.push.send(agent.user_id, crate::push::PushEvent::ApprovalNeeded);

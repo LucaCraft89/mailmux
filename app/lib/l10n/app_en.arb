@@ -1930,7 +1930,7 @@
     }
   },
   "aiConsentYes": "Agree",
-  "aiShow": "AI: summaries, drafts, answers and digest",
+  "aiShow": "AI: assistant, summaries, drafts, answers and digest",
   "aiShowHint": "Show the buttons in conversations and when writing. Mail goes to the model only when you ask, or for a daily digest you turned on.",
   "aiAdminIntro": "A language model can summarise conversations and draft messages when a user asks. It gets the text of that conversation. Use Ollama on your own machine, or a provider with OpenAI's chat API.",
   "aiAddress": "Address",
@@ -2066,5 +2066,148 @@
       }
     }
   },
-  "askUnanswered": "None of these messages answers it."
+  "askUnanswered": "None of these messages answers it.",
+  "chatTitle": "Assistant",
+  "chatNew": "New conversation",
+  "chatStop": "Stop",
+  "chatHint": "Ask or tell the assistant",
+  "chatIntro": "Ask about your mail, or have it tidied and answered. The assistant changes nothing by itself: you confirm each step. The conversation is gone when you close the app.",
+  "chatTry1": "What needs an answer from this week?",
+  "chatTry2": "Find newsletters I could archive",
+  "chatTry3": "When is my next trip?",
+  "chatSearched": "Searched: {query}",
+  "@chatSearched": {
+    "placeholders": {
+      "query": {
+        "type": "String"
+      }
+    }
+  },
+  "chatListed": "Looked at the newest mail",
+  "chatRead": "Read: {subject} ({from})",
+  "@chatRead": {
+    "placeholders": {
+      "subject": {
+        "type": "String"
+      },
+      "from": {
+        "type": "String"
+      }
+    }
+  },
+  "chatArchive": "{count, plural, =1{Archive this conversation?} other{Archive {count} conversations?}}",
+  "@chatArchive": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatInbox": "{count, plural, =1{Move this conversation to the inbox?} other{Move {count} conversations to the inbox?}}",
+  "@chatInbox": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatMarkRead": "{count, plural, =1{Mark this conversation as read?} other{Mark {count} conversations as read?}}",
+  "@chatMarkRead": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatMarkUnread": "{count, plural, =1{Mark this conversation as unread?} other{Mark {count} conversations as unread?}}",
+  "@chatMarkUnread": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatStar": "{count, plural, =1{Star this conversation?} other{Star {count} conversations?}}",
+  "@chatStar": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatUnstar": "{count, plural, =1{Remove the star from this conversation?} other{Remove the star from {count} conversations?}}",
+  "@chatUnstar": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatLabel": "{count, plural, =1{Put the label “{label}” on this conversation?} other{Put the label “{label}” on {count} conversations?}}",
+  "@chatLabel": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "chatUnlabel": "{count, plural, =1{Take the label “{label}” off this conversation?} other{Take the label “{label}” off {count} conversations?}}",
+  "@chatUnlabel": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "chatDelete": "{count, plural, =1{Move this conversation to Trash?} other{Move {count} conversations to Trash?}}",
+  "@chatDelete": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatMore": "{count, plural, =1{1 more} other{{count} more}}",
+  "@chatMore": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatConfirm": "Confirm",
+  "chatDone": "Done",
+  "chatUndone": "Taken back",
+  "chatSkipped": "{count, plural, =1{1 conversation could not be changed.} other{{count} conversations could not be changed.}}",
+  "@chatSkipped": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatTo": "To: {people}",
+  "@chatTo": {
+    "placeholders": {
+      "people": {
+        "type": "String"
+      }
+    }
+  },
+  "chatOpenDraft": "Check and send",
+  "chatConsentBody": "The language model of this server runs at {host}. The assistant looks up what it needs for your questions: your messages to it and the mail it finds, from anywhere but Spam, are sent there, and the rules of that company apply to them.",
+  "@chatConsentBody": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "aiNoTools": "This language model cannot look things up in the mail. The administrator can choose one that supports tools."
 }
