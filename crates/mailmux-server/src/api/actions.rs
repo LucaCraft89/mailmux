@@ -84,6 +84,11 @@ pub async fn thread_actions(
         let planned = plan_threads(&mut tx, &req).await?;
         if planned.stale.is_empty() || attempt >= STALE_RETRIES {
             let changed = planned.apply(&mut tx, user.id).await?;
+            if req.op == ThreadOp::Spam {
+                // The user's own word now, even where the filter had said it.
+                let ids: Vec<Uuid> = planned.local.iter().map(|l| l.0 .0).collect();
+                mailmux_store::spam::mark_filtered(&mut tx, &ids, false).await?;
+            }
             let mut touched = BTreeSet::new();
             for (account, action) in &planned.queue {
                 mailmux_store::actions::enqueue(&mut tx, user.id, *account, action).await?;

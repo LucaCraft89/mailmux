@@ -1633,5 +1633,37 @@
   "planPlace": "Place",
   "planChooseDay": "Choose a day",
   "planAllDay": "All day",
-  "planAdd": "Add"
+  "planAdd": "Add",
+  "spamFilter": "Spam filter",
+  "spamFilterHint": "Learns from what you report as spam and from the mail you keep",
+  "spamFilterLearning": "Learning, moves nothing yet: {spam} of {spamNeeded} spam messages and {other} of {otherNeeded} other read ones",
+  "@spamFilterLearning": {
+    "placeholders": {
+      "spam": {
+        "type": "int"
+      },
+      "spamNeeded": {
+        "type": "int"
+      },
+      "other": {
+        "type": "int"
+      },
+      "otherNeeded": {
+        "type": "int"
+      }
+    }
+  },
+  "spamFilterReady": "On. Learned from {spam} spam messages and {other} others",
+  "@spamFilterReady": {
+    "placeholders": {
+      "spam": {
+        "type": "int"
+      },
+      "other": {
+        "type": "int"
+      }
+    }
+  },
+  "spamFiltered": "Your spam filter moved this here",
+  "notSpam": "Not spam"
 }

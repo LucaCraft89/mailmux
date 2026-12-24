@@ -10,6 +10,7 @@ import 'account_groups.dart';
 import 'accounts_controller.dart';
 import 'add_account_screen.dart';
 import 'reconnect.dart';
+import 'spam_filter.dart';
 import '../../core/toast/toast.dart';
 
 final oauthConfiguredProvider = FutureProvider.autoDispose
@@ -279,6 +280,7 @@ class _AccountCard extends ConsumerWidget {
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ],
+            SpamFilterTile(account: account),
           ],
         ),
       ),

@@ -986,8 +986,10 @@ impl SyncSink for StoreSink {
             self.st.notify(self.user, Event::Changed { seq_hint: None });
         }
         let due = std::mem::take(&mut self.rule_queue);
-        if let Err(e) = crate::api::rules::run_on_new(&self.st, self.user, &due).await {
-            tracing::warn!(error = %e, "running rules failed");
+        match crate::api::rules::run_on_new(&self.st, self.user, &due).await {
+            // Spam rings no phone.
+            Ok(n) => self.new_unread = self.new_unread.saturating_sub(n),
+            Err(e) => tracing::warn!(error = %e, "running rules failed"),
         }
         Ok(())
     }

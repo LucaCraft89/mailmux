@@ -135,7 +135,11 @@ class Account {
     required this.importProgress,
     required this.lastSyncAt,
     required this.color,
+    this.spamFilter = false,
   });
+
+  /// New mail goes through the filter that learns from reported spam.
+  final bool spamFilter;
 
   final String id;
   final String userId;
@@ -170,6 +174,7 @@ class Account {
     AccountStatus? status,
     ImportProgress? importProgress,
     bool? importDone,
+    bool? spamFilter,
   }) => Account(
     id: id,
     userId: userId,
@@ -182,6 +187,7 @@ class Account {
     importProgress: importProgress ?? this.importProgress,
     lastSyncAt: lastSyncAt,
     color: color,
+    spamFilter: spamFilter ?? this.spamFilter,
   );
 
   factory Account.fromJson(Json j) => Account(
@@ -196,6 +202,31 @@ class Account {
     importProgress: ImportProgress.fromJson(jMap(j, 'import_progress')),
     lastSyncAt: jDate(j, 'last_sync_at'),
     color: jStringOrNull(j, 'color'),
+    spamFilter: jBool(j, 'spam_filter'),
+  );
+}
+
+/// What the spam filter has to learn from (`GET /spam-filter`).
+class SpamFilterStatus {
+  const SpamFilterStatus({
+    required this.spam,
+    required this.other,
+    required this.spamNeeded,
+    required this.otherNeeded,
+    required this.ready,
+  });
+  final int spam;
+  final int other;
+  final int spamNeeded;
+  final int otherNeeded;
+  final bool ready;
+
+  factory SpamFilterStatus.fromJson(Json j) => SpamFilterStatus(
+    spam: jInt(j, 'spam'),
+    other: jInt(j, 'other'),
+    spamNeeded: jInt(j, 'spam_needed'),
+    otherNeeded: jInt(j, 'other_needed'),
+    ready: jBool(j, 'ready'),
   );
 }
 
@@ -1211,6 +1242,7 @@ class MessageBody {
     this.invite,
     this.bookings = const [],
     this.autoCalendar,
+    this.spamFiltered = false,
     this.plans = const [],
   });
 
@@ -1233,6 +1265,9 @@ class MessageBody {
   /// The calendar the message's events went to on their own.
   final String? autoCalendar;
 
+  /// The account's own spam filter moved it to Spam.
+  final bool spamFiltered;
+
   factory MessageBody.fromJson(Json j) {
     final lu = j['list_unsubscribe'];
     final html = jStringOrNull(j, 'html');
@@ -1252,6 +1287,7 @@ class MessageBody {
           ? Trust.fromJson(j['trust'] as Json)
           : null,
       autoCalendar: jStringOrNull(j, 'auto_calendar'),
+      spamFiltered: jBool(j, 'spam_filtered'),
       plans: asJsonList(j['plans']).map(Plan.fromJson).toList(),
       bookings: asJsonList(j['bookings']).map(Booking.fromJson).toList(),
       invite: j['invite'] is Map<String, dynamic>

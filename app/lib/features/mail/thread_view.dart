@@ -673,6 +673,41 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (inSpam && body.spamFiltered)
+                Padding(
+                  key: Key('spamFiltered.${message.id}'),
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Material(
+                    color: cs.surfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(12),
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.fromSTEB(
+                        12,
+                        4,
+                        4,
+                        4,
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.report_outlined),
+                          const SizedBox(width: 12),
+                          Expanded(child: Text(l.spamFiltered)),
+                          if (message.threadId case final thread?)
+                            TextButton(
+                              key: Key('notSpam.${message.id}'),
+                              onPressed: () => runThreadAction(
+                                context,
+                                ref,
+                                threadIds: [thread],
+                                op: ThreadOp.inbox,
+                              ),
+                              child: Text(l.notSpam),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               if (body.trust case final trust?)
                 TrustBanner(trust: trust, messageId: message.id),
               if (body.invite case final invite?)

@@ -71,6 +71,8 @@ pub fn router(state: AppState) -> Router {
         .route("/accounts/{id}", delete(accounts::delete))
         .route("/accounts/{id}/config", get(accounts::get_config).put(accounts::update_config))
         .route("/accounts/{id}/sync", post(accounts::sync_now))
+        .route("/accounts/{id}/spam-filter", axum::routing::put(accounts::set_spam_filter))
+        .route("/spam-filter", get(accounts::spam_filter))
         .route("/mailboxes", get(mail::list_mailboxes))
         .route("/threads", get(mail::list_threads))
         .route("/threads/{id}", get(mail::get_thread))

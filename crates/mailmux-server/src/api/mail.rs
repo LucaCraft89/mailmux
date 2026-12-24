@@ -128,6 +128,8 @@ pub struct MessageBody {
     plans: Vec<mailmux_mime::Plan>,
     /// The calendar these events went to on their own.
     auto_calendar: Option<String>,
+    /// The user's own spam filter moved it to Spam.
+    spam_filtered: bool,
     remote_content_blocked: bool,
     /// Trust badge and its reasons (docs/API.md, `Trust`).
     trust: mailmux_mime::Trust,
@@ -295,6 +297,7 @@ pub async fn get_message(
     let dkim = messages::dkim_domain(&mut tx, MessageId(id)).await?;
     let auth = crate::trust::AuthFacts::load(&mut tx, row.account_id, &parsed, dkim).await?;
     let trust = crate::trust::assess(&mut tx, &parsed, &auth).await?;
+    let spam_filtered = mailmux_store::spam::is_filtered(&mut tx, id).await?;
     tx.commit().await?;
     Ok(Json(MessageBody {
         meta: row,
@@ -307,6 +310,7 @@ pub async fn get_message(
         bookings,
         plans,
         auto_calendar,
+        spam_filtered,
         remote_content_blocked: blocked,
         trust,
     }))

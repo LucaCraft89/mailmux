@@ -723,5 +723,11 @@
   "planPlace": "Luogo",
   "planChooseDay": "Scegli il giorno",
   "planAllDay": "Tutto il giorno",
-  "planAdd": "Aggiungi"
+  "planAdd": "Aggiungi",
+  "spamFilter": "Filtro antispam",
+  "spamFilterHint": "Impara da ciò che segnali come spam e dalla posta che conservi",
+  "spamFilterLearning": "Sta imparando, per ora non sposta nulla: {spam} messaggi di spam su {spamNeeded} e {other} altri messaggi letti su {otherNeeded}",
+  "spamFilterReady": "Attivo. Ha imparato da {spam} messaggi di spam e {other} altri",
+  "spamFiltered": "Spostato qui dal tuo filtro antispam",
+  "notSpam": "Non è spam"
 }
