@@ -396,7 +396,7 @@
   "hapticFeedbackHint": "Vibrazioni leggere per swipe e tocchi",
   "protocolLabel": "Protocollo posta in arrivo",
   "pop3Server": "Posta in arrivo (POP3)",
-  "pop3Hint": "POP3 scarica solo la posta in arrivo. Cartelle e stato di lettura restano in Mailmux; la posta inviata viene salvata qui. Meglio IMAP, se il provider lo offre.",
+  "pop3Hint": "POP3 scarica solo la posta in arrivo. Cartelle e stato di lettura restano in Mailmux; la posta inviata viene salvata qui. La posta nel cestino viene eliminata dopo 30 giorni, anche dal server. Meglio IMAP, se il provider lo offre.",
   "pop3NoPreset": "Questo provider non offre POP3.",
   "pop3LeaveOnServer": "Lascia i messaggi sul server",
   "pop3DeleteAfterDays": "Elimina dal server dopo (giorni)",

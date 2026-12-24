@@ -79,7 +79,7 @@ Three providers are maintainer-tested (Tier 1); every other provider ships label
 | Gmail | Gmail API, history polling every 30 to 60 s, optional Pub/Sub push | OAuth, admin’s own Google app | 1 |
 | Outlook and Microsoft 365 | Microsoft Graph delta sync, optional webhooks; IMAP XOAUTH2 as fallback | OAuth, admin’s own Entra app | 1 |
 | Generic IMAP and SMTP | IMAP IDLE, CONDSTORE and QRESYNC where offered; SMTP submission | Password, app password or XOAUTH2 | 1 |
-| POP3 | UIDL fetch, leave on server by default; no folders or flags | Password | 2 |
+| POP3 | UIDL fetch, leave on server by default; folders and flags kept in Mailmux only | Password | 2 |
 | Proton | Proton Mail Bridge sidecar container exposing local IMAP and SMTP; Proton has no OAuth or third-party API | Bridge credentials | 2 |
 | JMAP | Fastmail, Stalwart and other JMAP servers | Token or OAuth | 2 |
 | Presets | iCloud, Yahoo, Fastmail, GMX, Libero and similar, defined as data files (hosts, auth, quirks) | Per preset | 2 |

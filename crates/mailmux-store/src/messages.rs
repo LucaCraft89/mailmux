@@ -906,6 +906,20 @@ pub async fn move_local(tx: &mut Tx, user: UserId, id: MessageId, remove: &[Mail
     Ok(())
 }
 
+/// Copies of the messages that have been in the account's Trash for `days`.
+pub async fn long_in_trash(tx: &mut Tx, account: AccountId, days: i32) -> Result<Vec<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT c.remote_id FROM message_copies c
+         JOIN message_mailboxes mm ON mm.message_id = c.message_id
+         JOIN mailboxes mb ON mb.id = mm.mailbox_id AND mb.account_id = c.account_id
+         WHERE c.account_id = $1 AND mb.role = 'trash' AND mm.added_at < now() - make_interval(days => $2)",
+    )
+    .bind(account.0)
+    .bind(days)
+    .fetch_all(&mut **tx)
+    .await?)
+}
+
 pub async fn set_local_flags(tx: &mut Tx, user: UserId, id: MessageId, seen: Option<bool>, flagged: Option<bool>) -> Result<()> {
     sqlx::query("UPDATE messages SET is_seen = coalesce($2, is_seen), is_flagged = coalesce($3, is_flagged) WHERE id = $1")
         .bind(id.0)
@@ -1345,6 +1359,32 @@ mod tests {
         assert!(!todo.contains(&tabbed));
         set_category(&mut tx, old, "updates").await.unwrap();
         assert_eq!(ids(list_threads(&mut tx, &list("updates")).await.unwrap()), vec![old_t]);
+        tx.rollback().await.unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore = "needs postgres"]
+    async fn only_old_trash_is_emptied() {
+        let store = testutil::store().await;
+        let email = format!("t{}@example.com", Uuid::new_v4());
+        let u = store
+            .create_user(NewUser { id: UserId::new(), email: &email, display_name: "T", password_hash: None, role: Role::User, wrapped_dek: b"k" })
+            .await
+            .unwrap();
+        let mut tx = store.user_tx(u.id).await.unwrap();
+        let acc = accounts::create_account(&mut tx, u.id, ProviderKind::Pop3, "t@x.example", "", b"c").await.unwrap();
+        let mb = |id: &str, role| RemoteMailbox { remote_id: id.into(), name: id.into(), role, delimiter: None, selectable: true };
+        accounts::sync_mailboxes(&mut tx, u.id, acc.id, &[mb("INBOX", MailboxRole::Inbox), mb("Trash", MailboxRole::Trash)]).await.unwrap();
+        for (mid, folder, days) in [("old", "Trash", 31), ("new", "Trash", 29), ("kept", "INBOX", 300)] {
+            let r = ingest(&mut tx, u.id, acc.id, mid, &[folder.into()], &Flags::default(), &sample(&format!("<{mid}@x>"), mid)).await.unwrap();
+            sqlx::query("UPDATE message_mailboxes SET added_at = now() - make_interval(days => $2) WHERE message_id = $1")
+                .bind(r.message_id.0)
+                .bind(days)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+        }
+        assert_eq!(long_in_trash(&mut tx, acc.id, 30).await.unwrap(), vec!["old".to_string()]);
         tx.rollback().await.unwrap();
     }
 

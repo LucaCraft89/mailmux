@@ -77,7 +77,7 @@ wrong code with `400 wrong_code` (not 401, so clients do not treat it as a dead 
 | GET | `/accounts/{id}/config` | | stored `ImapConfig` without credentials (`auth` keeps only `method`) |
 | PUT | `/accounts/{id}/config` | `ImapConfig` (reconnect). An empty or missing password keeps the stored one while `host` and `smtp.host` are unchanged, else `400 password_required` | `{"ok":true}` |
 | POST | `/accounts/{id}/sync` | | `{"ok":true}` |
-| PUT | `/accounts/{id}/spam-filter` | `{"enabled"}`: the filter that learns from the user's own mail; IMAP only, off by default. `400 no_spam_folder` | `SpamFilter` |
+| PUT | `/accounts/{id}/spam-filter` | `{"enabled"}`: the filter that learns from the user's own mail; IMAP and POP3 only, off by default. `400 no_spam_folder` | `SpamFilter` |
 | GET | `/spam-filter` | | `SpamFilter = {"spam","other","spam_needed","other_needed","ready"}`: examples in the user's mail now (mail in Spam; other mail that was read and kept). Nothing is moved before there are enough of both |
 | GET | `/oauth/{idp}/status` | | `{"configured": bool}` (admin has set up that OAuth client) |
 | POST | `/oauth/{idp}/start` | `{"redirect_after"?: string, "login_hint"?: email}` (reconnecting an account: the provider preselects it) | `{"auth_url"}`: open it in a browser |
@@ -93,7 +93,7 @@ Outlook.com or Microsoft 365). `tenant` is Microsoft only: `common` (default),
 
 `ImapConfig` (minimum): `{"host","port","security":"tls"|"starttls"|"plain","username","auth":{"method":"password","password"},"smtp":{"host","port","security"}}`.
 
-`Pop3Config`: the same fields (the incoming server is POP3, usually port 995 with `tls`), plus `"delete_after_days"` (null, the default, leaves mail on the server; `0` deletes it right after download) and `"mirror_deletions"` (default true: mail deleted from the server by another client disappears here too). A POP3 account has an Inbox and a Sent mailbox; Mailmux keeps a copy of what it sends, since POP3 servers do not. Trash deletes from the server for good, Archive and moves are not available.
+`Pop3Config`: the same fields (the incoming server is POP3, usually port 995 with `tls`), plus `"delete_after_days"` (null, the default, leaves mail on the server; `0` deletes it right after download) and `"mirror_deletions"` (default true: mail deleted from the server by another client disappears here too). A POP3 account has Inbox, Sent, Archive, Spam and Trash; all but the Inbox exist only in Mailmux, moves change nothing on the server. Mail that has been in Trash for 30 days is deleted for good, on the server too.
 Optional: `pinned_fingerprint`, `smtp.pinned_fingerprint`, `include_spam_trash`, `include_folders`, `exclude_folders`, `smtp_saves_sent`.
 Typical: IMAP 993 `tls`, SMTP 465 `tls` or 587 `starttls`.
 

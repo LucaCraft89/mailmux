@@ -48,7 +48,9 @@ class _SpamFilterTileState extends ConsumerState<SpamFilterTile> {
   @override
   Widget build(BuildContext context) {
     final a = widget.account;
-    if (a.provider != 'imap') return const SizedBox.shrink();
+    if (a.provider != 'imap' && a.provider != 'pop3') {
+      return const SizedBox.shrink();
+    }
     final boxes = ref.watch(mailboxesProvider).value ?? const <Mailbox>[];
     if (!boxes.any((m) => m.accountId == a.id && m.role == 'spam')) {
       return const SizedBox.shrink();
