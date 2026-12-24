@@ -28,6 +28,7 @@ pub mod passkeys;
 pub mod sessions;
 pub mod settings;
 pub mod signing_keys;
+pub mod tabs;
 pub mod theme_files;
 pub mod ui_prefs;
 pub mod uploads;

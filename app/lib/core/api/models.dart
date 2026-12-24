@@ -392,7 +392,18 @@ class Mailbox {
 /// What a rule does to matching mail (`RuleAction` in docs/API.md).
 @immutable
 class RuleAction {
-  const RuleAction(this.type, {this.mailboxId, this.labelId, this.url});
+  const RuleAction(
+    this.type, {
+    this.mailboxId,
+    this.labelId,
+    this.url,
+    this.tab,
+  });
+  const RuleAction.toTab(String this.tab)
+    : type = 'tab',
+      mailboxId = null,
+      labelId = null,
+      url = null;
   static const archive = RuleAction('archive');
   static const markRead = RuleAction('mark_read');
   static const star = RuleAction('star');
@@ -400,14 +411,17 @@ class RuleAction {
   static const spam = RuleAction('spam');
   const RuleAction.label(String this.mailboxId)
     : type = 'label',
+      tab = null,
       labelId = null,
       url = null;
   const RuleAction.addLabel(String this.labelId)
     : type = 'add_label',
+      tab = null,
       mailboxId = null,
       url = null;
   const RuleAction.webhook(String this.url)
     : type = 'webhook',
+      tab = null,
       mailboxId = null,
       labelId = null;
 
@@ -419,6 +433,9 @@ class RuleAction {
   /// For `add_label`: the Mailmux label to put on.
   final String? labelId;
 
+  /// For `tab`: a built-in inbox tab or the id of an own one.
+  final String? tab;
+
   /// For `webhook`: the address to call.
   final String? url;
 
@@ -427,6 +444,7 @@ class RuleAction {
     'mailbox_id': ?mailboxId,
     'label_id': ?labelId,
     'url': ?url,
+    'tab': ?tab,
   };
 
   factory RuleAction.fromJson(Json j) => RuleAction(
@@ -434,18 +452,20 @@ class RuleAction {
     mailboxId: jStringOrNull(j, 'mailbox_id'),
     labelId: jStringOrNull(j, 'label_id'),
     url: jStringOrNull(j, 'url'),
+    tab: jStringOrNull(j, 'tab'),
   );
 
   @override
   bool operator ==(Object other) =>
       other is RuleAction &&
+      other.tab == tab &&
       other.type == type &&
       other.mailboxId == mailboxId &&
       other.labelId == labelId &&
       other.url == url;
 
   @override
-  int get hashCode => Object.hash(type, mailboxId, labelId, url);
+  int get hashCode => Object.hash(type, mailboxId, labelId, url, tab);
 }
 
 /// A mail rule: a search query and what to do with new mail matching it.
@@ -936,6 +956,32 @@ class MailLabel {
 
   @override
   int get hashCode => Object.hash(id, name, color);
+}
+
+/// An own tab of the inbox.
+@immutable
+class MailTab {
+  const MailTab({required this.id, required this.name});
+  final String id;
+  final String name;
+
+  factory MailTab.fromJson(Json j) =>
+      MailTab(id: jString(j, 'id'), name: jString(j, 'name'));
+
+  @override
+  bool operator ==(Object other) =>
+      other is MailTab && other.id == id && other.name == name;
+
+  @override
+  int get hashCode => Object.hash(id, name);
+}
+
+/// Own tabs, and senders whose mail always goes in one tab (a built-in word
+/// or the id of an own one).
+class MailTabs {
+  const MailTabs({this.tabs = const [], this.senders = const []});
+  final List<MailTab> tabs;
+  final List<({String address, String tab})> senders;
 }
 
 class MessageRow {

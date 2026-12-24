@@ -1035,6 +1035,45 @@ class MailmuxApi {
     'add': add,
   });
 
+  /// Own inbox tabs and senders with a fixed one.
+  Future<MailTabs> tabs() async {
+    final r = await _obj('GET', '/tabs');
+    return MailTabs(
+      tabs: [
+        for (final t in r['tabs'] as List? ?? const [])
+          MailTab.fromJson(t as Json),
+      ],
+      senders: [
+        for (final s in r['senders'] as List? ?? const [])
+          (address: jString(s as Json, 'address'), tab: jString(s, 'tab')),
+      ],
+    );
+  }
+
+  Future<MailTab> createTab(String name) async =>
+      MailTab.fromJson(await _obj('POST', '/tabs', body: {'name': name}));
+
+  Future<void> renameTab(String id, String name) =>
+      _json('PATCH', '/tabs/${Uri.encodeComponent(id)}', body: {'name': name});
+
+  Future<void> deleteTab(String id) =>
+      _json('DELETE', '/tabs/${Uri.encodeComponent(id)}');
+
+  /// Shows these conversations in [tab] (null: where they go by themselves),
+  /// with [senders] all mail of who wrote in them too.
+  Future<void> moveToTab(
+    List<String> threadIds,
+    String? tab, {
+    bool senders = false,
+  }) => _json(
+    'POST',
+    '/threads/tab',
+    body: {'thread_ids': threadIds, 'tab': tab, 'senders': senders},
+  );
+
+  Future<void> setSenderTab(String address, String? tab) =>
+      _json('POST', '/tabs/senders', body: {'address': address, 'tab': tab});
+
   // ---- Account groups ----
 
   /// The user's synced UI preferences.

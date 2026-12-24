@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
@@ -7,9 +9,13 @@ import '../helpers/fakes.dart';
 void main() {
   late List<Uri> threadCalls;
   late bool tabsOn;
+  late List<Map<String, dynamic>> tabs;
+  late List<Object?> moves;
   setUp(() {
     threadCalls = [];
     tabsOn = true;
+    tabs = [];
+    moves = [];
   });
 
   http.Response route(http.Request req) {
@@ -36,6 +42,18 @@ void main() {
           'groups': {},
           'categories': {'primary': 1, 'promotions': 3},
         });
+      case '/api/v1/tabs':
+        if (req.method == 'POST') {
+          tabs.add({'id': 'own-1', 'name': jsonDecode(req.body)['name']});
+          return jsonResponse(tabs.last);
+        }
+        return jsonResponse({'tabs': tabs, 'senders': []});
+      case '/api/v1/tabs/own-1':
+        tabs.clear();
+        return jsonResponse({'ok': true});
+      case '/api/v1/threads/tab':
+        moves.add(jsonDecode(req.body));
+        return jsonResponse({'senders': []});
       case '/api/v1/threads':
         threadCalls.add(req.url);
         final c = req.url.queryParameters['category'];
@@ -76,6 +94,35 @@ void main() {
     await tester.tap(find.byKey(const Key('inbox.tab.primary')));
     await settle(tester);
     expect(find.text('In primary'), findsOneWidget);
+  });
+
+  testWidgets('a conversation moves to a new tab with its sender', (
+    tester,
+  ) async {
+    await open(tester);
+    await tester.longPress(find.text('In primary'));
+    await settle(tester);
+    await tester.tap(find.byTooltip('Move to tab…'));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('tab.senders')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('tab.pick.new')));
+    await settle(tester);
+    await tester.enterText(find.byKey(const Key('tab.name')), 'Family');
+    await tester.tap(find.byKey(const Key('tab.name.ok')));
+    await settle(tester);
+    expect(moves, [
+      {
+        'thread_ids': ['t-primary'],
+        'tab': 'own-1',
+        'senders': true,
+      },
+    ]);
+    expect(find.text('Moved to Family'), findsWidgets);
+    await tester.tap(find.byKey(const Key('inbox.tab.own-1')));
+    await settle(tester);
+    expect(threadCalls.last.queryParameters['category'], 'own-1');
+    expect(find.text('In own-1'), findsOneWidget);
   });
 
   testWidgets('with tabs off the inbox is one list', (tester) async {

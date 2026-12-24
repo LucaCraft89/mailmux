@@ -590,10 +590,11 @@ macro_rules! latest_other {
     };
 }
 
-/// A message's inbox category (Gmail's tab first; see migration 0019).
+/// A message's inbox category: where the user put it, else Gmail's tab, else
+/// what the headers say (see migrations 0019 and 0054).
 macro_rules! msg_category {
     () => {
-        "mm_category(m.keywords, m.category)"
+        "coalesce(m.category_set, mm_category(m.keywords, m.category))"
     };
 }
 
@@ -684,7 +685,7 @@ fn list_sql(q: &ThreadQuery<'_>) -> String {
             cond += &has(concat!(msg_category!(), " = $9"));
         }
         // Said the other way round, the planner expects most threads to pass.
-        let test = if c == "primary" { "<> ALL('{updates,promotions,social,forums}')" } else { "= $9" };
+        let test = if c == "primary" { "<> ALL($8)" } else { "= $9" };
         cond += &format!(
             " AND (SELECT {} FROM messages m WHERE m.thread_id = t.id{msgs}) {test}",
             thread_category!()
@@ -716,6 +717,12 @@ pub async fn list_threads(tx: &mut Tx, q: &ThreadQuery<'_>) -> Result<Vec<Thread
         }
         _ => Vec::new(),
     };
+    // Every tab but Primary.
+    let mut others: Vec<String> = Vec::new();
+    if q.category == Some("primary") {
+        others.extend(crate::tabs::BUILT_IN.iter().filter(|t| **t != "primary").map(|t| t.to_string()));
+        others.extend(crate::tabs::list(tx).await?.iter().map(|t| t.id.to_string()));
+    }
     let sql = list_sql(q);
     let rows = sqlx::query(&sql)
     .bind(folders)
@@ -725,7 +732,7 @@ pub async fn list_threads(tx: &mut Tx, q: &ThreadQuery<'_>) -> Result<Vec<Thread
     .bind(q.before_id.map(|t| t.0))
     .bind(q.mailbox.map(|m| m.0))
     .bind(q.accounts)
-    .bind(q.snoozed)
+    .bind(others)
     .bind(q.category)
     .bind(q.label)
     .fetch_all(&mut **tx)
@@ -1435,7 +1442,7 @@ pub struct UnreadCounts {
 pub async fn unread_counts(tx: &mut Tx) -> Result<UnreadCounts> {
     let rows: Vec<(String, Option<Uuid>, Option<String>, i64)> = sqlx::query_as(
         "WITH u AS (
-             SELECT DISTINCT m.account_id, m.thread_id, mm_category(m.keywords, m.category) AS category
+             SELECT DISTINCT m.account_id, m.thread_id, coalesce(m.category_set, mm_category(m.keywords, m.category)) AS category
              FROM messages m
              JOIN message_mailboxes mm ON mm.message_id = m.id
              JOIN mailboxes mb ON mb.id = mm.mailbox_id
@@ -1472,12 +1479,12 @@ pub async fn unread_counts(tx: &mut Tx) -> Result<UnreadCounts> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::{accounts, testutil, users::{NewUser, Role}};
     use mailmux_core::{MailboxRole, ProviderKind, RemoteMailbox};
 
-    fn sample(mid: &str, hash: &str) -> NewMessage {
+    pub(crate) fn sample(mid: &str, hash: &str) -> NewMessage {
         NewMessage {
             blob_hash: hash.into(),
             size: 10,

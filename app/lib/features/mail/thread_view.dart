@@ -20,6 +20,7 @@ import 'destroy.dart';
 import 'message_text.dart';
 import 'mail_actions.dart';
 import 'labels.dart';
+import 'tabs.dart';
 import 'mail_controllers.dart';
 import 'mail_view.dart';
 import '../settings/rules_screen.dart';
@@ -314,7 +315,9 @@ class ThreadToolbar extends ConsumerWidget {
     final view = ref.watch(selectedViewProvider);
     final muted = latest?.threadMuted ?? false;
     bool usable(MailAction a) =>
-        actionApplies(a, view) && (!a.composes || latest != null);
+        actionApplies(a, view) &&
+        (!a.composes || latest != null) &&
+        (a != MailAction.tab || ref.watch(canMoveToTabProvider));
     final chosen = [
       for (final a in ref.watch(toolbarActionsProvider))
         if (usable(a)) a,
@@ -374,6 +377,10 @@ class ThreadToolbar extends ConsumerWidget {
           if (leaves) onDone?.call();
         case MailAction.label:
           await pickLabels(context, ref, threadIds: [threadId]);
+        case MailAction.tab:
+          if (await moveToTab(context, ref, threadIds: [threadId])) {
+            onDone?.call();
+          }
         case MailAction.move:
           final target = await pickMoveTarget(context, accountIds: accountIds);
           if (target == null || !context.mounted) return;

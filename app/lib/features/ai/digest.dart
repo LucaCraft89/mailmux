@@ -12,6 +12,7 @@ import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import '../live/live_events.dart';
 import '../mail/inbox_tabs.dart';
+import '../mail/tabs.dart';
 import '../mail/thread_view.dart';
 import '../theme/theme_settings.dart';
 import 'ai.dart';
@@ -364,7 +365,7 @@ class _DigestScreenState extends ConsumerState<DigestScreen> {
             l.digestOther(
               [
                 for (final e in digest.other.entries)
-                  '${categoryLabel(l, e.key)} ${e.value}',
+                  '${tabName(l, e.key, ref.watch(ownTabsProvider))} ${e.value}',
               ].join(', '),
             ),
             key: const Key('digest.other'),

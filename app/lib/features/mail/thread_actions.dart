@@ -12,6 +12,7 @@ import 'mail_controllers.dart';
 import 'mail_view.dart';
 import 'destroy.dart';
 import 'labels.dart';
+import 'tabs.dart';
 import 'snooze.dart';
 import '../../core/toast/toast.dart';
 
@@ -154,6 +155,15 @@ List<Widget> threadActionButtons(
       icon: Icons.label_outline,
       onPressed: () => pickLabels(context, ref, threadIds: threadIds),
     ),
+    if (view.folder == Folder.inbox &&
+        !view.isSearch &&
+        ref.watch(canMoveToTabProvider))
+      MotionIconButton(
+        key: Key('$keyPrefix.tab'),
+        tooltip: l.actionMoveToTab,
+        icon: Icons.tab,
+        onPressed: () => moveToTab(context, ref, threadIds: threadIds),
+      ),
   ];
 }
 

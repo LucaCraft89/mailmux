@@ -94,6 +94,11 @@ async fn check_refs(tx: &mut Tx, input: &RuleInput) -> ApiResult<()> {
                 return Err(ApiError::BadRequest("unknown label_id".into()));
             }
         }
+        if let RuleAction::Tab { tab } = a {
+            if !mailmux_store::tabs::exists(tx, tab).await? {
+                return Err(ApiError::BadRequest("unknown tab".into()));
+            }
+        }
         if let RuleAction::Label { mailbox_id } = a {
             let Some(m) = boxes.iter().find(|b| b.id.0 == *mailbox_id) else {
                 return Err(ApiError::BadRequest("unknown mailbox_id".into()));
@@ -346,6 +351,14 @@ impl Run {
                 let ids: Vec<uuid::Uuid> = msgs.iter().map(|m| m.0).collect();
                 // A label deleted since the rule was made adds nothing.
                 mailmux_store::labels::add_to_messages(tx, user, *label_id, &ids).await?;
+                return Ok(());
+            }
+            RuleAction::Tab { tab } => {
+                let ids: Vec<uuid::Uuid> = msgs.iter().map(|m| m.0).collect();
+                // Deleted since the rule was made: the mail stays where it is.
+                if mailmux_store::tabs::exists(tx, tab).await? {
+                    mailmux_store::tabs::move_messages(tx, user, &ids, Some(tab)).await?;
+                }
                 return Ok(());
             }
         };
