@@ -74,11 +74,22 @@ pub async fn text(kind: Kind, file: &[u8]) -> Option<String> {
     if file.is_empty() || file.len() > MAX_FILE {
         return None;
     }
+    let out = in_child(&[kind.name().as_ref()], file, MAX_TEXT + 4, TIME_LIMIT).await?;
+    let text = String::from_utf8_lossy(&out).trim().to_string();
+    (!text.is_empty()).then_some(text)
+}
+
+/// What `extract-text <args>` writes, at most `max` bytes of it, given
+/// `file`. None when it fails or takes longer than `time`.
+pub async fn in_child(args: &[&std::ffi::OsStr], file: &[u8], max: usize, time: Duration) -> Option<Vec<u8>> {
     // This very binary, also after an upgrade replaced the file.
     let exe = if cfg!(target_os = "linux") { "/proc/self/exe".into() } else { std::env::current_exe().ok()? };
     let mut child = tokio::process::Command::new(exe)
-        .args(["extract-text", kind.name()])
+        .arg("extract-text")
+        .args(args)
         .env_clear()
+        // Tesseract: one thread, not all of them.
+        .env("OMP_THREAD_LIMIT", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -89,7 +100,7 @@ pub async fn text(kind: Kind, file: &[u8]) -> Option<String> {
     let (mut stdin, stdout) = (child.stdin.take()?, child.stdout.take()?);
     let work = async {
         let mut out = Vec::new();
-        let mut limited = stdout.take(MAX_TEXT as u64 + 4);
+        let mut limited = stdout.take(max as u64);
         let feed = async {
             // Fails when the child gives up early; its exit status says so.
             let _ = stdin.write_all(file).await;
@@ -99,25 +110,47 @@ pub async fn text(kind: Kind, file: &[u8]) -> Option<String> {
         read.ok()?;
         child.wait().await.ok()?.success().then_some(out)
     };
-    let out = tokio::time::timeout(TIME_LIMIT, work).await.ok()??;
-    let text = String::from_utf8_lossy(&out).trim().to_string();
-    (!text.is_empty()).then_some(text)
+    tokio::time::timeout(time, work).await.ok()?
 }
 
 /// The child: file on stdin, text on stdout. Runs before anything else of
 /// the server starts.
 pub fn child(kind: Option<&str>) -> anyhow::Result<()> {
-    use rustix::process::{setrlimit, Resource, Rlimit};
+    if kind == Some("run") {
+        return run_limited(std::env::args_os().skip(3).collect());
+    }
     let kind = Kind::ALL.iter().find(|(_, n)| Some(*n) == kind).map(|(k, _)| *k).ok_or_else(|| anyhow::anyhow!("unknown kind"))?;
-    let limit = |n| Rlimit { current: Some(n), maximum: Some(n) };
-    setrlimit(Resource::As, limit(MEMORY_LIMIT))?;
-    setrlimit(Resource::Cpu, limit(TIME_LIMIT.as_secs()))?;
-    setrlimit(Resource::Core, limit(0))?;
+    limit_self(TIME_LIMIT)?;
     let mut file = Vec::new();
     std::io::stdin().take(MAX_FILE as u64 + 1).read_to_end(&mut file)?;
     let text = read(kind, &file)?;
     std::io::stdout().write_all(clip(&text, MAX_TEXT).as_bytes())?;
     Ok(())
+}
+
+fn limit_self(time: Duration) -> anyhow::Result<()> {
+    use rustix::process::{setrlimit, Resource, Rlimit};
+    let limit = |n| Rlimit { current: Some(n), maximum: Some(n) };
+    setrlimit(Resource::As, limit(MEMORY_LIMIT))?;
+    setrlimit(Resource::Cpu, limit(time.as_secs()))?;
+    setrlimit(Resource::Core, limit(0))?;
+    Ok(())
+}
+
+/// Becomes the program named in the arguments, which keeps the limits, and
+/// lets everything else on the machine go first.
+#[cfg(unix)]
+fn run_limited(args: Vec<std::ffi::OsString>) -> anyhow::Result<()> {
+    use std::os::unix::process::CommandExt;
+    let (program, rest) = args.split_first().ok_or_else(|| anyhow::anyhow!("no program"))?;
+    limit_self(crate::ocr::TIME_LIMIT)?;
+    let _ = rustix::process::nice(15);
+    Err(std::process::Command::new(program).args(rest).exec().into())
+}
+
+#[cfg(not(unix))]
+fn run_limited(_: Vec<std::ffi::OsString>) -> anyhow::Result<()> {
+    anyhow::bail!("not on this system")
 }
 
 /// The start of `s`, at most `max` bytes.

@@ -12,6 +12,7 @@ mod extract;
 mod file_index;
 mod graph_push;
 mod keys;
+mod ocr;
 mod outbox;
 mod providers;
 mod snooze;
@@ -196,6 +197,7 @@ async fn serve() -> anyhow::Result<()> {
     tokio::spawn(carddav::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(auto_calendar::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(file_index::run(state.clone(), shutdown_rx.clone()));
+    tokio::spawn(ocr::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(backup::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(api::uploads::gc_loop(state.clone(), shutdown_rx.clone()));
 
