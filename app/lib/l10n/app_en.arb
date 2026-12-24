@@ -1457,5 +1457,65 @@
         "type": "String"
       }
     }
-  }
+  },
+  "calendarTitle": "Calendar",
+  "calendarHint": "Add invitations from your mail to a calendar",
+  "calendarIntro": "Connect a CalDAV server (Nextcloud, iCloud, Fastmail, Radicale and others) to add invitations to it with \"Add to calendar\". Mailmux only touches the events you add or remove yourself. Google and Outlook calendars do not work this way.",
+  "calendarConnect": "Connect a calendar",
+  "calendarChoose": "Add events to",
+  "calendarDisconnectTitle": "Disconnect {host}?",
+  "@calendarDisconnectTitle": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "calendarDisconnectBody": "Events you added stay in the calendar.",
+  "calendarDisconnect": "Disconnect",
+  "calendarAdd": "Add to calendar",
+  "calendarRemove": "Remove from calendar",
+  "calendarAdded": "Added to {name}",
+  "@calendarAdded": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "calendarUpdated": "Updated in {name}",
+  "@calendarUpdated": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "calendarRemoved": "Removed from {name}",
+  "@calendarRemoved": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "calendarAbsent": "This event is not in {name}",
+  "@calendarAbsent": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "calendarOutdated": "{name} already has a newer version of this event",
+  "@calendarOutdated": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "calendarErrorNotFound": "No calendar you can add events to was found there. Try the full CalDAV address your provider gives.",
+  "calendarErrorServer": "The calendar server gave an answer Mailmux could not use. Nothing was changed.",
+  "calendarErrorRefused": "The server does not let you change this calendar."
 }

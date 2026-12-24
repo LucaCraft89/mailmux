@@ -560,6 +560,34 @@ class CardDavSource {
   );
 }
 
+/// The CalDAV calendar events are added to.
+class CalendarTarget {
+  const CalendarTarget({
+    required this.url,
+    required this.username,
+    required this.calendars,
+    required this.calendar,
+  });
+  final String url;
+  final String username;
+  final List<({String url, String name})> calendars;
+
+  /// The chosen one's address.
+  final String calendar;
+
+  String get host => Uri.tryParse(url)?.host ?? url;
+
+  factory CalendarTarget.fromJson(Json j) => CalendarTarget(
+    url: jString(j, 'url'),
+    username: jString(j, 'username'),
+    calendars: [
+      for (final c in asJsonList(j['calendars']))
+        (url: jString(c, 'url'), name: jString(c, 'name')),
+    ],
+    calendar: jString(j, 'calendar'),
+  );
+}
+
 class ContactGroup {
   const ContactGroup({
     required this.id,

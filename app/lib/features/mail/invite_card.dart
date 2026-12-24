@@ -7,6 +7,7 @@ import '../../core/api/models.dart';
 import '../../core/toast/toast.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
+import '../settings/calendar_screen.dart';
 import 'mail_controllers.dart';
 
 /// When an event is: "Thu, Dec 24, 2026, 18:00 – 19:30".
@@ -42,6 +43,8 @@ class InviteCard extends ConsumerStatefulWidget {
 
 class _InviteCardState extends ConsumerState<InviteCard> {
   Invite get invite => widget.invite;
+
+  bool _calendarBusy = false;
 
   /// The answer on its way.
   String? _sending;
@@ -92,6 +95,35 @@ class _InviteCardState extends ConsumerState<InviteCard> {
       toasts.error(describeError(l, e));
     } finally {
       if (mounted) setState(() => _sending = null);
+    }
+  }
+
+  /// Adds the event to the calendar, or takes a cancelled one out. Without
+  /// a calendar it opens the page to connect one.
+  Future<void> _calendar(String messageId) async {
+    final l = context.l10n;
+    final toasts = context.toasts;
+    setState(() => _calendarBusy = true);
+    try {
+      final r = await ref.read(apiProvider).inviteToCalendar(messageId);
+      final name = r.calendar;
+      toasts.show(switch (r.result) {
+        'added' => l.calendarAdded(name),
+        'updated' => l.calendarUpdated(name),
+        'removed' => l.calendarRemoved(name),
+        'outdated' => l.calendarOutdated(name),
+        _ => l.calendarAbsent(name),
+      });
+    } on ApiException catch (e) {
+      if (e.message != 'no_calendar') {
+        toasts.error(describeError(l, e));
+      } else if (mounted) {
+        await Navigator.of(
+          context,
+        ).push(MaterialPageRoute<void>(builder: (_) => const CalendarScreen()));
+      }
+    } finally {
+      if (mounted) setState(() => _calendarBusy = false);
     }
   }
 
@@ -217,6 +249,23 @@ class _InviteCardState extends ConsumerState<InviteCard> {
                     ],
                   ),
                 ),
+              if (widget.messageId case final id?
+                  when i.start != null || cancelled)
+                if (const {'request', 'publish', 'cancel'}.contains(i.method))
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton.icon(
+                      key: const Key('invite.calendar'),
+                      style: TextButton.styleFrom(foregroundColor: fg),
+                      onPressed: _calendarBusy ? null : () => _calendar(id),
+                      icon: Icon(
+                        cancelled
+                            ? Icons.event_busy_outlined
+                            : Icons.event_available_outlined,
+                      ),
+                      label: Text(cancelled ? l.calendarRemove : l.calendarAdd),
+                    ),
+                  ),
             ],
           ),
         ),

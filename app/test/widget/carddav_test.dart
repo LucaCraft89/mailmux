@@ -67,19 +67,19 @@ void main() {
 
     await tester.tap(find.byKey(const Key('carddav.add')));
     await settle(tester);
-    await tester.tap(find.byKey(const Key('carddav.save')));
+    await tester.tap(find.byKey(const Key('dav.save')));
     await settle(tester);
     expect(writes, isEmpty);
     Future<void> type(String key, String v) =>
-        tester.enterText(find.byKey(Key('carddav.$key')), v);
+        tester.enterText(find.byKey(Key('dav.$key')), v);
     await type('url', 'cloud.example.com');
     await type('username', 'luca');
     await type('password', 'wrong');
-    await tester.tap(find.byKey(const Key('carddav.save')));
+    await tester.tap(find.byKey(const Key('dav.save')));
     await settle(tester);
     expect(textContaining('refused this user name or password'), findsWidgets);
     await type('password', 'right');
-    await tester.tap(find.byKey(const Key('carddav.save')));
+    await tester.tap(find.byKey(const Key('dav.save')));
     await settle(tester);
     expect(find.byType(AlertDialog), findsNothing);
     expect(textContaining('42 addresses'), findsWidgets);
@@ -89,7 +89,7 @@ void main() {
     await tester.tap(find.byKey(const Key('carddav.signin.s1')));
     await settle(tester);
     await type('password', 'right');
-    await tester.tap(find.byKey(const Key('carddav.save')));
+    await tester.tap(find.byKey(const Key('dav.save')));
     await settle(tester);
     expect(find.byKey(const Key('carddav.signin.s1')), findsNothing);
     expect(jsonDecode(writes.last.body)['url'], 'https://cloud.example.com/');
