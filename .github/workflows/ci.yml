@@ -31,6 +31,25 @@ jobs:
           bash crates/mailmux-imap/tests/servers.sh start
           cargo test -p mailmux-imap -- --ignored
           bash crates/mailmux-imap/tests/servers.sh stop
+  app:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      # The version is the one in the Dockerfile.
+      - name: Install Flutter
+        run: |
+          version=$(sed -n 's/^ARG FLUTTER_VERSION=//p' ../Dockerfile)
+          git clone -q --depth 1 -b "$version" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter gen-l10n
+      - run: dart format --output none --set-exit-if-changed lib test
+      - run: flutter analyze
+      - run: flutter test
+      - run: flutter build web --release --no-web-resources-cdn
   audit:
     runs-on: ubuntu-latest
     steps:
