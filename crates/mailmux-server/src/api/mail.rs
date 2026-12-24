@@ -84,18 +84,26 @@ pub async fn list_threads(
     Ok(Json(list))
 }
 
+#[derive(Serialize)]
+pub struct ThreadMessage {
+    #[serde(flatten)]
+    row: messages::MessageRow,
+    thread_muted: bool,
+}
+
 pub async fn get_thread(
     State(st): State<AppState>,
     user: AuthUser,
     Path(id): Path<Uuid>,
-) -> ApiResult<Json<Vec<messages::MessageRow>>> {
+) -> ApiResult<Json<Vec<ThreadMessage>>> {
     let mut tx = st.store.user_tx(user.id).await?;
     let msgs = messages::thread_messages(&mut tx, ThreadId(id)).await?;
+    let thread_muted = messages::thread_muted(&mut tx, ThreadId(id)).await?;
     tx.commit().await?;
     if msgs.is_empty() {
         return Err(ApiError::NotFound);
     }
-    Ok(Json(msgs))
+    Ok(Json(msgs.into_iter().map(|row| ThreadMessage { row, thread_muted }).collect()))
 }
 
 pub(crate) async fn load_raw(st: &AppState, user: mailmux_core::UserId, id: MessageId) -> ApiResult<(messages::MessageRow, Vec<u8>)> {

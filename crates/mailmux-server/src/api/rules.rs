@@ -210,6 +210,16 @@ pub async fn run_on_new(st: &AppState, user: UserId, ids: &[MessageId]) -> anyho
         }
     }
     run.silent.extend(&spam_ids);
+
+    // Muted conversations: out of the inbox, whatever a rule said.
+    let muted = messages::muted_in_inbox(&mut tx, &raw).await?;
+    if !muted.is_empty() {
+        let msgs: Vec<MessageId> = muted.iter().copied().map(MessageId).collect();
+        run.op(&mut tx, user, ThreadOp::Archive, None, &msgs).await?;
+        run.loud.retain(|id| !muted.contains(id));
+        run.silent.extend(&muted);
+        run.changed = true;
+    }
     let ring = messages::count_to_notify(&mut tx, &raw, &run.loud, &run.silent).await?;
     tx.commit().await?;
     run.finish(st, user);

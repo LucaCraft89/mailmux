@@ -1544,6 +1544,17 @@ class MailmuxApi {
         'until': until?.toUtc().toIso8601String(),
       });
 
+  /// Mutes threads (they leave the inbox, and so does new mail in them) or
+  /// unmutes them. Returns the ones taken out of the inbox, or null when the
+  /// server is away and this waits.
+  Future<List<String>?> muteThreads(List<String> threadIds, bool muted) async {
+    final j = await _change('/threads/mute', {
+      'thread_ids': threadIds,
+      'muted': muted,
+    });
+    return j['queued'] == true ? null : jStringList(j, 'archived');
+  }
+
   /// Gmail-syntax search, newest first. Page with the `lastDateRaw` and `id`
   /// of the last thread already shown, like [threads].
   Future<SearchResult> search(

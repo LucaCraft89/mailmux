@@ -390,6 +390,10 @@ class _ThreadListState extends ConsumerState<ThreadList> {
                       case MailAction.toggleRead || MailAction.star:
                         await runRowAction(context, ref, a, t, v);
                         return false;
+                      case MailAction.mute
+                          when t.muted || v.folder != Folder.inbox:
+                        await runRowAction(context, ref, a, t, v);
+                        return false;
                       case MailAction.move:
                         moveTarget = await pickMoveTarget(
                           context,
@@ -531,13 +535,21 @@ class _SwipeBackground extends StatelessWidget {
     final (bg, fg) = actionColors(cs, action, view);
     final l = context.l10n;
     final unread = thread.unread, starred = thread.flagged;
+    final muted = thread.muted;
     final start = alignment == Alignment.centerLeft;
     final icon = Icon(
-      actionIcon(action, view, unread: unread, starred: starred),
+      actionIcon(action, view, unread: unread, starred: starred, muted: muted),
       color: fg,
     );
     final label = Text(
-      actionLabel(l, action, view, unread: unread, starred: starred),
+      actionLabel(
+        l,
+        action,
+        view,
+        unread: unread,
+        starred: starred,
+        muted: muted,
+      ),
       style: Theme.of(context).textTheme.labelLarge?.copyWith(color: fg),
     );
     return ColoredBox(
@@ -714,6 +726,17 @@ class ThreadTile extends ConsumerWidget {
       ),
     );
     final meta = [
+      if (thread.muted)
+        Padding(
+          padding: const EdgeInsets.only(left: 4),
+          child: Icon(
+            Icons.volume_off_outlined,
+            key: Key('thread.muted.${thread.id}'),
+            size: 16,
+            color: cs.onSurfaceVariant,
+            semanticLabel: l.mutedConversation,
+          ),
+        ),
       if (thread.risky)
         Padding(
           padding: const EdgeInsets.only(left: 4),
@@ -944,6 +967,7 @@ class ThreadTile extends ConsumerWidget {
                       view ?? MailView.unifiedInbox,
                       unread: unread,
                       starred: thread.flagged,
+                      muted: thread.muted,
                     ),
                     icon: Icon(
                       actionIcon(
@@ -951,6 +975,7 @@ class ThreadTile extends ConsumerWidget {
                         view ?? MailView.unifiedInbox,
                         unread: unread,
                         starred: thread.flagged,
+                        muted: thread.muted,
                       ),
                     ),
                     onPressed: () => onAction!(a),

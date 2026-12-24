@@ -162,6 +162,7 @@ pub fn router(state: AppState) -> Router {
         .route("/threads/actions", post(actions::thread_actions))
         .route("/mailboxes/empty", post(actions::empty_mailbox))
         .route("/threads/snooze", post(mail::snooze_threads))
+        .route("/threads/mute", post(actions::mute_threads))
         .route("/threads/labels", post(labels::apply))
         .route("/labels", get(labels::list).post(labels::create))
         .route("/senders", get(senders::list).post(senders::set))

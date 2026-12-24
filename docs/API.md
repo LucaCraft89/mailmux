@@ -113,6 +113,7 @@ mailboxes: archiving takes it out of the Inbox and leaves the others, moving tak
 | GET | `/threads` | `role` (`inbox`,`sent`,`drafts`,`trash`,`spam`,`archive`; omit for all), `account`, `group` (account group id), `mailbox_id` (one folder or label, from `/mailboxes`), `snoozed=true` (only snoozed conversations, in any folder; the inbox otherwise leaves them out), `category` (`primary`, `updates`, `promotions`, `social`, `forums`: one inbox tab), `label` (a Mailmux label id: its conversations in any mailbox except Trash and Spam), `before` + `before_id` (last_date and id of the last item, for paging), `limit` (≤200, default 50) | `[ThreadSummary]` newest first |
 | GET | `/threads/{id}` | | `[MessageRow]` oldest first |
 | POST | `/threads/{id}/flags` | `{"seen"?: bool, "flagged"?: bool}` (seen: all messages; flagged: newest message, unflag: all) | `{"ok":true,"changed":n}` |
+| POST | `/threads/mute` | `{"thread_ids":[...≤500],"muted":bool}`. Muting takes the conversations out of the inbox (as `archive`), ends a snooze, and from then on new mail in them is archived on arrival, after the rules, without a notification. It stays unread. Local only: other mail programs see the archiving, not the mute. `is:muted` finds them. Unmuting moves nothing | `{"changed":n,"archived":[thread ids that were in the inbox],"skipped":[...]}` |
 | POST | `/threads/snooze` | `{"thread_ids":[...≤1000],"until": RFC 3339 \| null}`. Local only (no provider has snooze): the inbox hides the conversations until `until` (at most ten years ahead), then they return at the top. `null` brings them back now, in their place | `{"changed":n}` |
 | POST | `/threads/labels` | `{"thread_ids":[...≤1000],"label_id","add":bool}`. Puts a Mailmux label on every message of the conversations, or takes it off. Local only: no provider is told | `{"changed":n}` |
 | GET | `/senders` | | `[SenderEntry]` |
@@ -184,7 +185,7 @@ mailboxes: archiving takes it out of the Inbox and leaves the others, moving tak
 accounts deleted later are left out when groups are read. `GET /threads?group={id}` lists only messages of the
 group's accounts (404 for an unknown group).
 
-`ThreadSummary = {"id","subject","last_date","snippet","participants":[string],"message_count","unread_count","flagged","has_attachments","account_ids":[uuid],"avatar_addr","avatar_name","avatar_verified","snoozed_until","category","labels":[uuid],"trust"}`. `labels` are the Mailmux labels on any of its messages. `trust` is the worst trust badge (see `Trust`) among its messages from others, as worked out when each arrived; mail stored before badges existed is filled in in the background. `category` is the inbox tab of the latest message from someone else: Gmail's own tab where the message has one, else one worked out from the headers (List-Unsubscribe, List-Post, Precedence, Auto-Submitted, Microsoft's bulk level, sender names and well-known social networks). Mail stored before categories existed is classified in the background shortly after an upgrade and shows as `primary` until then.
+`ThreadSummary = {"id","subject","last_date","snippet","participants":[string],"message_count","unread_count","flagged","has_attachments","account_ids":[uuid],"avatar_addr","avatar_name","avatar_verified","snoozed_until","muted","category","labels":[uuid],"trust"}`. `labels` are the Mailmux labels on any of its messages. `trust` is the worst trust badge (see `Trust`) among its messages from others, as worked out when each arrived; mail stored before badges existed is filled in in the background. `category` is the inbox tab of the latest message from someone else: Gmail's own tab where the message has one, else one worked out from the headers (List-Unsubscribe, List-Post, Precedence, Auto-Submitted, Microsoft's bulk level, sender names and well-known social networks). Mail stored before categories existed is classified in the background shortly after an upgrade and shows as `primary` until then.
 
 `MessageRow = {"id","account_id","thread_id","message_id_hdr","subject","from_addr","from_name","to_addrs","cc_addrs","date","snippet","has_attachments","attachment_names","is_seen","is_flagged","is_answered","is_draft","mailboxes":["role:name"]}`
 
@@ -377,7 +378,7 @@ With `public_url` below a path, the proxy must pass these two on.
 | `label` | adds the label and leaves the inbox (what rules do) | same as `move`: a folder account can only move. An Outlook category is added and the folder kept |
 | `destroy` | not possible (Gmail empties Trash and Spam itself) | IMAP, POP3 and JMAP: deletes for good the copies in Trash or Spam, on the server too; other copies stay. Not possible on Outlook |
 
-`/threads/actions`, `/threads/{id}/flags` and `/threads/snooze` take an optional `as_of` (RFC 3339), for changes chosen
+`/threads/actions`, `/threads/{id}/flags`, `/threads/mute` and `/threads/snooze` take an optional `as_of` (RFC 3339), for changes chosen
 offline: the client knew the mail up to then, so messages stored later are left alone (a conversation that has any is
 not snoozed).
 
