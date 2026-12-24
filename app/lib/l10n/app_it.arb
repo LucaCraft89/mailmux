@@ -1143,5 +1143,7 @@
   "contactOthers": "{count, plural, =1{1 altro indirizzo} other{{count} altri indirizzi}}",
   "contactMain": "Indirizzo principale",
   "contactOthersLabel": "Altri indirizzi",
-  "contactOthersHint": "Della stessa persona. Quello principale viene suggerito quando scrivi."
+  "contactOthersHint": "Della stessa persona. Quello principale viene suggerito quando scrivi.",
+  "parcelWith": "Pacco con {carrier}",
+  "parcelTrack": "Segui"
 }

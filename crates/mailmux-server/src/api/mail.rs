@@ -130,6 +130,7 @@ pub struct MessageBody {
     /// Tickets and reservations (docs/API.md, `Booking`); none next to an
     /// invitation.
     bookings: Vec<mailmux_mime::Booking>,
+    parcels: Vec<mailmux_mime::Parcel>,
     /// Meetings the text talks about (docs/API.md, `Plan`); none next to an
     /// invitation or a booking.
     plans: Vec<mailmux_mime::Plan>,
@@ -263,7 +264,7 @@ pub async fn get_message(
     let (row, raw) = load_raw(&st, user.id, MessageId(id)).await?;
     let raw = std::sync::Arc::new(raw);
     let signature = crate::signatures::check(&st, user.id, &row, &raw).await?;
-    let (parsed, invite, bookings, plans, mut html, blocked, remote) = tokio::task::spawn_blocking(move || {
+    let (parsed, invite, bookings, parcels, plans, mut html, blocked, remote) = tokio::task::spawn_blocking(move || {
         let mut parsed = mailmux_mime::parse(&raw);
         // Built to stall the server: the text will do.
         parsed.html_body = parsed.html_body.filter(|h| mailmux_mime::html_depth(h) <= mailmux_mime::MAX_HTML_NESTING);
@@ -284,7 +285,8 @@ pub async fn get_message(
             _ => Vec::new(),
         };
         let plans = if invite.is_none() && bookings.is_empty() { mailmux_mime::plans(&parsed) } else { Vec::new() };
-        (parsed, invite, bookings, plans, html, blocked, remote)
+        let parcels = mailmux_mime::parcels(&parsed);
+        (parsed, invite, bookings, parcels, plans, html, blocked, remote)
     })
     .await
     .map_err(anyhow::Error::from)?;
@@ -321,6 +323,7 @@ pub async fn get_message(
         has_calendar: parsed.has_calendar,
         invite,
         bookings,
+        parcels,
         plans,
         auto_calendar,
         spam_filtered,

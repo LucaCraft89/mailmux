@@ -2688,5 +2688,14 @@
   },
   "contactMain": "Main address",
   "contactOthersLabel": "Other addresses",
-  "contactOthersHint": "Of the same person. The main address is the one suggested when you write."
+  "contactOthersHint": "Of the same person. The main address is the one suggested when you write.",
+  "parcelWith": "Parcel with {carrier}",
+  "@parcelWith": {
+    "placeholders": {
+      "carrier": {
+        "type": "String"
+      }
+    }
+  },
+  "parcelTrack": "Track"
 }

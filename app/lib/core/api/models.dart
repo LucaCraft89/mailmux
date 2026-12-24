@@ -1629,6 +1629,32 @@ class Booking {
   );
 }
 
+/// A parcel a message tells about.
+class Parcel {
+  const Parcel({
+    required this.carrier,
+    required this.number,
+    required this.url,
+  });
+  final String carrier;
+  final String number;
+
+  /// On the carrier's own site.
+  final Uri url;
+
+  /// Null for a link that is none.
+  static Parcel? fromJson(Json j) {
+    final url = Uri.tryParse(jString(j, 'url'));
+    return url == null || url.scheme != 'https'
+        ? null
+        : Parcel(
+            carrier: jString(j, 'carrier'),
+            number: jString(j, 'number'),
+            url: url,
+          );
+  }
+}
+
 /// A meeting the text of a message talks about. What it leaves open is null.
 class Plan {
   const Plan({
@@ -1696,6 +1722,7 @@ class MessageBody {
     this.signature,
     this.invite,
     this.bookings = const [],
+    this.parcels = const [],
     this.autoCalendar,
     this.spamFiltered = false,
     this.plans = const [],
@@ -1719,6 +1746,7 @@ class MessageBody {
   final MessageSignature? signature;
   final Invite? invite;
   final List<Booking> bookings;
+  final List<Parcel> parcels;
   final List<Plan> plans;
 
   /// The calendar the message's events went to on their own.
@@ -1756,6 +1784,7 @@ class MessageBody {
       virusScan: jBool(j, 'virus_scan'),
       plans: asJsonList(j['plans']).map(Plan.fromJson).toList(),
       bookings: asJsonList(j['bookings']).map(Booking.fromJson).toList(),
+      parcels: asJsonList(j['parcels']).map(Parcel.fromJson).nonNulls.toList(),
       invite: j['invite'] is Map<String, dynamic>
           ? Invite.fromJson(j['invite'] as Json)
           : null,
