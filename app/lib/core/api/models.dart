@@ -597,6 +597,7 @@ class Agent {
     required this.id,
     required this.name,
     this.accountIds,
+    this.labelIds,
     this.canChange = false,
     this.lastUsed,
   });
@@ -606,6 +607,9 @@ class Agent {
   /// Null: every account.
   final List<String>? accountIds;
 
+  /// Only conversations with one of these labels; null: no such limit.
+  final List<String>? labelIds;
+
   /// May also organise mail and write drafts.
   final bool canChange;
   final DateTime? lastUsed;
@@ -614,6 +618,7 @@ class Agent {
     id: jString(j, 'id'),
     name: jString(j, 'name'),
     accountIds: (j['account_ids'] as List?)?.whereType<String>().toList(),
+    labelIds: (j['label_ids'] as List?)?.whereType<String>().toList(),
     canChange: j['can_change'] == true,
     lastUsed: jDate(j, 'last_used'),
   );
