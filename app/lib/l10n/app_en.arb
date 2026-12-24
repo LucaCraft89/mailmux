@@ -2652,5 +2652,9 @@
         "type": "String"
       }
     }
-  }
+  },
+  "printMail": "Print",
+  "saveOriginal": "Download original (.eml)",
+  "mailOwnColors": "Show in its own colors",
+  "mailThemeColors": "Show in dark colors"
 }

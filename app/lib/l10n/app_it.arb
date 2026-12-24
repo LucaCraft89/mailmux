@@ -1128,5 +1128,9 @@
   "tabDeleteBody": "La posta non viene eliminata: torna nelle altre schede.",
   "ruleActionTab": "Mostra nella scheda",
   "ruleNoTab": "Decide da sola",
-  "ruleActionTabNamed": "Scheda {name}"
+  "ruleActionTabNamed": "Scheda {name}",
+  "printMail": "Stampa",
+  "saveOriginal": "Scarica originale (.eml)",
+  "mailOwnColors": "Mostra con i suoi colori",
+  "mailThemeColors": "Mostra con colori scuri"
 }

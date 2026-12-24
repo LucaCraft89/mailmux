@@ -140,5 +140,8 @@ void main() {
     await settle(tester);
     expect(find.byKey(const Key('forwardAttachment.m0')), findsOneWidget);
     expect(find.byKey(const Key('split.m0')), findsNothing);
+    expect(find.byKey(const Key('saveOriginal.m0')), findsOneWidget);
+    // Only the web app prints.
+    expect(find.byKey(const Key('print.m0')), findsNothing);
   });
 }

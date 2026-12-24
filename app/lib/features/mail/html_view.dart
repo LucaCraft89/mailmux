@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/providers.dart';
 import 'html_document.dart';
+import 'mail_colors.dart';
 import 'quoted.dart';
 import '../theme/theme_settings.dart';
 import 'html_view_io.dart'
@@ -14,9 +17,17 @@ import 'html_view_io.dart'
 /// * Android / Windows: a web view with JavaScript and network loads off;
 /// * elsewhere (tests, Linux): the plain-text part.
 class MailHtmlView extends ConsumerStatefulWidget {
-  const MailHtmlView({super.key, required this.html, required this.text});
+  const MailHtmlView({
+    super.key,
+    required this.html,
+    required this.text,
+    this.themed = false,
+  });
   final String html;
   final String text;
+
+  /// Plain mail stands on the app's background, in its colours.
+  final bool themed;
 
   @override
   ConsumerState<MailHtmlView> createState() => _MailHtmlViewState();
@@ -26,15 +37,62 @@ class MailHtmlView extends ConsumerStatefulWidget {
 final _heights = <int, double>{};
 
 class _MailHtmlViewState extends ConsumerState<MailHtmlView> {
-  late String _document = buildSandboxedDocument(widget.html);
+  late String _document;
+  String _background = '#ffffff';
+  ColorScheme? _colors;
+  Timer? _soon;
   late String _text = textOfHtml(widget.html);
-  late double? _height = _heights[_document.hashCode];
+  double? _height;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final cs = Theme.of(context).colorScheme;
+    if (_colors == null) {
+      _colors = cs;
+      _build();
+      _height = _heights[_document.hashCode];
+    } else if (cs.surface != _colors!.surface ||
+        cs.onSurface != _colors!.onSurface ||
+        cs.primary != _colors!.primary) {
+      // A theme fades in over many frames; wait for the last one.
+      _colors = cs;
+      _soon?.cancel();
+      _soon = Timer(const Duration(milliseconds: 150), () {
+        if (mounted) setState(_build);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _soon?.cancel();
+    super.dispose();
+  }
+
+  void _build() {
+    final cs = _colors!;
+    final plain = widget.themed
+        ? inThemeColors(widget.html, background: cs.surface, text: cs.onSurface)
+        : null;
+    _background = plain == null ? '#ffffff' : cssColor(cs.surface);
+    _document = plain == null
+        ? buildSandboxedDocument(widget.html)
+        : buildSandboxedDocument(
+            plain,
+            colors: (
+              background: cs.surface,
+              text: cs.onSurface,
+              link: cs.primary,
+            ),
+          );
+  }
 
   @override
   void didUpdateWidget(MailHtmlView old) {
     super.didUpdateWidget(old);
-    if (old.html == widget.html) return;
-    _document = buildSandboxedDocument(widget.html);
+    if (old.html == widget.html && old.themed == widget.themed) return;
+    _build();
     _text = textOfHtml(widget.html);
     // The last height stays until the new one is known.
     _height = _heights[_document.hashCode] ?? _height;
@@ -66,6 +124,7 @@ class _MailHtmlViewState extends ConsumerState<MailHtmlView> {
           borderRadius: Corners.of(context, 12),
           child: impl.buildHtmlView(
             _document,
+            background: _background,
             onHeight: (h) => _measured(document, h),
             scroll: () =>
                 mounted ? Scrollable.maybeOf(context)?.position : null,

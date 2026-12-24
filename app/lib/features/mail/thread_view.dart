@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/api/api_error.dart';
+import '../../core/files/file_saver.dart';
 import '../../core/api/models.dart';
 import '../../core/prefs/ui_prefs.dart';
 import '../../core/util/dates.dart';
@@ -18,6 +19,7 @@ import 'attachments.dart';
 import 'compose_actions.dart';
 import 'destroy.dart';
 import 'message_text.dart';
+import 'print_mail.dart';
 import 'mail_actions.dart';
 import 'labels.dart';
 import 'tabs.dart';
@@ -646,6 +648,27 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
   /// The user asked for this message's remote images.
   bool _images = false;
 
+  /// Shown on a white sheet, in the colours it was written in.
+  bool _ownColors = false;
+
+  Future<void> _saveOriginal() async {
+    final l = context.l10n;
+    final toasts = context.toasts;
+    try {
+      final bytes = await ref.read(apiProvider).messageRaw(message.id);
+      final name = message.subject.trim().characters.take(80).toString();
+      final path = await saveBytes(
+        '${name.isEmpty ? 'mail' : name}.eml',
+        bytes,
+      );
+      toasts.show(path == null ? l.downloadStarted : l.savedTo(path));
+    } on ApiException catch (e) {
+      toasts.error(describeError(l, e));
+    } catch (_) {
+      toasts.error(l.errorUnexpected);
+    }
+  }
+
   /// Senders whose images always show, synced (`images.<address>`: true).
   List<String> get _alwaysPath => [
     'images',
@@ -876,6 +899,7 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
                 text: body.text,
                 highlight: highlight,
                 fold: !isForwardSubject(message.subject),
+                themed: !_ownColors,
               ),
               if (files.isNotEmpty) ...[
                 const SizedBox(height: 12),
@@ -943,6 +967,34 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
                         ),
                         child: Text(l.forwardAsAttachment),
                       ),
+                      if (canPrintMail)
+                        MenuItemButton(
+                          key: Key('print.${message.id}'),
+                          leadingIcon: const Icon(Icons.print_outlined),
+                          onPressed: () => printMessage(context, message, body),
+                          child: Text(l.printMail),
+                        ),
+                      MenuItemButton(
+                        key: Key('saveOriginal.${message.id}'),
+                        leadingIcon: const Icon(Icons.download_outlined),
+                        onPressed: _saveOriginal,
+                        child: Text(l.saveOriginal),
+                      ),
+                      if (body.html != null &&
+                          Theme.of(context).brightness == Brightness.dark)
+                        MenuItemButton(
+                          key: Key('ownColors.${message.id}'),
+                          leadingIcon: Icon(
+                            _ownColors
+                                ? Icons.dark_mode_outlined
+                                : Icons.light_mode_outlined,
+                          ),
+                          onPressed: () =>
+                              setState(() => _ownColors = !_ownColors),
+                          child: Text(
+                            _ownColors ? l.mailThemeColors : l.mailOwnColors,
+                          ),
+                        ),
                       if (widget.onSplit case final split?)
                         MenuItemButton(
                           key: Key('split.${message.id}'),

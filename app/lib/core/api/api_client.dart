@@ -1272,6 +1272,10 @@ class MailmuxApi {
     );
   }
 
+  /// The whole message as it came (`.eml`).
+  Future<Uint8List> messageRaw(String id) async =>
+      (await _send('GET', '/messages/$id/raw')).bodyBytes;
+
   Future<Uint8List> uploadBytes(String uploadId) async => (await _send(
     'GET',
     '/uploads/${Uri.encodeComponent(uploadId)}',
