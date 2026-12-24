@@ -907,6 +907,28 @@ pub async fn get_message(tx: &mut Tx, id: MessageId) -> Result<MessageRow> {
     row.as_ref().map(row_to_message).ok_or(StoreError::NotFound)
 }
 
+/// The messages of `threads` stored by `as_of` (all of them without it).
+pub async fn stored_by(tx: &mut Tx, threads: &[Uuid], as_of: Option<DateTime<Utc>>) -> Result<Vec<MessageId>> {
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM messages WHERE thread_id = ANY($1) AND ($2::timestamptz IS NULL OR created_at <= $2)
+         ORDER BY array_position($1, thread_id), date NULLS FIRST",
+    )
+    .bind(threads)
+    .bind(as_of)
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(ids.into_iter().map(MessageId).collect())
+}
+
+/// Those of `threads` with a message stored after `as_of`.
+pub async fn newer_than(tx: &mut Tx, threads: &[Uuid], as_of: DateTime<Utc>) -> Result<Vec<Uuid>> {
+    Ok(sqlx::query_scalar("SELECT DISTINCT thread_id FROM messages WHERE thread_id = ANY($1) AND created_at > $2")
+        .bind(threads)
+        .bind(as_of)
+        .fetch_all(&mut **tx)
+        .await?)
+}
+
 /// Provider copies of a message, for pushing actions back.
 pub async fn message_copies(tx: &mut Tx, id: MessageId) -> Result<Vec<(AccountId, String)>> {
     let rows = sqlx::query("SELECT account_id, remote_id FROM message_copies WHERE message_id = $1")
@@ -1014,15 +1036,21 @@ pub async fn set_local_flags(tx: &mut Tx, user: UserId, id: MessageId, seen: Opt
 /// Thread-level flag change. `seen` applies to every message; starring flags
 /// the newest message (as Gmail does) and unstarring clears all. Returns the
 /// affected message ids so the caller can push the change to providers.
+/// Messages stored after `as_of` are left alone.
 pub async fn set_thread_flags(
     tx: &mut Tx,
     user: UserId,
     thread: ThreadId,
     seen: Option<bool>,
     flagged: Option<bool>,
+    as_of: Option<DateTime<Utc>>,
 ) -> Result<Vec<MessageId>> {
-    let ids: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM messages WHERE thread_id = $1 ORDER BY date NULLS FIRST, id")
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM messages WHERE thread_id = $1 AND ($2::timestamptz IS NULL OR created_at <= $2)
+         ORDER BY date NULLS FIRST, id",
+    )
         .bind(thread.0)
+        .bind(as_of)
         .fetch_all(&mut **tx)
         .await?;
     if ids.is_empty() {
@@ -1031,8 +1059,8 @@ pub async fn set_thread_flags(
     let mut touched = std::collections::BTreeSet::new();
     match seen {
         Some(true) => {
-            let changed: Vec<Uuid> = sqlx::query_scalar("UPDATE messages SET is_seen = true WHERE thread_id = $1 AND NOT is_seen RETURNING id")
-                .bind(thread.0)
+            let changed: Vec<Uuid> = sqlx::query_scalar("UPDATE messages SET is_seen = true WHERE id = ANY($1) AND NOT is_seen RETURNING id")
+                .bind(&ids)
                 .fetch_all(&mut **tx)
                 .await?;
             touched.extend(changed);
@@ -1059,8 +1087,8 @@ pub async fn set_thread_flags(
             }
         }
         Some(false) => {
-            let changed: Vec<Uuid> = sqlx::query_scalar("UPDATE messages SET is_flagged = false WHERE thread_id = $1 AND is_flagged RETURNING id")
-                .bind(thread.0)
+            let changed: Vec<Uuid> = sqlx::query_scalar("UPDATE messages SET is_flagged = false WHERE id = ANY($1) AND is_flagged RETURNING id")
+                .bind(&ids)
                 .fetch_all(&mut **tx)
                 .await?;
             touched.extend(changed);
@@ -1567,12 +1595,23 @@ mod tests {
             assign_thread(&mut tx, u.id, r.message_id, t).await.unwrap();
             ids.push(r.message_id);
         }
-        let touched = set_thread_flags(&mut tx, u.id, t, Some(false), None).await.unwrap();
+        let touched = set_thread_flags(&mut tx, u.id, t, Some(false), None, None).await.unwrap();
         assert_eq!(touched, vec![ids[1]]);
         assert!(get_message(&mut tx, ids[0]).await.unwrap().is_seen);
         assert!(!get_message(&mut tx, ids[1]).await.unwrap().is_seen);
         // Marking read again touches only that one.
-        assert_eq!(set_thread_flags(&mut tx, u.id, t, Some(true), None).await.unwrap(), vec![ids[1]]);
+        assert_eq!(set_thread_flags(&mut tx, u.id, t, Some(true), None, None).await.unwrap(), vec![ids[1]]);
+
+        // Chosen offline before the newer one arrived: only the older counts.
+        let then = Utc::now() - chrono::Duration::hours(1);
+        sqlx::query("UPDATE messages SET created_at = $2, is_seen = false WHERE id = $1")
+            .bind(ids[0].0).bind(then - chrono::Duration::hours(1)).execute(&mut *tx).await.unwrap();
+        sqlx::query("UPDATE messages SET is_seen = false WHERE id = $1").bind(ids[1].0).execute(&mut *tx).await.unwrap();
+        assert_eq!(set_thread_flags(&mut tx, u.id, t, Some(true), Some(true), Some(then)).await.unwrap(), vec![ids[0]]);
+        assert_eq!(stored_by(&mut tx, &[t.0], Some(then)).await.unwrap(), vec![ids[0]]);
+        assert_eq!(stored_by(&mut tx, &[t.0], None).await.unwrap(), ids);
+        assert_eq!(newer_than(&mut tx, &[t.0], then).await.unwrap(), vec![t.0]);
+        assert!(newer_than(&mut tx, &[t.0], Utc::now() + chrono::Duration::hours(1)).await.unwrap().is_empty());
         tx.rollback().await.unwrap();
     }
 
@@ -1731,7 +1770,7 @@ mod tests {
         refresh_thread(&mut tx, u.id, t).await.unwrap();
         let threads = list_threads(&mut tx, &ThreadQuery { limit: 10, ..Default::default() }).await.unwrap();
         // Thread-level flags touch the message and paging past the only thread is empty.
-        assert_eq!(set_thread_flags(&mut tx, u.id, t, Some(true), Some(true)).await.unwrap().len(), 1);
+        assert_eq!(set_thread_flags(&mut tx, u.id, t, Some(true), Some(true), None).await.unwrap().len(), 1);
         let page2 = list_threads(&mut tx, &ThreadQuery { limit: 10, before: threads[0].last_date, before_id: Some(threads[0].id), ..Default::default() }).await.unwrap();
         assert!(page2.is_empty());
         assert_eq!(threads.len(), 1);

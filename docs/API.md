@@ -372,6 +372,10 @@ With `public_url` below a path, the proxy must pass these two on.
 | `label` | adds the label and leaves the inbox (what rules do) | same as `move`: a folder account can only move. An Outlook category is added and the folder kept |
 | `destroy` | not possible (Gmail empties Trash and Spam itself) | IMAP, POP3 and JMAP: deletes for good the copies in Trash or Spam, on the server too; other copies stay. Not possible on Outlook |
 
+`/threads/actions`, `/threads/{id}/flags` and `/threads/snooze` take an optional `as_of` (RFC 3339), for changes chosen
+offline: the client knew the mail up to then, so messages stored later are left alone (a conversation that has any is
+not snoozed).
+
 `inbox` is also the undo for `archive`, `trash` and `spam`. The local state changes at once and the
 provider catches up in the background; the next sync is the final word. Right after an IMAP move
 the stored message reference is stale until a sync, so a follow-up action (an undo) waits up to

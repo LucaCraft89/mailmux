@@ -746,8 +746,12 @@ class ThreadActionResult {
     required this.changed,
     this.skipped = const [],
     this.more = false,
+    this.queued = false,
   });
   final int changed;
+
+  /// The server is away: it will be done when it is back.
+  final bool queued;
 
   /// Emptying a folder: ask again for the rest.
   final bool more;

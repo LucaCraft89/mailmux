@@ -2277,5 +2277,22 @@
   "bannerOffline": "Server unreachable. Showing the mail saved on this device.",
   "offlineSection": "Offline",
   "offlineKeep": "Keep recent mail on this device",
-  "offlineKeepHint": "Read the newest conversations and anything you opened without a connection. Signing out removes them. Turn off on a shared device."
+  "offlineKeepHint": "Read the newest conversations and anything you opened without a connection. Signing out removes them. Turn off on a shared device.",
+  "changeQueued": "Will be done when the server is back",
+  "changesWaiting": "{count, plural, =1{1 change is waiting.} other{{count} changes are waiting.}}",
+  "@changesWaiting": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "changesRefused": "{count, plural, =1{A change made offline could not be done} other{{count} changes made offline could not be done}}",
+  "@changesRefused": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

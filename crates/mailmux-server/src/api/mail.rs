@@ -391,6 +391,8 @@ pub async fn get_attachment(
 pub struct FlagUpdate {
     seen: Option<bool>,
     flagged: Option<bool>,
+    /// As in `ThreadActionRequest`; for a whole conversation only.
+    as_of: Option<chrono::DateTime<Utc>>,
 }
 
 #[derive(Deserialize)]
@@ -398,6 +400,8 @@ pub struct SnoozeRequest {
     thread_ids: Vec<Uuid>,
     /// When the threads come back; null brings them back now.
     until: Option<DateTime<Utc>>,
+    /// As in `ThreadActionRequest`: conversations with newer mail stay.
+    as_of: Option<chrono::DateTime<Utc>>,
 }
 
 /// Snooze threads (local only: providers have no snooze). The inbox hides
@@ -416,8 +420,12 @@ pub async fn snooze_threads(
             return Err(ApiError::BadRequest("until must be in the next ten years".into()));
         }
     }
-    let ids: Vec<ThreadId> = req.thread_ids.into_iter().map(ThreadId).collect();
     let mut tx = st.store.user_tx(user.id).await?;
+    let newer = match req.as_of {
+        Some(t) => messages::newer_than(&mut tx, &req.thread_ids, t).await?,
+        None => Vec::new(),
+    };
+    let ids: Vec<ThreadId> = req.thread_ids.into_iter().filter(|t| !newer.contains(t)).map(ThreadId).collect();
     let changed = messages::snooze_threads(&mut tx, user.id, &ids, req.until).await?;
     tx.commit().await?;
     if !changed.is_empty() {
@@ -434,7 +442,7 @@ pub async fn update_thread_flags(
     Json(req): Json<FlagUpdate>,
 ) -> ApiResult<Json<serde_json::Value>> {
     let mut tx = st.store.user_tx(user.id).await?;
-    let changed = messages::set_thread_flags(&mut tx, user.id, ThreadId(id), req.seen, req.flagged).await?;
+    let changed = messages::set_thread_flags(&mut tx, user.id, ThreadId(id), req.seen, req.flagged, req.as_of).await?;
     let mut touched = BTreeSet::new();
     for mid in &changed {
         let row = messages::get_message(&mut tx, *mid).await?;

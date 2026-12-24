@@ -7,8 +7,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/prefs/ui_prefs.dart';
 import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
+import '../../core/offline/offline_cache.dart';
 import '../../core/providers.dart';
 import '../../core/sse/sse_client.dart';
+import '../../core/toast/toast.dart';
 import '../accounts/accounts_controller.dart';
 import '../compose/send_toasts.dart';
 import '../auth/session_controller.dart';
@@ -74,6 +76,7 @@ class LiveEventsController extends Notifier<LiveState> {
   Timer? _retry;
   Timer? _watchdog;
   Timer? _refetch;
+  Timer? _resend;
   bool _changedAgain = false;
   int _failures = 0;
   bool _sawHeartbeat = false;
@@ -83,6 +86,9 @@ class LiveEventsController extends Notifier<LiveState> {
   LiveState build() {
     final session = ref.watch(sessionProvider);
     ref.onDispose(_stop);
+    final pending = ref.read(offlineCacheProvider).pending;
+    pending.addListener(_waiting);
+    ref.onDispose(() => pending.removeListener(_waiting));
     if (session.phase == SessionPhase.loggedIn && session.token != null) {
       Future.microtask(_connect);
     }
@@ -97,6 +103,28 @@ class LiveEventsController extends Notifier<LiveState> {
     _refetch?.cancel();
     _refetch = null;
     _changedAgain = false;
+    _resend?.cancel();
+    _resend = null;
+  }
+
+  /// A change is waiting though the connection is up: one request got lost.
+  void _waiting() {
+    if (ref.read(offlineCacheProvider).pending.isEmpty) return;
+    if (!state.connected || (_resend?.isActive ?? false)) return;
+    _resend = Timer(const Duration(seconds: 10), _sendPending);
+  }
+
+  Future<void> _sendPending() async {
+    if (!ref.mounted) return;
+    final refused = await ref.read(apiProvider).sendPending();
+    if (!ref.mounted) return;
+    if (refused > 0) {
+      _changed(); // back to how they are
+      final toasts = ref.read(toastsProvider.notifier);
+      final l = toasts.l10n;
+      if (l != null) toasts.error(l.changesRefused(refused));
+    }
+    _waiting(); // stopped half way
   }
 
   void _changed() {
@@ -154,6 +182,7 @@ class LiveEventsController extends Notifier<LiveState> {
           goingDown: false,
           revision: wasDown ? state.revision + 1 : state.revision,
         );
+        unawaited(_sendPending());
         _armWatchdog();
       case SseHeartbeat():
         _sawHeartbeat = true;
