@@ -13,6 +13,7 @@ use mailmux_store::{messages, senders, Tx};
 use tokio::sync::watch;
 
 use crate::api::calendar::{apply, name, sign_in};
+use crate::api::mail::answering;
 use crate::caldav::Outcome;
 use crate::carddav::Client;
 use crate::error::ApiError;
@@ -83,16 +84,22 @@ async fn batch(st: &AppState) -> anyhow::Result<()> {
 async fn one(st: &AppState, user: UserId, id: MessageId, t: &Target, clients: &mut HashMap<UserId, Client>) -> Result<bool, ApiError> {
     let mut tx = st.store.user_tx(user).await?;
     let row = messages::get_message(&mut tx, id).await?;
+    let again = store::auto_calendar(&mut tx, id).await?;
     let dkim = messages::dkim_domain(&mut tx, id).await?;
+    // Back here because the user answered it.
+    let answer = messages::invite_answer(&mut tx, id).await?;
+    let again = answer.filter(|_| again.is_some());
     tx.commit().await?;
-    if !in_reach(&row.mailboxes) || row.date.is_some_and(|d| d < Utc::now() - MAX_AGE) {
+    let old = row.date.is_some_and(|d| d < Utc::now() - MAX_AGE);
+    if again.is_none() && (old || !in_reach(&row.mailboxes)) {
         return Ok(false);
     }
     let raw = crate::trust::read(st, user, &row.blob_hash).await?;
-    let (parsed, files) = tokio::task::spawn_blocking(move || {
+    let (parsed, invite, files) = tokio::task::spawn_blocking(move || {
         let parsed = mailmux_mime::parse(&raw);
         let files = events(&raw, &parsed);
-        (parsed, files)
+        let invite = mailmux_mime::invite(&raw);
+        (parsed, invite, files)
     })
     .await
     .map_err(anyhow::Error::from)?;
@@ -101,7 +108,11 @@ async fn one(st: &AppState, user: UserId, id: MessageId, t: &Target, clients: &m
     }
     let mut tx = st.store.user_tx(user).await?;
     let auth = crate::trust::AuthFacts::load(&mut tx, row.account_id, &parsed, dkim).await?;
-    let known = known_sender(&mut tx, &parsed, &auth).await?;
+    let known = again.is_some() || known_sender(&mut tx, &parsed, &auth).await?;
+    let me = match (&again, invite) {
+        (Some(answer), Some(i)) => answering(&mut tx, row.account_id, &i).await?.map(|(a, _)| (a.email, answer.clone())),
+        _ => None,
+    };
     tx.commit().await?;
     if !known {
         return Ok(false);
@@ -110,8 +121,11 @@ async fn one(st: &AppState, user: UserId, id: MessageId, t: &Target, clients: &m
         e.insert(sign_in(st, user, t).await?);
     }
     let mut changed = false;
+    let declined = again.as_deref() == Some("declined");
     for (ics, from) in files {
-        let outcome = apply(&clients[&user], t, &ics, None, from.as_deref()).await?;
+        let ics = if declined { mailmux_mime::as_cancelled(&ics).unwrap_or(ics) } else { ics };
+        let me = me.as_ref().map(|(a, b)| (a.as_str(), b.as_str()));
+        let outcome = apply(&clients[&user], t, &ics, me, from.as_deref()).await?;
         changed |= matches!(outcome, Outcome::Added | Outcome::Updated | Outcome::Removed);
     }
     Ok(changed)

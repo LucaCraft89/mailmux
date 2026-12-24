@@ -110,6 +110,21 @@ pub async fn due(tx: &mut Tx, limit: i64) -> Result<Vec<(UserId, MessageId)>> {
     Ok(rows.into_iter().map(|(u, m)| (UserId(u), MessageId(m))).collect())
 }
 
+/// The user answered an invitation that was added on its own: the calendar
+/// follows.
+pub async fn answered(tx: &mut Tx, id: MessageId) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO calendar_queue (message_id, user_id, next_at)
+         SELECT m.id, m.user_id, now() FROM messages m JOIN calendar_targets t ON t.user_id = m.user_id AND t.auto
+         WHERE m.id = $1 AND m.auto_calendar IS NOT NULL
+         ON CONFLICT (message_id) DO UPDATE SET next_at = now(), created_at = now(), tries = 0",
+    )
+    .bind(id.0)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 /// The message is dealt with; `calendar` is where its events went, if any.
 pub async fn dequeue(tx: &mut Tx, id: MessageId, calendar: Option<&str>) -> Result<()> {
     sqlx::query("DELETE FROM calendar_queue WHERE message_id = $1").bind(id.0).execute(&mut **tx).await?;
@@ -216,6 +231,9 @@ mod tests {
         assert_eq!(auto_calendar(&mut tx, id).await.unwrap(), None);
         dequeue(&mut tx, id, Some("Home")).await.unwrap();
         assert_eq!(auto_calendar(&mut tx, id).await.unwrap().as_deref(), Some("Home"));
+        answered(&mut tx, id).await.unwrap();
+        assert!(waiting(due(&mut tx, 100).await.unwrap()));
+        dequeue(&mut tx, id, None).await.unwrap();
         put(&mut tx, u, &t).await.unwrap();
         assert!(!waiting(due(&mut tx, 100).await.unwrap()));
     }

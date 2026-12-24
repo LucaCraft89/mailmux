@@ -275,6 +275,11 @@ void main() {
       addTearDown(() => autoCalendar = null);
       await open(tester);
       expect(textContaining('Added to Work automatically'), findsWidgets);
+      await tester.tap(find.byKey(const Key('invite.declined')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('invite.confirm')));
+      await settle(tester);
+      expect(textContaining('Removed from Work automatically'), findsWidgets);
       expect(find.byKey(const Key('invite.calendar')), findsNothing);
     });
 

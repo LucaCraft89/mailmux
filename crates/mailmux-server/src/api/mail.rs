@@ -143,7 +143,7 @@ pub struct InviteView {
 
 /// The account that answers `invite`, and the organizer's address. The
 /// invited address decides; otherwise the account the mail came to.
-async fn answering(
+pub(crate) async fn answering(
     tx: &mut mailmux_store::Tx,
     account: mailmux_core::AccountId,
     invite: &mailmux_mime::Invite,
@@ -197,6 +197,7 @@ pub async fn answer_invite(
     super::send::send_invite_reply(&st, user.id, &acc, &organizer, &subject, &ics, row.message_id_hdr).await?;
     let mut tx = st.store.user_tx(user.id).await?;
     messages::set_invite_answer(&mut tx, id, &req.answer).await?;
+    mailmux_store::calendar::answered(&mut tx, id).await?;
     tx.commit().await?;
     Ok(Json(json!({ "ok": true })))
 }

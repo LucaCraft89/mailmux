@@ -240,6 +240,7 @@ class _InviteCardState extends ConsumerState<InviteCard> {
                     messageId: id,
                     cancelled: cancelled,
                     auto: widget.auto,
+                    declined: i.answer == 'declined',
                   ),
             ],
           ),
