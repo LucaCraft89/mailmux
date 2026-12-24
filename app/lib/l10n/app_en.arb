@@ -1714,7 +1714,7 @@
   },
   "agentsTitle": "AI assistants",
   "agentsHint": "Let Claude and others use your mail",
-  "agentsIntro": "Assistants that support MCP can search and read your mail and, if you allow it, organise it, write drafts and ask to send a message. Nothing is sent before you approve it, and they can never delete anything or see Spam. Removing one, or changing your password, ends its access at once.\n\nGive the assistant this server's address followed by /mcp and it asks you for access here, or make it a key.",
+  "agentsIntro": "Assistants that support MCP can search and read your mail and, if you allow it, organise it, write drafts and ask to send or delete. Nothing is sent or moved to Trash before you approve it, and they can never delete for good or see Spam. Removing one, or changing your password, ends its access at once.\n\nGive the assistant this server's address followed by /mcp and it asks you for access here, or make it a key.",
   "agentAdd": "Connect assistant",
   "agentName": "Name",
   "agentAllAccounts": "All accounts",
@@ -1751,8 +1751,8 @@
     }
   },
   "agentRemoveBody": "Its key stops working at once.",
-  "agentCanChange": "Organise mail, write drafts and ask to send",
-  "agentCanChangeHint": "Archive, mark, star and label. A message is sent only after you see and approve it. A message written to trick the assistant could get other mail archived or marked read.",
+  "agentCanChange": "Organise mail, write drafts and ask to send or delete",
+  "agentCanChangeHint": "Archive, mark, star and label. Mail is sent or moved to Trash only after you see and approve it. A message written to trick the assistant could get other mail archived or marked read.",
   "agentClaudeAi": "In claude.ai, add a custom connector with the address alone and sign in, or with the request header Authorization, whose value is Bearer, a space and the key. Your server must be reachable from the internet.",
   "agentLimit": "Only mail with certain labels",
   "agentLimitHint": "It sees a conversation only while one of these labels is on it.",
@@ -1829,9 +1829,9 @@
       }
     }
   },
-  "pushApprovalNeeded": "An assistant asks to send a message",
+  "pushApprovalNeeded": "An assistant asks for your approval",
   "approvalOne": "{name} asks to send a message to {to}",
-  "approvalMany": "{count, plural, =1{1 message waits} other{{count} messages wait}} for your approval",
+  "approvalMany": "{count, plural, =1{1 request waits} other{{count} requests wait}} for your approval",
   "approvalReview": "Review",
   "approvalTitle": "Send this message?",
   "approvalFrom": "Written by {name}",
@@ -1952,5 +1952,44 @@
   "aiBrokeOff": "The answer broke off. Try again.",
   "aiRefused": "The language model refused the request.",
   "aiTooMany": "That is a lot of requests. Try again in a while.",
-  "aiRisky": "This has a link, an address or an account number from the mail. Check who wrote it before you use it."
+  "aiRisky": "This has a link, an address or an account number from the mail. Check who wrote it before you use it.",
+  "approvalTrashOne": "{name} asks to delete {count, plural, =1{1 conversation} other{{count} conversations}}",
+  "@approvalTrashOne": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "approvalTrashTitle": "Delete {count, plural, =1{this conversation} other{these {count} conversations}}?",
+  "@approvalTrashTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "approvalTrashBody": "{name} asks to move this to Trash.",
+  "@approvalTrashBody": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "approvalTrashKeep": "Keep all",
+  "approvalTrashDelete": "Move to Trash",
+  "approvalTrashDone": "Moved to Trash",
+  "approvalTrashLeft": "{count, plural, =1{1 message} other{{count} messages}} could not be moved: the account has no Trash folder, or an earlier change is still syncing.",
+  "@approvalTrashLeft": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "approvalTrashGone": "This request was already decided."
 }

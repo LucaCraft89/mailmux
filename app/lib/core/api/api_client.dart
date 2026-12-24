@@ -1255,6 +1255,18 @@ class MailmuxApi {
         query: {'limit': limit?.toString(), if (asked) 'asked': 'true'},
       )).map(Draft.fromJson).toList();
 
+  Future<List<TrashRequest>> trashRequests() async =>
+      (await _list('/trash-requests')).map(TrashRequest.fromJson).toList();
+
+  /// Moves what was asked for to Trash. Gives how many messages could not be.
+  Future<int> approveTrash(String id) async {
+    final j = await _obj('POST', '/trash-requests/${Uri.encodeComponent(id)}');
+    return (j['left'] as num?)?.toInt() ?? 0;
+  }
+
+  Future<void> declineTrash(String id) =>
+      _json('DELETE', '/trash-requests/${Uri.encodeComponent(id)}');
+
   Future<Draft> getDraft(String id) async =>
       Draft.fromJson(await _obj('GET', _draftPath(id)));
 

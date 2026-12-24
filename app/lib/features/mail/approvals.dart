@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
 import '../../core/toast/toast.dart';
+import '../../core/util/dates.dart';
 import '../../l10n/l10n.dart';
 import '../accounts/accounts_controller.dart';
 import '../auth/session_controller.dart';
@@ -25,6 +26,18 @@ final approvalsProvider = FutureProvider.autoDispose<List<Draft>>((ref) async {
       for (final d in all)
         if (d.askedBy != null) d,
     ];
+  } on NotFoundException {
+    return const [];
+  }
+});
+
+/// Mail assistants ask to delete, oldest request first.
+final trashRequestsProvider = FutureProvider.autoDispose<List<TrashRequest>>((
+  ref,
+) async {
+  ref.watch(liveEventsProvider.select((s) => s.revision));
+  try {
+    return await ref.watch(apiProvider).trashRequests();
   } on NotFoundException {
     return const [];
   }
@@ -53,20 +66,30 @@ class ApprovalBanner extends ConsumerWidget {
       for (final d in ref.watch(approvalsProvider).value ?? const <Draft>[])
         if (!putOff.contains(d.id)) d,
     ];
+    final trash = [
+      for (final r
+          in ref.watch(trashRequestsProvider).value ?? const <TrashRequest>[])
+        if (!putOff.contains(r.id)) r,
+    ];
     Widget? banner;
-    if (waiting.isNotEmpty) {
-      final first = waiting.last; // the oldest
+    if (waiting.isNotEmpty || trash.isNotEmpty) {
+      final send = waiting.lastOrNull; // the oldest
       banner = MaterialBanner(
         key: const Key('banner.approval'),
         backgroundColor: cs.tertiaryContainer,
         leading: Icon(Icons.approval_outlined, color: cs.onTertiaryContainer),
         content: Text(
-          waiting.length == 1
+          waiting.length + trash.length > 1
+              ? l.approvalMany(waiting.length + trash.length)
+              : send != null
               ? l.approvalOne(
-                  first.askedBy!,
-                  first.to.map((a) => _split(a).$1).join(', '),
+                  send.askedBy!,
+                  send.to.map((a) => _split(a).$1).join(', '),
                 )
-              : l.approvalMany(waiting.length),
+              : l.approvalTrashOne(
+                  trash.first.askedBy,
+                  _conversations(trash.first).length,
+                ),
           maxLines: 3,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(color: cs.onTertiaryContainer),
@@ -74,14 +97,17 @@ class ApprovalBanner extends ConsumerWidget {
         actions: [
           TextButton(
             key: const Key('banner.approval.later'),
-            onPressed: () => ref
-                .read(_putOffProvider.notifier)
-                .add(waiting.map((d) => d.id)),
+            onPressed: () => ref.read(_putOffProvider.notifier).add([
+              ...waiting.map((d) => d.id),
+              ...trash.map((r) => r.id),
+            ]),
             child: Text(l.later),
           ),
           FilledButton.tonal(
             key: const Key('banner.approval.review'),
-            onPressed: () => reviewMessage(context, first),
+            onPressed: () => send != null
+                ? reviewMessage(context, send)
+                : reviewTrash(context, trash.first),
             child: Text(l.approvalReview),
           ),
         ],
@@ -90,6 +116,127 @@ class ApprovalBanner extends ConsumerWidget {
     return AnimatedSize(
       duration: const Duration(milliseconds: 250),
       child: banner ?? const SizedBox(width: double.infinity),
+    );
+  }
+}
+
+/// The messages by conversation, each newest first.
+List<List<MessageRow>> _conversations(TrashRequest r) {
+  final by = <String, List<MessageRow>>{};
+  for (final m in r.messages) {
+    by.putIfAbsent(m.threadId ?? m.id, () => []).add(m);
+  }
+  return by.values.toList();
+}
+
+/// Shows every conversation an assistant asks to delete, to decide.
+Future<void> reviewTrash(BuildContext context, TrashRequest request) =>
+    showDialog<void>(context: context, builder: (_) => _TrashDialog(request));
+
+class _TrashDialog extends ConsumerStatefulWidget {
+  const _TrashDialog(this.request);
+  final TrashRequest request;
+
+  @override
+  ConsumerState<_TrashDialog> createState() => _TrashDialogState();
+}
+
+class _TrashDialogState extends ConsumerState<_TrashDialog> {
+  bool _busy = false;
+
+  Future<void> _decide({required bool delete}) async {
+    final l = context.l10n;
+    final toasts = context.toasts;
+    final api = ref.read(apiProvider);
+    final id = widget.request.id;
+    setState(() => _busy = true);
+    try {
+      if (delete) {
+        final left = await api.approveTrash(id);
+        left == 0
+            ? toasts.show(l.approvalTrashDone, icon: Icons.delete_outline)
+            : toasts.error(l.approvalTrashLeft(left));
+      } else {
+        await api.declineTrash(id);
+      }
+    } on NotFoundException {
+      toasts.error(l.approvalTrashGone);
+    } on ApiException catch (e) {
+      toasts.error(describeError(l, e));
+      if (mounted) setState(() => _busy = false);
+      return;
+    }
+    if (!mounted) return;
+    ref.invalidate(trashRequestsProvider);
+    if (delete) ref.invalidate(threadListProvider);
+    Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    final t = Theme.of(context);
+    final muted = t.textTheme.bodySmall?.copyWith(
+      color: t.colorScheme.onSurfaceVariant,
+    );
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    final all = _conversations(widget.request);
+    return AlertDialog(
+      key: const Key('trash.dialog'),
+      title: Text(l.approvalTrashTitle(all.length)),
+      content: SizedBox(
+        width: 520,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(l.approvalTrashBody(widget.request.askedBy), style: muted),
+            const SizedBox(height: 8),
+            Flexible(
+              child: ListView.separated(
+                shrinkWrap: true,
+                itemCount: all.length,
+                separatorBuilder: (_, _) => const Divider(height: 1),
+                itemBuilder: (context, i) {
+                  final m = all[i].first;
+                  final n = all[i].length;
+                  return ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      m.subject.isEmpty ? l.noSubject : m.subject,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      '${m.fromLabel}${n > 1 ? ' ($n)' : ''}\n'
+                      '${formatFullDate(m.date, locale: locale)}',
+                    ),
+                    trailing: all[i].any((m) => m.isFlagged)
+                        ? Icon(
+                            Icons.star,
+                            color: Colors.amber.shade700,
+                            semanticLabel: l.star,
+                          )
+                        : null,
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          key: const Key('trash.keep'),
+          onPressed: _busy ? null : () => _decide(delete: false),
+          child: Text(l.approvalTrashKeep),
+        ),
+        FilledButton(
+          key: const Key('trash.delete'),
+          onPressed: _busy ? null : () => _decide(delete: true),
+          child: Text(l.approvalTrashDelete),
+        ),
+      ],
     );
   }
 }

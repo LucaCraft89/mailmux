@@ -10,6 +10,8 @@ void main() {
   late List<Map<String, dynamic>> drafts;
   late List<(String, String, Object?)> calls;
   late int sendStatus;
+  late List<Map<String, dynamic>> trash;
+  late int left;
 
   setUp(() {
     drafts = [
@@ -27,6 +29,8 @@ void main() {
     ];
     calls = [];
     sendStatus = 200;
+    trash = [];
+    left = 0;
   });
 
   http.Response handler(http.Request r) {
@@ -53,6 +57,12 @@ void main() {
         }
         drafts = [];
         return jsonResponse({'ok': true});
+      case '/trash-requests':
+        return jsonResponse(trash);
+      case '/trash-requests/r1':
+        if (trash.isEmpty) return jsonResponse({'error': 'x'}, 404);
+        trash = [];
+        return jsonResponse({'moved': 3, 'left': left});
       case '/drafts/d1':
         drafts = [];
         return jsonResponse({'ok': true});
@@ -127,6 +137,74 @@ void main() {
     expect(calls.single.$1, 'DELETE');
     expect(banner, findsNothing);
     await tester.pump(const Duration(seconds: 10));
+  });
+
+  Map<String, dynamic> request() => {
+    'id': 'r1',
+    'asked_by': 'Claude',
+    'created_at': '2026-12-24T05:00:00Z',
+    'messages': [
+      for (final (i, thread) in ['t1', 't2', 't1'].indexed)
+        {
+          'id': 'm$i',
+          'thread_id': thread,
+          'subject': 'Subject $i',
+          'from_addr': 'shop@x.example',
+          'date': '2026-12-0${3 - i}T10:00:00Z',
+        },
+    ],
+  };
+
+  testWidgets('shows what would be deleted, by conversation', (tester) async {
+    drafts = [];
+    trash = [request()];
+    await open(tester);
+    expect(find.text('Claude asks to delete 2 conversations'), findsOneWidget);
+    await tap(tester, 'banner.approval.review');
+    expect(find.text('Subject 0'), findsOneWidget);
+    expect(find.text('Subject 1'), findsOneWidget);
+    expect(find.text('Subject 2'), findsNothing);
+    expect(find.textContaining('shop@x.example (2)'), findsOneWidget);
+    expect(calls, isEmpty);
+    await tap(tester, 'trash.delete');
+    expect(calls.single, ('POST', '/trash-requests/r1', null));
+    expect(find.byKey(const Key('trash.dialog')), findsNothing);
+    expect(find.text('Moved to Trash'), findsOneWidget);
+    expect(banner, findsNothing);
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets('keeping it only ends the request', (tester) async {
+    drafts = [];
+    trash = [request()];
+    await open(tester);
+    await tap(tester, 'banner.approval.review');
+    await tap(tester, 'trash.keep');
+    expect(calls.single.$1, 'DELETE');
+    expect(banner, findsNothing);
+  });
+
+  testWidgets('says what could not be deleted, and what was decided before', (
+    tester,
+  ) async {
+    drafts = [];
+    trash = [request()];
+    left = 1;
+    await open(tester);
+    await tap(tester, 'banner.approval.review');
+    await tap(tester, 'trash.delete');
+    expect(find.textContaining('1 message could not be moved'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets('messages to send and delete are counted together', (
+    tester,
+  ) async {
+    trash = [request()];
+    await open(tester);
+    expect(find.text('2 requests wait for your approval'), findsOneWidget);
+    await tap(tester, 'banner.approval.later');
+    expect(banner, findsNothing);
   });
 
   testWidgets('ordinary drafts ask nothing', (tester) async {

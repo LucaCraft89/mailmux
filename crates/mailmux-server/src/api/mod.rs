@@ -13,6 +13,7 @@ pub mod groups;
 mod labels;
 mod senders;
 pub mod sso;
+pub mod trash_requests;
 pub mod ai;
 pub mod prefs;
 pub mod mail;
@@ -65,6 +66,8 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/sso/link", post(sso::link_start).delete(sso::unlink))
         .route("/auth/sso/link/finish", post(sso::link_finish))
         .route("/auth/sso/callback", get(sso::callback))
+        .route("/trash-requests", get(trash_requests::list))
+        .route("/trash-requests/{id}", post(trash_requests::approve).delete(trash_requests::decline))
         .route("/admin/ai", get(ai::admin_get).put(ai::admin_put).delete(ai::admin_delete))
         .route("/ai", get(ai::status))
         .route("/ai/summary", post(ai::summary))
