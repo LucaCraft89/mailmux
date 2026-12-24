@@ -2461,5 +2461,16 @@
     }
   },
   "signatureEverywhere": "Use it for all my accounts",
-  "signatureSaved": "Signature saved"
+  "signatureSaved": "Signature saved",
+  "mergeThreads": "Merge into one conversation",
+  "threadsMerged": "{count} conversations merged",
+  "@threadsMerged": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "splitThread": "Split into a new conversation",
+  "threadSplit": "Now a conversation of its own"
 }

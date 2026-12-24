@@ -1,5 +1,6 @@
 pub mod accounts;
 pub(crate) mod actions;
+mod arrange;
 mod agents;
 pub mod auth;
 pub mod calendar;
@@ -163,6 +164,9 @@ pub fn router(state: AppState) -> Router {
         .route("/mailboxes/empty", post(actions::empty_mailbox))
         .route("/threads/snooze", post(mail::snooze_threads))
         .route("/threads/mute", post(actions::mute_threads))
+        .route("/threads/merge", post(arrange::merge))
+        .route("/threads/split", post(arrange::split))
+        .route("/threads/arrange", post(arrange::arrange))
         .route("/threads/labels", post(labels::apply))
         .route("/labels", get(labels::list).post(labels::create))
         .route("/senders", get(senders::list).post(senders::set))

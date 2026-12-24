@@ -28,6 +28,7 @@ pub const TABLES: &[(&str, &str)] = &[
     ("calendar_targets", "TRUE"),
     ("sender_lists", "TRUE"),
     ("rules", "TRUE"),
+    ("thread_overrides", "TRUE"),
     ("ui_prefs", "TRUE"),
     ("theme_files", "TRUE"),
     ("digests", "TRUE"),

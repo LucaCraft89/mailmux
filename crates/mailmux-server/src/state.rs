@@ -58,6 +58,8 @@ pub struct Inner {
     pub sso: crate::api::sso::Sso,
     pub mcp_auth: crate::api::mcp_auth::McpAuth,
     pub sync: SyncHandle,
+    /// Which message belongs to which conversation.
+    pub threads: crate::threads::Threader,
     pub push: crate::push::Pusher,
     /// None when `config.avatars` is off.
     pub avatars: Option<crate::avatars::Avatars>,

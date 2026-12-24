@@ -242,9 +242,17 @@ impl Engine {
         if a == b {
             return None;
         }
-        let ma = *self.thread_messages(a).first()?;
-        let mb = *self.thread_messages(b).first()?;
-        Some(self.add_override(Override::Together(ma, mb)))
+        let keys = |t| -> Vec<String> { self.thread_messages(t).iter().map(|m| self.entries[m].key.clone()).collect() };
+        let (ka, kb) = (keys(a), keys(b));
+        let o = Override::Together(ka.first()?.clone(), kb.first()?.clone());
+        // An earlier split between the two would win over this.
+        self.overrides.retain(|x| {
+            let (p, q) = x.pair();
+            let within = |k: &[String], m: &str| k.iter().any(|x| x == m);
+            !matches!(x, Override::Apart(..))
+                || !((within(&ka, p) && within(&kb, q)) || (within(&ka, q) && within(&kb, p)))
+        });
+        Some(self.add_override(o))
     }
 
     /// Split a message (and the replies hanging off it) out of its thread
@@ -252,12 +260,31 @@ impl Engine {
     /// message). `None` if the message is unknown or alone in its thread.
     pub fn split_off(&mut self, id: MessageId) -> Option<ThreadChanges> {
         let thread = self.thread_of(id)?;
-        let key = &self.entries[&id].key;
+        let key = self.entries[&id].key.clone();
         let anchor = self
             .thread_messages(thread)
             .into_iter()
-            .find(|m| self.entries[m].key != *key)?;
-        Some(self.add_override(Override::Apart(id, anchor)))
+            .map(|m| self.entries[&m].key.clone())
+            .find(|k| *k != key)?;
+        Some(self.add_override(Override::Apart(key, anchor)))
+    }
+
+    /// Replace every override, as an undo does with earlier
+    /// [`Engine::overrides`].
+    pub fn set_overrides(&mut self, overrides: Vec<Override>) -> ThreadChanges {
+        let gone: Vec<Override> = self.overrides.iter().filter(|o| !overrides.contains(o)).cloned().collect();
+        let new: Vec<Override> = overrides.iter().filter(|o| !self.overrides.contains(o)).cloned().collect();
+        self.overrides = overrides;
+        let mut changes = ThreadChanges::default();
+        for o in gone.iter().chain(&new) {
+            changes.extend(self.apply_override_change(o));
+        }
+        changes
+    }
+
+    /// The name an [`Override`] has for a message.
+    pub fn key(&self, id: MessageId) -> Option<&str> {
+        self.entries.get(&id).map(|e| e.key.as_str())
     }
 
     /// Recompute every thread from scratch (e.g. after a config change),
@@ -377,21 +404,19 @@ impl Engine {
             }
         }
 
-        let partners: Vec<MessageId> = self
+        let partners: Vec<String> = self
             .overrides
             .iter()
             .filter(|o| matches!(o, Override::Together(..)))
             .filter_map(|o| match o.pair() {
-                (a, b) if a == id => Some(b),
-                (a, b) if b == id => Some(a),
+                (a, b) if a == entry.key => Some(b.to_string()),
+                (a, b) if b == entry.key => Some(a.to_string()),
                 _ => None,
             })
             .collect();
         for p in partners {
-            if let Some(k) = self.entries.get(&p).map(|e| e.key.clone()) {
-                let n = self.node(&k);
-                self.cluster_union(me, n);
-            }
+            let n = self.node(&p);
+            self.cluster_union(me, n);
         }
         self.uf.find(me)
     }
@@ -407,13 +432,7 @@ impl Engine {
 
     fn apply_override_change(&mut self, o: &Override) -> ThreadChanges {
         let (a, b) = o.pair();
-        let (Some(ka), Some(kb)) = (
-            self.entries.get(&a).map(|e| e.key.clone()),
-            self.entries.get(&b).map(|e| e.key.clone()),
-        ) else {
-            return ThreadChanges::default();
-        };
-        let (na, nb) = (self.node(&ka), self.node(&kb));
+        let (na, nb) = (self.node(a), self.node(b));
         let mut changes = ThreadChanges::default();
         if matches!(o, Override::Together(..)) {
             let root = self.cluster_union(na, nb);
@@ -431,14 +450,14 @@ impl Engine {
     /// Recompute the threads of one cluster and apply them.
     fn recompute(&mut self, root: usize) -> ThreadChanges {
         let members: Vec<MessageId> = self.cluster_members.get(&root).cloned().unwrap_or_default();
-        let member_set: HashSet<MessageId> = members.iter().copied().collect();
         let inputs: Vec<&MessageInput> = members.iter().map(|m| &self.entries[m].input).collect();
         let overrides: Vec<Override> = self
             .overrides
             .iter()
             .filter(|o| {
                 let (a, b) = o.pair();
-                member_set.contains(&a) && member_set.contains(&b)
+                let mut here = |k: &str| self.key_nodes.get(k).is_some_and(|&n| self.uf.find(n) == root);
+                here(a) && here(b)
             })
             .cloned()
             .collect();

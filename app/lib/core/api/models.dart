@@ -2401,3 +2401,14 @@ class BackupCopy {
     error: jStringOrNull(j, 'error'),
   );
 }
+
+/// A conversation split or merged by hand.
+class Arranged {
+  const Arranged({required this.threadId, required this.undo});
+  factory Arranged.fromJson(Map<String, dynamic> j) => Arranged(
+    threadId: j['thread_id'] as String?,
+    undo: (j['undo'] as Map).cast<String, dynamic>(),
+  );
+  final String? threadId;
+  final Map<String, dynamic> undo;
+}

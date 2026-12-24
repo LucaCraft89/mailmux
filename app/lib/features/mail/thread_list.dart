@@ -13,6 +13,7 @@ import '../../core/util/dates.dart';
 import '../../core/util/highlight.dart';
 import '../../l10n/l10n.dart';
 import '../accounts/accounts_controller.dart';
+import 'arrange.dart';
 import 'destroy.dart';
 import '../../core/offline/letters.dart';
 import '../../core/offline/offline_cache.dart';
@@ -475,42 +476,81 @@ class _ThreadListState extends ConsumerState<ThreadList> {
       for (final t in items)
         if (selection.contains(t.id)) ...t.accountIds,
     };
+    final all = picked.length == visible.length;
+    final merge = picked.length > 1 && picked.length <= 50;
     return Material(
       key: const Key('bulkBar'),
       color: Theme.of(context).colorScheme.secondaryContainer,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4),
-        child: Row(
-          children: [
-            IconButton(
-              tooltip: l.clearSelection,
-              icon: const Icon(Icons.close),
-              onPressed: ref.read(threadSelectionProvider.notifier).clear,
+        // Up to nine buttons and the count, on a phone too.
+        child: IconButtonTheme(
+          data: const IconButtonThemeData(
+            style: ButtonStyle(
+              minimumSize: WidgetStatePropertyAll(Size(38, 48)),
+              padding: WidgetStatePropertyAll(EdgeInsets.zero),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
-            Expanded(
-              child: Text(
-                l.selectedCount(picked.length),
-                style: Theme.of(context).textTheme.titleSmall,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            if (picked.length < visible.length)
+          ),
+          child: Row(
+            children: [
               IconButton(
-                key: const Key('bulk.selectAll'),
-                tooltip: l.selectAll,
-                icon: const Icon(Icons.select_all),
-                onPressed: () =>
-                    ref.read(threadSelectionProvider.notifier).setAll(visible),
+                tooltip: l.clearSelection,
+                icon: const Icon(Icons.close),
+                onPressed: ref.read(threadSelectionProvider.notifier).clear,
               ),
-            ...threadActionButtons(
-              context,
-              ref,
-              view: v,
-              threadIds: picked,
-              accountIds: accountIds,
-              keyPrefix: 'bulk',
-            ),
-          ],
+              const SizedBox(width: 4),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, size) => Text(
+                    size.maxWidth < 80
+                        ? '${picked.length}'
+                        : l.selectedCount(picked.length),
+                    semanticsLabel: l.selectedCount(picked.length),
+                    style: Theme.of(context).textTheme.titleSmall,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+              ...threadActionButtons(
+                context,
+                ref,
+                view: v,
+                threadIds: picked,
+                accountIds: accountIds,
+                keyPrefix: 'bulk',
+              ),
+              if (!all || merge)
+                MenuAnchor(
+                  menuChildren: [
+                    if (!all)
+                      MenuItemButton(
+                        key: const Key('bulk.selectAll'),
+                        leadingIcon: const Icon(Icons.select_all),
+                        onPressed: () => ref
+                            .read(threadSelectionProvider.notifier)
+                            .setAll(visible),
+                        child: Text(l.selectAll),
+                      ),
+                    if (merge)
+                      MenuItemButton(
+                        key: const Key('bulk.merge'),
+                        leadingIcon: const Icon(mergeIcon),
+                        onPressed: () =>
+                            mergeConversations(context, ref, picked),
+                        child: Text(l.mergeThreads),
+                      ),
+                  ],
+                  builder: (context, menu, _) => IconButton(
+                    key: const Key('bulk.more'),
+                    tooltip: l.moreActions,
+                    icon: const Icon(Icons.more_vert),
+                    onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
