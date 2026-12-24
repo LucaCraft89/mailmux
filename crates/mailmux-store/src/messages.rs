@@ -801,6 +801,36 @@ pub async fn thread_muted(tx: &mut Tx, thread: ThreadId) -> Result<bool> {
     Ok(m.unwrap_or(false))
 }
 
+/// Whether every one of `threads` is muted, and whether every one is snoozed.
+pub async fn all_muted_snoozed(tx: &mut Tx, threads: &[Uuid]) -> Result<(bool, bool)> {
+    Ok(sqlx::query_as(
+        "SELECT coalesce(bool_and(muted), false), coalesce(bool_and(coalesce(snoozed_until > now(), false)), false) FROM threads WHERE id = ANY($1)",
+    )
+    .bind(threads)
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
+/// A conversation merged by hand hides nothing that was in sight: it stays
+/// muted or snoozed only if all its parts were.
+pub async fn settle_merged(tx: &mut Tx, thread: ThreadId, muted: bool, snoozed: bool) -> Result<()> {
+    sqlx::query("UPDATE threads SET muted = $2, snoozed_until = CASE WHEN $3 THEN snoozed_until END WHERE id = $1")
+        .bind(thread.0)
+        .bind(muted)
+        .bind(snoozed)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+pub async fn threads_of(tx: &mut Tx, messages: &[Uuid]) -> Result<Vec<ThreadId>> {
+    let ids: Vec<Uuid> = sqlx::query_scalar("SELECT DISTINCT thread_id FROM messages WHERE id = ANY($1) AND thread_id IS NOT NULL")
+        .bind(messages)
+        .fetch_all(&mut **tx)
+        .await?;
+    Ok(ids.into_iter().map(ThreadId).collect())
+}
+
 /// Which of `threads` have a message in an inbox.
 pub async fn threads_in_inbox(tx: &mut Tx, threads: &[Uuid]) -> Result<Vec<Uuid>> {
     Ok(sqlx::query_scalar(

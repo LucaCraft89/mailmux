@@ -22,7 +22,7 @@ pub(crate) fn order_key(m: &MessageInput) -> OrderKey {
 pub(crate) fn container_key(m: &MessageInput) -> String {
     match m.message_id.as_deref().map(normalize_id) {
         Some(id) if !id.is_empty() => id,
-        _ => format!("\0synthetic:{}", m.id),
+        _ => format!("\u{1}synthetic:{}", m.id),
     }
 }
 
@@ -86,7 +86,6 @@ pub(crate) fn partition(
 
     let mut nodes = Nodes { ids: HashMap::new() };
     let node_of: Vec<usize> = msgs.iter().map(|m| nodes.get(&container_key(m))).collect();
-    let idx_of: HashMap<MessageId, usize> = msgs.iter().enumerate().map(|(i, m)| (m.id, i)).collect();
 
     // Edges by priority; emitted in canonical message order.
     let mut together = Vec::new(); // p0
@@ -103,6 +102,14 @@ pub(crate) fn partition(
         let parent_n = parent.map(|p| nodes.get(&p));
         ancestries.push((node_of[i], chain_n, parent_n));
     }
+    // A message named here need not have arrived.
+    let decided: Vec<(usize, usize, bool)> = overrides
+        .iter()
+        .map(|o| {
+            let (a, b) = o.pair();
+            (nodes.get(a), nodes.get(b), matches!(o, Override::Together(..)))
+        })
+        .collect();
     tree_parent.resize(nodes.ids.len(), None);
 
     for (c, chain, parent) in &ancestries {
@@ -127,16 +134,14 @@ pub(crate) fn partition(
     }
 
     let mut apart = Vec::new();
-    for o in overrides {
-        let (a, b) = o.pair();
-        let (Some(&ia), Some(&ib)) = (idx_of.get(&a), idx_of.get(&b)) else { continue };
-        let (na, nb) = (node_of[ia], node_of[ib]);
+    for (na, nb, join) in decided {
         if na == nb {
             continue;
         }
-        match o {
-            Override::Together(..) => together.push((na, nb)),
-            Override::Apart(..) => apart.push((na, nb)),
+        if join {
+            together.push((na, nb));
+        } else {
+            apart.push((na, nb));
         }
     }
 

@@ -26,6 +26,7 @@ import 'mail_view.dart';
 import '../settings/rules_screen.dart';
 import 'senders.dart';
 import '../settings/contacts_screen.dart' show editContact;
+import 'arrange.dart';
 import 'mute.dart';
 import 'snooze.dart';
 import 'thread_actions.dart';
@@ -254,6 +255,14 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
                       () => open ? _expanded.remove(m.id) : _expanded.add(m.id),
                     ),
                     onStar: () => _toggleMessageStar(m),
+                    onSplit: i == 1 || m.isDraft
+                        ? null
+                        : () => splitConversation(
+                            context,
+                            ref,
+                            threadId: widget.threadId,
+                            messageId: m.id,
+                          ),
                   );
                 },
               ),
@@ -497,12 +506,16 @@ class MessageCard extends ConsumerWidget {
     required this.expanded,
     required this.onToggle,
     required this.onStar,
+    this.onSplit,
   });
 
   final MessageRow message;
   final bool expanded;
   final VoidCallback onToggle;
   final VoidCallback onStar;
+
+  /// Null for the first message: the others hang off it.
+  final VoidCallback? onSplit;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -601,7 +614,8 @@ class MessageCard extends ConsumerWidget {
                 ),
               ),
             ),
-            if (expanded) _MessageBodySection(message: message),
+            if (expanded)
+              _MessageBodySection(message: message, onSplit: onSplit),
           ],
         ),
       ),
@@ -610,8 +624,9 @@ class MessageCard extends ConsumerWidget {
 }
 
 class _MessageBodySection extends ConsumerStatefulWidget {
-  const _MessageBodySection({required this.message});
+  const _MessageBodySection({required this.message, this.onSplit});
   final MessageRow message;
+  final VoidCallback? onSplit;
 
   @override
   ConsumerState<_MessageBodySection> createState() =>
@@ -951,6 +966,13 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
                         ),
                         child: Text(l.forwardAsAttachment),
                       ),
+                      if (widget.onSplit case final split?)
+                        MenuItemButton(
+                          key: Key('split.${message.id}'),
+                          leadingIcon: const Icon(splitIcon),
+                          onPressed: split,
+                          child: Text(l.splitThread),
+                        ),
                       if (!ownAddress && message.fromAddr.contains('@'))
                         MenuItemButton(
                           key: Key('addContact.${message.id}'),

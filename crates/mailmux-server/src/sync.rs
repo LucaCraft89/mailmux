@@ -95,7 +95,7 @@ pub fn channel() -> (SyncHandle, SyncManager) {
 
 impl SyncManager {
     pub async fn run(mut self, st: AppState, mut shutdown: watch::Receiver<bool>) {
-        let threader = Threader::default();
+        let threader = st.threads.clone();
         let mut workers: HashMap<AccountId, WorkerHandle> = HashMap::new();
         let _ = st.sync.tx.send(Command::Reload);
         loop {
@@ -952,6 +952,8 @@ impl StoreSink {
     }
 
     async fn handle(&mut self, event: SyncEvent) -> anyhow::Result<()> {
+        // Another one after an account went.
+        self.engine = self.st.threads.engine(&self.st.store, self.user).await?;
         match event {
             SyncEvent::Mailboxes(list) => {
                 let mut tx = self.st.store.user_tx(self.user).await?;

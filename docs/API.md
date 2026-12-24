@@ -114,6 +114,9 @@ mailboxes: archiving takes it out of the Inbox and leaves the others, moving tak
 | GET | `/threads/{id}` | | `[MessageRow]` oldest first |
 | POST | `/threads/{id}/flags` | `{"seen"?: bool, "flagged"?: bool}` (seen: all messages; flagged: newest message, unflag: all) | `{"ok":true,"changed":n}` |
 | POST | `/threads/mute` | `{"thread_ids":[...≤500],"muted":bool}`. Muting takes the conversations out of the inbox (as `archive`), ends a snooze, and from then on new mail in them is archived on arrival, after the rules, without a notification. It stays unread. Local only: other mail programs see the archiving, not the mute. `is:muted` finds them. Unmuting moves nothing | `{"changed":n,"archived":[thread ids that were in the inbox],"skipped":[...]}` |
+| POST | `/threads/merge` | `{"thread_ids":[...2 to 50]}`: join conversations into one. Later replies to either follow. Muted or snoozed only if all of them were. Local only, kept in backups | `{"thread_id","undo"}`; `undo` is the body for `/threads/arrange` |
+| POST | `/threads/split` | `{"message_id"}`: make the message, with the replies to it, a conversation of its own | the same; 400 when the conversation starts with it |
+| POST | `/threads/arrange` | the `undo` of either: takes it back | `{"thread_id":null,"undo"}` |
 | POST | `/threads/snooze` | `{"thread_ids":[...≤1000],"until": RFC 3339 \| null}`. Local only (no provider has snooze): the inbox hides the conversations until `until` (at most ten years ahead), then they return at the top. `null` brings them back now, in their place | `{"changed":n}` |
 | POST | `/threads/labels` | `{"thread_ids":[...≤1000],"label_id","add":bool}`. Puts a Mailmux label on every message of the conversations, or takes it off. Local only: no provider is told | `{"changed":n}` |
 | GET | `/senders` | | `[SenderEntry]` |

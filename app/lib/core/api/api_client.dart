@@ -1555,6 +1555,22 @@ class MailmuxApi {
     return j['queued'] == true ? null : jStringList(j, 'archived');
   }
 
+  /// Joins conversations into one. Returns its id and what [arrangeThreads]
+  /// takes to undo it.
+  Future<Arranged> mergeThreads(List<String> threadIds) async =>
+      Arranged.fromJson(
+        await _obj('POST', '/threads/merge', body: {'thread_ids': threadIds}),
+      );
+
+  /// Makes a message, with the replies to it, a conversation of its own.
+  Future<Arranged> splitThread(String messageId) async => Arranged.fromJson(
+    await _obj('POST', '/threads/split', body: {'message_id': messageId}),
+  );
+
+  /// Takes back a merge or a split.
+  Future<void> arrangeThreads(Map<String, dynamic> undo) =>
+      _obj('POST', '/threads/arrange', body: undo);
+
   /// Gmail-syntax search, newest first. Page with the `lastDateRaw` and `id`
   /// of the last thread already shown, like [threads].
   Future<SearchResult> search(

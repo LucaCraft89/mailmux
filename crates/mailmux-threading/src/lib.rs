@@ -77,20 +77,22 @@ impl MessageInput {
     }
 }
 
-/// A persistent user decision applied on top of automatic threading.
+/// A persistent user decision applied on top of automatic threading. The
+/// messages are named by [`Engine::key`] (their Message-ID), so a decision
+/// holds before they arrive and after they are gone.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Override {
     /// These two messages must share a thread.
-    Together(MessageId, MessageId),
+    Together(String, String),
     /// These two messages must be in different threads. Wins over every
     /// automatic link and over `Together` constraints that would violate it.
     /// Cannot separate two copies of the same logical message.
-    Apart(MessageId, MessageId),
+    Apart(String, String),
 }
 
 impl Override {
-    pub(crate) fn pair(&self) -> (MessageId, MessageId) {
-        match *self {
+    pub fn pair(&self) -> (&str, &str) {
+        match self {
             Override::Together(a, b) | Override::Apart(a, b) => (a, b),
         }
     }

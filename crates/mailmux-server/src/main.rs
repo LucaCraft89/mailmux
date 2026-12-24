@@ -197,6 +197,7 @@ async fn serve() -> anyhow::Result<()> {
         dkim: dkim::DkimChecker::system(),
         disk: disk::Disk::new(&cfg.data_dir, cfg.disk_reserve_mb),
         clock: Default::default(),
+        threads: Default::default(),
         backups: Default::default(),
         embedder: cfg.ai_url.as_deref().map(|u| meaning::Embedder::new(u, &cfg.embed_model)).transpose()?,
         web: web::Web::new()?,

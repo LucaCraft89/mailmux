@@ -73,6 +73,10 @@ fn id(n: u128) -> MessageId {
     MessageId(Uuid::from_u128(n))
 }
 
+fn key(n: u128) -> String {
+    format!("m{n}@example.com")
+}
+
 fn same(e: &Engine, a: u128, b: u128) -> bool {
     e.thread_of(id(a)).unwrap() == e.thread_of(id(b)).unwrap()
 }
@@ -394,16 +398,54 @@ fn manual_merge_persists_and_later_split_wins() {
     assert!(same(&e, 1, 3));
 
     // Later decision on the same pair replaces the earlier one.
-    e.add_override(Override::Apart(id(1), id(2)));
+    e.add_override(Override::Apart(key(1), key(2)));
     assert_eq!(e.overrides().len(), 1);
     assert!(!same(&e, 1, 2));
     assert!(same(&e, 2, 3));
 }
 
 #[test]
+fn a_merge_undoes_a_split_and_outlives_its_messages() {
+    let mut e = engine();
+    e.insert(M::new(1).0);
+    e.insert(M::new(2).reply_to("m1@example.com").0);
+    e.insert(M::new(3).reply_to("m2@example.com").0);
+    e.split_off(id(3)).unwrap();
+    assert!(same(&e, 1, 2) && !same(&e, 1, 3));
+    let split = e.overrides().to_vec();
+    // By way of another message than the one it was split from.
+    e.remove(id(1));
+    assert!(!same(&e, 2, 3));
+    e.insert(M::new(1).0);
+    e.merge_threads(e.thread_of(id(2)).unwrap(), e.thread_of(id(3)).unwrap()).unwrap();
+    assert!(same(&e, 1, 3));
+
+    // Undo puts the split back.
+    e.set_overrides(split);
+    assert!(same(&e, 1, 2) && !same(&e, 1, 3));
+    e.set_overrides(Vec::new());
+    assert!(same(&e, 1, 3));
+
+    // A message gone and back (a new row) is where it was put.
+    e.insert(M::new(8).subject("Other", false).0);
+    e.merge_threads(e.thread_of(id(1)).unwrap(), e.thread_of(id(8)).unwrap()).unwrap();
+    e.remove(id(8));
+    let mut again = M::new(9).subject("Other", false).0;
+    again.message_id = Some(key(8));
+    e.insert(again);
+    assert!(same(&e, 1, 9));
+
+    // The decisions alone are enough to get the same threads from scratch.
+    let (mut f, _) = Engine::load(ThreadingConfig::default(), e.overrides().to_vec(), Vec::new());
+    f.insert(M::new(8).subject("Other", false).0);
+    f.insert(M::new(1).0);
+    assert!(same(&f, 1, 8));
+}
+
+#[test]
 fn override_for_message_not_yet_seen_applies_on_insert() {
     let mut e = engine();
-    e.add_override(Override::Together(id(1), id(2)));
+    e.add_override(Override::Together(key(1), key(2)));
     e.insert(M::new(1).subject("Alpha topic", false).0);
     e.insert(M::new(2).subject("Beta topic", false).people(&[ME, "zz@x.com"]).0);
     assert!(same(&e, 1, 2));
