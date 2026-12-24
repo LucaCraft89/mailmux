@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 
 import '../offline/offline_cache.dart';
 import 'api_error.dart';
+import 'http_date.dart';
 import 'json.dart';
 import 'models.dart';
 
@@ -110,6 +111,10 @@ class MailmuxApi {
         within: saved == null ? null : _awayTimeout,
       );
       unawaited(cache.write(key, res.bodyBytes, epoch));
+      if (path == '/threads' && epoch == cache.epoch) {
+        final now = parseHttpDate(res.headers['date']);
+        if (now != null) cache.setAsOf(now.toIso8601String());
+      }
       return res;
     } on ApiException catch (e) {
       if (e is! NetworkException) rethrow;
@@ -183,12 +188,94 @@ class MailmuxApi {
     Object? body,
   }) async {
     final res = await _send(method, path, query: query, body: body);
+    final j = _decode(res);
+    final pending = offline?.pending;
+    return method == 'GET' && pending != null
+        ? pending.overlay(path, query, j)
+        : j;
+  }
+
+  static Object? _decode(http.Response res) {
     if (res.bodyBytes.isEmpty) return null;
     try {
       return jsonDecode(utf8.decode(res.bodyBytes));
     } on FormatException {
       throw ServerException(res.statusCode, 'invalid JSON');
     }
+  }
+
+  /// A change to conversations. If the server is away it is kept to be sent
+  /// later ([sendPending]) and the answer is `{"queued": true}`. [thread] and
+  /// [stays] as in [PendingActions.add].
+  Future<Json> _change(
+    String path,
+    Json body, {
+    String? thread,
+    bool stays = false,
+  }) async {
+    final cache = offline;
+    if (cache == null || !cache.active) return _obj('POST', path, body: body);
+    // In the order they were made.
+    if (cache.pending.isEmpty) {
+      final epoch = cache.epoch;
+      try {
+        return asJson(
+          _decode(
+            await _sendNow(
+              'POST',
+              path,
+              body: body,
+              within: cache.serverDown ? _awayTimeout : null,
+            ),
+          ),
+        );
+      } on NetworkException {
+        if (epoch != cache.epoch) rethrow; // signed out meanwhile
+      }
+    }
+    final asOf = thread == null ? await cache.asOf() : null;
+    cache.pending.add(
+      path,
+      {...body, 'as_of': ?asOf},
+      thread: thread,
+      stays: stays,
+    );
+    return const {'queued': true};
+  }
+
+  /// Sends what waited for the server, in order. Returns how many changes it
+  /// refused.
+  Future<int> sendPending() async {
+    final pending = offline?.pending;
+    if (pending == null || pending.sending) return 0;
+    pending.sending = true;
+    var refused = 0;
+    try {
+      while (pending.first != null) {
+        final item = pending.first!;
+        try {
+          await _sendNow(
+            'POST',
+            jString(item, 'path'),
+            body: asJson(item['body']),
+          );
+        } on NetworkException {
+          return refused;
+        } on UnauthorizedException {
+          return refused;
+        } on RateLimitedException {
+          return refused;
+        } on NotFoundException {
+          // The mail is gone.
+        } on ApiException {
+          refused++;
+        }
+        pending.remove(item);
+      }
+    } finally {
+      pending.sending = false;
+    }
+    return refused;
   }
 
   Future<Json> _obj(
@@ -878,11 +965,11 @@ class MailmuxApi {
     List<String> threadIds,
     String labelId, {
     required bool add,
-  }) => _json(
-    'POST',
-    '/threads/labels',
-    body: {'thread_ids': threadIds, 'label_id': labelId, 'add': add},
-  );
+  }) => _change('/threads/labels', {
+    'thread_ids': threadIds,
+    'label_id': labelId,
+    'add': add,
+  });
 
   // ---- Account groups ----
 
@@ -1076,19 +1163,22 @@ class MailmuxApi {
         '/messages/${Uri.encodeComponent(messageId)}/attachments/$partIndex',
       )).bodyBytes;
 
-  Future<void> setFlags(String messageId, {bool? seen, bool? flagged}) => _json(
-    'POST',
-    '/messages/${Uri.encodeComponent(messageId)}/flags',
-    body: {'seen': ?seen, 'flagged': ?flagged},
-  );
+  Future<void> setFlags(
+    String messageId, {
+    required String thread,
+    bool? seen,
+    bool? flagged,
+  }) => _change('/messages/${Uri.encodeComponent(messageId)}/flags', {
+    'seen': ?seen,
+    'flagged': ?flagged,
+  }, thread: thread);
 
   /// Thread-level read/star (`seen` applies to all messages; starring flags the newest).
   Future<void> setThreadFlags(String threadId, {bool? seen, bool? flagged}) =>
-      _json(
-        'POST',
-        '/threads/${Uri.encodeComponent(threadId)}/flags',
-        body: {'seen': ?seen, 'flagged': ?flagged},
-      );
+      _change('/threads/${Uri.encodeComponent(threadId)}/flags', {
+        'seen': ?seen,
+        'flagged': ?flagged,
+      });
 
   /// Recipient suggestions for what the user is typing.
   Future<List<Contact>> suggestContacts(String q, {int limit = 8}) async =>
@@ -1342,13 +1432,24 @@ class MailmuxApi {
     List<String> threadIds,
     ThreadOp op, {
     String? mailboxId,
-  }) async => ThreadActionResult.fromJson(
-    await _obj(
-      'POST',
-      '/threads/actions',
-      body: {'thread_ids': threadIds, 'op': op.name, 'mailbox_id': ?mailboxId},
-    ),
-  );
+    bool stays = false,
+  }) async {
+    final body = {
+      'thread_ids': threadIds,
+      'op': op.name,
+      'mailbox_id': ?mailboxId,
+    };
+    // Not something to do unseen, hours later.
+    if (op == ThreadOp.destroy) {
+      return ThreadActionResult.fromJson(
+        await _obj('POST', '/threads/actions', body: body),
+      );
+    }
+    final j = await _change('/threads/actions', body, stays: stays);
+    return j['queued'] == true
+        ? ThreadActionResult(changed: threadIds.length, queued: true)
+        : ThreadActionResult.fromJson(j);
+  }
 
   /// Deletes for good everything in [role] (`trash` or `spam`).
   Future<ThreadActionResult> emptyMailbox(
@@ -1373,18 +1474,11 @@ class MailmuxApi {
   }
 
   /// Snoozes threads until [until]; null brings them back now.
-  Future<int> snoozeThreads(List<String> threadIds, DateTime? until) async =>
-      jInt(
-        await _obj(
-          'POST',
-          '/threads/snooze',
-          body: {
-            'thread_ids': threadIds,
-            'until': until?.toUtc().toIso8601String(),
-          },
-        ),
-        'changed',
-      );
+  Future<void> snoozeThreads(List<String> threadIds, DateTime? until) =>
+      _change('/threads/snooze', {
+        'thread_ids': threadIds,
+        'until': until?.toUtc().toIso8601String(),
+      });
 
   /// Gmail-syntax search, newest first. Page with the `lastDateRaw` and `id`
   /// of the last thread already shown, like [threads].

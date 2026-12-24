@@ -299,7 +299,7 @@ Every fault below has a defined behaviour before any code is written; the design
 | Same message in several folders or labels | One stored message, many memberships; no duplicates in the unified inbox |
 | Message deleted at the provider | Removed from views on the next sync; the provider stays authoritative |
 | Push service down (FCM, UnifiedPush distributor) | Clients fall back to the persistent connection while open and to periodic polling in the background |
-| Phone or PC offline | Reading done: the app starts and shows the newest inbox conversations and anything opened before. To do: actions queue and replay later |
+| Phone or PC offline | Reading done: the app starts and shows the newest inbox conversations and anything opened before. Changes to conversations queue and are sent later, leaving mail that arrived since alone. To do: writing and sending |
 | Two devices edit one draft | Version check; the later save wins and the other copy is kept as a conflict draft |
 | Scheduled send missed during an outage | Done: up to an hour late it is sent at once, beyond that it is held and the user is asked |
 | Rule or forward loop | Loop detection by hop count and message fingerprint; forwarding rules are off by default |

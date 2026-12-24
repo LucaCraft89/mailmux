@@ -171,7 +171,7 @@ class SessionController extends Notifier<SessionState> {
           return;
         } on UnauthorizedException {
           await ref.read(credentialStoreProvider).delete(_kToken);
-          await _offline.clear();
+          await _offline.forget();
         }
       }
       state = SessionState(phase: SessionPhase.loggedOut, server: server);
@@ -211,7 +211,7 @@ class SessionController extends Notifier<SessionState> {
   /// Back to the server picker (native apps, or web pointing elsewhere).
   Future<void> changeServer() async {
     await ref.read(credentialStoreProvider).delete(_kToken);
-    await _offline.clear();
+    await _offline.forget();
     state = SessionState(phase: SessionPhase.needsServer, server: state.server);
   }
 
@@ -302,7 +302,7 @@ class SessionController extends Notifier<SessionState> {
   /// Called when any request answers 401: the session was revoked or expired.
   Future<void> expire() async {
     await ref.read(credentialStoreProvider).delete(_kToken);
-    await _offline.clear();
+    await _offline.forget();
     state = SessionState(phase: SessionPhase.loggedOut, server: state.server);
   }
 }

@@ -130,7 +130,7 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
         .markReadLocally(widget.threadId);
     for (final m in unread) {
       try {
-        await api.setFlags(m.id, seen: true);
+        await api.setFlags(m.id, thread: widget.threadId, seen: true);
       } on ApiException {
         // Non-fatal; the next refresh shows the true state.
       }
@@ -140,7 +140,9 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
   Future<void> _toggleMessageStar(MessageRow m) async {
     Haptics.tick(ref);
     try {
-      await ref.read(apiProvider).setFlags(m.id, flagged: !m.isFlagged);
+      await ref
+          .read(apiProvider)
+          .setFlags(m.id, thread: widget.threadId, flagged: !m.isFlagged);
       ref.invalidate(threadMessagesProvider(widget.threadId));
     } on ApiException catch (e) {
       if (mounted) _snack(describeError(context.l10n, e));

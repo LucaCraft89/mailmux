@@ -9,7 +9,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use axum::extract::State;
 use axum::Json;
-use mailmux_core::{AccountId, MailboxId, ProviderKind, RemoteAction, ThreadId};
+use mailmux_core::{AccountId, MailboxId, ProviderKind, RemoteAction};
 use mailmux_graph::folders::category_name;
 use mailmux_imap::pop3::LOCAL_SENT_PREFIX;
 use mailmux_store::accounts::{self, Mailbox};
@@ -54,6 +54,9 @@ pub struct ThreadActionRequest {
     thread_ids: Vec<Uuid>,
     op: ThreadOp,
     mailbox_id: Option<Uuid>,
+    /// Chosen offline by a client that knew the mail up to then: leave what
+    /// has arrived since alone.
+    as_of: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq, PartialOrd, Ord)]
@@ -200,10 +203,7 @@ async fn plan_threads(tx: &mut mailmux_store::Tx, req: &ThreadActionRequest) -> 
         }
         _ => None,
     };
-    let mut msgs = Vec::new();
-    for tid in &req.thread_ids {
-        msgs.extend(messages::thread_messages(tx, ThreadId(*tid)).await?.into_iter().map(|m| m.id));
-    }
+    let msgs = messages::stored_by(tx, &req.thread_ids, req.as_of).await?;
     plan_messages(tx, req.op, target.as_ref(), &kinds, all, &msgs).await
 }
 

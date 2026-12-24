@@ -157,7 +157,7 @@ void main() {
 
   test('flags only sends given fields', () async {
     final a = api((_) => jsonResponse({'ok': true}));
-    await a.setFlags('m1', seen: true);
+    await a.setFlags('m1', thread: 't1', seen: true);
     expect(jsonDecode(reqs.single.body), {'seen': true});
   });
 

@@ -22,6 +22,10 @@ class _LowDiskClosed extends Notifier<bool> {
   void close() => state = true;
 }
 
+String _offline(AppLocalizations l, int waiting) => waiting == 0
+    ? l.bannerOffline
+    : '${l.bannerOffline} ${l.changesWaiting(waiting)}';
+
 String _space(int mb) =>
     mb < 1000 ? '$mb MB' : '${(mb / 1024).toStringAsFixed(1)} GB';
 
@@ -41,12 +45,15 @@ class LiveBanner extends ConsumerWidget {
         key: const Key('banner.unreachable'),
         backgroundColor: cs.errorContainer,
         leading: Icon(Icons.cloud_off, color: cs.onErrorContainer),
-        content: Text(
-          ref.watch(offlineMailProvider) &&
-                  ref.watch(offlineCacheProvider).active
-              ? l.bannerOffline
-              : l.bannerUnreachable,
-          style: TextStyle(color: cs.onErrorContainer),
+        content: ListenableBuilder(
+          listenable: ref.watch(offlineCacheProvider).pending,
+          builder: (context, _) => Text(
+            ref.watch(offlineMailProvider) &&
+                    ref.watch(offlineCacheProvider).active
+                ? _offline(l, ref.read(offlineCacheProvider).pending.length)
+                : l.bannerUnreachable,
+            style: TextStyle(color: cs.onErrorContainer),
+          ),
         ),
         actions: [
           TextButton(

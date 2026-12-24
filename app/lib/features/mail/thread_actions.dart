@@ -221,7 +221,7 @@ Future<void> runThreadAction(
   try {
     result = await container
         .read(apiProvider)
-        .threadActions(threadIds, op, mailboxId: target?.id);
+        .threadActions(threadIds, op, mailboxId: target?.id, stays: labels);
   } on ApiException catch (e) {
     if (e is UnauthorizedException) {
       await container.read(sessionProvider.notifier).expire();
@@ -260,7 +260,7 @@ Future<void> runThreadAction(
           op == ThreadOp.spam ||
           op == ThreadOp.unlabel);
   toasts.show(
-    [head, ...notes].join('\n'),
+    [head, if (result.queued) l.changeQueued, ...notes].join('\n'),
     key: key,
     tone: notes.isEmpty ? ToastTone.neutral : ToastTone.error,
     icon: switch (op) {

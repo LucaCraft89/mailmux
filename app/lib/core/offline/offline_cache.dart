@@ -1,9 +1,12 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/theme/theme_controller.dart';
 import 'offline_store.dart';
+import 'pending_actions.dart';
 
 final offlineStoreProvider = Provider<OfflineStore?>(
   (ref) => OfflineStore.platform(),
@@ -13,8 +16,17 @@ final offlineCacheProvider = Provider<OfflineCache>(
   (ref) => OfflineCache(
     ref.watch(offlineStoreProvider),
     enabled: ref.read(offlineMailProvider),
+    pending: PendingActions(
+      saved: ref.read(sharedPreferencesProvider).getString(_pendingKey),
+      save: (s) {
+        final sp = ref.read(sharedPreferencesProvider);
+        s == null ? sp.remove(_pendingKey) : sp.setString(_pendingKey, s);
+      },
+    ),
   ),
 );
+
+const _pendingKey = 'offline_pending';
 
 /// "Keep recent mail on this device", a setting of the device.
 final offlineMailProvider = NotifierProvider<OfflineMailController, bool>(
@@ -38,7 +50,8 @@ class OfflineMailController extends Notifier<bool> {
 /// What the API client keeps to answer from when the server is away. Never
 /// throws: without storage there is simply nothing saved.
 class OfflineCache {
-  OfflineCache(this._store, {this.enabled = true});
+  OfflineCache(this._store, {this.enabled = true, PendingActions? pending})
+    : pending = pending ?? PendingActions();
 
   static const maxEntries = 2000;
   static const _maxBytes = 3 << 20;
@@ -47,8 +60,27 @@ class OfflineCache {
   final OfflineStore? _store;
   bool enabled;
 
+  /// Changes to send when the server is back.
+  final PendingActions pending;
+
   /// The last request got no answer: don't wait long for the next one.
   bool serverDown = false;
+
+  /// The server's time when it last listed mail: what this device can know.
+  Future<String?> asOf() async {
+    if (_asOf != null) return _asOf;
+    final kept = await read(_asOfKey);
+    return kept == null ? null : _asOf ??= utf8.decode(kept);
+  }
+
+  void setAsOf(String time) {
+    if (time == _asOf) return;
+    _asOf = time;
+    unawaited(write(_asOfKey, utf8.encode(time), _epoch));
+  }
+
+  static const _asOfKey = 'as_of';
+  String? _asOf;
 
   int _epoch = 0;
   int _written = 0;
@@ -110,8 +142,15 @@ class OfflineCache {
     }
   }
 
+  /// Signing out: nothing stays.
+  Future<void> forget() {
+    pending.clear();
+    return clear();
+  }
+
   Future<void> clear() async {
     _epoch++;
+    _asOf = null;
     try {
       await _store?.clear();
     } catch (_) {}

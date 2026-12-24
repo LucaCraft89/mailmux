@@ -979,5 +979,8 @@
   "bannerOffline": "Server non raggiungibile. Mostro la posta salvata su questo dispositivo.",
   "offlineSection": "Offline",
   "offlineKeep": "Tieni la posta recente su questo dispositivo",
-  "offlineKeepHint": "Leggi senza connessione le conversazioni più recenti e ciò che hai aperto. Uscendo dall'account vengono rimosse. Disattiva su un dispositivo condiviso."
+  "offlineKeepHint": "Leggi senza connessione le conversazioni più recenti e ciò che hai aperto. Uscendo dall'account vengono rimosse. Disattiva su un dispositivo condiviso.",
+  "changeQueued": "Verrà fatto quando il server tornerà disponibile",
+  "changesWaiting": "{count, plural, =1{1 modifica in attesa.} other{{count} modifiche in attesa.}}",
+  "changesRefused": "{count, plural, =1{Una modifica fatta offline non è riuscita} other{{count} modifiche fatte offline non sono riuscite}}"
 }
