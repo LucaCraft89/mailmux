@@ -8,6 +8,7 @@
 mod booking;
 mod category;
 mod invite;
+mod plans;
 mod subject;
 mod trust;
 
@@ -20,7 +21,8 @@ use std::collections::BTreeSet;
 
 pub use subject::normalize_subject;
 pub use category::{classify, Category};
-pub use booking::{bookings, Booking};
+pub use booking::{event_file, bookings, Booking};
+pub use plans::{plans, Plan};
 pub use invite::{as_cancelled, calendar_change, calendar_file, has_event, invite, invite_reply, invite_uid, organizer, without_people, Attendee, CalendarChange, Invite};
 pub use trust::{assess as assess_trust, AuthSummary, Trust, TrustContext, TrustLevel, TrustReason};
 
@@ -78,6 +80,9 @@ pub struct ParsedMessage {
     pub cc: Vec<EmailAddress>,
     pub bcc: Vec<EmailAddress>,
     pub date: Option<DateTime<Utc>>,
+    /// The day it was sent, where the sender was.
+    #[serde(default)]
+    pub sent_day: Option<chrono::NaiveDate>,
     /// Plain text body; derived from HTML when the message has no text part.
     pub text_body: String,
     /// Raw (unsanitised) HTML body, if the message has an HTML part.
@@ -266,6 +271,10 @@ fn parse_inner(raw: &[u8]) -> ParsedMessage {
             }
             Utc.timestamp_opt(d.to_timestamp(), 0).single()
         }),
+        sent_day: msg
+            .date()
+            .filter(|d| d.is_valid())
+            .and_then(|d| chrono::NaiveDate::from_ymd_opt(d.year.into(), d.month.into(), d.day.into())),
         text_body,
         html_body,
         snippet,

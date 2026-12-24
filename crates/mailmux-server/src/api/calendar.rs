@@ -189,6 +189,31 @@ pub async fn add_booking(
     to_calendar(&st, &user, Some(ics), None).await
 }
 
+#[derive(Deserialize)]
+pub struct PlanEvent {
+    title: String,
+    start: String,
+    end: Option<String>,
+    location: Option<String>,
+}
+
+/// An event from the message's nth plan, as the user completed it. Adding
+/// it again changes the first one.
+pub async fn add_plan(
+    State(st): State<AppState>,
+    user: AuthUser,
+    Path((id, n)): Path<(Uuid, usize)>,
+    Json(req): Json<PlanEvent>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let mut tx = st.store.user_tx(user.id).await?;
+    mailmux_store::messages::get_message(&mut tx, MessageId(id)).await?;
+    tx.commit().await?;
+    let uid = format!("{id}-{n}@plan.mailmux");
+    let ics = mailmux_mime::event_file(&uid, &req.title, &req.start, req.end.as_deref(), req.location.as_deref(), chrono::Utc::now())
+        .ok_or_else(|| ApiError::BadRequest("a title, and start and end as two dates or two times with an offset, are needed".into()))?;
+    to_calendar(&st, &user, Some(ics), None).await
+}
+
 async fn to_calendar(
     st: &AppState,
     user: &AuthUser,

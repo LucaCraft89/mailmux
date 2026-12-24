@@ -123,6 +123,9 @@ pub struct MessageBody {
     /// Tickets and reservations (docs/API.md, `Booking`); none next to an
     /// invitation.
     bookings: Vec<mailmux_mime::Booking>,
+    /// Meetings the text talks about (docs/API.md, `Plan`); none next to an
+    /// invitation or a booking.
+    plans: Vec<mailmux_mime::Plan>,
     /// The calendar these events went to on their own.
     auto_calendar: Option<String>,
     remote_content_blocked: bool,
@@ -245,7 +248,7 @@ pub async fn get_message(
     Query(p): Query<MessageParams>,
 ) -> ApiResult<Json<MessageBody>> {
     let (row, raw) = load_raw(&st, &user, MessageId(id)).await?;
-    let (parsed, invite, bookings, mut html, blocked, remote) = tokio::task::spawn_blocking(move || {
+    let (parsed, invite, bookings, plans, mut html, blocked, remote) = tokio::task::spawn_blocking(move || {
         let mut parsed = mailmux_mime::parse(&raw);
         // Built to stall the server: the text will do.
         parsed.html_body = parsed.html_body.filter(|h| mailmux_mime::html_depth(h) <= mailmux_mime::MAX_HTML_NESTING);
@@ -265,7 +268,8 @@ pub async fn get_message(
             Some(h) if invite.is_none() => mailmux_mime::bookings(h),
             _ => Vec::new(),
         };
-        (parsed, invite, bookings, html, blocked, remote)
+        let plans = if invite.is_none() && bookings.is_empty() { mailmux_mime::plans(&parsed) } else { Vec::new() };
+        (parsed, invite, bookings, plans, html, blocked, remote)
     })
     .await
     .map_err(anyhow::Error::from)?;
@@ -301,6 +305,7 @@ pub async fn get_message(
         has_calendar: parsed.has_calendar,
         invite,
         bookings,
+        plans,
         auto_calendar,
         remote_content_blocked: blocked,
         trust,

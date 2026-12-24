@@ -718,5 +718,10 @@
   "calendarAutoHint": "Dalle nuove email, se il mittente è verificato e gli hai già scritto o lo consenti sempre. Valgono anche modifiche e annullamenti.",
   "calendarAutoFailed": "Ci sono eventi in attesa di essere aggiunti",
   "calendarAutoAdded": "Aggiunto automaticamente a {name}",
-  "calendarAutoRemoved": "Rimosso automaticamente da {name}"
+  "calendarAutoRemoved": "Rimosso automaticamente da {name}",
+  "planTitle": "Titolo",
+  "planPlace": "Luogo",
+  "planChooseDay": "Scegli il giorno",
+  "planAllDay": "Tutto il giorno",
+  "planAdd": "Aggiungi"
 }

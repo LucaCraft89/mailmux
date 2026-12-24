@@ -136,6 +136,7 @@ void main() {
     var googleStarts = 0;
     String? autoCalendar;
     Object? chosen;
+    var plans = <Object>[];
 
     Future<void> open(WidgetTester tester) async {
       sent = [];
@@ -176,6 +177,10 @@ void main() {
             googleStarts++;
             return jsonResponse({'auth_url': 'https://google.example/'});
           }
+          if (req.url.path.endsWith('/plans/0/calendar')) {
+            chosen = jsonDecode(req.body);
+            return jsonResponse({'result': 'added', 'calendar': 'Work'});
+          }
           if (req.url.path == '/api/v1/calendar/choose') {
             chosen = jsonDecode(req.body);
             return jsonResponse(calendar!);
@@ -206,6 +211,7 @@ void main() {
               'attachments': [],
               'trust': {'level': level, 'reasons': <Object>[]},
               'auto_calendar': autoCalendar,
+              'plans': plans,
               'invite': {
                 'method': 'request',
                 'title': 'Budget',
@@ -318,6 +324,53 @@ void main() {
       await tester.tap(find.byKey(const Key('calendar.auto')));
       await settle(tester);
       expect(chosen, {'auto': false});
+    });
+
+    testWidgets('completes a plan from the text', (tester) async {
+      level = 'normal';
+      calendar = {'calendar': 'x'};
+      plans = [
+        {
+          'text': 'Dinner at Marco’s at 8?',
+          'title': 'Dinner',
+          'time': '20:00:00',
+          'place': 'Marco’s',
+        },
+        {'text': 'Lunch on 1 May 2020', 'date': '2020-05-01'},
+      ];
+      addTearDown(() => plans = []);
+      await open(tester);
+      expect(find.byKey(const Key('plan.1')), findsNothing, reason: 'over');
+      await tester.tap(find.byKey(const Key('plan.0.add')));
+      await settle(tester);
+      // The text names no day.
+      FilledButton save() => tester.widget(find.byKey(const Key('plan.save')));
+      expect(save().onPressed, isNull);
+      await tester.tap(find.byKey(const Key('plan.date')));
+      await settle(tester);
+      await tester.tap(find.text('OK'));
+      await settle(tester);
+      expect(find.text('21:00'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('plan.save')));
+      await settle(tester);
+      final now = DateTime.now();
+      expect(chosen, {
+        'title': 'Dinner',
+        'start': DateTime(
+          now.year,
+          now.month,
+          now.day,
+          20,
+        ).toUtc().toIso8601String(),
+        'end': DateTime(
+          now.year,
+          now.month,
+          now.day,
+          21,
+        ).toUtc().toIso8601String(),
+        'location': 'Marco’s',
+      });
+      expect(textContaining('Added to Work'), findsWidgets);
     });
 
     testWidgets('is not offered on suspicious mail', (tester) async {
