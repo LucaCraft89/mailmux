@@ -106,23 +106,33 @@ fn row_to_contact(r: &sqlx::postgres::PgRow) -> Contact {
     }
 }
 
-/// One page of the address book: saved contacts only, or everyone the user
-/// wrote to or heard from (hidden ones left out), matching `q` in the
-/// address or name. Saved and written-to first, then by name.
-pub async fn book(tx: &mut Tx, q: &str, saved_only: bool, limit: i64, offset: i64) -> Result<Vec<Contact>> {
+/// Which contacts [`book`] lists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Book {
+    /// Everyone the user wrote to or heard from; saved and written-to first.
+    Everyone,
+    Saved,
+    /// People the user wrote to, the most often first.
+    WrittenTo,
+}
+
+/// One page of the address book (hidden contacts left out), matching `q` in
+/// the address or name.
+pub async fn book(tx: &mut Tx, q: &str, which: Book, limit: i64, offset: i64) -> Result<Vec<Contact>> {
     let q = q.trim().to_lowercase();
     let pat: String = q.chars().flat_map(|c| if matches!(c, '%' | '_' | '\\') { vec!['\\', c] } else { vec![c] }).collect();
     let rows = sqlx::query(
         "SELECT email, name, sent_count, recv_count, last_at, saved FROM contacts
-         WHERE NOT hidden AND (saved OR NOT $2)
+         WHERE NOT hidden AND (saved OR NOT $2) AND (sent_count > 0 OR NOT $5)
            AND ($1 = '' OR email LIKE '%' || $1 || '%' OR lower(unaccent(name)) LIKE '%' || unaccent($1) || '%')
-         ORDER BY saved OR sent_count > 0 DESC, lower(coalesce(nullif(name, ''), email)), email
+         ORDER BY CASE WHEN $5 THEN sent_count END DESC, saved OR sent_count > 0 DESC, lower(coalesce(nullif(name, ''), email)), email
          LIMIT $3 OFFSET $4",
     )
     .bind(&pat)
-    .bind(saved_only)
+    .bind(which == Book::Saved)
     .bind(limit.clamp(1, 500))
     .bind(offset.max(0))
+    .bind(which == Book::WrittenTo)
     .fetch_all(&mut **tx)
     .await?;
     Ok(rows.iter().map(row_to_contact).collect())
@@ -321,6 +331,12 @@ mod tests {
         assert!(!sender_facts(&mut tx, "scam@gmail.example", "Mario").await.unwrap().own_name);
         assert!(!sender_facts(&mut tx, &me, &local).await.unwrap().own_name);
 
+        // Written to: not who only wrote, the most often first.
+        sqlx::query("UPDATE contacts SET sent_count = 5 WHERE email = 'mario@example.org'").execute(&mut *tx).await.unwrap();
+        let to: Vec<String> = book(&mut tx, "", Book::WrittenTo, 10, 0).await.unwrap().into_iter().map(|c| c.email).collect();
+        assert_eq!(to, ["mario@example.org", "maria@example.org"]);
+        sqlx::query("UPDATE contacts SET sent_count = 1 WHERE email = 'mario@example.org'").execute(&mut *tx).await.unwrap();
+
         hide(&mut tx, u.id, "Marta@example.org").await.unwrap();
         assert_eq!(suggest(&mut tx, "mar", 10).await.unwrap().len(), 2);
 
@@ -330,20 +346,20 @@ mod tests {
         assert_eq!((c.email.as_str(), c.name.as_str(), c.saved, c.sent_count), ("mario@example.org", "Zio Mario", true, 1));
         let later = put("mario@example.org", "Mario R.", &[me.as_str()], &[]);
         ingest(&mut tx, u.id, acc.id, "INBOX\u{1F}1\u{1F}50", &[], &Flags::default(), &later).await.unwrap();
-        let book_all = book(&mut tx, "", false, 100, 0).await.unwrap();
+        let book_all = book(&mut tx, "", Book::Everyone, 100, 0).await.unwrap();
         assert_eq!(book_all.iter().find(|c| c.email == "mario@example.org").unwrap().name, "Zio Mario");
         assert!(book_all.iter().all(|c| c.email != "marta@example.org"), "hidden stays out");
         // A new address, saved only; search by name ignores accents and case.
         save(&mut tx, u.id, "nicolo@example.net", "Nicolò Ferri").await.unwrap();
-        let saved: Vec<String> = book(&mut tx, "", true, 100, 0).await.unwrap().into_iter().map(|c| c.email).collect();
+        let saved: Vec<String> = book(&mut tx, "", Book::Saved, 100, 0).await.unwrap().into_iter().map(|c| c.email).collect();
         assert_eq!(saved, ["nicolo@example.net", "mario@example.org"]);
-        assert_eq!(book(&mut tx, "NICOLO", false, 100, 0).await.unwrap()[0].email, "nicolo@example.net");
+        assert_eq!(book(&mut tx, "NICOLO", Book::Everyone, 100, 0).await.unwrap()[0].email, "nicolo@example.net");
         assert_eq!(suggest(&mut tx, "nic", 10).await.unwrap()[0].name, "Nicolò Ferri");
         // Saving a hidden address brings it back; hiding drops it from the book.
         save(&mut tx, u.id, "marta@example.org", "").await.unwrap();
-        assert!(book(&mut tx, "marta", true, 10, 0).await.unwrap()[0].saved);
+        assert!(book(&mut tx, "marta", Book::Saved, 10, 0).await.unwrap()[0].saved);
         hide(&mut tx, u.id, "nicolo@example.net").await.unwrap();
-        assert!(book(&mut tx, "nicolo", false, 10, 0).await.unwrap().is_empty());
+        assert!(book(&mut tx, "nicolo", Book::Everyone, 10, 0).await.unwrap().is_empty());
     }
 }
 

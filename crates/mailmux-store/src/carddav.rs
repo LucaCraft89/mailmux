@@ -265,7 +265,7 @@ mod tests {
         apply(&mut tx, u.id, a, &first, Some("1")).await.unwrap();
         apply(&mut tx, u.id, b, &cards(&[("two@x.example", "Two")]), None).await.unwrap();
         assert_eq!(
-            book(contacts::book(&mut tx, "", true, 100, 0).await.unwrap()),
+            book(contacts::book(&mut tx, "", contacts::Book::Saved, 100, 0).await.unwrap()),
             "anna@x.example=Anna bob@x.example=Bob mine@x.example=Mine two@x.example=Two"
         );
         let s = get(&mut tx, a).await.unwrap();
@@ -278,7 +278,7 @@ mod tests {
         second.insert("bob@x.example".into(), "Robert".into());
         apply(&mut tx, u.id, a, &second, Some("2")).await.unwrap();
         assert_eq!(
-            book(contacts::book(&mut tx, "", true, 100, 0).await.unwrap()),
+            book(contacts::book(&mut tx, "", contacts::Book::Saved, 100, 0).await.unwrap()),
             "anna@x.example=Anna Rossi bob@x.example=Bobby mine@x.example=Mine two@x.example=Two"
         );
 
@@ -286,11 +286,11 @@ mod tests {
         // or named stays, and so does what the other source holds.
         second.remove("anna@x.example");
         apply(&mut tx, u.id, a, &second, Some("3")).await.unwrap();
-        assert!(contacts::book(&mut tx, "anna", false, 100, 0).await.unwrap().is_empty());
+        assert!(contacts::book(&mut tx, "anna", contacts::Book::Everyone, 100, 0).await.unwrap().is_empty());
         delete(&mut tx, a).await.unwrap();
-        assert_eq!(book(contacts::book(&mut tx, "", false, 100, 0).await.unwrap()), "bob@x.example=Bobby mine@x.example=Mine two@x.example=Two");
+        assert_eq!(book(contacts::book(&mut tx, "", contacts::Book::Everyone, 100, 0).await.unwrap()), "bob@x.example=Bobby mine@x.example=Mine two@x.example=Two");
         delete(&mut tx, b).await.unwrap();
-        assert_eq!(book(contacts::book(&mut tx, "", false, 100, 0).await.unwrap()), "bob@x.example=Bobby mine@x.example=Mine");
+        assert_eq!(book(contacts::book(&mut tx, "", contacts::Book::Everyone, 100, 0).await.unwrap()), "bob@x.example=Bobby mine@x.example=Mine");
         assert!(matches!(apply(&mut tx, u.id, a, &first, None).await, Err(StoreError::NotFound)));
 
         // A refused sign-in waits for the user; other failures do not.

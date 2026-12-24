@@ -57,6 +57,11 @@ void main() {
             .where((c) => !saved || c['saved'] == true)
             .where(
               (c) =>
+                  req.url.queryParameters['written'] != 'true' ||
+                  (c['sent_count']! as int) > 0,
+            )
+            .where(
+              (c) =>
                   q.isEmpty ||
                   '${c['email']} ${c['name']}'.toLowerCase().contains(q),
             )
@@ -142,6 +147,12 @@ void main() {
     await settle(tester);
     expect(find.text('news@shop.example'), findsNothing);
     expect(queries.last.queryParameters['saved'], 'true');
+    await tester.tap(find.text('Written to'));
+    await settle(tester);
+    expect(queries.last.queryParameters['written'], 'true');
+    expect(queries.last.queryParameters['saved'], 'false');
+    expect(find.text('Anna Rossi'), findsOneWidget);
+    expect(find.text('news@shop.example'), findsNothing);
     await tester.tap(find.text('Everyone'));
     await settle(tester);
 
