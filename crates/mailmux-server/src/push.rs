@@ -86,6 +86,7 @@ impl Pusher {
     /// New mail arrived for `user` (coalesced).
     pub fn new_mail(&self, user: UserId, count: u64) {
         if count > 0 {
+            tracing::debug!(count, "new mail to notify about");
             let _ = self.tx.send(Cmd::NewMail(user, count));
         }
     }

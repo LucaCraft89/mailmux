@@ -23,6 +23,10 @@ pub enum RuleAction {
     AddLabel { label_id: Uuid },
     Trash,
     Spam,
+    /// Ring the phone, even if it skips the inbox or another rule says not to.
+    Notify,
+    /// Do not ring the phone.
+    Silent,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

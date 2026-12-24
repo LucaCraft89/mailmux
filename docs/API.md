@@ -275,7 +275,7 @@ A rule is a search query (the same language as `/search`) plus actions. Enabled 
 - `Rule = RuleInput + {"id","hits","last_hit_at"}`
 - `SenderEntry = {"pattern","kind","created_at"}`: `pattern` is a lowercase address or `@domain` (which covers its subdomains); `kind` is `block` or `allow`.
 - `Label = {"id","name","color","created_at"}`: a Mailmux label, kept on the server and usable on mail of any account (IMAP and POP3 included). Membership follows the message's Message-ID, so it survives a re-sync, a folder move and a restore from backup. `color` is a palette name (`red`, `orange`, `amber`, `green`, `teal`, `blue`, `indigo`, `purple`, `pink`, `brown`) or `#rrggbb`. Search with `label:name`.
-- `RuleAction = {"type":"archive"|"mark_read"|"star"|"trash"|"spam"} | {"type":"label","mailbox_id"} | {"type":"add_label","label_id"}`. `add_label` puts a Mailmux label on. Importing a Gmail or Thunderbird filter whose label or folder the chosen account lacks makes it a Mailmux label of that name. `label` adds a Gmail label or Outlook category, or moves to an IMAP folder; with `account_id` set, the mailbox must belong to that account.
+- `RuleAction = {"type":"archive"|"mark_read"|"star"|"trash"|"spam"|"notify"|"silent"} | {"type":"label","mailbox_id"} | {"type":"add_label","label_id"}`. `silent`: no notification; `notify`: a notification even if the message skips the inbox or another rule is `silent`. `add_label` puts a Mailmux label on. Importing a Gmail or Thunderbird filter whose label or folder the chosen account lacks makes it a Mailmux label of that name. `label` adds a Gmail label or Outlook category, or moves to an IMAP folder; with `account_id` set, the mailbox must belong to that account.
 
 ## Summaries and drafts
 

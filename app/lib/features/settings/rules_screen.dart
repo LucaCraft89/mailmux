@@ -35,6 +35,8 @@ String describeActions(
         'star' => l.ruleActionStar,
         'trash' => l.ruleActionTrash,
         'spam' => l.ruleActionSpam,
+        'notify' => l.ruleActionNotify,
+        'silent' => l.ruleActionSilent,
         'label' => l.ruleActionLabelNamed(boxes[a.mailboxId]?.name ?? '?'),
         'add_label' => l.ruleActionMailmuxLabelNamed(
           labels[a.labelId]?.name ?? '?',
@@ -556,7 +558,15 @@ class _RuleEditorState extends ConsumerState<RuleEditor> {
     // Labels first: archiving from the inbox should not lose the mail.
     if (_label case final id?) RuleAction.label(id),
     if (_mmLabel case final id?) RuleAction.addLabel(id),
-    for (final t in const ['mark_read', 'star', 'archive', 'trash', 'spam'])
+    for (final t in const [
+      'mark_read',
+      'star',
+      'archive',
+      'trash',
+      'spam',
+      'notify',
+      'silent',
+    ])
       if (_flags.contains(t)) RuleAction(t),
   ];
 
@@ -630,6 +640,8 @@ class _RuleEditorState extends ConsumerState<RuleEditor> {
         // Trash and spam replace each other.
         if (v == true && type == 'trash') _flags.remove('spam');
         if (v == true && type == 'spam') _flags.remove('trash');
+        if (v == true && type == 'notify') _flags.remove('silent');
+        if (v == true && type == 'silent') _flags.remove('notify');
       }),
     );
 
@@ -777,6 +789,16 @@ class _RuleEditorState extends ConsumerState<RuleEditor> {
                 check('star', l.ruleActionStar, Icons.star_border),
                 check('trash', l.ruleActionTrash, Icons.delete_outline),
                 check('spam', l.ruleActionSpam, Icons.report_outlined),
+                check(
+                  'notify',
+                  l.ruleActionNotify,
+                  Icons.notifications_active_outlined,
+                ),
+                check(
+                  'silent',
+                  l.ruleActionSilent,
+                  Icons.notifications_off_outlined,
+                ),
                 const Divider(height: 32),
                 TextFormField(
                   key: const Key('rule.name'),

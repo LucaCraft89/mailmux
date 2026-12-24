@@ -368,7 +368,7 @@ async fn worker(
             engine,
             needs_gc: false,
             new_messages: 0,
-            new_unread: 0,
+            to_notify: 0,
             // Rules act on mail that arrives after the first import (also
             // what came in while the server was down).
             run_rules: acc.import_done || imported,
@@ -435,7 +435,7 @@ async fn worker(
                 pushing = crate::graph_push::ensure(&st, &acc, provider.as_ref()).await;
                 // Push only for mail that arrives after the first import.
                 if imported {
-                    st.push.new_mail(acc.user_id, sink.new_unread);
+                    st.push.new_mail(acc.user_id, sink.to_notify);
                 }
                 imported = true;
                 if sink.new_messages > 0 {
@@ -713,8 +713,8 @@ struct StoreSink {
     new_messages: u64,
     run_rules: bool,
     rule_queue: Vec<mailmux_core::MessageId>,
-    /// New messages that arrived unread: what a push notification counts.
-    new_unread: u64,
+    /// New messages to notify about.
+    to_notify: u64,
     /// Last cursor successfully saved during this sync call.
     last_cursor: Option<SyncCursor>,
     /// Set when the account is flagged degraded/erroring: the first successful
@@ -907,9 +907,6 @@ impl StoreSink {
                     mailmux_store::calendar::enqueue(&mut tx, self.user, out.message_id).await?;
                 }
             }
-            if !message.flags.seen {
-                self.new_unread += 1;
-            }
         }
         tx.commit().await?;
         Ok(())
@@ -1074,9 +1071,11 @@ impl SyncSink for StoreSink {
         }
         let due = std::mem::take(&mut self.rule_queue);
         match crate::api::rules::run_on_new(&self.st, self.user, &due).await {
-            // Spam rings no phone.
-            Ok(n) => self.new_unread = self.new_unread.saturating_sub(n),
-            Err(e) => tracing::warn!(error = %e, "running rules failed"),
+            Ok(n) => self.to_notify += n,
+            Err(e) => {
+                tracing::warn!(error = %e, "running rules failed");
+                self.to_notify += due.len() as u64;
+            }
         }
         Ok(())
     }

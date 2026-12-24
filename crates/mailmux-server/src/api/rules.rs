@@ -151,7 +151,7 @@ pub async fn apply_now(State(st): State<AppState>, user: AuthUser, Path(id): Pat
 
 /// Run every enabled rule on newly synced messages; only those that
 /// arrived in an inbox count (not sent mail, not drafts). Returns how many
-/// unread ones went to Spam before that.
+/// to notify about.
 pub async fn run_on_new(st: &AppState, user: UserId, ids: &[MessageId]) -> anyhow::Result<u64> {
     if ids.is_empty() {
         return Ok(0);
@@ -186,7 +186,6 @@ pub async fn run_on_new(st: &AppState, user: UserId, ids: &[MessageId]) -> anyho
         run.changed = true;
     }
     let spam_ids = [blocked, filtered].concat();
-    let quiet = messages::count_unread(&mut tx, &spam_ids).await?;
 
     let list: Vec<Rule> = rules::list(&mut tx).await?.into_iter().filter(|r| r.enabled).collect();
     let incoming: Vec<Uuid> = if list.is_empty() {
@@ -210,9 +209,11 @@ pub async fn run_on_new(st: &AppState, user: UserId, ids: &[MessageId]) -> anyho
             tracing::warn!(rule = %rule.id, error = %e, "rule failed");
         }
     }
+    run.silent.extend(&spam_ids);
+    let ring = messages::count_to_notify(&mut tx, &raw, &run.loud, &run.silent).await?;
     tx.commit().await?;
     run.finish(st, user);
-    Ok(quiet)
+    Ok(ring)
 }
 
 /// Accounts with queued provider actions, and whether anything changed.
@@ -235,6 +236,9 @@ mod tests {
 pub(crate) struct Run {
     touched: BTreeSet<AccountId>,
     pub(crate) changed: bool,
+    /// Messages a rule wants a notification for, or none.
+    loud: Vec<Uuid>,
+    silent: Vec<Uuid>,
 }
 
 impl Run {
@@ -284,6 +288,14 @@ impl Run {
         let (op, target) = match action {
             RuleAction::MarkRead => return self.flags(tx, user, msgs, Some(true), None).await,
             RuleAction::Star => return self.flags(tx, user, msgs, None, Some(true)).await,
+            RuleAction::Notify => {
+                self.loud.extend(msgs.iter().map(|m| m.0));
+                return Ok(());
+            }
+            RuleAction::Silent => {
+                self.silent.extend(msgs.iter().map(|m| m.0));
+                return Ok(());
+            }
             RuleAction::Archive => (ThreadOp::Archive, None),
             RuleAction::Trash => (ThreadOp::Trash, None),
             RuleAction::Spam => (ThreadOp::Spam, None),

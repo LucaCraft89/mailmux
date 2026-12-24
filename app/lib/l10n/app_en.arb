@@ -2417,5 +2417,7 @@
     }
   },
   "backupsFailing": "The server can't write backups. See the server's log.",
-  "backupCopiesFailing": "Backups haven't been copied for a day. See Administration, Backups."
+  "backupCopiesFailing": "Backups haven't been copied for a day. See Administration, Backups.",
+  "ruleActionNotify": "Always notify",
+  "ruleActionSilent": "Don't notify"
 }
