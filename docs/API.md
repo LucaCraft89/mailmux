@@ -133,10 +133,10 @@ Typical: IMAP 993 `tls`, SMTP 465 `tls` or 587 `starttls`.
 | PUT | `/contacts/{email}` | `{"name"}` | the `Contact`, now saved; a non-empty name is kept against the names later mail uses, an empty one hands the name back to mail; brings a removed address back |
 | POST | `/contacts/import` | `{"text"}`: a vCard file (2.1, 3.0 or 4.0: Google, Outlook, Apple, CardDAV exports; up to 32 MiB) | `{"imported","duplicates"}`; every EMAIL of every card is saved under the card's FN (or N) |
 | DELETE | `/contacts/{email}` | | `{"ok":true}`; takes the address out of the address book and suggestions until the user writes to it |
-| GET | `/calendar` | | `Calendar` or null: `{"kind":"caldav"\|"google","url","username","calendars":[{"url","name"}],"calendar"}`, the calendar events are added to (`calendar`: the chosen one's `url`) |
+| GET | `/calendar` | | `Calendar` or null: `{"kind":"caldav"\|"google","url","username","calendars":[{"url","name"}],"calendar","auto","error"\|null}`, the calendar events are added to (`calendar`: the chosen one's `url`; `auto`: events in new mail are added without being asked; `error`: why that last failed, one of the codes below) |
 | PUT | `/calendar` | `{"url","username","password"}` (https only; the server's plain address is enough) | the `Calendar`, with every calendar the user can add events to; 400 `caldav_url`, `caldav_auth`, `caldav_unreachable`, `caldav_not_found` or `caldav_server` |
 | POST | `/calendar/google` | `{"login_hint"?}` | `{"auth_url"}`: Google's consent page, to use Google Calendar instead (the OAuth client of `/admin/oauth/google`) |
-| POST | `/calendar/choose` | `{"calendar"}` | the `Calendar` |
+| POST | `/calendar/choose` | `{"calendar"?,"auto"?: bool}` | the `Calendar`. `auto` applies to mail that arrives from then on, from verified senders the user has written to or always allows; an invitation must come from its organizer |
 | DELETE | `/calendar` | | `{"ok":true}`; events stay |
 | GET | `/carddav` | | `[CardDav]`: `{"id","url","username","error"?,"synced_at"?,"contacts"}`; `error` is one of `carddav_auth`, `carddav_unreachable`, `carddav_not_found`, `carddav_too_large`, `carddav_server`, `carddav_url` |
 | POST | `/carddav` | `{"url","username","password"}` (https only; the server's plain address is enough) | the `CardDav`, after its first sync or 12 s, whichever comes first; the same url and username again replaces the password; 400 with one of the codes above when the sign-in or discovery fails |
@@ -175,7 +175,7 @@ group's accounts (404 for an unknown group).
 
 `MessageRow = {"id","account_id","thread_id","message_id_hdr","subject","from_addr","from_name","to_addrs","cc_addrs","date","snippet","has_attachments","attachment_names","is_seen","is_flagged","is_answered","is_draft","mailboxes":["role:name"]}`
 
-`MessageBody = MessageRow + {"text","html"|null,"attachments":[{"filename","content_type","size","content_id","is_inline","part_index"}],"list_unsubscribe":{"uris","one_click"}|null,"has_calendar","invite":Invite|null,"bookings":[Booking],"remote_content_blocked"}`. `html` is also null when it nests absurdly deep.
+`MessageBody = MessageRow + {"text","html"|null,"attachments":[{"filename","content_type","size","content_id","is_inline","part_index"}],"list_unsubscribe":{"uris","one_click"}|null,"has_calendar","invite":Invite|null,"bookings":[Booking],"auto_calendar"|null,"remote_content_blocked"}`. `html` is also null when it nests absurdly deep. `auto_calendar` names the calendar the events went to on their own.
 
 `Booking = {"kind":"flight"|"train"|"bus"|"lodging"|"restaurant"|"car"|"event","title","start","end"|null,"all_day","location"|null,"reference"|null,"cancelled"}`: a ticket or reservation the sender describes with schema.org markup (JSON-LD or microdata) in the HTML. `start` and `end` are like in `Invite`; with an offset they are in the time of the place itself (a flight lands in the time of its destination). Empty when there is an `invite`.
 

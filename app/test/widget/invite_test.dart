@@ -134,6 +134,8 @@ void main() {
     late String level;
     Map<String, dynamic>? calendar;
     var googleStarts = 0;
+    String? autoCalendar;
+    Object? chosen;
 
     Future<void> open(WidgetTester tester) async {
       sent = [];
@@ -174,6 +176,10 @@ void main() {
             googleStarts++;
             return jsonResponse({'auth_url': 'https://google.example/'});
           }
+          if (req.url.path == '/api/v1/calendar/choose') {
+            chosen = jsonDecode(req.body);
+            return jsonResponse(calendar!);
+          }
           if (req.url.path == '/api/v1/calendar') {
             if (req.method == 'PUT') {
               calendar = {
@@ -199,6 +205,7 @@ void main() {
               'text': 'Join us',
               'attachments': [],
               'trust': {'level': level, 'reasons': <Object>[]},
+              'auto_calendar': autoCalendar,
               'invite': {
                 'method': 'request',
                 'title': 'Budget',
@@ -262,6 +269,15 @@ void main() {
       expect(textContaining('Added to Work'), findsWidgets);
     });
 
+    testWidgets('says what was added on its own', (tester) async {
+      level = 'trusted';
+      autoCalendar = 'Work';
+      addTearDown(() => autoCalendar = null);
+      await open(tester);
+      expect(textContaining('Added to Work automatically'), findsWidgets);
+      expect(find.byKey(const Key('invite.calendar')), findsNothing);
+    });
+
     testWidgets('sends to Google for its calendar', (tester) async {
       calendar = null;
       await open(tester);
@@ -279,6 +295,8 @@ void main() {
           {'url': 'https://a/', 'name': 'Me'},
         ],
         'calendar': 'https://a/',
+        'auto': true,
+        'error': 'google_calendar_auth',
       };
       for (final s in [
         AppLifecycleState.inactive,
@@ -291,6 +309,10 @@ void main() {
       await settle(tester);
       expect(find.text('Google Calendar'), findsOneWidget);
       expect(find.text('me@gmail.example'), findsOneWidget);
+      expect(find.byKey(const Key('calendar.error')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('calendar.auto')));
+      await settle(tester);
+      expect(chosen, {'auto': false});
     });
 
     testWidgets('is not offered on suspicious mail', (tester) async {

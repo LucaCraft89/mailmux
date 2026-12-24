@@ -68,10 +68,11 @@ pub async fn connect(State(st): State<AppState>, user: AuthUser, Json(req): Json
     let dek = st.keys.dek(&st.store, user.id).await?;
     let password_enc = dek.encrypt(req.password.as_bytes(), &caldav_aad(user.id)).map_err(anyhow::Error::from)?;
     let mut tx = st.store.user_tx(user.id).await?;
-    let before = store::get(&mut tx, user.id).await?.map(|t| t.calendar);
-    let calendar = before.filter(|b| calendars.iter().any(|c| c.url == *b)).or_else(|| calendars.first().map(|c| c.url.clone()));
+    let before = store::get(&mut tx, user.id).await?;
+    let auto = before.as_ref().is_some_and(|t| t.auto);
+    let calendar = before.map(|t| t.calendar).filter(|b| calendars.iter().any(|c| c.url == *b)).or_else(|| calendars.first().map(|c| c.url.clone()));
     let calendar = calendar.ok_or_else(|| bad(DavError::NotFound))?;
-    let t = Target { kind: "caldav".into(), url: url.into(), username: username.into(), password_enc, calendars, calendar };
+    let t = Target { kind: "caldav".into(), url: url.into(), username: username.into(), password_enc, calendars, calendar, auto, error: None };
     store::put(&mut tx, user.id, &t).await?;
     tx.commit().await?;
     Ok(Json(t))
@@ -108,19 +109,21 @@ pub(super) async fn google_connected(st: &AppState, user: UserId, email: &str, a
     let dek = st.keys.dek(&st.store, user).await?;
     let password_enc = dek.encrypt(refresh.as_bytes(), &caldav_aad(user))?;
     let mut tx = st.store.user_tx(user).await?;
-    let before = store::get(&mut tx, user).await?.map(|t| t.calendar);
+    let before = store::get(&mut tx, user).await?;
+    let auto = before.as_ref().is_some_and(|t| t.auto);
     let calendar = before
+        .map(|t| t.calendar)
         .filter(|b| calendars.iter().any(|c| c.url == *b))
         .or_else(|| caldav::google_primary(&calendars, email))
         .unwrap_or_else(|| calendars[0].url.clone());
-    let t = Target { kind: "google".into(), url: base.into(), username: email.into(), password_enc, calendars, calendar };
+    let t = Target { kind: "google".into(), url: base.into(), username: email.into(), password_enc, calendars, calendar, auto, error: None };
     store::put(&mut tx, user, &t).await?;
     tx.commit().await?;
     Ok(())
 }
 
 /// Signs in to the calendar's server.
-async fn sign_in(st: &AppState, user: UserId, t: &Target) -> ApiResult<Client> {
+pub(crate) async fn sign_in(st: &AppState, user: UserId, t: &Target) -> ApiResult<Client> {
     let dek = st.keys.dek(&st.store, user).await?;
     let secret = dek.decrypt(&t.password_enc, &caldav_aad(user)).map_err(anyhow::Error::from)?;
     let secret = String::from_utf8(secret).map_err(anyhow::Error::from)?;
@@ -140,16 +143,24 @@ async fn sign_in(st: &AppState, user: UserId, t: &Target) -> ApiResult<Client> {
 
 #[derive(Deserialize)]
 pub struct Choose {
-    calendar: String,
+    calendar: Option<String>,
+    /// Add events from new mail without being asked.
+    auto: Option<bool>,
 }
 
 pub async fn choose(State(st): State<AppState>, user: AuthUser, Json(req): Json<Choose>) -> ApiResult<Json<Target>> {
     let mut tx = st.store.user_tx(user.id).await?;
     let mut t = store::get(&mut tx, user.id).await?.ok_or(ApiError::NotFound)?;
-    if !t.calendars.iter().any(|c| c.url == req.calendar) {
-        return Err(ApiError::BadRequest("no such calendar".into()));
+    if let Some(calendar) = req.calendar {
+        if !t.calendars.iter().any(|c| c.url == calendar) {
+            return Err(ApiError::BadRequest("no such calendar".into()));
+        }
+        t.calendar = calendar;
     }
-    t.calendar = req.calendar;
+    if let Some(auto) = req.auto {
+        t.auto = auto;
+        t.error = t.error.filter(|_| auto);
+    }
     store::put(&mut tx, user.id, &t).await?;
     tx.commit().await?;
     Ok(Json(t))
@@ -190,10 +201,8 @@ async fn to_calendar(
     let t = store::get(&mut tx, user.id).await?.ok_or_else(|| ApiError::BadRequest("no_calendar".into()))?;
     tx.commit().await?;
     let client = sign_in(st, user.id, &t).await?;
-    let google = t.kind == "google";
-    let calendar = Url::parse(&t.calendar).map_err(anyhow::Error::from)?;
     let me = me.as_ref().map(|(a, b)| (a.as_str(), b.as_str()));
-    let result = match within(caldav::apply(&client, &calendar, &ics, me, google)).await.map_err(if google { bad_google } else { bad })? {
+    let result = match apply(&client, &t, &ics, me, None).await? {
         Outcome::Added => "added",
         Outcome::Updated => "updated",
         Outcome::Removed => "removed",
@@ -202,6 +211,17 @@ async fn to_calendar(
         Outcome::Managed => "managed",
         Outcome::Nothing => return Err(nothing()),
     };
-    let name = t.calendars.iter().find(|c| c.url == t.calendar).map(|c| c.name.as_str());
-    Ok(Json(json!({ "result": result, "calendar": name })))
+    Ok(Json(json!({ "result": result, "calendar": name(&t) })))
+}
+
+/// The chosen calendar's.
+pub(crate) fn name(t: &Target) -> Option<&str> {
+    t.calendars.iter().find(|c| c.url == t.calendar).map(|c| c.name.as_str())
+}
+
+/// [`caldav::apply`] on the chosen calendar.
+pub(crate) async fn apply(client: &Client, t: &Target, ics: &str, me: Option<(&str, &str)>, only_from: Option<&str>) -> ApiResult<Outcome> {
+    let google = t.kind == "google";
+    let calendar = Url::parse(&t.calendar).map_err(anyhow::Error::from)?;
+    within(caldav::apply(client, &calendar, ics, me, google, only_from)).await.map_err(if google { bad_google } else { bad })
 }

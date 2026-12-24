@@ -123,6 +123,8 @@ pub struct MessageBody {
     /// Tickets and reservations (docs/API.md, `Booking`); none next to an
     /// invitation.
     bookings: Vec<mailmux_mime::Booking>,
+    /// The calendar these events went to on their own.
+    auto_calendar: Option<String>,
     remote_content_blocked: bool,
     /// Trust badge and its reasons (docs/API.md, `Trust`).
     trust: mailmux_mime::Trust,
@@ -284,6 +286,7 @@ pub async fn get_message(
         }),
         None => None,
     };
+    let auto_calendar = mailmux_store::calendar::auto_calendar(&mut tx, MessageId(id)).await?;
     let dkim = messages::dkim_domain(&mut tx, MessageId(id)).await?;
     let auth = crate::trust::AuthFacts::load(&mut tx, row.account_id, &parsed, dkim).await?;
     let trust = crate::trust::assess(&mut tx, &parsed, &auth).await?;
@@ -297,6 +300,7 @@ pub async fn get_message(
         has_calendar: parsed.has_calendar,
         invite,
         bookings,
+        auto_calendar,
         remote_content_blocked: blocked,
         trust,
     }))

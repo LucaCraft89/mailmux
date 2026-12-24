@@ -21,7 +21,7 @@ use std::collections::BTreeSet;
 pub use subject::normalize_subject;
 pub use category::{classify, Category};
 pub use booking::{bookings, Booking};
-pub use invite::{calendar_change, calendar_file, has_event, has_organizer, invite, invite_reply, invite_uid, Attendee, CalendarChange, Invite, without_people};
+pub use invite::{calendar_change, calendar_file, has_event, invite, invite_reply, invite_uid, organizer, without_people, Attendee, CalendarChange, Invite};
 pub use trust::{assess as assess_trust, AuthSummary, Trust, TrustContext, TrustLevel, TrustReason};
 
 /// Maximum snippet length in characters.

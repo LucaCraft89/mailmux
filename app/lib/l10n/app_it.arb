@@ -662,7 +662,7 @@
   "passkeyLastUsed": "Ultimo uso: {date}",
   "calendarTitle": "Calendario",
   "calendarHint": "Aggiungi a un calendario inviti e prenotazioni ricevuti per email",
-  "calendarIntro": "Scegli dove \"Aggiungi al calendario\" mette inviti e prenotazioni ricevuti per email: Google Calendar o un server CalDAV (Nextcloud, iCloud, Fastmail, Radicale e altri). Mailmux tocca solo gli eventi che aggiungi o rimuovi tu. I calendari Outlook non sono ancora supportati.",
+  "calendarIntro": "Scegli dove \"Aggiungi al calendario\" mette inviti e prenotazioni ricevuti per email: Google Calendar o un server CalDAV (Nextcloud, iCloud, Fastmail, Radicale e altri). Mailmux tocca solo gli eventi arrivati per email. I calendari Outlook non sono ancora supportati.",
   "calendarConnect": "Server CalDAV",
   "calendarChoose": "Aggiungi gli eventi a",
   "calendarDisconnectTitle": "Scollegare {host}?",
@@ -713,5 +713,10 @@
   "ssoOffDone": "Accesso unico disattivato",
   "calendarGoogleContinue": "Continua nel browser, poi torna qui.",
   "calendarErrorGoogle": "Google non permette più a Mailmux di usare il tuo calendario. Accedi di nuovo nelle Impostazioni, sotto Calendario.",
-  "calendarManaged": "Google ha già questo evento in {name} e lo tiene aggiornato"
+  "calendarManaged": "Google ha già questo evento in {name} e lo tiene aggiornato",
+  "calendarAuto": "Aggiungi gli eventi automaticamente",
+  "calendarAutoHint": "Dalle nuove email, se il mittente è verificato e gli hai già scritto o lo consenti sempre. Valgono anche modifiche e annullamenti.",
+  "calendarAutoFailed": "Ci sono eventi in attesa di essere aggiunti",
+  "calendarAutoAdded": "Aggiunto automaticamente a {name}",
+  "calendarAutoRemoved": "Rimosso automaticamente da {name}"
 }

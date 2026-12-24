@@ -2,6 +2,7 @@
 //! `backup` and `restore <file>`.
 
 mod api;
+mod auto_calendar;
 mod avatars;
 mod backup;
 mod config;
@@ -193,6 +194,7 @@ async fn serve() -> anyhow::Result<()> {
     tokio::spawn(categories::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(trust::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(carddav::run(state.clone(), shutdown_rx.clone()));
+    tokio::spawn(auto_calendar::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(file_index::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(backup::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(api::uploads::gc_loop(state.clone(), shutdown_rx.clone()));

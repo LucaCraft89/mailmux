@@ -38,7 +38,15 @@ String eventTime(
 
 /// The event a message invites to, changes or cancels.
 class InviteCard extends ConsumerStatefulWidget {
-  const InviteCard({super.key, required this.invite, this.messageId});
+  const InviteCard({
+    super.key,
+    required this.invite,
+    this.messageId,
+    this.auto,
+  });
+
+  /// The calendar it went to on its own.
+  final String? auto;
   final Invite invite;
 
   /// The message to answer; null when answering is not offered.
@@ -228,7 +236,11 @@ class _InviteCardState extends ConsumerState<InviteCard> {
               if (widget.messageId case final id?
                   when i.start != null || cancelled)
                 if (const {'request', 'publish', 'cancel'}.contains(i.method))
-                  CalendarButton(messageId: id, cancelled: cancelled),
+                  CalendarButton(
+                    messageId: id,
+                    cancelled: cancelled,
+                    auto: widget.auto,
+                  ),
             ],
           ),
         ),
