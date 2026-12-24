@@ -12,6 +12,7 @@ import 'core/toast/toast.dart';
 import 'core/toast/toast_host.dart';
 import 'features/compose/file_intake.dart';
 import 'features/live/live_events.dart';
+import 'features/settings/agents_screen.dart';
 import 'features/shell/home_shell.dart';
 import 'features/theme/theme_controller.dart';
 import 'features/theme/theme_settings.dart';
@@ -74,7 +75,7 @@ class AuthGate extends ConsumerWidget {
       SessionPhase.unreachable => const UnreachableScreen(),
       SessionPhase.needsSetup => const SetupScreen(),
       SessionPhase.loggedOut => const LoginScreen(),
-      SessionPhase.loggedIn => const HomeShell(),
+      SessionPhase.loggedIn => const AssistantRequestHost(child: HomeShell()),
     };
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 250),

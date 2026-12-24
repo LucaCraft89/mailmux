@@ -16,6 +16,7 @@ pub mod sso;
 pub mod prefs;
 pub mod mail;
 pub mod mcp;
+pub mod mcp_auth;
 pub mod oauth;
 mod outbox;
 pub mod passkeys;
@@ -141,6 +142,7 @@ pub fn router(state: AppState) -> Router {
         .route("/senders/{pattern}", delete(senders::remove))
         .route("/labels/{id}", axum::routing::patch(labels::update).delete(labels::delete))
         .route("/agents", get(agents::list).post(agents::create))
+        .route("/agents/requests/{id}", get(mcp_auth::request).post(mcp_auth::approve).delete(mcp_auth::deny))
         .route("/agents/{id}", patch(agents::update).delete(agents::remove))
         .route("/rules", get(rules::list).post(rules::create))
         .route("/rules/order", axum::routing::put(rules::reorder))
@@ -169,6 +171,12 @@ pub fn router(state: AppState) -> Router {
     let mut router = Router::new()
         .nest("/api/v1", api)
         .route("/mcp", post(mcp::handle).layer(axum::extract::DefaultBodyLimit::max(mcp::MAX_BODY)))
+        .route("/.well-known/oauth-protected-resource", get(mcp_auth::resource_metadata))
+        .route("/.well-known/oauth-protected-resource/mcp", get(mcp_auth::resource_metadata))
+        .route("/.well-known/oauth-authorization-server", get(mcp_auth::server_metadata))
+        .route("/oauth/authorize", get(mcp_auth::authorize))
+        .route("/oauth/token", post(mcp_auth::token).layer(axum::extract::DefaultBodyLimit::max(mcp_auth::MAX_BODY)))
+        .route("/oauth/register", post(mcp_auth::register).layer(axum::extract::DefaultBodyLimit::max(mcp_auth::MAX_BODY)))
         .route("/healthz", get(|| async { "ok" }))
         .route("/readyz", get(readyz))
         .fallback_service(web)
@@ -179,7 +187,7 @@ pub fn router(state: AppState) -> Router {
         router = router.layer(
             CorsLayer::new()
                 .allow_origin(AllowOrigin::list(origins))
-                .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
+                .allow_methods([Method::GET, Method::POST, Method::PUT, Method::PATCH, Method::DELETE])
                 .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]),
         );
     }

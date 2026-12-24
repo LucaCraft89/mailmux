@@ -3,7 +3,7 @@
 
 use axum::extract::{Path, State};
 use axum::Json;
-use mailmux_store::{accounts, agents, labels};
+use mailmux_store::{accounts, agents, labels, Tx};
 use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
@@ -14,7 +14,7 @@ use crate::state::AppState;
 
 const MAX_AGENTS: usize = 20;
 /// Marks a key as Mailmux's, for people and for secret scanners.
-const KEY_PREFIX: &str = "mailmux_agent_";
+pub(super) const KEY_PREFIX: &str = "mailmux_agent_";
 
 pub async fn list(State(st): State<AppState>, user: AuthUser) -> ApiResult<Json<Vec<agents::Agent>>> {
     let mut tx = st.store.user_tx(user.id).await?;
@@ -25,14 +25,14 @@ pub async fn list(State(st): State<AppState>, user: AuthUser) -> ApiResult<Json<
 
 #[derive(Deserialize)]
 pub struct NewAgent {
-    name: String,
+    pub(super) name: String,
     /// Accounts it may read; null: all, also ones added later.
     account_ids: Option<Vec<Uuid>>,
     /// Only conversations with one of these labels; null: no such limit.
     label_ids: Option<Vec<Uuid>>,
     /// May also organise mail and write drafts.
     #[serde(default)]
-    can_change: bool,
+    pub(super) can_change: bool,
 }
 
 #[derive(Deserialize)]
@@ -40,33 +40,44 @@ pub struct UpdateAgent {
     can_change: bool,
 }
 
-/// The key is in this answer only.
-pub async fn create(State(st): State<AppState>, user: AuthUser, Json(req): Json<NewAgent>) -> ApiResult<Json<serde_json::Value>> {
-    let name = req.name.trim();
-    if name.is_empty() || name.chars().count() > 60 {
+impl NewAgent {
+    pub(super) fn limits(&self) -> agents::Limits<'_> {
+        agents::Limits { accounts: self.account_ids.as_deref(), labels: self.label_ids.as_deref(), can_change: self.can_change }
+    }
+}
+
+/// Tidies the name and makes sure all of it is the user's and there is room.
+pub(super) async fn checked(tx: &mut Tx, req: &mut NewAgent) -> ApiResult<()> {
+    req.name = req.name.trim().to_string();
+    if req.name.is_empty() || req.name.chars().count() > 60 {
         return Err(ApiError::BadRequest("name: 1 to 60 characters".into()));
     }
-    let mut tx = st.store.user_tx(user.id).await?;
     if let Some(ids) = &req.account_ids {
-        let own = accounts::list_accounts(&mut tx).await?;
+        let own = accounts::list_accounts(tx).await?;
         if ids.is_empty() || !ids.iter().all(|id| own.iter().any(|a| a.id.0 == *id)) {
             return Err(ApiError::BadRequest("account_ids: some of your accounts".into()));
         }
     }
     if let Some(ids) = &req.label_ids {
-        let own = labels::list(&mut tx).await?;
+        let own = labels::list(tx).await?;
         if ids.is_empty() || !ids.iter().all(|id| own.iter().any(|l| l.id == *id)) {
             return Err(ApiError::BadRequest("label_ids: some of your labels".into()));
         }
     }
-    if agents::list(&mut tx).await?.len() >= MAX_AGENTS {
+    if agents::list(tx).await?.len() >= MAX_AGENTS {
         return Err(ApiError::BadRequest(format!("at most {MAX_AGENTS} assistants")));
     }
+    Ok(())
+}
+
+/// The key is in this answer only.
+pub async fn create(State(st): State<AppState>, user: AuthUser, Json(mut req): Json<NewAgent>) -> ApiResult<Json<serde_json::Value>> {
+    let mut tx = st.store.user_tx(user.id).await?;
+    checked(&mut tx, &mut req).await?;
     let key = format!("{KEY_PREFIX}{}", new_token());
-    let limits = agents::Limits { accounts: req.account_ids.as_deref(), labels: req.label_ids.as_deref(), can_change: req.can_change };
-    let agent = agents::create(&mut tx, user.id, name, &token_hash(&key), limits).await?;
+    let agent = agents::create(&mut tx, user.id, &req.name, &token_hash(&key), req.limits()).await?;
     tx.commit().await?;
-    st.store.audit(Some(user.id), "user", "agent.created", json!({ "agent": agent.id, "name": name, "can_change": req.can_change }), None).await?;
+    st.store.audit(Some(user.id), "user", "agent.created", json!({ "agent": agent.id, "name": req.name, "can_change": req.can_change }), None).await?;
     Ok(Json(json!({ "agent": agent, "key": key })))
 }
 

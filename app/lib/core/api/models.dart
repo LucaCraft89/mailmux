@@ -627,6 +627,10 @@ class Agent {
 /// A new assistant with its key, which the server does not show again.
 typedef NewAgent = ({Agent agent, String key});
 
+/// An assistant asking for access. It chooses [name] itself; [to] is where
+/// the access goes (null: a program on the user's own computer).
+typedef AgentRequest = ({String name, String? to});
+
 /// The calendar events are added to.
 class CalendarTarget {
   const CalendarTarget({

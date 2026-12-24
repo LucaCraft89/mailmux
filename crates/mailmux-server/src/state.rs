@@ -46,6 +46,7 @@ pub struct Inner {
     pub agent_limiter: RateLimiter,
     pub passkeys: crate::api::passkeys::Passkeys,
     pub sso: crate::api::sso::Sso,
+    pub mcp_auth: crate::api::mcp_auth::McpAuth,
     pub sync: SyncHandle,
     pub push: crate::push::Pusher,
     /// None when `config.avatars` is off.

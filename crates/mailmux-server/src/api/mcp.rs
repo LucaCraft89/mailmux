@@ -89,7 +89,9 @@ pub async fn handle(State(st): State<AppState>, headers: HeaderMap, body: Bytes)
     };
     let Some(agent) = agent else {
         let mut r = ApiError::Unauthorized.into_response();
-        r.headers_mut().insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
+        if let Ok(v) = HeaderValue::from_str(&super::mcp_auth::challenge(&st)) {
+            r.headers_mut().insert(header::WWW_AUTHENTICATE, v);
+        }
         return r;
     };
     if !st.agent_limiter.check(&agent.id.to_string()) {
@@ -361,7 +363,7 @@ fn fence(what: &str) -> impl Fn(&str) -> String {
 
 /// Drops characters that show nothing on screen and could carry text past
 /// the user: tags, zero-width and direction marks, other controls.
-fn visible(s: &str) -> String {
+pub(super) fn visible(s: &str) -> String {
     s.chars()
         .filter(|c| {
             !matches!(*c as u32,

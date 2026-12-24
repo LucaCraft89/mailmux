@@ -1714,7 +1714,7 @@
   },
   "agentsTitle": "AI assistants",
   "agentsHint": "Let Claude and others use your mail",
-  "agentsIntro": "Assistants that support MCP can search and read your mail with a key you make here and, if you allow it, organise it and write drafts. They can never send or delete anything, and never see Spam. Removing one, or changing your password, ends its access at once.",
+  "agentsIntro": "Assistants that support MCP can search and read your mail and, if you allow it, organise it and write drafts. They can never send or delete anything, and never see Spam. Removing one, or changing your password, ends its access at once.\n\nGive the assistant this server's address followed by /mcp and it asks you for access here, or make it a key.",
   "agentAdd": "Connect assistant",
   "agentName": "Name",
   "agentAllAccounts": "All accounts",
@@ -1753,7 +1753,7 @@
   "agentRemoveBody": "Its key stops working at once.",
   "agentCanChange": "Organise mail and write drafts",
   "agentCanChangeHint": "Archive, mark, star and label. You send the drafts yourself. A message written to trick the assistant could get other mail archived or marked read.",
-  "agentClaudeAi": "In claude.ai, add a custom connector with this address and the request header Authorization, with the value Bearer followed by a space and the key. Your server must be reachable from the internet.",
+  "agentClaudeAi": "In claude.ai, add a custom connector with the address alone and sign in, or with the request header Authorization, whose value is Bearer, a space and the key. Your server must be reachable from the internet.",
   "agentLimit": "Only mail with certain labels",
   "agentLimitHint": "It sees a conversation only while one of these labels is on it.",
   "agentOnlyLabels": "Only label: {names}",
@@ -1761,6 +1761,25 @@
   "@agentOnlyLabels": {
     "placeholders": {
       "names": {
+        "type": "String"
+      }
+    }
+  },
+  "agentRequestTitle": "Give {name} access to your mail?",
+  "agentRequestTo": "The access goes to {to}. The name is the assistant's own choice, so allow this only if you know that address and just asked to connect.",
+  "agentRequestLocal": "The access goes to a program on this computer. The name is its own choice, so allow this only if you just asked to connect.",
+  "agentRequestAllow": "Allow",
+  "agentRequestGone": "This request is no longer valid. Start again in the assistant.",
+  "@agentRequestTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "@agentRequestTo": {
+    "placeholders": {
+      "to": {
         "type": "String"
       }
     }

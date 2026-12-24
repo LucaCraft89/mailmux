@@ -96,6 +96,28 @@ pub async fn create(tx: &mut Tx, user: UserId, name: &str, token_hash: &[u8], li
     Ok(row_to_agent(&row))
 }
 
+/// Makes it one that signed in: its key ends at `expires` unless renewed.
+pub async fn set_oauth(tx: &mut Tx, id: Uuid, client_id: &str, refresh_hash: &[u8], expires: DateTime<Utc>) -> Result<()> {
+    sqlx::query("UPDATE agents SET client_id = $2, refresh_hash = $3, expires_at = $4, refreshed_at = now() WHERE id = $1")
+        .bind(id)
+        .bind(client_id)
+        .bind(refresh_hash)
+        .bind(expires)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+/// How asking for a new key went.
+#[derive(Debug, PartialEq)]
+pub enum Refreshed {
+    Yes,
+    /// Unknown, another client's, or unused for 90 days.
+    No,
+    /// An old token came back: someone copied it. The assistant is removed.
+    Reused { user: UserId, id: Uuid },
+}
+
 pub async fn set_can_change(tx: &mut Tx, id: Uuid, can_change: bool) -> Result<Option<Agent>> {
     let row = sqlx::query("UPDATE agents SET can_change = $2 WHERE id = $1 RETURNING *")
         .bind(id)
@@ -155,13 +177,62 @@ impl Store {
         let mut tx = self.system_tx().await?;
         let row = sqlx::query(
             "UPDATE agents a SET last_used = now() FROM users u
-             WHERE a.token_hash = $1 AND u.id = a.user_id AND NOT u.disabled RETURNING a.*",
+             WHERE a.token_hash = $1 AND (a.expires_at IS NULL OR a.expires_at > now()) AND u.id = a.user_id AND NOT u.disabled RETURNING a.*",
         )
         .bind(token_hash)
         .fetch_optional(&mut *tx)
         .await?;
         tx.commit().await?;
         Ok(row.as_ref().map(row_to_agent))
+    }
+
+    /// Swaps the key and the refresh token for new ones. The token before is
+    /// still taken for a minute, in case the answer got lost on its way.
+    pub async fn refresh_agent(
+        &self,
+        refresh_hash: &[u8],
+        client_id: &str,
+        new_token_hash: &[u8],
+        new_refresh_hash: &[u8],
+        expires: DateTime<Utc>,
+    ) -> Result<Refreshed> {
+        let mut tx = self.system_tx().await?;
+        let row = sqlx::query(
+            "SELECT a.id, a.user_id, a.refresh_hash = $1 AS current, a.refreshed_at > now() - interval '1 minute' AS recent,
+                    a.refreshed_at > now() - interval '90 days' AS alive
+             FROM agents a JOIN users u ON u.id = a.user_id
+             WHERE (a.refresh_hash = $1 OR a.prev_refresh_hash = $1) AND a.client_id = $2 AND NOT u.disabled
+             FOR UPDATE OF a",
+        )
+        .bind(refresh_hash)
+        .bind(client_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some(row) = row else { return Ok(Refreshed::No) };
+        let (id, current): (Uuid, bool) = (row.get("id"), row.get("current"));
+        if !current && !row.get::<bool, _>("recent") {
+            sqlx::query("DELETE FROM agents WHERE id = $1").bind(id).execute(&mut *tx).await?;
+            tx.commit().await?;
+            return Ok(Refreshed::Reused { user: UserId(row.get("user_id")), id });
+        }
+        if !row.get::<bool, _>("alive") {
+            return Ok(Refreshed::No);
+        }
+        // A repeat within the minute keeps the time of the first.
+        sqlx::query(
+            "UPDATE agents SET token_hash = $2, expires_at = $3, prev_refresh_hash = $4, refresh_hash = $5,
+                    refreshed_at = CASE WHEN $6 THEN now() ELSE refreshed_at END WHERE id = $1",
+        )
+        .bind(id)
+        .bind(new_token_hash)
+        .bind(expires)
+        .bind(refresh_hash)
+        .bind(new_refresh_hash)
+        .bind(current)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(Refreshed::Yes)
     }
 
     /// Ends every key of a user (their password changed).
@@ -176,6 +247,48 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    #[ignore = "needs postgres"]
+    async fn keys_of_signed_in_assistants_are_renewed_and_reuse_ends_them() {
+        let store = testutil::store().await;
+        let email = format!("o{}@example.com", Uuid::new_v4());
+        let new = NewUser { id: UserId::new(), email: &email, display_name: "O", password_hash: None, role: Role::User, wrapped_dek: b"k" };
+        let u = store.create_user(new).await.unwrap();
+        let h = || Uuid::new_v4().as_bytes().to_vec();
+        let (k1, r1, k2, r2, k3, r3) = (h(), h(), h(), h(), h(), h());
+        let later = Utc::now() + chrono::Duration::hours(1);
+        let mut tx = store.user_tx(u.id).await.unwrap();
+        let a = create(&mut tx, u.id, "C", &k1, Limits::default()).await.unwrap();
+        set_oauth(&mut tx, a.id, "client", &r1, later).await.unwrap();
+        tx.commit().await.unwrap();
+        assert!(store.agent_by_token_hash(&k1).await.unwrap().is_some());
+
+        assert_eq!(store.refresh_agent(&r1, "other", &k2, &r2, later).await.unwrap(), Refreshed::No);
+        assert_eq!(store.refresh_agent(&k1, "client", &k2, &r2, later).await.unwrap(), Refreshed::No);
+        assert_eq!(store.refresh_agent(&r1, "client", &k2, &r2, later).await.unwrap(), Refreshed::Yes);
+        assert!(store.agent_by_token_hash(&k1).await.unwrap().is_none());
+        assert!(store.agent_by_token_hash(&k2).await.unwrap().is_some());
+        // The answer got lost: the same token once more, at once.
+        assert_eq!(store.refresh_agent(&r1, "client", &k3, &r3, Utc::now()).await.unwrap(), Refreshed::Yes);
+        assert!(store.agent_by_token_hash(&k3).await.unwrap().is_none(), "expired");
+        assert_eq!(store.refresh_agent(&r3, "client", &k3, &r2, later).await.unwrap(), Refreshed::Yes);
+        assert!(store.agent_by_token_hash(&k3).await.unwrap().is_some());
+        // Later it can only be a copy.
+        let age = |i: &'static str| {
+            let store = &store;
+            async move {
+                let mut tx = store.system_tx().await.unwrap();
+                sqlx::query("UPDATE agents SET refreshed_at = now() - $2::interval WHERE id = $1").bind(a.id).bind(i).execute(&mut *tx).await.unwrap();
+                tx.commit().await.unwrap();
+            }
+        };
+        age("91 days").await;
+        assert_eq!(store.refresh_agent(&r2, "client", &k1, &r1, later).await.unwrap(), Refreshed::No);
+        age("2 minutes").await;
+        assert_eq!(store.refresh_agent(&r3, "client", &k1, &r1, later).await.unwrap(), Refreshed::Reused { user: u.id, id: a.id });
+        assert!(store.agent_by_token_hash(&k3).await.unwrap().is_none());
+    }
     use crate::messages::{ingest, NewMessage};
     use crate::users::{NewUser, Role};
     use crate::{accounts, testutil};
