@@ -77,7 +77,7 @@ void main() {
     tester,
     handler: handler,
     requests: requests,
-    size: const Size(1400, 2800),
+    size: const Size(1400, 4000),
     stored: {
       'server_url': 'https://mail.example.com',
       if (loggedIn) 'session_token': 'tok',

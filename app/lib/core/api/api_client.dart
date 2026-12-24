@@ -693,6 +693,32 @@ class MailmuxApi {
     );
   }
 
+  /// What takes up space: per account, and the largest conversations.
+  Future<({List<StorageUse> accounts, List<LargeThread> largest})>
+  storage() async {
+    final j = await _obj('GET', '/storage');
+    return (
+      accounts: [
+        for (final x in j['accounts'] as List? ?? const <Object>[])
+          StorageUse.fromJson(x as Json),
+      ],
+      largest: [
+        for (final x in j['largest'] as List? ?? const <Object>[])
+          LargeThread.fromJson(x as Json),
+      ],
+    );
+  }
+
+  /// How full an account is, in bytes; null when its provider does not say.
+  Future<({int used, int limit})?> quota(String accountId) async {
+    final j = await _obj(
+      'GET',
+      '/accounts/${Uri.encodeComponent(accountId)}/quota',
+    );
+    final q = j['quota'];
+    return q is Json ? (used: jInt(q, 'used'), limit: jInt(q, 'limit')) : null;
+  }
+
   /// Senders one can unsubscribe from, and of how many days their mail is
   /// counted.
   Future<({int days, List<Newsletter> list})> newsletters() async {

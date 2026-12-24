@@ -23,6 +23,7 @@ const MAX_REDIRECTS: usize = 4;
 pub(crate) const CORE: &str = "urn:ietf:params:jmap:core";
 pub(crate) const MAIL: &str = "urn:ietf:params:jmap:mail";
 pub(crate) const SUBMISSION: &str = "urn:ietf:params:jmap:submission";
+pub(crate) const QUOTA: &str = "urn:ietf:params:jmap:quota";
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -48,6 +49,8 @@ pub(crate) struct Session {
     /// The account mail is sent from, if sending is allowed.
     pub submission: Option<String>,
     pub read_only: bool,
+    /// Whether it tells how full the account is (RFC 9425).
+    pub quota: bool,
     pub max_get: usize,
     pub max_upload: u64,
     /// Downloads at once.
@@ -72,6 +75,7 @@ impl Session {
         check(&api)?;
         Ok(Session {
             submission: raw.primary_accounts.get(SUBMISSION).cloned(),
+            quota: raw.capabilities.contains_key(QUOTA),
             read_only: raw.accounts.get(&account).is_some_and(|a| a["isReadOnly"] == true),
             account,
             max_get: limit("maxObjectsInGet").unwrap_or(100).clamp(1, 100) as usize,
@@ -215,6 +219,9 @@ impl Api {
         let mut using = vec![CORE, MAIL];
         if calls.iter().any(|(n, _)| n.starts_with("Identity/") || n.starts_with("EmailSubmission/")) {
             using.push(SUBMISSION);
+        }
+        if calls.iter().any(|(n, _)| n.starts_with("Quota/")) {
+            using.push(QUOTA);
         }
         let n = calls.len();
         let list: Vec<Value> = calls.into_iter().enumerate().map(|(i, (name, args))| json!([name, args, i.to_string()])).collect();

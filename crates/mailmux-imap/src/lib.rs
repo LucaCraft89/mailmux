@@ -356,6 +356,12 @@ impl MailProvider for ImapProvider {
         settle(&mut g, r)
     }
 
+    async fn quota(&self) -> Result<Option<mailmux_core::Quota>, ProviderError> {
+        let mut g = self.ready(&self.conn).await?;
+        let r = g.as_mut().expect("connected").quota().await;
+        settle(&mut g, r)
+    }
+
     async fn change_folder(&self, change: &FolderChange) -> Result<Option<String>, ProviderError> {
         let mut g = self.ready(&self.conn).await?;
         let conn = g.as_mut().expect("connected");

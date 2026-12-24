@@ -185,6 +185,13 @@ impl ProviderError {
 }
 
 /// The contract every provider module implements.
+/// Storage of an account at its provider, in bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct Quota {
+    pub used: u64,
+    pub limit: u64,
+}
+
 #[async_trait]
 pub trait MailProvider: Send + Sync {
     fn kind(&self) -> ProviderKind;
@@ -237,6 +244,12 @@ pub trait MailProvider: Send + Sync {
     /// Addresses the provider lets this sign-in send from, where it says so.
     async fn addresses(&self) -> Result<Vec<String>, ProviderError> {
         Ok(Vec::new())
+    }
+
+    /// How full the account is; None when the provider does not say or sets
+    /// no limit.
+    async fn quota(&self) -> Result<Option<Quota>, ProviderError> {
+        Ok(None)
     }
 
     /// Returns the folder's id now; None when it was deleted.

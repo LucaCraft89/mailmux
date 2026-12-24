@@ -304,6 +304,10 @@ async fn real_server() {
     assert_eq!(l.len(), 1);
     assert!(l[0].flags.flagged && !l[0].flags.seen && !l[0].flags.draft);
 
+    if let Some(q) = p.quota().await.unwrap() {
+        assert!(q.used > 0 && q.limit > 0, "{q:?}");
+    }
+
     // Folders.
     use mailmux_core::{FolderChange as F, FOLDER_EXISTS, FOLDER_NOT_EMPTY};
     let why = |r: Result<Option<String>, ProviderError>| r.unwrap_err().to_string();

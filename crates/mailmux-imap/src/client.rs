@@ -14,10 +14,11 @@ use std::time::{Duration, Instant};
 
 use async_imap::extensions::idle::IdleResponse;
 use async_imap::imap_proto::{
-    AttributeValue, MailboxDatum, NameAttribute, Response, ResponseCode, Status, StatusAttribute,
+    rfc2087::QuotaResourceName, AttributeValue, MailboxDatum, NameAttribute, Response, ResponseCode, Status, StatusAttribute,
 };
 use async_imap::{Authenticator, Client};
 use bytes::Bytes;
+use mailmux_core::Quota;
 use tokio::time::timeout;
 
 use crate::config::{ImapAuth, ImapConfig, Security};
@@ -112,7 +113,14 @@ pub(crate) enum Untagged {
     UidNext(u32),
     HighestModSeq(u64),
     NoModSeq,
+    /// Storage used and allowed, in units of 1024 bytes.
+    Quota { used: u64, limit: u64 },
     Other,
+}
+
+/// A limit of zero is how some servers say that there is none.
+fn fullest(all: impl Iterator<Item = Quota>) -> Option<Quota> {
+    all.filter(|q| q.limit > 0).max_by(|a, b| (a.used as f64 / a.limit as f64).total_cmp(&(b.used as f64 / b.limit as f64)))
 }
 
 fn convert(resp: &Response<'_>) -> Untagged {
@@ -134,6 +142,10 @@ fn convert(resp: &Response<'_>) -> Untagged {
         }
         Response::Vanished { uids, .. } => Untagged::Vanished { uids: uids.clone() },
         Response::Expunge(_) => Untagged::Expunge,
+        Response::Quota(q) => match q.resources.iter().find(|r| r.name == QuotaResourceName::Storage) {
+            Some(r) => Untagged::Quota { used: r.usage, limit: r.limit },
+            None => Untagged::Other,
+        },
         Response::MailboxData(MailboxDatum::Search(v)) => Untagged::Search(v.clone()),
         Response::MailboxData(MailboxDatum::Exists(n)) => Untagged::Exists(*n),
         Response::MailboxData(MailboxDatum::List(l)) => {
@@ -417,6 +429,23 @@ impl ImapSession {
         self.exec(cmd).await.map(|_| ())
     }
 
+    /// The storage of the Inbox (RFC 2087); of several limits, the fullest.
+    pub(crate) async fn quota(&mut self) -> Result<Option<Quota>, ImapError> {
+        if !self.caps.has("QUOTA") {
+            return Ok(None);
+        }
+        let all = match self.exec("GETQUOTAROOT \"INBOX\"").await {
+            Ok(all) => all,
+            // Not a reason to give up on the connection.
+            Err(ImapError::Bad(_)) => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        Ok(fullest(all.iter().filter_map(|u| match u {
+            Untagged::Quota { used, limit } => Some(Quota { used: used.saturating_mul(1024), limit: limit.saturating_mul(1024) }),
+            _ => None,
+        })))
+    }
+
     pub(crate) async fn list(&mut self) -> Result<Vec<ListItem>, ImapError> {
         let resps = self.exec("LIST \"\" \"*\"").await?;
         Ok(resps
@@ -664,5 +693,23 @@ mod tests {
         assert!(!c.condstore() && !c.qresync());
         let c = Caps::new(["QRESYNC".into(), "ENABLE".into()], &[]);
         assert!(c.condstore() && c.qresync());
+    }
+
+    #[test]
+    fn quotas() {
+        let of = |lines: &[&str]| {
+            fullest(lines.iter().filter_map(|l| {
+                let line = format!("{l}\r\n");
+                match convert(&Response::parse(line.as_bytes()).unwrap().1) {
+                    Untagged::Quota { used, limit } => Some(Quota { used, limit }),
+                    _ => None,
+                }
+            }))
+        };
+        let q = |used, limit| Some(Quota { used, limit });
+        assert_eq!(of(&["* QUOTAROOT INBOX \"User quota\"", "* QUOTA \"User quota\" (MESSAGE 3 100 STORAGE 512 2048)"]), q(512, 2048));
+        assert_eq!(of(&["* QUOTA a (STORAGE 10 1000)", "* QUOTA b (STORAGE 9 10)", "* QUOTA c (STORAGE 5 0)"]), q(9, 10));
+        assert_eq!(of(&["* QUOTA \"\" (STORAGE 5 0)"]), None, "no limit");
+        assert_eq!(of(&["* QUOTA \"\" ()", "* QUOTA x (MESSAGE 1 2)"]), None);
     }
 }
