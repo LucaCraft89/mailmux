@@ -564,6 +564,8 @@ class CardDavSource {
 class CalendarTarget {
   const CalendarTarget({
     this.google = false,
+    this.auto = false,
+    this.error,
     required this.url,
     required this.username,
     required this.calendars,
@@ -579,6 +581,12 @@ class CalendarTarget {
   /// The chosen one's address.
   final String calendar;
 
+  /// Events in new mail are added without being asked.
+  final bool auto;
+
+  /// Why that last failed: an API error code.
+  final String? error;
+
   String get host =>
       google ? 'Google Calendar' : Uri.tryParse(url)?.host ?? url;
 
@@ -591,6 +599,8 @@ class CalendarTarget {
         (url: jString(c, 'url'), name: jString(c, 'name')),
     ],
     calendar: jString(j, 'calendar'),
+    auto: jBool(j, 'auto'),
+    error: jStringOrNull(j, 'error'),
   );
 }
 
@@ -1163,6 +1173,7 @@ class MessageBody {
     this.trust,
     this.invite,
     this.bookings = const [],
+    this.autoCalendar,
   });
 
   final MessageRow row;
@@ -1179,6 +1190,9 @@ class MessageBody {
   final Trust? trust;
   final Invite? invite;
   final List<Booking> bookings;
+
+  /// The calendar the message's events went to on their own.
+  final String? autoCalendar;
 
   factory MessageBody.fromJson(Json j) {
     final lu = j['list_unsubscribe'];
@@ -1198,6 +1212,7 @@ class MessageBody {
       trust: j['trust'] is Map<String, dynamic>
           ? Trust.fromJson(j['trust'] as Json)
           : null,
+      autoCalendar: jStringOrNull(j, 'auto_calendar'),
       bookings: asJsonList(j['bookings']).map(Booking.fromJson).toList(),
       invite: j['invite'] is Map<String, dynamic>
           ? Invite.fromJson(j['invite'] as Json)

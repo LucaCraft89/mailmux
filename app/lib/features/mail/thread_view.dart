@@ -677,6 +677,7 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
               if (body.invite case final invite?)
                 InviteCard(
                   invite: invite,
+                  auto: body.autoCalendar,
                   // Not for likely scams: it would only confirm the address.
                   messageId: inSpam || body.trust?.level == 'suspicious'
                       ? null
@@ -686,6 +687,7 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
                 BookingCard(
                   booking: booking,
                   index: n,
+                  auto: body.autoCalendar,
                   messageId: inSpam || body.trust?.level == 'suspicious'
                       ? null
                       : message.id,

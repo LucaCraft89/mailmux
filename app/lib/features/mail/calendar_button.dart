@@ -15,10 +15,18 @@ class CalendarButton extends ConsumerStatefulWidget {
     required this.messageId,
     required this.cancelled,
     this.booking,
+    this.auto,
+    this.declined = false,
   });
   final String messageId;
   final bool cancelled;
   final int? booking;
+
+  /// The calendar this was already brought to on its own.
+  final String? auto;
+
+  /// The user declined, so it is taken out again.
+  final bool declined;
 
   @override
   ConsumerState<CalendarButton> createState() => _CalendarButtonState();
@@ -64,6 +72,21 @@ class _CalendarButtonState extends ConsumerState<CalendarButton> {
     final l = context.l10n;
     final cs = Theme.of(context).colorScheme;
     final n = widget.booking;
+    if (widget.auto case final name?) {
+      return Padding(
+        // Booking cards shift this left to line up the button's icon.
+        padding: EdgeInsets.fromLTRB(n == null ? 0 : 12, 8, 0, 4),
+        child: Text(
+          widget.cancelled || widget.declined
+              ? l.calendarAutoRemoved(name)
+              : l.calendarAutoAdded(name),
+          key: Key(n == null ? 'invite.auto' : 'booking.$n.auto'),
+          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+            color: widget.cancelled ? cs.onErrorContainer : cs.onSurface,
+          ),
+        ),
+      );
+    }
     return Align(
       alignment: AlignmentDirectional.centerStart,
       child: TextButton.icon(

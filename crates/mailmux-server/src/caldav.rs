@@ -97,12 +97,21 @@ async fn write(c: &Client, method: Method, url: Url, condition: (&'static str, &
 /// Google writes to the organizer and the guests of an event when it is
 /// added or removed, and cannot be told not to. So events go there without
 /// them, and those it holds with them are left alone.
-pub async fn apply(c: &Client, calendar: &Url, ics: &str, me: Option<(&str, &str)>, google: bool) -> Result<Outcome, DavError> {
+///
+/// With `only_from`, someone else's event is not touched.
+pub async fn apply(c: &Client, calendar: &Url, ics: &str, me: Option<(&str, &str)>, google: bool, only_from: Option<&str>) -> Result<Outcome, DavError> {
     use mailmux_mime::CalendarChange as Change;
     let Some(uid) = mailmux_mime::invite_uid(ics) else { return Ok(Outcome::Nothing) };
     let held = find(c, calendar, &uid).await?;
-    if google && held.as_ref().is_some_and(|h| mailmux_mime::has_organizer(&h.ics, &uid)) {
-        return Ok(Outcome::Managed);
+    if let Some(h) = &held {
+        let organizer = mailmux_mime::organizer(&h.ics, &uid);
+        if google && organizer.is_some() {
+            return Ok(Outcome::Managed);
+        }
+        // Google's lost theirs above, so there is nothing to compare.
+        if !google && only_from.is_some_and(|from| organizer.as_deref() != Some(&from.to_lowercase())) {
+            return Ok(Outcome::Nothing);
+        }
     }
     let change = match mailmux_mime::calendar_change(ics, held.as_ref().map(|h| h.ics.as_str()), me) {
         Some(Change::Save(ics)) if google => mailmux_mime::without_people(&ics).map(Change::Save),
@@ -199,7 +208,7 @@ mod tests {
         let mail = |method: &str, seq: u32| {
             format!("BEGIN:VCALENDAR\r\nMETHOD:{method}\r\nBEGIN:VEVENT\r\nUID:u-1\r\nSEQUENCE:{seq}\r\nDTSTART:20260701T090000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
         };
-        let go = async |cal: &Url, m: String| apply(&c, cal, &m, None, false).await;
+        let go = async |cal: &Url, m: String| apply(&c, cal, &m, None, false, None).await;
         assert_eq!(go(&work, mail("CANCEL", 1)).await, Ok(Outcome::Absent));
         assert_eq!(go(&work, mail("REQUEST", 1)).await, Ok(Outcome::Added));
         assert_eq!(go(&work, mail("REQUEST", 2)).await, Ok(Outcome::Updated));
@@ -255,12 +264,12 @@ mod tests {
 
         let ics = "BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:u-1\r\nSEQUENCE:1\r\nDTSTART:20260701T090000Z\r\nORGANIZER:mailto:a@x.example\r\nATTENDEE:mailto:me@x.example\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
         let cal = Url::parse(&mine).unwrap();
-        assert_eq!(apply(&c, &cal, ics, Some(("me@x.example", "accepted")), true).await, Ok(Outcome::Added));
+        assert_eq!(apply(&c, &cal, ics, Some(("me@x.example", "accepted")), true, None).await, Ok(Outcome::Added));
         let stored = disk.lock().unwrap().clone().unwrap().1;
         assert!(stored.contains("UID:u-1") && !stored.contains("x.example"), "{stored}");
-        assert_eq!(apply(&c, &cal, &ics.replace("SEQUENCE:1", "SEQUENCE:2"), None, true).await, Ok(Outcome::Updated));
+        assert_eq!(apply(&c, &cal, &ics.replace("SEQUENCE:1", "SEQUENCE:2"), None, true, None).await, Ok(Outcome::Updated));
         // Gmail got the invitation itself.
         *disk.lock().unwrap() = Some(("/caldav/v2/me%40x.example/events/u-1.ics".into(), ics.into()));
-        assert_eq!(apply(&c, &cal, &ics.replace("REQUEST", "CANCEL"), None, true).await, Ok(Outcome::Managed));
+        assert_eq!(apply(&c, &cal, &ics.replace("REQUEST", "CANCEL"), None, true, None).await, Ok(Outcome::Managed));
     }
 }

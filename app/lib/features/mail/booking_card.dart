@@ -12,12 +12,16 @@ class BookingCard extends StatelessWidget {
     required this.booking,
     required this.index,
     this.messageId,
+    this.auto,
   });
   final Booking booking;
   final int index;
 
   /// Null when adding it to the calendar is not offered.
   final String? messageId;
+
+  /// The calendar it went to on its own.
+  final String? auto;
 
   @override
   Widget build(BuildContext context) {
@@ -86,6 +90,7 @@ class BookingCard extends StatelessWidget {
                           messageId: id,
                           cancelled: b.cancelled,
                           booking: index,
+                          auto: auto,
                         ),
                       ),
                   ],

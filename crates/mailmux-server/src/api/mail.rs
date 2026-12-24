@@ -123,6 +123,8 @@ pub struct MessageBody {
     /// Tickets and reservations (docs/API.md, `Booking`); none next to an
     /// invitation.
     bookings: Vec<mailmux_mime::Booking>,
+    /// The calendar these events went to on their own.
+    auto_calendar: Option<String>,
     remote_content_blocked: bool,
     /// Trust badge and its reasons (docs/API.md, `Trust`).
     trust: mailmux_mime::Trust,
@@ -141,7 +143,7 @@ pub struct InviteView {
 
 /// The account that answers `invite`, and the organizer's address. The
 /// invited address decides; otherwise the account the mail came to.
-async fn answering(
+pub(crate) async fn answering(
     tx: &mut mailmux_store::Tx,
     account: mailmux_core::AccountId,
     invite: &mailmux_mime::Invite,
@@ -195,6 +197,7 @@ pub async fn answer_invite(
     super::send::send_invite_reply(&st, user.id, &acc, &organizer, &subject, &ics, row.message_id_hdr).await?;
     let mut tx = st.store.user_tx(user.id).await?;
     messages::set_invite_answer(&mut tx, id, &req.answer).await?;
+    mailmux_store::calendar::answered(&mut tx, id).await?;
     tx.commit().await?;
     Ok(Json(json!({ "ok": true })))
 }
@@ -284,6 +287,7 @@ pub async fn get_message(
         }),
         None => None,
     };
+    let auto_calendar = mailmux_store::calendar::auto_calendar(&mut tx, MessageId(id)).await?;
     let dkim = messages::dkim_domain(&mut tx, MessageId(id)).await?;
     let auth = crate::trust::AuthFacts::load(&mut tx, row.account_id, &parsed, dkim).await?;
     let trust = crate::trust::assess(&mut tx, &parsed, &auth).await?;
@@ -297,6 +301,7 @@ pub async fn get_message(
         has_calendar: parsed.has_calendar,
         invite,
         bookings,
+        auto_calendar,
         remote_content_blocked: blocked,
         trust,
     }))

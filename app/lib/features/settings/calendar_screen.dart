@@ -208,6 +208,30 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                           ],
                         ),
                       ),
+                      const SizedBox(height: 8),
+                      SwitchListTile(
+                        key: const Key('calendar.auto'),
+                        title: Text(l.calendarAuto),
+                        subtitle: Text(l.calendarAutoHint),
+                        value: t.auto,
+                        onChanged: (v) => _run(
+                          context,
+                          ref,
+                          () => ref.read(apiProvider).setCalendarAuto(v),
+                        ),
+                      ),
+                      if (t.error case final code? when t.auto)
+                        ListTile(
+                          key: const Key('calendar.error'),
+                          leading: Icon(
+                            Icons.error_outline,
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                          title: Text(l.calendarAutoFailed),
+                          subtitle: Text(
+                            describeError(l, BadRequestException(code)),
+                          ),
+                        ),
                       Padding(
                         padding: const EdgeInsets.all(16),
                         child: Wrap(

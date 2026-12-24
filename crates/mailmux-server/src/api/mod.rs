@@ -1,7 +1,7 @@
 pub mod accounts;
 pub(crate) mod actions;
 pub mod auth;
-mod calendar;
+pub mod calendar;
 mod carddav;
 mod contact_groups;
 mod contacts;

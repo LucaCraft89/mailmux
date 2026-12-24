@@ -97,13 +97,32 @@ pub fn has_event(ics: &str, uid: &str) -> bool {
     std::panic::catch_unwind(has).unwrap_or(false)
 }
 
-/// Whether the event `uid` in an iCalendar file has an organizer.
-pub fn has_organizer(ics: &str, uid: &str) -> bool {
-    let has = || {
-        matches!(Parser::new(ics).entry(), Entry::ICalendar(c)
-            if events_of(&c, uid).iter().any(|e| e.0.property(&P::Organizer).is_some()))
+/// The address (lowercase) of who organizes the event `uid` in an
+/// iCalendar file; empty when it has an organizer without one.
+pub fn organizer(ics: &str, uid: &str) -> Option<String> {
+    let find = || {
+        let Entry::ICalendar(c) = Parser::new(ics).entry() else { return None };
+        let events = events_of(&c, uid);
+        let organizer = events.iter().find_map(|e| e.0.property(&P::Organizer))?;
+        Some(organizer.calendar_address().unwrap_or_default().trim().to_lowercase())
     };
-    std::panic::catch_unwind(has).unwrap_or(false)
+    std::panic::catch_unwind(find).ok().flatten()
+}
+
+/// An invitation as if it had been called off: what one the user declined
+/// means to their calendar.
+pub fn as_cancelled(ics: &str) -> Option<String> {
+    let cancel = || {
+        let Entry::ICalendar(mut cal) = Parser::new(ics).entry() else { return None };
+        for c in &mut cal.components {
+            if c.component_type == ICalendarComponentType::VCalendar {
+                c.entries.retain(|e| e.name != P::Method);
+                c.add_property(P::Method, ICalendarValue::Method(ICalendarMethod::Cancel));
+            }
+        }
+        Some(cal.to_string())
+    };
+    std::panic::catch_unwind(cancel).ok().flatten()
 }
 
 /// The calendar file without its organizers and guests.
@@ -520,8 +539,10 @@ mod tests {
         assert!(!first.contains("METHOD") && !first.contains("VALARM") && first.contains("PARTSTAT=ACCEPTED"), "{first}");
         assert!(first.contains("SCHEDULE-AGENT=CLIENT") && count(&first, "BEGIN:VTIMEZONE") == 1, "{first}");
 
+        let declined = as_cancelled(&calendar_file(series.as_bytes()).unwrap()).unwrap();
+        assert_eq!(super::calendar_change(&declined, Some(&first), None), Some(CalendarChange::Remove));
         let alone = without_people(&first).unwrap();
-        assert!(has_organizer(&first, "u-1") && !has_organizer(&alone, "u-1"));
+        assert!(organizer(&first, "u-1").as_deref() == Some("anna@x.example") && organizer(&alone, "u-1").is_none());
         assert!(!alone.contains("ATTENDEE") && alone.contains("RRULE:FREQ=WEEKLY") && alone.contains("DTSTART;TZID=Zone"), "{alone}");
 
         // The user's alarm outlives an update, and one moved occurrence

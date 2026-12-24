@@ -152,7 +152,7 @@ async fn batch(st: &AppState) -> anyhow::Result<usize> {
     Ok(todo.len())
 }
 
-async fn read(st: &AppState, user: UserId, hash: &BlobHash) -> anyhow::Result<Vec<u8>> {
+pub(crate) async fn read(st: &AppState, user: UserId, hash: &BlobHash) -> anyhow::Result<Vec<u8>> {
     let ct = st.blobs.get(user, hash).await?;
     let dek = st.keys.dek(&st.store, user).await?;
     Ok(dek.decrypt(&ct, &blob_aad(user, hash))?)

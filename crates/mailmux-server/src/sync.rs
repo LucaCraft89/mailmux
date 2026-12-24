@@ -801,6 +801,9 @@ impl StoreSink {
             self.new_messages += 1;
             if self.run_rules {
                 self.rule_queue.push(out.message_id);
+                if parsed.has_calendar || parsed.html_body.as_deref().is_some_and(|h| h.contains("schema.org")) {
+                    mailmux_store::calendar::enqueue(&mut tx, self.user, out.message_id).await?;
+                }
             }
             if !message.flags.seen {
                 self.new_unread += 1;

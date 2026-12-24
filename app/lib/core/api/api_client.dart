@@ -830,6 +830,10 @@ class MailmuxApi {
   Future<void> chooseCalendar(String url) =>
       _obj('POST', '/calendar/choose', body: {'calendar': url});
 
+  /// Whether events in new mail are added without being asked.
+  Future<void> setCalendarAuto(bool on) =>
+      _obj('POST', '/calendar/choose', body: {'auto': on});
+
   /// Google's consent page for adding events to Google Calendar.
   Future<Uri> startGoogleCalendar({String? loginHint}) async => Uri.parse(
     jString(
