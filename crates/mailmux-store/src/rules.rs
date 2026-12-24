@@ -27,6 +27,8 @@ pub enum RuleAction {
     Notify,
     /// Do not ring the phone.
     Silent,
+    /// Tell another server. Only for mail that arrives.
+    Webhook { url: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -39,6 +41,8 @@ pub struct Rule {
     pub actions: Vec<RuleAction>,
     pub hits: i64,
     pub last_hit_at: Option<DateTime<Utc>>,
+    /// Why its last webhook call failed, if it did.
+    pub webhook_error: Option<String>,
 }
 
 /// The editable part of a rule.
@@ -57,7 +61,7 @@ fn yes() -> bool {
     true
 }
 
-const SELECT: &str = "SELECT id, name, enabled, query, account_id, actions, hits, last_hit_at FROM rules";
+const SELECT: &str = "SELECT id, name, enabled, query, account_id, actions, hits, last_hit_at, webhook_error FROM rules";
 
 fn row(r: &sqlx::postgres::PgRow) -> Rule {
     let actions: serde_json::Value = r.get("actions");
@@ -74,6 +78,7 @@ fn row(r: &sqlx::postgres::PgRow) -> Rule {
             .unwrap_or_default(),
         hits: r.get("hits"),
         last_hit_at: r.get("last_hit_at"),
+        webhook_error: r.get("webhook_error"),
     }
 }
 
@@ -108,7 +113,8 @@ pub async fn create(tx: &mut Tx, user: UserId, input: &RuleInput) -> Result<Rule
 
 pub async fn update(tx: &mut Tx, id: Uuid, input: &RuleInput) -> Result<Option<Rule>> {
     let n = sqlx::query(
-        "UPDATE rules SET name = $2, enabled = $3, query = $4, account_id = $5, actions = $6 WHERE id = $1",
+        "UPDATE rules SET name = $2, enabled = $3, query = $4, account_id = $5, actions = $6,
+             webhook_error = CASE WHEN actions = $6 THEN webhook_error END WHERE id = $1",
     )
     .bind(id)
     .bind(&input.name)

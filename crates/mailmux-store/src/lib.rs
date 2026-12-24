@@ -39,6 +39,7 @@ pub mod ask;
 pub mod digests;
 pub mod users;
 pub mod vectors;
+pub mod webhooks;
 
 use mailmux_core::UserId;
 use sqlx::postgres::{PgPool, PgPoolOptions};

@@ -35,6 +35,7 @@ mod sync;
 mod threads;
 mod vcard;
 mod web;
+mod webhooks;
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -201,6 +202,7 @@ async fn serve() -> anyhow::Result<()> {
         backups: Default::default(),
         embedder: cfg.ai_url.as_deref().map(|u| meaning::Embedder::new(u, &cfg.embed_model)).transpose()?,
         web: web::Web::new()?,
+        webhooks: webhooks::Webhooks::new(&cfg.webhook_hosts)?,
     }));
 
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
@@ -210,6 +212,7 @@ async fn serve() -> anyhow::Result<()> {
     tokio::spawn(backup_copy::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(clock::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(outbox::run(state.clone(), shutdown_rx.clone()));
+    tokio::spawn(webhooks::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(snooze::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(api::digest::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(categories::run(state.clone(), shutdown_rx.clone()));

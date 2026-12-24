@@ -45,6 +45,41 @@ fn matches_everything(node: &mailmux_search::Node) -> bool {
     mailmux_search::build_where(node, 2).sql.trim() == "TRUE"
 }
 
+/// An address rules may call. One saved before the admin's list got
+/// shorter fails when it is called.
+fn check_webhooks(st: &AppState, input: &RuleInput) -> ApiResult<()> {
+    for a in &input.actions {
+        if let RuleAction::Webhook { url } = a {
+            if url.len() > 2000 || !st.webhooks.may_call(url) {
+                return Err(ApiError::BadRequest(
+                    "webhook: only https addresses on the internet, or hosts the admin lists in MAILMUX_WEBHOOK_HOSTS".into(),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+pub struct TestWebhook {
+    url: String,
+}
+
+/// Call a webhook with an example.
+pub async fn test_webhook(State(st): State<AppState>, _user: AuthUser, Json(req): Json<TestWebhook>) -> ApiResult<Json<serde_json::Value>> {
+    let body = json!({
+        "event": "test",
+        "rule": {"id": null, "name": "Test"},
+        "message": {
+            "id": null, "thread_id": null, "account_id": null, "subject": "Test from Mailmux",
+            "from_name": "Mailmux", "from_addr": "test@example.com", "to": [], "cc": [],
+            "date": chrono::Utc::now(), "snippet": "This is a test.", "has_attachments": false,
+        },
+    });
+    let error = st.webhooks.call(&req.url, Uuid::now_v7(), &body).await.err();
+    Ok(Json(json!({ "error": error })))
+}
+
 async fn check_refs(tx: &mut Tx, input: &RuleInput) -> ApiResult<()> {
     if let Some(a) = input.account_id {
         if accounts::get_account(tx, AccountId(a)).await.is_err() {
@@ -80,6 +115,7 @@ pub async fn list(State(st): State<AppState>, user: AuthUser) -> ApiResult<Json<
 
 pub async fn create(State(st): State<AppState>, user: AuthUser, Json(input): Json<RuleInput>) -> ApiResult<Json<Rule>> {
     validate(&input)?;
+    check_webhooks(&st, &input)?;
     let mut tx = st.store.user_tx(user.id).await?;
     if rules::list(&mut tx).await?.len() >= MAX_RULES {
         return Err(ApiError::BadRequest(format!("at most {MAX_RULES} rules")));
@@ -97,6 +133,7 @@ pub async fn update(
     Json(input): Json<RuleInput>,
 ) -> ApiResult<Json<Rule>> {
     validate(&input)?;
+    check_webhooks(&st, &input)?;
     let mut tx = st.store.user_tx(user.id).await?;
     check_refs(&mut tx, &input).await?;
     let r = rules::update(&mut tx, id, &input).await?.ok_or(ApiError::NotFound)?;
@@ -158,7 +195,7 @@ pub async fn run_on_new(st: &AppState, user: UserId, ids: &[MessageId]) -> anyho
     }
     let mut tx = st.store.user_tx(user).await?;
     let raw: Vec<Uuid> = ids.iter().map(|m| m.0).collect();
-    let mut run = Run::default();
+    let mut run = Run { arriving: true, ..Default::default() };
 
     // Blocked and allowed senders come first: a blocked sender's mail goes
     // to Spam and no rule touches it; an allowed sender's mail comes out of
@@ -234,6 +271,8 @@ pub(crate) struct Run {
     /// Messages a rule wants a notification for, or none.
     loud: Vec<Uuid>,
     silent: Vec<Uuid>,
+    /// The mail is new: webhooks are called.
+    arriving: bool,
 }
 
 impl Run {
@@ -272,6 +311,12 @@ impl Run {
         }
         let msgs: Vec<MessageId> = hits.iter().copied().map(MessageId).collect();
         for action in &rule.actions {
+            if let RuleAction::Webhook { url } = action {
+                if self.arriving {
+                    mailmux_store::webhooks::enqueue(tx, user, rule, url, &hits).await?;
+                }
+                continue;
+            }
             self.act(tx, user, action, &msgs).await?;
         }
         rules::record_hits(tx, rule.id, hits.len() as i64).await?;
@@ -291,6 +336,8 @@ impl Run {
                 self.silent.extend(msgs.iter().map(|m| m.0));
                 return Ok(());
             }
+            // Needs the rule: see there.
+            RuleAction::Webhook { .. } => return Ok(()),
             RuleAction::Archive => (ThreadOp::Archive, None),
             RuleAction::Trash => (ThreadOp::Trash, None),
             RuleAction::Spam => (ThreadOp::Spam, None),

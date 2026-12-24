@@ -1571,6 +1571,12 @@ class MailmuxApi {
   Future<void> arrangeThreads(Map<String, dynamic> undo) =>
       _obj('POST', '/threads/arrange', body: undo);
 
+  /// Calls a webhook with an example. Returns what went wrong, or null.
+  Future<String?> testWebhook(String url) async => jStringOrNull(
+    await _obj('POST', '/rules/webhook/test', body: {'url': url}),
+    'error',
+  );
+
   /// Gmail-syntax search, newest first. Page with the `lastDateRaw` and `id`
   /// of the last thread already shown, like [threads].
   Future<SearchResult> search(
