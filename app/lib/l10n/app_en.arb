@@ -1628,5 +1628,10 @@
         "type": "String"
       }
     }
-  }
+  },
+  "planTitle": "Title",
+  "planPlace": "Place",
+  "planChooseDay": "Choose a day",
+  "planAllDay": "All day",
+  "planAdd": "Add"
 }

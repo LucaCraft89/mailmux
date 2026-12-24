@@ -250,6 +250,35 @@ fn booking(v: &Value) -> Option<Booking> {
     })
 }
 
+/// An event the user filled in, as a calendar file. `start` and `end` are
+/// both dates (the last day included) or both RFC 3339 times; None when
+/// they are not, or are the wrong way round. Of two files with the same
+/// `uid` the one with the later `now` wins.
+pub fn event_file(uid: &str, title: &str, start: &str, end: Option<&str>, location: Option<&str>, now: DateTime<Utc>) -> Option<String> {
+    let time = |s| match When::parse(s)? {
+        When::At(t) => Some(When::At(t.with_timezone(&Utc).fixed_offset())),
+        w @ When::Day(_) => Some(w),
+        When::Local(_) => None,
+    };
+    let start = time(start)?;
+    let end = match end {
+        Some(e) => Some(time(e).filter(|e| start.before(e) || (*e == start && matches!(e, When::Day(_))))?),
+        None => None,
+    };
+    let b = Booking {
+        kind: "event",
+        title: clean(title)?,
+        start: start.to_string(),
+        end: end.as_ref().map(When::to_string),
+        all_day: matches!(start, When::Day(_)),
+        location: location.and_then(clean),
+        reference: None,
+        cancelled: false,
+        when: (start, end),
+    };
+    Some(b.file(uid, now))
+}
+
 impl Booking {
     /// Stays the same when the sender writes again about the same thing,
     /// unless its day changes.
@@ -266,12 +295,16 @@ impl Booking {
     /// The booking as a calendar file. `sent`, the time of the message,
     /// decides which of two messages about it is the later one.
     pub fn ics(&self, sent: DateTime<Utc>) -> String {
+        self.file(&self.uid(), sent)
+    }
+
+    fn file(&self, uid: &str, sent: DateTime<Utc>) -> String {
         let mut root = ICalendarComponent::new(ICalendarComponentType::VCalendar);
         root.add_property(P::Version, ICalendarValue::Text("2.0".into()));
         root.add_property(P::Prodid, ICalendarValue::Text("-//Mailmux//EN".into()));
         root.component_ids.push(1);
         let mut ev = ICalendarComponent::new(ICalendarComponentType::VEvent);
-        ev.add_uid(&self.uid());
+        ev.add_uid(uid);
         ev.add_dtstamp(PartialDateTime::from_utc_timestamp(sent.timestamp()));
         ev.add_sequence((sent.timestamp() / 60).clamp(0, i32::MAX.into()));
         ev.add_property(P::Summary, ICalendarValue::Text(self.title.clone()));
@@ -448,5 +481,18 @@ mod tests {
         // Nothing gets out of its line in the calendar file.
         let evil = json(&FLIGHT.replace("RXJ34P", "A\\r\\nATTENDEE:mailto:x@evil.example"));
         assert!(!evil[0].ics(Utc::now()).lines().any(|l| l.starts_with("ATTENDEE")));
+    }
+
+    #[test]
+    fn writes_what_the_user_filled_in() {
+        let file = |s: &str, e: Option<&str>| event_file("u-1", " Dinner ", s, e, Some("Marco's"), DateTime::UNIX_EPOCH);
+        let f = file("2026-12-25T20:00:00+01:00", Some("2026-12-25T21:00:00+01:00")).unwrap();
+        assert!(f.contains("UID:u-1") && f.contains("SUMMARY:Dinner") && f.contains("DTSTART:20261225T190000Z") && f.contains("DTEND:20261225T200000Z"), "{f}");
+        let f = file("2026-12-25", Some("2026-12-25")).unwrap();
+        assert!(f.contains("DTSTART;VALUE=DATE:20261225") && f.contains("DTEND;VALUE=DATE:20261226"), "{f}");
+        for (s, e) in [("2026-12-25T20:00:00Z", Some("2026-12-25T19:00:00Z")), ("2026-12-25", Some("2026-12-25T19:00:00Z")), ("2026-12-25T20:00:00", None), ("", None)] {
+            assert!(file(s, e).is_none(), "{s} {e:?}");
+        }
+        assert!(event_file("u", " ", "2026-12-25", None, None, Utc::now()).is_none());
     }
 }

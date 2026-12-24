@@ -28,6 +28,7 @@ import 'snooze.dart';
 import 'thread_actions.dart';
 import 'trust_badge.dart';
 import 'booking_card.dart';
+import 'plan_card.dart';
 import 'invite_card.dart';
 import 'unsubscribe.dart';
 import '../../core/toast/toast.dart';
@@ -692,6 +693,15 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
                       ? null
                       : message.id,
                 ),
+              if (!inSpam && body.trust?.level != 'suspicious')
+                for (final (n, plan) in body.plans.indexed)
+                  if (!PlanCard.isPast(plan))
+                    PlanCard(
+                      plan: plan,
+                      index: n,
+                      messageId: message.id,
+                      subject: message.subject,
+                    ),
               if (unsubscribe != null)
                 Align(
                   alignment: AlignmentDirectional.centerStart,

@@ -1144,6 +1144,43 @@ class Booking {
   );
 }
 
+/// A meeting the text of a message talks about. What it leaves open is null.
+class Plan {
+  const Plan({
+    required this.text,
+    this.title,
+    this.date,
+    this.time,
+    this.end,
+    this.place,
+  });
+
+  /// The sentence that says so.
+  final String text;
+  final String? title;
+  final DateTime? date;
+
+  /// Times of day, since midnight.
+  final Duration? time;
+  final Duration? end;
+  final String? place;
+
+  static Duration? _clock(String? s) {
+    final p = s?.split(':').map(int.tryParse).toList();
+    if (p == null || p.length < 2 || p[0] == null || p[1] == null) return null;
+    return Duration(hours: p[0]!, minutes: p[1]!);
+  }
+
+  factory Plan.fromJson(Json j) => Plan(
+    text: jString(j, 'text'),
+    title: jStringOrNull(j, 'title'),
+    date: DateTime.tryParse(jStringOrNull(j, 'date') ?? ''),
+    time: _clock(jStringOrNull(j, 'time')),
+    end: _clock(jStringOrNull(j, 'end')),
+    place: jStringOrNull(j, 'place'),
+  );
+}
+
 class InvitePerson {
   const InvitePerson(this.name, this.address, this.status);
   final String? name;
@@ -1174,6 +1211,7 @@ class MessageBody {
     this.invite,
     this.bookings = const [],
     this.autoCalendar,
+    this.plans = const [],
   });
 
   final MessageRow row;
@@ -1190,6 +1228,7 @@ class MessageBody {
   final Trust? trust;
   final Invite? invite;
   final List<Booking> bookings;
+  final List<Plan> plans;
 
   /// The calendar the message's events went to on their own.
   final String? autoCalendar;
@@ -1213,6 +1252,7 @@ class MessageBody {
           ? Trust.fromJson(j['trust'] as Json)
           : null,
       autoCalendar: jStringOrNull(j, 'auto_calendar'),
+      plans: asJsonList(j['plans']).map(Plan.fromJson).toList(),
       bookings: asJsonList(j['bookings']).map(Booking.fromJson).toList(),
       invite: j['invite'] is Map<String, dynamic>
           ? Invite.fromJson(j['invite'] as Json)

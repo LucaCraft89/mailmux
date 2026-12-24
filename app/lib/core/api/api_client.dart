@@ -859,6 +859,33 @@ class MailmuxApi {
     return (result: jString(j, 'result'), calendar: jString(j, 'calendar'));
   }
 
+  /// Adds an event made out of the message's plan number [plan]. Without
+  /// [allDay], [start] and [end] are moments.
+  Future<({String result, String calendar})> planToCalendar(
+    String messageId,
+    int plan, {
+    required String title,
+    required DateTime start,
+    required DateTime end,
+    required bool allDay,
+    String location = '',
+  }) async {
+    String at(DateTime t) => allDay
+        ? t.toIso8601String().substring(0, 10)
+        : t.toUtc().toIso8601String();
+    final j = await _obj(
+      'POST',
+      '/messages/${Uri.encodeComponent(messageId)}/plans/$plan/calendar',
+      body: {
+        'title': title,
+        'start': at(start),
+        'end': at(end),
+        if (location.isNotEmpty) 'location': location,
+      },
+    );
+    return (result: jString(j, 'result'), calendar: jString(j, 'calendar'));
+  }
+
   /// Address books read from CardDAV servers.
   Future<List<CardDavSource>> cardDavSources() async =>
       (await _list('/carddav')).map(CardDavSource.fromJson).toList();
