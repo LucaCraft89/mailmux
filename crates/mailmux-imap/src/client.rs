@@ -554,11 +554,16 @@ impl ImapSession {
 
     /// APPEND a raw message. `flags` like `(\Seen)`.
     pub async fn append(&mut self, mailbox: &str, flags: Option<&str>, raw: &[u8]) -> Result<(), ImapError> {
+        self.append_at(mailbox, flags, None, raw).await
+    }
+
+    /// With the time it was received (`"24-Dec-2026 21:00:00 +0000"`, quoted).
+    pub(crate) async fn append_at(&mut self, mailbox: &str, flags: Option<&str>, date: Option<&str>, raw: &[u8]) -> Result<(), ImapError> {
         quote(mailbox)?;
         self.last_used = Instant::now();
         let budget = self.io_timeout + Duration::from_secs((raw.len() / 50_000) as u64);
         let s = self.session.as_mut().ok_or(ImapError::ConnectionLost)?;
-        match timeout(budget, s.append(mailbox, flags, None, raw)).await {
+        match timeout(budget, s.append(mailbox, flags, date, raw)).await {
             Ok(r) => r.map_err(ImapError::from),
             Err(_) => {
                 self.session = None;

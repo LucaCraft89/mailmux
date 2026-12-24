@@ -57,6 +57,7 @@ pub struct Inner {
     pub passkeys: crate::api::passkeys::Passkeys,
     pub sso: crate::api::sso::Sso,
     pub exports: crate::api::export::Exports,
+    pub imports: crate::api::import::Imports,
     pub mcp_auth: crate::api::mcp_auth::McpAuth,
     pub sync: SyncHandle,
     /// Which message belongs to which conversation.

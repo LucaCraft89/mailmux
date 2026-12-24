@@ -2862,5 +2862,38 @@
   "forgottenBack": "Go back",
   "viewSource": "View source",
   "sourceCut": "Only the beginning is shown. Save the message to see all of it.",
-  "copied": "Copied"
+  "copied": "Copied",
+  "importMail": "Import mail",
+  "importMailBody": "Adds mail from files to this account: mbox (Thunderbird, Apple Mail, Google Takeout, Mailmux) or eml. Unpack a zip file first. Mail the account already has is left out.",
+  "importInto": "Folder",
+  "importChoose": "Choose files",
+  "importStop": "Stop",
+  "importRunning": "Keep Mailmux open until it is done.",
+  "importAdded": "{count, plural, =0{No messages added} one{1 message added} other{{count} messages added}}",
+  "@importAdded": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "importPresent": "{count, plural, one{1 was already there} other{{count} were already there}}",
+  "@importPresent": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "importFailed": "{count, plural, one{1 could not be added} other{{count} could not be added}}",
+  "@importFailed": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "importBroke": "The import stopped. Choose the same file again to go on: nothing is added twice.",
+  "importNoMail": "There is no mail in this file",
+  "importUnsupported": "Mail can't be added to this kind of account. It works with IMAP, Gmail and JMAP."
 }

@@ -294,6 +294,16 @@ async fn real_server() {
     p.apply(&RemoteAction::Destroy { remote_id: id.clone() }).await.unwrap();
     p.apply(&RemoteAction::Delete { remote_id: id.clone() }).await.unwrap();
 
+    // A message from a file.
+    let at = "2019-03-05T09:00:00Z".parse().unwrap();
+    let flags = Flags { flagged: true, ..Default::default() };
+    p.import(&spam, &mail(&format!("{tag}-file"), "old"), &flags, Some(at)).await.unwrap();
+    cur = p.sync(Some(cur), &mut m).await.unwrap();
+    let l = ours(&m);
+    let l: Vec<_> = l.iter().filter(|r| r.mailboxes == [spam.clone()]).collect();
+    assert_eq!(l.len(), 1);
+    assert!(l[0].flags.flagged && !l[0].flags.seen && !l[0].flags.draft);
+
     // Quiet: waits for the whole time.
     let t = Instant::now();
     p.wait_for_change(&cur, Duration::from_secs(3)).await.unwrap();

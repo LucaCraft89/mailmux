@@ -903,7 +903,8 @@ impl StoreSink {
             threads::thread_new_message(&mut tx, &self.engine, self.user, input).await?;
             mailmux_store::tabs::assign(&mut tx, self.user, out.message_id).await?;
             self.new_messages += 1;
-            if self.run_rules {
+            // Mail the user added from a file is not news.
+            if self.run_rules && !self.st.imports.has(self.account, parsed) {
                 self.rule_queue.push(out.message_id);
                 if mailmux_mime::may_auto_reply(parsed, raw) {
                     mailmux_store::away::enqueue(&mut tx, self.user, out.message_id).await?;

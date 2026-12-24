@@ -6,6 +6,7 @@ license.workspace = true
 description = "Gmail REST API provider for Mailmux"
 
 [dependencies]
+chrono.workspace = true
 mailmux-core.workspace = true
 async-trait.workspace = true
 bytes.workspace = true

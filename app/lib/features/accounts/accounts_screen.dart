@@ -11,6 +11,7 @@ import 'accounts_controller.dart';
 import 'add_account_screen.dart';
 import 'aliases.dart';
 import 'export_mail.dart';
+import 'import_mail.dart';
 import 'reconnect.dart';
 import 'spam_filter.dart';
 import '../../core/toast/toast.dart';
@@ -226,6 +227,8 @@ class _AccountCard extends ConsumerWidget {
                         reconnectAccount(context, ref, account);
                       case 'aliases':
                         editAliases(context, account);
+                      case 'import':
+                        importMail(context, account);
                       case 'export':
                         exportMail(context, account);
                       case 'delete':
@@ -243,6 +246,7 @@ class _AccountCard extends ConsumerWidget {
                       ),
                     ),
                     PopupMenuItem(value: 'aliases', child: Text(l.aliases)),
+                    PopupMenuItem(value: 'import', child: Text(l.importMail)),
                     PopupMenuItem(value: 'export', child: Text(l.exportMail)),
                     PopupMenuItem(value: 'delete', child: Text(l.delete)),
                   ],
