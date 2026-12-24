@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
 import 'dart:math';
 
 import 'package:flutter/gestures.dart';
@@ -47,14 +48,16 @@ Widget buildHtmlView(
 }) {
   return HtmlElementView.fromTagName(
     key: ValueKey(document.hashCode),
-    tagName: 'iframe',
+    // Around the frame, for what the frame lets through.
+    tagName: 'div',
     onElementCreated: (Object el) {
-      final f = el as web.HTMLIFrameElement;
+      final f = web.document.createElement('iframe') as web.HTMLIFrameElement;
       f.setAttribute(
         'sandbox',
         'allow-same-origin allow-popups allow-popups-to-escape-sandbox',
       );
       f.setAttribute('referrerpolicy', 'no-referrer');
+      f.style.display = 'block';
       f.style.border = 'none';
       f.style.width = '100%';
       f.style.height = '100%';
@@ -62,6 +65,7 @@ Widget buildHtmlView(
       final frame = _Frame(f, onHeight, scroll);
       f.addEventListener('load', ((web.Event _) => frame.loaded()).toJS);
       f.srcdoc = document.toJS;
+      (el as web.HTMLElement).append(f);
     },
   );
 }
@@ -73,7 +77,6 @@ class _Frame {
   final ScrollPosition? Function() scroll;
 
   int _width = 0;
-  bool _passesOn = false;
   Drag? _drag;
   int? _pointer;
   double _lastY = 0;
@@ -82,13 +85,15 @@ class _Frame {
   void loaded() {
     final doc = frame.contentDocument;
     if (doc == null || doc.body == null) return;
-    // Safari runs no listeners in a frame without scripts. There the frame
-    // keeps its own scrolling.
+    // Safari runs no listeners in a frame without scripts.
     var heard = false;
     doc.addEventListener('probe', ((web.Event _) => heard = true).toJS);
     doc.dispatchEvent(web.Event('probe'));
-    _passesOn = heard;
-    if (heard) _listen(doc);
+    if (heard) {
+      _listen(doc);
+    } else {
+      _listenOutside(doc);
+    }
     _measure();
     web.ResizeObserver(
       ((JSArray<JSObject> _, JSObject _) {
@@ -117,7 +122,7 @@ class _Frame {
     var height = root.scrollHeight.toDouble();
     frame.style.height = before;
     if (root.scrollWidth > _width + 1) height += 16; // A scroll bar.
-    onHeight(_passesOn ? height : min(height, 1400));
+    onHeight(height);
   }
 
   /// The frame shows everything, so what would scroll it scrolls the page.
@@ -197,6 +202,96 @@ class _Frame {
     on('pointercancel', (o) {
       if ((o as web.PointerEvent).pointerId == _pointer) _end(cancel: true);
     });
+  }
+
+  /// Where nothing in the frame can be heard, it lets go of the pointer: the
+  /// page gets all of it and scrolls as everywhere else. Links and selected
+  /// text are then looked up from out here.
+  void _listenOutside(web.Document doc) {
+    final outside = frame.parentElement as web.HTMLElement?;
+    final view = frame.contentWindow;
+    if (outside == null || view == null) return;
+    frame.style.pointerEvents = 'none';
+    final picked = view.getSelection();
+
+    (double, double) at(web.MouseEvent e) {
+      final box = frame.getBoundingClientRect();
+      return (e.clientX - box.left, e.clientY - box.top);
+    }
+
+    String? link(web.MouseEvent e) {
+      final (x, y) = at(e);
+      final a = doc.elementFromPoint(x, y)?.closest('a[href]');
+      final href = a?.getAttribute('href') ?? '';
+      return RegExp(
+            '^(https?|mailto|tel):',
+            caseSensitive: false,
+          ).hasMatch(href)
+          ? href
+          : null;
+    }
+
+    web.Range? caret(web.MouseEvent e) {
+      final (x, y) = at(e);
+      return doc.callMethod<web.Range?>(
+        'caretRangeFromPoint'.toJS,
+        x.toJS,
+        y.toJS,
+      );
+    }
+
+    void on(String type, void Function(web.PointerEvent e) f) =>
+        outside.addEventListener(type, f.toJS);
+    web.Range? from;
+    on('pointerdown', (e) {
+      picked?.removeAllRanges();
+      from = e.pointerType == 'mouse' && e.button == 0 ? caret(e) : null;
+    });
+    on('pointermove', (e) {
+      if (e.pointerType != 'mouse') return;
+      if (e.buttons == 0) {
+        outside.style.cursor = link(e) == null ? 'text' : 'pointer';
+        return;
+      }
+      final start = from, end = caret(e);
+      if (start == null || end == null) return;
+      picked?.setBaseAndExtent(
+        start.startContainer,
+        start.startOffset,
+        end.startContainer,
+        end.startOffset,
+      );
+    });
+    outside.addEventListener(
+      'click',
+      ((web.MouseEvent e) {
+        if (picked != null && !picked.isCollapsed) return;
+        final href = link(e);
+        if (href == null) return;
+        web.window.open(href, '_blank', 'noopener,noreferrer');
+      }).toJS,
+    );
+    outside.addEventListener(
+      'dblclick',
+      ((web.MouseEvent e) {
+        final word = caret(e);
+        if (word == null || picked == null) return;
+        picked.collapse(word.startContainer, word.startOffset);
+        picked.modify('move', 'backward', 'word');
+        picked.modify('extend', 'forward', 'word');
+      }).toJS,
+    );
+    late final JSFunction copy;
+    copy = ((web.KeyboardEvent e) {
+      if (!frame.isConnected) {
+        web.window.removeEventListener('keydown', copy);
+        return;
+      }
+      final text = picked?.toString() ?? '';
+      if (e.key.toLowerCase() != 'c' || !(e.metaKey || e.ctrlKey)) return;
+      if (text.isNotEmpty) web.window.navigator.clipboard.writeText(text);
+    }).toJS;
+    web.window.addEventListener('keydown', copy);
   }
 
   void _track(web.PointerEvent e) => _speed?.addPosition(
