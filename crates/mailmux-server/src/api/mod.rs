@@ -101,6 +101,7 @@ pub fn router(state: AppState) -> Router {
         .route("/contact-groups", get(contact_groups::list).post(contact_groups::create))
         .route("/contact-groups/{id}", axum::routing::patch(contact_groups::update).delete(contact_groups::delete))
         .route("/calendar", get(calendar::get).put(calendar::connect).delete(calendar::disconnect))
+        .route("/calendar/google", post(calendar::google_start))
         .route("/calendar/choose", post(calendar::choose))
         .route("/carddav", get(carddav::list).post(carddav::add))
         .route("/carddav/{id}", delete(carddav::delete))

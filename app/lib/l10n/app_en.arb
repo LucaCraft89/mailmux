@@ -1459,9 +1459,9 @@
     }
   },
   "calendarTitle": "Calendar",
-  "calendarHint": "Add invitations from your mail to a calendar",
-  "calendarIntro": "Connect a CalDAV server (Nextcloud, iCloud, Fastmail, Radicale and others) to add invitations to it with \"Add to calendar\". Mailmux only touches the events you add or remove yourself. Google and Outlook calendars do not work this way.",
-  "calendarConnect": "Connect a calendar",
+  "calendarHint": "Add invitations and bookings from your mail to a calendar",
+  "calendarIntro": "Choose where \"Add to calendar\" puts invitations and bookings from your mail: Google Calendar, or a CalDAV server (Nextcloud, iCloud, Fastmail, Radicale and others). Mailmux only touches the events you add or remove yourself. Outlook calendars are not supported yet.",
+  "calendarConnect": "CalDAV server",
   "calendarChoose": "Add events to",
   "calendarDisconnectTitle": "Disconnect {host}?",
   "@calendarDisconnectTitle": {
@@ -1599,5 +1599,15 @@
     }
   },
   "ssoOff": "Turn off",
-  "ssoOffDone": "Single sign-on turned off"
+  "ssoOffDone": "Single sign-on turned off",
+  "calendarGoogleContinue": "Continue in the browser, then come back here.",
+  "calendarErrorGoogle": "Google no longer lets Mailmux use your calendar. Sign in again in Settings, under Calendar.",
+  "calendarManaged": "Google already has this event in {name} and keeps it up to date",
+  "@calendarManaged": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  }
 }

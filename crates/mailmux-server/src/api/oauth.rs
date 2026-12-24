@@ -13,7 +13,7 @@ use crate::api::auth::{AdminUser, AuthUser};
 use crate::error::{ApiError, ApiResult};
 use crate::keys::{account_aad, setting_aad};
 use crate::state::AppState;
-use mailmux_core::ProviderKind;
+use mailmux_core::{ProviderKind, UserId};
 use mailmux_store::accounts::{self, AccountStatus};
 use mailmux_store::settings::OAuthState;
 
@@ -64,6 +64,8 @@ impl Idp {
         }
     }
 }
+
+pub(super) const GOOGLE_TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 
 /// The admin-registered OAuth client of an identity provider.
 pub(crate) struct OAuthClient {
@@ -204,25 +206,39 @@ pub async fn start(
     Path(idp): Path<String>,
     Json(req): Json<StartRequest>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    let idp = Idp::parse(&idp)?;
-    let client = oauth_client(&st, idp)
+    let url = begin(&st, user.id, Idp::parse(&idp)?, None, req.redirect_after, req.login_hint.as_deref()).await?;
+    Ok(Json(json!({ "auth_url": url })))
+}
+
+/// The consent URL, for a mailbox or (`calendar`: its state tag) the
+/// user's Google calendars.
+pub(super) async fn begin(
+    st: &AppState,
+    user: UserId,
+    idp: Idp,
+    calendar: Option<&str>,
+    redirect_after: Option<String>,
+    login_hint: Option<&str>,
+) -> ApiResult<String> {
+    let client = oauth_client(st, idp)
         .await?
         .ok_or_else(|| ApiError::BadRequest(format!("{} sign-in is not configured by the admin", idp.label())))?;
-    let redirect_uri = redirect_uri(&st, idp)
+    let redirect_uri = redirect_uri(st, idp)
         .ok_or_else(|| ApiError::BadRequest(format!("MAILMUX_PUBLIC_URL must be set for {} sign-in", idp.label())))?;
     // Both crates implement the same RFC 7636 PKCE and random state.
     let pkce = mailmux_gmail::oauth::Pkce::generate();
     let state = mailmux_gmail::oauth::random_state();
     // Only same-site relative paths, to avoid an open redirect.
-    let redirect_after = req.redirect_after.filter(|r| r.starts_with('/') && !r.starts_with("//"));
+    let redirect_after = redirect_after.filter(|r| r.starts_with('/') && !r.starts_with("//"));
     st.store
         .create_oauth_state(
             &state,
-            &OAuthState { user_id: user.id, provider: idp.state_tag().into(), pkce_verifier: pkce.verifier.clone(), redirect_after },
+            &OAuthState { user_id: user, provider: calendar.unwrap_or(idp.state_tag()).into(), pkce_verifier: pkce.verifier.clone(), redirect_after },
         )
         .await?;
+    let scopes = if calendar.is_some() { mailmux_gmail::oauth::CALENDAR_SCOPES } else { mailmux_gmail::oauth::SCOPES };
     let url = match idp {
-        Idp::Google => mailmux_gmail::oauth::authorization_url(&client.client_id, &redirect_uri, &state, &pkce.challenge),
+        Idp::Google => mailmux_gmail::oauth::authorization_url(scopes, &client.client_id, &redirect_uri, &state, &pkce.challenge),
         Idp::Microsoft => mailmux_graph::oauth::authorization_url(
             &client.client_id,
             client.tenant.as_deref().unwrap_or("common"),
@@ -231,8 +247,7 @@ pub async fn start(
             &pkce.challenge,
         ),
     };
-    let url = with_login_hint(&url, req.login_hint.as_deref());
-    Ok(Json(json!({ "auth_url": url })))
+    Ok(with_login_hint(&url, login_hint))
 }
 
 /// Adds `login_hint` (understood by Google and Microsoft) when it looks like
@@ -277,15 +292,24 @@ pub async fn callback(State(st): State<AppState>, Path(idp): Path<String>, Query
         Idp::Microsoft => "Outlook account connected",
     };
     match finish(&st, idp, q).await {
-        Ok((email, back)) => page(what, &format!("{email} is syncing now. You can close this window."), Some(&back)),
+        Ok(Done::Mailbox(email, back)) => page(what, &format!("{email} is syncing now. You can close this window."), Some(&back)),
+        Ok(Done::Calendar(email)) => {
+            page("Google Calendar connected", &format!("Events can be added to the calendars of {email}. You can close this window."), Some("/"))
+        }
         Err(e) => {
             tracing::warn!(error = %e, provider = idp.slug(), "oauth callback failed");
-            page("Could not connect the account", &e.to_string(), Some("/"))
+            page("Could not connect", &e.to_string(), Some("/"))
         }
     }
 }
 
-async fn finish(st: &AppState, idp: Idp, q: CallbackQuery) -> anyhow::Result<(String, String)> {
+enum Done {
+    /// The address, and where to go back to.
+    Mailbox(String, String),
+    Calendar(String),
+}
+
+async fn finish(st: &AppState, idp: Idp, q: CallbackQuery) -> anyhow::Result<Done> {
     if let Some(err) = q.error {
         // Entra ID puts the useful part (AADSTS code and text) in error_description.
         let detail = q.error_description.as_deref().and_then(|d| d.lines().next()).unwrap_or("");
@@ -293,7 +317,8 @@ async fn finish(st: &AppState, idp: Idp, q: CallbackQuery) -> anyhow::Result<(St
     }
     let (Some(code), Some(state)) = (q.code, q.state) else { anyhow::bail!("missing code or state") };
     let pending = st.store.take_oauth_state(&state).await?.ok_or_else(|| anyhow::anyhow!("this sign-in link expired; start again"))?;
-    if pending.provider != idp.state_tag() {
+    let calendar = idp == Idp::Google && pending.provider == super::calendar::GOOGLE_TAG;
+    if !calendar && pending.provider != idp.state_tag() {
         anyhow::bail!("this sign-in link belongs to another provider; start again");
     }
     let client = oauth_client(st, idp)
@@ -309,9 +334,13 @@ async fn finish(st: &AppState, idp: Idp, q: CallbackQuery) -> anyhow::Result<(St
                 &redirect_uri,
                 &code,
                 &pending.pkce_verifier,
-                "https://oauth2.googleapis.com/token",
+                GOOGLE_TOKEN_URL,
             )
             .await?;
+            if calendar {
+                super::calendar::google_connected(st, pending.user_id, &t.email, t.access_token, &t.refresh_token).await?;
+                return Ok(Done::Calendar(t.email));
+            }
             (t.email, t.refresh_token)
         }
         Idp::Microsoft => {
@@ -354,7 +383,7 @@ async fn finish(st: &AppState, idp: Idp, q: CallbackQuery) -> anyhow::Result<(St
         .audit(Some(user), "user", "account.oauth_connected", json!({ "account": id, "provider": idp.state_tag() }), None)
         .await?;
     st.sync.reload();
-    Ok((email, pending.redirect_after.unwrap_or_else(|| "/".into())))
+    Ok(Done::Mailbox(email, pending.redirect_after.unwrap_or_else(|| "/".into())))
 }
 
 #[cfg(test)]

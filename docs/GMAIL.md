@@ -41,6 +41,18 @@ In the app: **Accounts → Add Gmail account**. Consent in the browser window; t
 account appears and the first import starts (newest mail first). Large mailboxes
 take hours because of Gmail API quotas; the progress is shown per account.
 
+## 5. Google Calendar (optional)
+
+To add invitations and bookings from mail to Google Calendar:
+
+1. **APIs & Services → Library**: enable **CalDAV API** (not only "Google Calendar API").
+2. On the consent screen, add the scope `https://www.googleapis.com/auth/calendar`.
+3. In the app: **Settings → Calendar → Google Calendar**. This is a separate
+   consent: the Gmail account keeps its own, and any Google account will do.
+
+Mailmux adds events without their guests, because Google would write to them.
+Events that Google itself added from an invitation are left alone.
+
 ## Notes
 
 - Sync polls Gmail's history every ~30 s. Pub/Sub push is planned, not required.

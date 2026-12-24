@@ -133,6 +133,7 @@ void main() {
     late String? answer;
     late String level;
     Map<String, dynamic>? calendar;
+    var googleStarts = 0;
 
     Future<void> open(WidgetTester tester) async {
       sent = [];
@@ -165,6 +166,13 @@ void main() {
             return calendar == null
                 ? jsonResponse({'error': 'no_calendar'}, 400)
                 : jsonResponse({'result': 'added', 'calendar': 'Work'});
+          }
+          if (req.url.path == '/api/v1/oauth/google/status') {
+            return jsonResponse({'configured': true});
+          }
+          if (req.url.path == '/api/v1/calendar/google') {
+            googleStarts++;
+            return jsonResponse({'auth_url': 'https://google.example/'});
           }
           if (req.url.path == '/api/v1/calendar') {
             if (req.method == 'PUT') {
@@ -252,6 +260,37 @@ void main() {
       await tester.tap(find.byKey(const Key('invite.calendar')));
       await settle(tester);
       expect(textContaining('Added to Work'), findsWidgets);
+    });
+
+    testWidgets('sends to Google for its calendar', (tester) async {
+      calendar = null;
+      await open(tester);
+      await tester.tap(find.byKey(const Key('invite.calendar')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('calendar.google')));
+      await settle(tester);
+      expect(googleStarts, 1);
+      // Coming back shows what was connected there.
+      calendar = {
+        'kind': 'google',
+        'url': 'https://apidata.googleusercontent.com/',
+        'username': 'me@gmail.example',
+        'calendars': [
+          {'url': 'https://a/', 'name': 'Me'},
+        ],
+        'calendar': 'https://a/',
+      };
+      for (final s in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(s);
+      }
+      await settle(tester);
+      expect(find.text('Google Calendar'), findsOneWidget);
+      expect(find.text('me@gmail.example'), findsOneWidget);
     });
 
     testWidgets('is not offered on suspicious mail', (tester) async {

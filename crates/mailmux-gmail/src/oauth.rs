@@ -17,6 +17,8 @@ use crate::error::{classify_api, GmailError};
 pub const AUTH_ENDPOINT: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 /// Scopes requested: read/label/trash/send Gmail, plus the identity for the account address.
 pub const SCOPES: &str = "https://www.googleapis.com/auth/gmail.modify openid email";
+/// Scopes for adding events to the user's calendars over CalDAV.
+pub const CALENDAR_SCOPES: &str = "https://www.googleapis.com/auth/calendar openid email";
 
 /// A PKCE verifier and its S256 challenge.
 #[derive(Clone, PartialEq, Eq)]
@@ -68,6 +70,7 @@ pub fn random_state() -> String {
 /// Consent URL. `access_type=offline` + `prompt=consent` make Google return a
 /// refresh token on every consent, not just the first one.
 pub fn authorization_url(
+    scopes: &str,
     client_id: &str,
     redirect_uri: &str,
     state: &str,
@@ -79,7 +82,7 @@ pub fn authorization_url(
             ("client_id", client_id),
             ("redirect_uri", redirect_uri),
             ("response_type", "code"),
-            ("scope", SCOPES),
+            ("scope", scopes),
             ("access_type", "offline"),
             ("prompt", "consent"),
             ("state", state),
@@ -179,6 +182,18 @@ pub async fn exchange_code_with_api_base(
     })
 }
 
+/// A fresh access token for a stored refresh token.
+pub async fn refresh_access_token(
+    client_id: &str,
+    client_secret: &str,
+    refresh_token: &str,
+    token_url: &str,
+) -> Result<String, ProviderError> {
+    let form = [("refresh_token", refresh_token), ("grant_type", "refresh_token")];
+    let resp = token_request(&http_client()?, token_url, client_id, client_secret, &form).await?;
+    Ok(resp.access_token)
+}
+
 #[derive(Deserialize)]
 struct IdClaims {
     email: Option<String>,
@@ -256,6 +271,7 @@ mod tests {
     #[test]
     fn authorization_url_contents() {
         let u = authorization_url(
+            SCOPES,
             "cid.apps.googleusercontent.com",
             "https://mail.example/oauth/cb",
             "st&x",

@@ -97,6 +97,27 @@ pub fn has_event(ics: &str, uid: &str) -> bool {
     std::panic::catch_unwind(has).unwrap_or(false)
 }
 
+/// Whether the event `uid` in an iCalendar file has an organizer.
+pub fn has_organizer(ics: &str, uid: &str) -> bool {
+    let has = || {
+        matches!(Parser::new(ics).entry(), Entry::ICalendar(c)
+            if events_of(&c, uid).iter().any(|e| e.0.property(&P::Organizer).is_some()))
+    };
+    std::panic::catch_unwind(has).unwrap_or(false)
+}
+
+/// The calendar file without its organizers and guests.
+pub fn without_people(ics: &str) -> Option<String> {
+    let strip = || {
+        let Entry::ICalendar(mut cal) = Parser::new(ics).entry() else { return None };
+        for c in &mut cal.components {
+            c.entries.retain(|e| !matches!(e.name, P::Organizer | P::Attendee));
+        }
+        Some(cal.to_string())
+    };
+    std::panic::catch_unwind(strip).ok().flatten()
+}
+
 /// What the event in a received calendar file changes in a calendar that
 /// holds `existing` for it (a file too). `me` is the user's address and
 /// what they answered.
@@ -498,6 +519,10 @@ mod tests {
         let first = save(&series, None, Some(("BO@x.example", "accepted")));
         assert!(!first.contains("METHOD") && !first.contains("VALARM") && first.contains("PARTSTAT=ACCEPTED"), "{first}");
         assert!(first.contains("SCHEDULE-AGENT=CLIENT") && count(&first, "BEGIN:VTIMEZONE") == 1, "{first}");
+
+        let alone = without_people(&first).unwrap();
+        assert!(has_organizer(&first, "u-1") && !has_organizer(&alone, "u-1"));
+        assert!(!alone.contains("ATTENDEE") && alone.contains("RRULE:FREQ=WEEKLY") && alone.contains("DTSTART;TZID=Zone"), "{alone}");
 
         // The user's alarm outlives an update, and one moved occurrence
         // leaves the series alone.
