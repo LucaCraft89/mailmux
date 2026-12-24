@@ -80,7 +80,12 @@ String writtenText(String text, BodyFormat format) => switch (format) {
 };
 
 String _sourceToHtml(String source, BodyFormat format) => switch (format) {
-  BodyFormat.markdown => _styleTags(markdownToHtml(source)),
+  // A signature's `-- ` line would make the text above it a heading.
+  BodyFormat.markdown => _styleTags(
+    markdownToHtml(
+      source.replaceAll(RegExp(r'^-- $', multiLine: true), r'\-- '),
+    ),
+  ),
   BodyFormat.html => source,
   BodyFormat.plain =>
     '<div style="white-space:pre-wrap">${const HtmlEscape().convert(source)}</div>',

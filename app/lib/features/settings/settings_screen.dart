@@ -32,6 +32,7 @@ import '../../core/toast/toast.dart';
 import '../shell/layout_prefs.dart';
 import 'customize_screen.dart';
 import 'rules_screen.dart';
+import 'signatures_screen.dart';
 import '../mail/inbox_tabs.dart';
 import '../mail/labels.dart';
 import '../mail/senders.dart';
@@ -235,8 +236,23 @@ class SettingsScreen extends ConsumerWidget {
                 ),
               _Section(
                 title: l.sendingSection,
-                child: const Column(
-                  children: [UndoSendPanel(), DefaultFormatPanel()],
+                child: Column(
+                  children: [
+                    const UndoSendPanel(),
+                    const DefaultFormatPanel(),
+                    ListTile(
+                      key: const Key('settings.signatures'),
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(l.signatures),
+                      subtitle: Text(l.signaturesHint),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const SignaturesScreen(),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
               _Section(

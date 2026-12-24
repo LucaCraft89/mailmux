@@ -23,6 +23,7 @@ import 'outbox.dart';
 import 'send_toasts.dart';
 import 'outgoing.dart';
 import 'recipient_field.dart';
+import 'signature.dart';
 import '../settings/contacts_screen.dart' show contactGroupsProvider;
 import '../../core/offline/letters.dart';
 import '../../core/offline/offline_cache.dart';
@@ -116,6 +117,80 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
   final _bytes = <String, Uint8List>{};
   int _uploading = 0;
 
+  // ---- Signature ----
+  late bool _signs = widget.draft.sign;
+
+  /// The account and format [_signature] is for.
+  (String, BodyFormat)? _signedFor;
+
+  /// As it stands in the body; replaced when the account or format changes,
+  /// unless the user has edited it.
+  String _signature = '';
+  bool _bodyTapped = false;
+
+  void _sign() {
+    final id = _accountId;
+    if (!_signs || id == null || _signedFor == (id, _format)) return;
+    final account = (ref.read(accountsProvider).value ?? const <Account>[])
+        .where((a) => a.id == id)
+        .firstOrNull;
+    if (account == null) return;
+    _signedFor = (id, _format);
+    final d = widget.draft;
+    final block = signatureBlock(
+      fillSignature(
+        ref
+                .read(signaturesProvider)[id]
+                ?.pick(reply: d.inReplyToMessage != null) ??
+            '',
+        account: account,
+        userName: ref.read(currentUserProvider)?.displayName ?? '',
+        locale: Localizations.localeOf(context).toLanguageTag(),
+      ),
+      _format,
+      aboveQuote: d.quoted,
+    );
+    if (block == _signature) return;
+    final text = _body.text;
+    final int at;
+    if (_signature.isNotEmpty) {
+      at = text.indexOf(_signature);
+    } else if (d.quoted) {
+      at = text.endsWith(d.body) ? text.length - d.body.length : -1;
+    } else {
+      at = text.length;
+    }
+    if (at < 0) {
+      _signs = false;
+      return;
+    }
+    final untouched = !_hasUnsavedChanges;
+    final caret = _body.selection.isValid ? _body.selection.start : 0;
+    _body.value = TextEditingValue(
+      text: text.replaceRange(at, at + _signature.length, block),
+      selection: TextSelection.collapsed(offset: caret > at ? at : caret),
+    );
+    _signature = block;
+    if (untouched) {
+      _timer?.cancel();
+      _savedSnapshot = _snapshot(_content());
+    }
+  }
+
+  /// The first tap into the empty space under a signature starts writing
+  /// above it.
+  void _onBodyTap() {
+    if (_bodyTapped || _signature.isEmpty || widget.draft.quoted) return;
+    _bodyTapped = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _body.selection.baseOffset < _body.text.length) return;
+      if (!_body.text.endsWith(_signature)) return;
+      _body.selection = TextSelection.collapsed(
+        offset: _body.text.length - _signature.length,
+      );
+    });
+  }
+
   // ---- Without the server ----
   late final OfflineCache _offline = ref.read(offlineCacheProvider);
 
@@ -196,6 +271,13 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
       void sync() => title.value = _subject.text.trim();
       _subject.addListener(sync); // the window starts from draft.subject
     }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _accountId ??= ref.read(accountsProvider).value?.firstOrNull?.id;
+    _sign();
   }
 
   void _close() {
@@ -699,6 +781,12 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
         !accounts.any((a) => a.id == _accountId)) {
       _accountId = accounts.first.id;
     }
+    // The accounts have only now arrived, or another one was picked.
+    if (_signs && _signedFor != (_accountId, _format)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_finished) _sign();
+      });
+    }
 
     final status = _status == _SaveStatus.none
         ? null
@@ -896,6 +984,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
                     ),
                   BodyEditor(
                     controller: _body,
+                    onTap: _onBodyTap,
                     format: _format,
                     onFormat: (f) {
                       setState(() => _format = f);

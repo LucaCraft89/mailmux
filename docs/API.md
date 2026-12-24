@@ -238,7 +238,7 @@ they are not yet copied to the provider's Drafts folder.
 
 | Method | Path | Body | Response |
 |---|---|---|---|
-| GET | `/prefs` | | `{"revision","doc"}`: settings of the interface, shared by the user's clients (at most 64 kB) |
+| GET | `/prefs` | | `{"revision","doc"}`: settings of the interface, shared by the user's clients (at most 64 kB). `signatures.{account id}` is `{"text","reply"?}` in Markdown, added by the client that writes the message: `reply` is the one for replies and forwards (empty for none, missing for the same one) |
 | PATCH | `/prefs` | a JSON merge patch: `null` removes a key | the same after the change; other clients get a `prefs_changed` event |
 | PUT | `/theme/{kind}` | the file itself. `background`: JPEG, PNG, GIF or WebP, at most 25 MB, kept as a JPEG of at most 2560 px without camera details. `font`: TrueType or OpenType, at most 8 MB | `{"hash"}`, which the theme in `/prefs` (`appearance.background`, `appearance.font`) then names. The newest 4 of each kind are kept |
 | GET | `/theme/{kind}/{hash}` | | the file; 404 if it is not kept any more |

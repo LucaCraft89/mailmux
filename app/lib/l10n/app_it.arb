@@ -1028,5 +1028,15 @@
   "actionUnmute": "Non silenziare più",
   "mutedConversation": "Conversazione silenziata",
   "threadsMuted": "{count, plural, =1{Conversazione silenziata: le nuove risposte saltano la Posta in arrivo} other{{count} conversazioni silenziate: le nuove risposte saltano la Posta in arrivo}}",
-  "threadsUnmuted": "{count, plural, =1{Conversazione non più silenziata} other{{count} conversazioni non più silenziate}}"
+  "threadsUnmuted": "{count, plural, =1{Conversazione non più silenziata} other{{count} conversazioni non più silenziate}}",
+  "signatures": "Firme",
+  "signaturesHint": "Aggiunte ai nuovi messaggi e alle risposte, una per ogni account",
+  "signatureNone": "Nessuna firma",
+  "signatureSame": "Come per i nuovi messaggi",
+  "signatureOther": "Una diversa",
+  "signatureNew": "Nuovi messaggi",
+  "signatureReplies": "Risposte e inoltri",
+  "signatureHelp": "Puoi usare il Markdown: **grassetto**, [link](https://example.com). {name}, {email} e {date} vengono sostituiti.",
+  "signatureEverywhere": "Usala per tutti i miei account",
+  "signatureSaved": "Firma salvata"
 }

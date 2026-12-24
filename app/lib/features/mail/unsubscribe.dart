@@ -54,6 +54,7 @@ ComposeDraft unsubscribeDraft(Uri mailto, String accountId) {
     ],
     subject: q['subject'] ?? 'unsubscribe',
     body: q['body'] ?? '',
+    sign: false, // a program reads it
   );
 }
 

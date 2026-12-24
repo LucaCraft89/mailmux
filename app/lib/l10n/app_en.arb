@@ -2438,5 +2438,28 @@
         "type": "int"
       }
     }
-  }
+  },
+  "signatures": "Signatures",
+  "signaturesHint": "Added to new messages and replies, one for each account",
+  "signatureNone": "No signature",
+  "signatureSame": "Same as for new messages",
+  "signatureOther": "A different one",
+  "signatureNew": "New messages",
+  "signatureReplies": "Replies and forwards",
+  "signatureHelp": "Markdown works: **bold**, [link](https://example.com). {name}, {email} and {date} are filled in.",
+  "@signatureHelp": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "email": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "signatureEverywhere": "Use it for all my accounts",
+  "signatureSaved": "Signature saved"
 }

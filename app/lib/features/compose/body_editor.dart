@@ -238,7 +238,10 @@ class BodyEditor extends StatefulWidget {
     this.uploading = 0,
     this.hint,
     this.minLines = 12,
+    this.onTap,
   });
+
+  final VoidCallback? onTap;
 
   /// Files pasted or dropped onto the page, or images a keyboard inserts.
   final ValueChanged<List<PickedFile>>? onFilesArrived;
@@ -554,6 +557,7 @@ class _BodyEditorState extends State<BodyEditor> implements FileIntakeTarget {
         key: const Key('compose.body'),
         controller: widget.controller,
         focusNode: _focus,
+        onTap: widget.onTap,
         contentInsertionConfiguration: widget.onFilesArrived == null
             ? null
             : ContentInsertionConfiguration(
