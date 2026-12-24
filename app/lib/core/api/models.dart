@@ -295,6 +295,8 @@ class ImapConfig {
     this.pinnedFingerprint,
     this.pop3 = false,
     this.deleteAfterDays,
+    this.excludeFolders = const [],
+    this.smtpSavesSent = false,
   });
   final String host;
   final int port;
@@ -311,6 +313,12 @@ class ImapConfig {
   /// null leaves it there.
   final int? deleteAfterDays;
 
+  /// IMAP: folders that are not synced (`*` stands for anything).
+  final List<String> excludeFolders;
+
+  /// IMAP: the sending server files the Sent copy itself.
+  final bool smtpSavesSent;
+
   ImapConfig copyWith({String? pinnedFingerprint, SmtpSettings? smtp}) =>
       ImapConfig(
         host: host,
@@ -322,6 +330,8 @@ class ImapConfig {
         pinnedFingerprint: pinnedFingerprint ?? this.pinnedFingerprint,
         pop3: pop3,
         deleteAfterDays: deleteAfterDays,
+        excludeFolders: excludeFolders,
+        smtpSavesSent: smtpSavesSent,
       );
 
   Json toJson() => {
@@ -333,6 +343,8 @@ class ImapConfig {
     'smtp': smtp.toJson(),
     if (pinnedFingerprint != null) 'pinned_fingerprint': pinnedFingerprint,
     if (pop3) 'delete_after_days': deleteAfterDays,
+    if (excludeFolders.isNotEmpty) 'exclude_folders': excludeFolders,
+    if (smtpSavesSent) 'smtp_saves_sent': true,
   };
 
   factory ImapConfig.fromJson(Json j) => ImapConfig(

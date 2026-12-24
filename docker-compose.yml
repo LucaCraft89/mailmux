@@ -62,6 +62,20 @@ services:
     volumes:
       - models:/root/.ollama
 
+  # Proton Mail Bridge, for Proton accounts (docs/PROTON.md). Started only
+  # with the profile `proton`; reachable only by the containers here.
+  bridge:
+    build: deploy/bridge
+    image: mailmux-bridge:local
+    restart: unless-stopped
+    profiles: [proton]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges]
+    tmpfs: [/tmp]
+    volumes:
+      - bridge:/data
+
 secrets:
   pg_superuser_password:
     file: ./secrets/pg_superuser_password
@@ -71,6 +85,7 @@ secrets:
     file: ./secrets/mailmux_master_key
 
 volumes:
+  bridge:
   db:
   models:
   data:
