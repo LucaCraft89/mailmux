@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:mailmux/core/api/models.dart';
@@ -74,5 +76,71 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets('admin has backups copied elsewhere', (tester) async {
+    final reqs = <http.Request>[];
+    Map<String, Object?>? copy;
+    await pumpApp(
+      tester,
+      stored: {
+        'server_url': 'https://mail.example.com',
+        'session_token': 'tok',
+      },
+      requests: reqs,
+      handler: (req) => switch ((req.method, req.url.path)) {
+        (_, '/api/v1/setup') => jsonResponse({'needs_setup': false}),
+        (_, '/api/v1/auth/me') => jsonResponse(meJson()),
+        (_, '/api/v1/accounts' || '/api/v1/threads') => jsonResponse([]),
+        (_, '/api/v1/admin/users') => jsonResponse([meJson()]),
+        ('GET', '/api/v1/admin/backups') => jsonResponse({
+          'interval_hours': 24,
+          'keep': 14,
+          'dir': '/b',
+          'backups': [],
+          'copy': copy,
+        }),
+        ('PUT', '/api/v1/admin/backups/copy') => () {
+          final b = jsonDecode(req.body) as Map<String, dynamic>;
+          if (b['secret'] == 'wrong') {
+            return jsonResponse({'error': 'copy_auth'}, 400);
+          }
+          copy = {
+            'kind': b['kind'],
+            'url': b['url'],
+            'username': b['username'],
+            'region': '',
+            'last_ok': null,
+            'error': 'copy_unreachable',
+          };
+          return jsonResponse({'ok': true});
+        }(),
+        _ => jsonResponse({'error': 'not found'}, 404),
+      },
+    );
+    await tester.tap(find.text('Administration'));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('admin.tab.backups')));
+    await settle(tester);
+    expect(find.text('Backups stay on this server only'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('admin.backupCopy.edit')));
+    await settle(tester);
+    Future<void> type(String key, String text) async {
+      await tester.enterText(find.byKey(Key('admin.backupCopy.$key')), text);
+      await settle(tester);
+    }
+
+    await type('url', 'https://cloud.example.com/dav');
+    await type('user', 'me');
+    await type('secret', 'wrong');
+    await tester.tap(find.byKey(const Key('admin.backupCopy.save')));
+    await settle(tester);
+    expect(textContaining('refused the sign-in'), findsWidgets);
+    await type('secret', 'right');
+    await tester.tap(find.byKey(const Key('admin.backupCopy.save')));
+    await settle(tester);
+    expect(find.byKey(const Key('admin.backupCopy.save')), findsNothing);
+    expect(find.text('Copied to another place'), findsOneWidget);
+    expect(find.text("The other server can't be reached."), findsOneWidget);
   });
 }

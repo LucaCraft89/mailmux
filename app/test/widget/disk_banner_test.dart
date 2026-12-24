@@ -76,5 +76,19 @@ void main() {
     expect(textContaining('45 seconds fast'), findsWidgets);
     await clock(0);
     expect(wrong, findsNothing);
+
+    final backup = find.byKey(const Key('banner.backup'));
+    sse.controllers.last.add(
+      const SseMessage('{"type":"backup","failing":false,"copy_failing":true}'),
+    );
+    await settle(tester);
+    expect(backup, findsOneWidget);
+    sse.controllers.last.add(
+      const SseMessage(
+        '{"type":"backup","failing":false,"copy_failing":false}',
+      ),
+    );
+    await settle(tester);
+    expect(backup, findsNothing);
   });
 }

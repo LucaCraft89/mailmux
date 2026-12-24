@@ -90,6 +90,7 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/totp/recovery-codes", post(auth::recovery_codes_regenerate))
         .route("/admin/users", get(auth::admin_list_users).post(auth::admin_create_user))
         .route("/admin/backups", get(backups::list).post(backups::create))
+        .route("/admin/backups/copy", put(backups::put_copy).delete(backups::delete_copy))
         .route("/admin/backups/{name}", get(backups::download))
         .route("/admin/users/{id}/totp/reset", post(auth::admin_reset_totp))
         .route("/admin/users/{id}/password", post(auth::admin_set_password))

@@ -10,6 +10,7 @@ import '../../core/toast/toast.dart';
 import '../../core/files/file_saver.dart';
 import '../../core/util/dates.dart';
 import '../ai/ai.dart';
+import 'backup_copy_card.dart';
 import 'sso_tab.dart';
 
 final adminUsersProvider = FutureProvider.autoDispose<List<Me>>(
@@ -614,6 +615,10 @@ class _BackupsTabState extends ConsumerState<_BackupsTab> {
                 ),
               ),
               const SizedBox(height: 16),
+              if (st.canCopy) ...[
+                BackupCopyCard(copy: st.copy),
+                const SizedBox(height: 16),
+              ],
               if (st.backups.isEmpty)
                 Padding(
                   padding: const EdgeInsets.all(24),

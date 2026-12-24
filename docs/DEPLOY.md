@@ -185,6 +185,12 @@ and useless without the key. Keep the key apart from the backups.
 | `MAILMUX_BACKUP_INTERVAL_HOURS` | `24` | `0` turns backups off, including the one before an upgrade |
 | `MAILMUX_BACKUP_KEEP` | `14` | Older backups are deleted |
 
+In Administration, Backups an admin can have each backup copied to a WebDAV
+folder (Nextcloud, a NAS) or an S3 bucket. Do this unless the backup folder is
+on another machine. The newest copies are kept, as many as here; nothing else
+there is touched. A copy that fails is tried again every hour, and admins get a
+warning after a day.
+
 An admin can list backups, take one now and download one from the API
 (`/api/v1/admin/backups`, see [API.md](API.md)), or from the shell:
 

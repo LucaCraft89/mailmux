@@ -24,6 +24,7 @@ class LiveState {
     this.revision = 0,
     this.disk = const DiskEvent(DiskLevel.ok, 0),
     this.clockAhead = 0,
+    this.backup = const BackupEvent(),
   });
 
   final bool connected;
@@ -42,6 +43,7 @@ class LiveState {
 
   /// Seconds the server's clock is ahead; 0 when it is right.
   final int clockAhead;
+  final BackupEvent backup;
 
   LiveState copyWith({
     bool? connected,
@@ -50,6 +52,7 @@ class LiveState {
     int? revision,
     DiskEvent? disk,
     int? clockAhead,
+    BackupEvent? backup,
   }) => LiveState(
     connected: connected ?? this.connected,
     unreachable: unreachable ?? this.unreachable,
@@ -57,6 +60,7 @@ class LiveState {
     revision: revision ?? this.revision,
     disk: disk ?? this.disk,
     clockAhead: clockAhead ?? this.clockAhead,
+    backup: backup ?? this.backup,
   );
 }
 
@@ -226,6 +230,8 @@ class LiveEventsController extends Notifier<LiveState> {
         ref.read(accountsProvider.notifier).applyProgress(accountId, progress);
       case DiskEvent():
         state = state.copyWith(disk: ev);
+      case BackupEvent():
+        state = state.copyWith(backup: ev);
       case ClockEvent(:final aheadSecs):
         state = state.copyWith(clockAhead: aheadSecs);
       case ServerGoingDownEvent():
