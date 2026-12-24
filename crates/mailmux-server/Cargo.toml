@@ -63,6 +63,9 @@ quick-xml = { version = "0.43.0", default-features = false }
 rustix = { version = "1.1.7", default-features = false, features = ["process", "std"] }
 # Passkey login.
 webauthn-rs = { version = "0.6.3", default-features = false, features = ["conditional-ui"] }
+calamine = "0.40.0"
+cfb = "0.17.0"
+encoding_rs = "0.8.44"
 
 [dev-dependencies]
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
