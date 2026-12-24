@@ -39,7 +39,7 @@ function noticeFor(data) {
       return { body: 'An account needs to be reconnected', tag: 'mailmux-reauth' };
     case 'approval_needed':
       return {
-        body: 'An assistant asks to send a message',
+        body: 'An assistant asks for your approval',
         tag: 'mailmux-approval',
         renotify: true,
       };

@@ -238,7 +238,7 @@ UnifiedPush distributors on Android. Payloads are content-free wake-ups:
 `{"type":"new_mail","count"}` (coalesced over a few seconds; only for mail that arrives
 after an account's first import), `{"type":"snooze_ended","count"}` (snoozed
 conversations came back), `{"type":"account_needs_reauth","account_id"}`,
-`{"type":"approval_needed"}` (an assistant asks to send a message),
+`{"type":"approval_needed"}` (an assistant asks to send a message or to delete mail),
 `{"type":"test"}`. Endpoints must be https (http only for localhost). A subscription the
 push service reports gone (404/410) is removed; one that fails 10 times in a row is dropped.
 
@@ -282,7 +282,7 @@ incomplete. 404 when there is no model, 429 after 60 requests in an hour.
 | Method | Path | Body | Response |
 | --- | --- | --- | --- |
 | GET | `/agents` | | `[Agent]` |
-| POST | `/agents` | `{"name","account_ids"?,"label_ids"?,"can_change"?}` (`account_ids`: the accounts it may use; null: all, also ones added later. `label_ids`: only conversations with one of these Mailmux labels; null: no such limit. `can_change`: it may also organise mail, write drafts and ask the user to send one; false by default) | `{"agent": Agent, "key"}`; the key is not shown again |
+| POST | `/agents` | `{"name","account_ids"?,"label_ids"?,"can_change"?}` (`account_ids`: the accounts it may use; null: all, also ones added later. `label_ids`: only conversations with one of these Mailmux labels; null: no such limit. `can_change`: it may also organise mail, write drafts and ask the user to send or delete; false by default) | `{"agent": Agent, "key"}`; the key is not shown again |
 | PATCH | `/agents/{id}` | `{"can_change"}` | `Agent`; applies from its next request |
 | DELETE | `/agents/{id}` | | `{"ok":true}`; its key stops working at once |
 
@@ -302,8 +302,9 @@ With `public_url` below a path, the proxy must pass these two on.
 - `POST /oauth/token` (`authorization_code`, `refresh_token`): keys last an hour, refresh tokens change with each use and end after 90 days unused. Using an old refresh token more than a minute after its successor was issued removes the assistant.
 
 - Tools: `list_accounts`, `list_labels`, `search_mail` (`query` as in the app's search, `account`, `limit`, `cursor`; `by_meaning` where the server has a model for it), `read_message`, `read_conversation`.
-- With `can_change` also `organise_mail` (`conversation_ids`, `action`: `archive`, `inbox`, `mark_read`, `mark_unread`, `star`, `unstar`, `add_label`, `remove_label`; `label`), `create_draft` (`text`, `account` or `reply_to`, `to`, `cc`, `subject`) and `ask_to_send` (the same fields). They touch only messages of its accounts and nothing in Trash or Spam. No tool deletes.
+- With `can_change` also `organise_mail` (`conversation_ids`, `action`: `archive`, `inbox`, `mark_read`, `mark_unread`, `star`, `unstar`, `add_label`, `remove_label`; `label`), `create_draft` (`text`, `account` or `reply_to`, `to`, `cc`, `subject`) and `ask_to_send` (the same fields). They touch only messages of its accounts and nothing in Trash or Spam. No tool deletes for good.
 - `ask_to_send` saves a draft and tells the user (`approval_needed` push, a banner in the app). It is sent only when they press Send after seeing it; at most 5 can wait. The assistant is not told what they decide.
+- `ask_to_delete` (`conversation_ids`, with `can_change`) asks the user to move conversations to Trash. It holds the messages there at that moment, not later ones; at most 5 can wait, and they go when the assistant is removed. `GET /trash-requests` → `[{"id","asked_by","created_at","messages":[Message]}]`, `POST /trash-requests/{id}` moves them → `{"moved","left"}`, `DELETE` keeps them. Each can be decided once; then 404.
 - One limited to labels also lists and uses only those labels. A deleted label opens nothing: without any left it sees no mail.
 - Mail comes between marks with a random number, without invisible characters, and is labelled as data. That makes it harder for a message to instruct the assistant, not impossible.
 - Spam cannot be read; Trash only when asked for. 120 requests a minute per key.

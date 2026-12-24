@@ -1045,6 +1045,26 @@ class AiStatus {
   );
 }
 
+/// Mail an assistant asks to move to Trash.
+class TrashRequest {
+  const TrashRequest({
+    required this.id,
+    required this.askedBy,
+    required this.messages,
+  });
+  final String id;
+  final String askedBy;
+
+  /// Newest first.
+  final List<MessageRow> messages;
+
+  factory TrashRequest.fromJson(Json j) => TrashRequest(
+    id: jString(j, 'id'),
+    askedBy: jString(j, 'asked_by'),
+    messages: asJsonList(j['messages']).map(MessageRow.fromJson).toList(),
+  );
+}
+
 class AiAdminConfig {
   const AiAdminConfig({
     required this.configured,

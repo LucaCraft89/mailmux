@@ -32,7 +32,7 @@ class PushStrings {
     snoozeEnded: (n) => n == 1
         ? 'A snoozed conversation is back'
         : '$n snoozed conversations are back',
-    approvalNeeded: 'An assistant asks to send a message',
+    approvalNeeded: 'An assistant asks for your approval',
   );
 }
 

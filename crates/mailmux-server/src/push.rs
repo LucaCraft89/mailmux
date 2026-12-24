@@ -41,7 +41,7 @@ pub enum PushEvent {
     /// Snoozed conversations came back to the inbox.
     SnoozeEnded { count: u64 },
     AccountNeedsReauth { account_id: uuid::Uuid },
-    /// An assistant asks to send a message.
+    /// An assistant asks to send a message or to delete mail.
     ApprovalNeeded,
     Test,
 }

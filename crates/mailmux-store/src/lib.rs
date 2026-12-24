@@ -32,6 +32,7 @@ pub mod ui_prefs;
 pub mod uploads;
 pub mod spam;
 pub mod sso;
+pub mod trash_requests;
 pub mod users;
 pub mod vectors;
 
