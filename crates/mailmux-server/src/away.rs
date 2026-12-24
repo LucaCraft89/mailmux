@@ -82,11 +82,16 @@ async fn one(st: &AppState, user: UserId, id: MessageId) -> anyhow::Result<bool>
     // Likely not from who it says: the reply would go to someone who never
     // wrote.
     let doubtful = matches!(level, TrustLevel::Suspicious | TrustLevel::Caution);
-    let own = accounts::list_accounts(&mut tx).await?.iter().any(|a| a.email.eq_ignore_ascii_case(&to));
+    let own = accounts::own_addresses(&mut tx).await?.contains(&to);
     let blocked = senders::verdict(&mut tx, &to).await?.as_deref() == Some("block");
-    if doubtful || own || blocked || !names(&parsed, &acc.email) || (away.known_only && !contacts::is_known(&mut tx, &to).await?) {
+    if doubtful || own || blocked || (away.known_only && !contacts::is_known(&mut tx, &to).await?) {
         return Ok(true);
     }
+    // From the address they wrote to.
+    let Some(me) = std::iter::once(&acc.email).chain(&acc.aliases).find(|a| names(&parsed, a)).cloned() else {
+        return Ok(true);
+    };
+    let acc = acc.writing_as(&me);
     // First, so that a crash can lose a reply but never repeat one.
     if !store::claim(&mut tx, user, &to, MOST_A_DAY).await? {
         return Ok(true);

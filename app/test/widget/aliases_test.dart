@@ -1,0 +1,133 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:mailmux/features/accounts/accounts_screen.dart';
+import 'package:mailmux/features/compose/compose_draft.dart';
+import 'package:mailmux/features/compose/compose_screen.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../helpers/fakes.dart';
+
+void main() {
+  late List<String> aliases;
+  Map<String, dynamic>? sent;
+
+  Future<void> open(WidgetTester tester, Widget page) async {
+    sent = null;
+    await pumpApp(
+      tester,
+      size: const Size(390, 1000),
+      stored: {'server_url': 'https://mail.example.com', 'session_token': 't'},
+      handler: (http.Request req) {
+        final account = {...accountJson(), 'aliases': aliases};
+        final path = req.url.path;
+        if (path.endsWith('/aliases')) {
+          sent = jsonDecode(req.body) as Map<String, dynamic>;
+          if ((sent!['aliases'] as List).contains('taken@x.example')) {
+            return jsonResponse({'error': 'alias_taken'}, 400);
+          }
+          aliases = (sent!['aliases'] as List).cast<String>();
+          return jsonResponse({...account, 'aliases': aliases});
+        }
+        if (path == '/api/v1/send') {
+          sent = jsonDecode(req.body) as Map<String, dynamic>;
+          return jsonResponse({'ok': true});
+        }
+        return switch (path) {
+          '/api/v1/setup' => jsonResponse({'needs_setup': false}),
+          '/api/v1/auth/me' => jsonResponse(meJson()),
+          '/api/v1/accounts' => jsonResponse([account]),
+          '/api/v1/mailboxes' => jsonResponse(<Object>[]),
+          '/api/v1/threads' => jsonResponse(<Object>[]),
+          '/api/v1/prefs' => jsonResponse({
+            'revision': 1,
+            'doc': {
+              'signatures': {
+                accountId: {'text': 'Write to {email}'},
+              },
+            },
+          }),
+          _ => jsonResponse({'error': 'not found'}, 404),
+        };
+      },
+    );
+    unawaited(
+      Navigator.of(tester.element(find.byType(Scaffold).first))
+          .push(MaterialPageRoute<void>(builder: (_) => page)),
+    );
+    await settle(tester);
+  }
+
+  testWidgets('a mail is written from another address of the account', (
+    tester,
+  ) async {
+    aliases = ['shop@x.example', 'luca@x.example'];
+    await open(
+      tester,
+      const ComposeScreen(
+        draft: ComposeDraft(
+          accountId: accountId,
+          from: 'shop@x.example',
+          to: ['a@y.example'],
+          subject: 'Hi',
+        ),
+      ),
+    );
+    expect(find.textContaining('shop@x.example'), findsWidgets);
+    expect(find.textContaining('Write to shop@x.example'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('compose.from')));
+    await settle(tester);
+    await tester.tap(find.textContaining('luca@x.example').last);
+    await settle(tester);
+    expect(find.textContaining('Write to luca@x.example'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('compose.send')));
+    await settle(tester);
+    expect(sent!['account_id'], accountId);
+    expect(sent!['from'], 'luca@x.example');
+  });
+
+  testWidgets('an address taken off since is not written from', (tester) async {
+    aliases = [];
+    await open(
+      tester,
+      const ComposeScreen(
+        draft: ComposeDraft(
+          accountId: accountId,
+          from: 'old@x.example',
+          to: ['a@y.example'],
+          subject: 'Hi',
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('compose.send')));
+    await settle(tester);
+    expect(sent, isNot(contains('from')));
+  });
+
+  testWidgets('addresses are added to an account', (tester) async {
+    aliases = [];
+    await open(tester, const AccountsScreen());
+    await tester.tap(find.byType(PopupMenuButton<String>).last);
+    await settle(tester);
+    await tester.tap(find.text('Other addresses'));
+    await settle(tester);
+    final field = find.byKey(const Key('aliases.text'));
+    final save = find.byKey(const Key('aliases.save'));
+    await tester.enterText(field, 'shop@x.example\nnonsense');
+    await tester.tap(save);
+    await settle(tester);
+    expect(find.text('nonsense is not an email address'), findsOneWidget);
+    expect(sent, isNull);
+    await tester.enterText(field, 'taken@x.example');
+    await tester.tap(save);
+    await settle(tester);
+    expect(find.textContaining('another of your accounts'), findsOneWidget);
+    await tester.enterText(field, 'shop@x.example\nluca@x.example\n');
+    await tester.tap(save);
+    await settle(tester);
+    expect(sent!['aliases'], ['shop@x.example', 'luca@x.example']);
+    expect(find.text('Also shop@x.example, luca@x.example'), findsOneWidget);
+  });
+}

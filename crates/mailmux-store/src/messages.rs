@@ -579,7 +579,7 @@ pub struct ThreadQuery<'a> {
 /// SQL filter: the message was not sent by one of the user's accounts.
 macro_rules! not_self {
     () => {
-        "lower(m.from_addr) <> ALL(coalesce((SELECT array_agg(lower(a.email)) FROM accounts a), '{}'))"
+        "lower(m.from_addr) <> ALL(coalesce((SELECT array_agg(o.email) FROM own_addresses o), '{}'))"
     };
 }
 

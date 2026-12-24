@@ -44,7 +44,7 @@ impl Threader {
         }
         let mut tx = store.user_tx(user).await?;
         let own: BTreeSet<String> =
-            accounts::list_accounts(&mut tx).await?.into_iter().map(|a| a.email.to_lowercase()).collect();
+            accounts::own_addresses(&mut tx).await?.into_iter().collect();
         let rows = messages::threading_rows(&mut tx).await?;
         let cfg = ThreadingConfig { own_addresses: own, ..Default::default() };
         // Stored rows have no raw subject; a reply marker is inferred from headers.

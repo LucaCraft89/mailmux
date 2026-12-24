@@ -1,0 +1,111 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/api/api_error.dart';
+import '../../core/api/models.dart';
+import '../../core/util/emails.dart';
+import '../../l10n/l10n.dart';
+import '../auth/session_controller.dart';
+import 'accounts_controller.dart';
+
+/// Edits the further addresses that reach an account's mailbox.
+Future<void> editAliases(BuildContext context, Account account) =>
+    showDialog<void>(context: context, builder: (_) => _AliasDialog(account));
+
+class _AliasDialog extends ConsumerStatefulWidget {
+  const _AliasDialog(this.account);
+  final Account account;
+
+  @override
+  ConsumerState<_AliasDialog> createState() => _AliasDialogState();
+}
+
+class _AliasDialogState extends ConsumerState<_AliasDialog> {
+  late final _text = TextEditingController(
+    text: widget.account.aliases.join('\n'),
+  );
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final l = context.l10n;
+    final list = _text.text
+        .split(RegExp(r'[\s,;]+'))
+        .where((a) => a.isNotEmpty)
+        .toList();
+    final bad = list.where((a) => !isValidEmail(a)).firstOrNull;
+    if (bad != null) {
+      setState(() => _error = l.aliasInvalid(bad));
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await ref.read(apiProvider).setAliases(widget.account.id, list);
+      ref.invalidate(accountsProvider);
+      if (mounted) Navigator.pop(context);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = e.message == 'alias_taken'
+            ? l.aliasTaken
+            : describeError(l, e);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    return AlertDialog(
+      title: Text(l.aliases),
+      scrollable: true,
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(l.aliasesIntro(widget.account.email)),
+            const SizedBox(height: 16),
+            TextField(
+              key: const Key('aliases.text'),
+              controller: _text,
+              autofocus: true,
+              autocorrect: false,
+              minLines: 3,
+              maxLines: 8,
+              keyboardType: TextInputType.multiline,
+              decoration: InputDecoration(
+                labelText: l.aliasesField,
+                alignLabelWithHint: true,
+                errorText: _error,
+                errorMaxLines: 3,
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(l.cancel),
+        ),
+        FilledButton(
+          key: const Key('aliases.save'),
+          onPressed: _busy ? null : _save,
+          child: Text(l.save),
+        ),
+      ],
+    );
+  }
+}

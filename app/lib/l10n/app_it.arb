@@ -1177,5 +1177,11 @@
   "awayAccounts": "Account che rispondono",
   "awayAnswered": "{count, plural, =1{1 persona ha ricevuto la tua risposta} other{{count} persone hanno ricevuto la tua risposta}}",
   "awaySavedOn": "Risposte automatiche impostate",
-  "awaySavedOff": "Risposte automatiche disattivate"
+  "awaySavedOff": "Risposte automatiche disattivate",
+  "aliases": "Altri indirizzi",
+  "aliasesIntro": "Indirizzi la cui posta arriva anche in {email}. I messaggi inviati da questi indirizzi contano come tuoi, le risposte partono da quello a cui ti hanno scritto e puoi sceglierli quando scrivi. Il tuo provider deve permetterti di usarli per inviare.",
+  "aliasesField": "Un indirizzo per riga",
+  "aliasesAlso": "Anche {addresses}",
+  "aliasInvalid": "{address} non è un indirizzo email",
+  "aliasTaken": "Uno di questi appartiene a un altro tuo account."
 }

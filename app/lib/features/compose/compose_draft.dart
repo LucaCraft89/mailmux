@@ -9,6 +9,7 @@ import 'outgoing.dart';
 class ComposeDraft {
   const ComposeDraft({
     this.accountId,
+    this.from,
     this.to = const [],
     this.cc = const [],
     this.bcc = const [],
@@ -29,6 +30,7 @@ class ComposeDraft {
     final d = Draft.fromJson(letter.content);
     return ComposeDraft(
       accountId: d.accountId,
+      from: d.from,
       to: d.to,
       cc: d.cc,
       bcc: d.bcc,
@@ -47,6 +49,7 @@ class ComposeDraft {
   /// Reopens a saved Mailmux draft.
   factory ComposeDraft.fromDraft(Draft d) => ComposeDraft(
     accountId: d.accountId,
+    from: d.from,
     to: d.to,
     cc: d.cc,
     bcc: d.bcc,
@@ -64,6 +67,7 @@ class ComposeDraft {
   /// A queued message taken back from the outbox.
   factory ComposeDraft.fromRequest(SendRequest r) => ComposeDraft(
     accountId: r.accountId,
+    from: r.from,
     to: r.to,
     cc: r.cc,
     bcc: r.bcc,
@@ -86,6 +90,9 @@ class ComposeDraft {
   final Letter? letter;
 
   final String? accountId;
+
+  /// One of the account's other addresses to write from.
+  final String? from;
   final List<String> to;
   final List<String> cc;
   final List<String> bcc;
@@ -133,6 +140,7 @@ class ComposeDraft {
     required String bodyText,
     required bool all,
     required Set<String> ownAddresses,
+    String? from,
     required String attribution,
     BodyFormat format = BodyFormat.markdown,
   }) {
@@ -166,6 +174,7 @@ class ComposeDraft {
     final quoted = '\n\n$attribution\n${quote(bodyText)}\n';
     return ComposeDraft(
       accountId: msg.accountId,
+      from: from,
       to: to,
       cc: cc,
       subject: replySubject(msg.subject),
@@ -200,6 +209,7 @@ class ComposeDraft {
   /// joins the conversation.
   factory ComposeDraft.forward({
     required MessageRow msg,
+    String? from,
     required List<String> header,
     required String bodyText,
     required List<Attachment> attachments,
@@ -222,6 +232,7 @@ class ComposeDraft {
     }
     return ComposeDraft(
       accountId: msg.accountId,
+      from: from,
       subject: forwardSubject(msg.subject),
       body: body,
       format: format,

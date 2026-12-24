@@ -373,7 +373,7 @@ impl Owner {
 
 pub(super) async fn owner(st: &AppState, user: UserId) -> ApiResult<Owner> {
     let mut tx = st.store.user_tx(user).await?;
-    let addresses = accounts::list_accounts(&mut tx).await?.into_iter().map(|a| a.email).collect();
+    let addresses = accounts::own_addresses(&mut tx).await?;
     tx.commit().await?;
     let name = st.store.user_by_id(user).await?.display_name;
     Ok(Owner { name: visible(&name).replace('\n', " "), addresses })

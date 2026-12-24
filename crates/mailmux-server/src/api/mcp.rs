@@ -768,7 +768,7 @@ pub(super) async fn composed(st: &AppState, agent: &Agent, args: &Value) -> ApiR
     };
     tx.commit().await?;
     let account = match args["account"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
-        Some(a) => own.iter().find(|o| agent.may_read(o.id.0) && o.email.eq_ignore_ascii_case(a)).map(|o| o.id),
+        Some(a) => own.iter().find(|o| agent.may_read(o.id.0) && o.is_me(a)).map(|o| o.id),
         None => original.as_ref().map(|m| m.account_id),
     };
     let account = account.ok_or_else(|| bad("account: one of list_accounts"))?;

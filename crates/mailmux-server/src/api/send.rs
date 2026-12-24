@@ -23,6 +23,9 @@ use crate::state::AppState;
 #[derive(Clone, Serialize, Deserialize)]
 pub struct SendRequest {
     pub(crate) account_id: Uuid,
+    /// One of the account's `aliases`; its main address when missing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) from: Option<String>,
     #[serde(default)]
     pub(crate) to: Vec<String>,
     #[serde(default)]
@@ -100,7 +103,7 @@ pub struct SendBody {
     timing: SendTiming,
 }
 
-fn valid_addr(a: &str) -> bool {
+pub(crate) fn valid_addr(a: &str) -> bool {
     let a = a.trim();
     let Some((local, domain)) = a.rsplit_once('@') else {
         return false;
@@ -324,7 +327,13 @@ pub(crate) async fn send_mail(
     let rcpts = recipients(req)?;
 
     let mut tx = st.store.user_tx(user_id).await?;
-    let acc = accounts::get_account(&mut tx, AccountId(req.account_id)).await?;
+    let mut acc = accounts::get_account(&mut tx, AccountId(req.account_id)).await?;
+    if let Some(from) = &req.from {
+        if !acc.is_me(from) {
+            return Err(ApiError::BadRequest("from is not an address of this account".into()));
+        }
+        acc = acc.writing_as(from);
+    }
     let reply = match req.in_reply_to_message {
         Some(id) => {
             let m = messages::get_message(&mut tx, MessageId(id)).await?;
@@ -412,8 +421,7 @@ pub(crate) async fn send_invite_reply(
     sent_now(st, user_id, acc.id, copy, 1).await
 }
 
-/// A reply that goes out on its own (RFC 3834). No copy is filed where the
-/// provider keeps none.
+/// A reply that goes out on its own (RFC 3834).
 pub(crate) async fn send_auto_reply(
     st: &AppState,
     acc: &accounts::Account,
@@ -425,7 +433,11 @@ pub(crate) async fn send_auto_reply(
     let to = [to.to_string()];
     let raw = auto_reply(&acc.display_name, &acc.email, &to, subject, text, reply);
     let provider = crate::sync::provider_for(st, acc).await.map_err(|e| ProviderError::Transient(e.to_string()))?;
-    provider.send(&Envelope { from: acc.email.clone(), to: to.to_vec() }, &raw).await
+    provider.send(&Envelope { from: acc.email.clone(), to: to.to_vec() }, &raw).await?;
+    if !provider.capabilities().saves_sent_copy {
+        st.sync.store_sent(acc.id, bytes::Bytes::from(raw));
+    }
+    Ok(())
 }
 
 fn auto_reply(from_name: &str, from: &str, to: &[String], subject: &str, text: &str, reply: Option<(String, Vec<String>)>) -> Vec<u8> {
