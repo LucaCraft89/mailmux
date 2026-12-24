@@ -15,8 +15,9 @@ Future<bool> initPushBeforeRunApp(List<String> args) async => false;
 
 /// Web Push through `web/push_sw.js`.
 ///
-/// The worker is registered only when the user turns notifications on, at
-/// the app's base path (`/` when the server serves the app at its root).
+/// `web/flutter_bootstrap.js` registers the worker at the app's base path (`/`
+/// when the server serves the app at its root); it also starts the app
+/// without the server, so turning notifications off leaves it in place.
 /// It must be same-origin: the server's CSP allows scripts from 'self' only.
 /// `web/flutter_bootstrap.js` stops Flutter's own (deprecated) service worker
 /// from taking over the same scope.
@@ -121,11 +122,9 @@ class WebDevicePush implements DevicePush {
     final r = await _registration();
     if (r == null) return;
     final sub = await r.pushManager.getSubscription().toDart;
-    if (sub != null) {
-      final endpoint = sub.endpoint;
-      await sub.unsubscribe().toDart;
-      await api.unsubscribePush(endpoint);
-    }
-    await r.unregister().toDart;
+    if (sub == null) return;
+    final endpoint = sub.endpoint;
+    await sub.unsubscribe().toDart;
+    await api.unsubscribePush(endpoint);
   }
 }

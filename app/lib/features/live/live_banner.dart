@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/api/models.dart';
+import '../../core/offline/offline_cache.dart';
 import '../../l10n/l10n.dart';
 import 'live_events.dart';
 
@@ -41,7 +42,10 @@ class LiveBanner extends ConsumerWidget {
         backgroundColor: cs.errorContainer,
         leading: Icon(Icons.cloud_off, color: cs.onErrorContainer),
         content: Text(
-          l.bannerUnreachable,
+          ref.watch(offlineMailProvider) &&
+                  ref.watch(offlineCacheProvider).active
+              ? l.bannerOffline
+              : l.bannerUnreachable,
           style: TextStyle(color: cs.onErrorContainer),
         ),
         actions: [

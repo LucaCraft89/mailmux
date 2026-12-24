@@ -975,5 +975,9 @@
   "unsentOpen": "Apri Posta in uscita",
   "sendErrorLate": "il server era spento all'ora prevista",
   "sendErrorInterrupted": "l'invio è stato interrotto. Controlla Inviati prima di riprovare",
-  "pushNotSent": "Un messaggio non è stato inviato"
+  "pushNotSent": "Un messaggio non è stato inviato",
+  "bannerOffline": "Server non raggiungibile. Mostro la posta salvata su questo dispositivo.",
+  "offlineSection": "Offline",
+  "offlineKeep": "Tieni la posta recente su questo dispositivo",
+  "offlineKeepHint": "Leggi senza connessione le conversazioni più recenti e ciò che hai aperto. Uscendo dall'account vengono rimosse. Disattiva su un dispositivo condiviso."
 }

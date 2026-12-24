@@ -4,6 +4,9 @@ import '../compose/format_default.dart';
 import '../compose/outbox.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/offline/offline_cache.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/api/api_error.dart';
@@ -240,6 +243,18 @@ class SettingsScreen extends ConsumerWidget {
                 title: l.notifications,
                 child: const NotificationsPanel(),
               ),
+              if (ref.watch(offlineStoreProvider) != null)
+                _Section(
+                  title: l.offlineSection,
+                  child: SwitchListTile(
+                    key: const Key('offline.toggle'),
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(l.offlineKeep),
+                    subtitle: Text(l.offlineKeepHint),
+                    value: ref.watch(offlineMailProvider),
+                    onChanged: ref.read(offlineMailProvider.notifier).set,
+                  ),
+                ),
               _Section(
                 title: l.security,
                 child: const Column(

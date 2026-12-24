@@ -630,5 +630,19 @@ pub async fn events(State(st): State<AppState>, user: AuthUser) -> Sse<impl Stre
         Err(_) => Some(Ok(SseEvent::default().data(r#"{"type":"changed","seq_hint":null}"#))),
         _ => None,
     });
-    Sse::new(stream.merge(disk)).keep_alive(KeepAlive::default())
+    // An open connection would keep the server from stopping.
+    let mut events = st.events.subscribe();
+    let stop = async move {
+        loop {
+            match events.recv().await {
+                Ok(e) if matches!(e.event, Event::ServerGoingDown) => break,
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                _ => {}
+            }
+        }
+        // After the event itself has gone out.
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    };
+    let live = futures::StreamExt::take_until(stream.merge(disk), Box::pin(stop));
+    Sse::new(live).keep_alive(KeepAlive::default())
 }

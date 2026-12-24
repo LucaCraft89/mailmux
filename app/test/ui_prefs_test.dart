@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:mailmux/core/prefs/ui_prefs.dart';
+import 'package:mailmux/core/offline/offline_cache.dart';
 import 'package:mailmux/core/providers.dart';
 import 'package:mailmux/core/storage/credential_store.dart';
 import 'package:mailmux/features/auth/session_controller.dart';
@@ -63,6 +64,7 @@ Future<ProviderContainer> start(
           'session_token': 'tok',
         }),
       ),
+      offlineStoreProvider.overrideWithValue(null),
       sseClientProvider.overrideWithValue(SilentSse()),
       httpClientProvider.overrideWithValue(
         RecordingClient((r) async => server.handle(r), []),

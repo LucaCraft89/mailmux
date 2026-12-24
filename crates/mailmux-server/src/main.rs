@@ -219,7 +219,8 @@ async fn serve() -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(cfg.listen).await?;
     tracing::info!(addr = %cfg.listen, "listening");
     let st2 = state.clone();
-    axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
+    let (stopping_tx, stopping) = tokio::sync::oneshot::channel::<()>();
+    let serve = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
         .with_graceful_shutdown(async move {
             shutdown_signal().await;
             tracing::info!("shutting down");
@@ -229,11 +230,20 @@ async fn serve() -> anyhow::Result<()> {
             }
             let _ = shutdown_tx.send(true);
             tokio::time::sleep(Duration::from_millis(300)).await;
-        })
-        .await?;
+            let _ = stopping_tx.send(());
+        });
+    tokio::select! {
+        r = std::future::IntoFuture::into_future(serve) => r?,
+        // A long answer or a stuck connection must not hold up the stop until
+        // the service manager kills the process.
+        _ = async { let _ = stopping.await; tokio::time::sleep(DRAIN).await } => tracing::warn!("closing connections still open"),
+    }
     let _ = tokio::time::timeout(Duration::from_secs(15), sync_task).await;
     Ok(())
 }
+
+/// How long open requests may take to finish once the server stops.
+const DRAIN: Duration = Duration::from_secs(4);
 
 async fn shutdown_signal() {
     let ctrl_c = tokio::signal::ctrl_c();

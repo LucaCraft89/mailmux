@@ -8,6 +8,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:mailmux/app.dart';
 import 'package:mailmux/core/api/api_client.dart';
+import 'package:mailmux/core/offline/offline_cache.dart';
+import 'package:mailmux/core/offline/offline_store.dart';
 import 'package:mailmux/core/providers.dart';
 import 'package:mailmux/core/push/device_push.dart';
 import 'package:mailmux/core/sse/sse_client.dart';
@@ -98,6 +100,7 @@ Future<void> pumpApp(
   Size size = const Size(1400, 900),
   List<Override> overrides = const [],
   SilentSse? sse,
+  OfflineStore? offline,
   Map<String, Object> initialPrefs = const {},
 }) async {
   SharedPreferences.setMockInitialValues(initialPrefs);
@@ -117,6 +120,7 @@ Future<void> pumpApp(
           MemoryCredentialStore(stored),
         ),
         sseClientProvider.overrideWithValue(sse ?? SilentSse()),
+        offlineStoreProvider.overrideWithValue(offline),
         htmlRenderingEnabledProvider.overrideWithValue(false),
         ...overrides,
       ],
