@@ -145,27 +145,34 @@ impl ImapProvider {
         Ok((mailbox, uid))
     }
 
-    async fn expunge_one(conn: &mut ImapSession, uid: u32) -> Result<(), ImapError> {
-        conn.uid_store(&uid.to_string(), "+FLAGS.SILENT (\\Deleted)")
-            .await?;
-        conn.expunge_uids(&uid.to_string()).await
+    async fn expunge(conn: &mut ImapSession, uids: &str) -> Result<(), ImapError> {
+        conn.uid_store(uids, "+FLAGS.SILENT (\\Deleted)").await?;
+        conn.expunge_uids(uids).await
     }
 
-    async fn move_one(conn: &mut ImapSession, uid: u32, to: &str) -> Result<(), ImapError> {
+    async fn move_uids(conn: &mut ImapSession, uids: &str, to: &str) -> Result<(), ImapError> {
         if conn.capabilities().move_ext() {
-            conn.uid_move(&uid.to_string(), to).await
+            conn.uid_move(uids, to).await
         } else {
-            conn.uid_copy(&uid.to_string(), to).await?;
-            Self::expunge_one(conn, uid).await
+            conn.uid_copy(uids, to).await?;
+            Self::expunge(conn, uids).await
         }
     }
 
-    async fn apply_inner(conn: &mut ImapSession, action: &RemoteAction) -> Result<(), ImapError> {
+    /// `actions` are alike (see `batch_key`): the same thing to messages of one
+    /// folder.
+    async fn apply_inner(conn: &mut ImapSession, actions: &[RemoteAction]) -> Result<(), ImapError> {
+        let Some(action) = actions.first() else { return Ok(()) };
+        let uids = actions
+            .iter()
+            .map(|a| parse_remote_id(a.remote_id()).map(|(_, _, uid)| uid.to_string()))
+            .collect::<Result<Vec<_>, _>>()?
+            .join(",");
         match action {
             RemoteAction::SetFlags { remote_id, flags } => {
-                let (_, uid) = Self::locate(conn, remote_id, false).await?;
+                Self::locate(conn, remote_id, false).await?;
                 conn.uid_store(
-                    &uid.to_string(),
+                    &uids,
                     &format!("FLAGS.SILENT {}", flags_to_imap(flags)?),
                 )
                 .await
@@ -174,21 +181,21 @@ impl ImapProvider {
                 remote_id,
                 to_mailbox,
             } => {
-                let (mailbox, uid) = Self::locate(conn, remote_id, false).await?;
+                let (mailbox, _) = Self::locate(conn, remote_id, false).await?;
                 if &mailbox == to_mailbox {
                     return Ok(());
                 }
-                Self::move_one(conn, uid, to_mailbox).await
+                Self::move_uids(conn, &uids, to_mailbox).await
             }
             RemoteAction::AddLabel {
                 remote_id,
                 mailbox: label,
             } => {
-                let (mailbox, uid) = Self::locate(conn, remote_id, false).await?;
+                let (mailbox, _) = Self::locate(conn, remote_id, false).await?;
                 if &mailbox == label {
                     return Ok(());
                 }
-                conn.uid_copy(&uid.to_string(), label).await
+                conn.uid_copy(&uids, label).await
             }
             RemoteAction::RemoveLabel {
                 remote_id,
@@ -200,15 +207,15 @@ impl ImapProvider {
                         "plain IMAP can only remove a message from the mailbox its reference points to",
                     ));
                 }
-                let (_, uid) = Self::locate(conn, remote_id, false).await?;
-                Self::expunge_one(conn, uid).await
+                Self::locate(conn, remote_id, false).await?;
+                Self::expunge(conn, &uids).await
             }
             RemoteAction::Delete { remote_id } => {
                 let trash = Self::find_role(conn, MailboxRole::Trash).await?;
-                let (mailbox, uid) = Self::locate(conn, remote_id, false).await?;
+                let (mailbox, _) = Self::locate(conn, remote_id, false).await?;
                 match trash {
-                    Some(t) if t != mailbox => Self::move_one(conn, uid, &t).await,
-                    _ => Self::expunge_one(conn, uid).await,
+                    Some(t) if t != mailbox => Self::move_uids(conn, &uids, &t).await,
+                    _ => Self::expunge(conn, &uids).await,
                 }
             }
             RemoteAction::Destroy { remote_id } => {
@@ -222,8 +229,8 @@ impl ImapProvider {
                         "deleting for good works in Trash and Spam only",
                     ));
                 }
-                let (_, uid) = Self::locate(conn, remote_id, false).await?;
-                Self::expunge_one(conn, uid).await
+                Self::locate(conn, remote_id, false).await?;
+                Self::expunge(conn, &uids).await
             }
         }
     }
@@ -333,9 +340,18 @@ impl MailProvider for ImapProvider {
     }
 
     async fn apply(&self, action: &RemoteAction) -> Result<(), ProviderError> {
+        self.apply_batch(std::slice::from_ref(action)).await
+    }
+
+    fn batch_key(&self, action: &RemoteAction) -> Option<RemoteAction> {
+        let (mailbox, validity, _) = parse_remote_id(action.remote_id()).ok()?;
+        Some(action.on(make_remote_id(&mailbox, validity, 0)))
+    }
+
+    async fn apply_batch(&self, actions: &[RemoteAction]) -> Result<(), ProviderError> {
         let mut g = self.ready(&self.conn).await?;
         let conn = g.as_mut().expect("connected");
-        let r = Self::apply_inner(conn, action).await;
+        let r = Self::apply_inner(conn, actions).await;
         settle(&mut g, r)
     }
 

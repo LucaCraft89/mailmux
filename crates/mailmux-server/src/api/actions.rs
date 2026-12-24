@@ -270,7 +270,14 @@ pub(crate) async fn plan_messages(
             let members = messages::message_mailbox_ids(tx, msg_id).await?;
             let mut remove = Vec::new();
             let mut add = Vec::new();
-            for (account, remote_id, copy_boxes) in messages::message_copies_with_mailboxes(tx, msg_id).await? {
+            let copies = messages::message_copies_with_mailboxes(tx, msg_id).await?;
+            if copies.is_empty() {
+                // IMAP: a sync has seen it leave one folder, not yet arrive in
+                // the other.
+                let account = messages::message_account(tx, msg_id).await?;
+                out.stale.extend(account.filter(|a| kinds.get(a) == Some(&ProviderKind::Imap)));
+            }
+            for (account, remote_id, copy_boxes) in copies {
                 let Some(kind) = kinds.get(&account) else { continue };
                 let boxes = by_account.get(&account).map(Vec::as_slice).unwrap_or(&[]);
                 // Outlook: two copies of one message (Sent Items and Inbox

@@ -873,3 +873,24 @@ async fn exchange_code_falls_back_to_profile() {
     .unwrap_err();
     assert!(matches!(e, ProviderError::Auth(_)));
 }
+
+#[tokio::test]
+async fn label_changes_of_many_messages_go_in_one_request() {
+    let server = MockServer::start().await;
+    mount_token(&server).await;
+    Mock::given(method("POST"))
+        .and(path(format!("{B}/messages/batchModify")))
+        .and(body_json(json!({"ids": ["a", "b"], "addLabelIds": [], "removeLabelIds": ["INBOX"]})))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let p = provider(&server).await;
+    let archive = |id: &str| RemoteAction::RemoveLabel { remote_id: id.into(), mailbox: "INBOX".into() };
+    let both = [archive("a"), archive("b")];
+    assert!(p.batch_key(&both[0]).is_some());
+    assert_eq!(p.batch_key(&both[0]), p.batch_key(&both[1]));
+    p.apply_batch(&both).await.unwrap();
+    // Trash takes one message at a time.
+    assert_eq!(p.batch_key(&RemoteAction::Delete { remote_id: "a".into() }), None);
+}

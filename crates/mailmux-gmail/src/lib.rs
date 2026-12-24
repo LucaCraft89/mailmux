@@ -73,12 +73,16 @@ impl GmailProvider {
         self.api.config()
     }
 
-    async fn modify(&self, id: &str, add: &[&str], remove: &[&str]) -> Result<(), GmailError> {
-        let body = json!({ "addLabelIds": add, "removeLabelIds": remove });
-        let _: serde_json::Value = self
-            .api
-            .post(&format!("messages/{}/modify", enc(id)), &body)
-            .await?;
+    async fn modify(&self, ids: &[&str], add: &[&str], remove: &[&str]) -> Result<(), GmailError> {
+        let mut body = json!({ "addLabelIds": add, "removeLabelIds": remove });
+        let path = match ids {
+            [id] => format!("messages/{}/modify", enc(id)),
+            ids => {
+                body["ids"] = json!(ids);
+                "messages/batchModify".into()
+            }
+        };
+        let _: serde_json::Value = self.api.post(&path, &body).await?;
         Ok(())
     }
 
@@ -98,9 +102,13 @@ impl GmailProvider {
         Ok(())
     }
 
-    async fn apply_inner(&self, action: &RemoteAction) -> Result<(), GmailError> {
+    /// `actions` do the same to each message; more than one only where that
+    /// is a change of labels (see `batch_key`).
+    async fn apply_inner(&self, actions: &[RemoteAction]) -> Result<(), GmailError> {
+        let Some(action) = actions.first() else { return Ok(()) };
+        let ids: Vec<&str> = actions.iter().map(|a| a.remote_id()).collect();
         match action {
-            RemoteAction::SetFlags { remote_id, flags } => {
+            RemoteAction::SetFlags { flags, .. } => {
                 let (mut add, mut remove) = (Vec::new(), Vec::new());
                 if flags.seen {
                     remove.push(UNREAD)
@@ -112,7 +120,7 @@ impl GmailProvider {
                 } else {
                     remove.push(STARRED)
                 }
-                self.modify(remote_id, &add, &remove).await
+                self.modify(&ids, &add, &remove).await
             }
             // Archive semantics: the target label is added and the message leaves the
             // inbox. Moving to Trash uses the trash endpoint; moving back to the inbox
@@ -122,16 +130,16 @@ impl GmailProvider {
                 to_mailbox,
             } => match to_mailbox.as_str() {
                 TRASH => self.trash(remote_id).await,
-                INBOX => self.modify(remote_id, &[INBOX], &[TRASH, SPAM]).await,
-                target => self.modify(remote_id, &[target], &[INBOX]).await,
+                INBOX => self.modify(&ids, &[INBOX], &[TRASH, SPAM]).await,
+                target => self.modify(&ids, &[target], &[INBOX]).await,
             },
             RemoteAction::AddLabel { remote_id, mailbox } => match mailbox.as_str() {
                 TRASH => self.trash(remote_id).await,
-                label => self.modify(remote_id, &[label], &[]).await,
+                label => self.modify(&ids, &[label], &[]).await,
             },
             RemoteAction::RemoveLabel { remote_id, mailbox } => match mailbox.as_str() {
                 TRASH => self.untrash(remote_id).await,
-                label => self.modify(remote_id, &[], &[label]).await,
+                label => self.modify(&ids, &[], &[label]).await,
             },
             RemoteAction::Delete { remote_id } => self.trash(remote_id).await,
             // Needs full access to the mailbox, which Mailmux does not ask for.
@@ -232,7 +240,23 @@ impl MailProvider for GmailProvider {
     }
 
     async fn apply(&self, action: &RemoteAction) -> Result<(), ProviderError> {
-        Ok(self.apply_inner(action).await?)
+        Ok(self.apply_inner(std::slice::from_ref(action)).await?)
+    }
+
+    fn batch_key(&self, action: &RemoteAction) -> Option<RemoteAction> {
+        // Trash has its own endpoints, one message at a time.
+        let alone = match action {
+            RemoteAction::Delete { .. } | RemoteAction::Destroy { .. } => true,
+            RemoteAction::Move { to_mailbox: m, .. }
+            | RemoteAction::AddLabel { mailbox: m, .. }
+            | RemoteAction::RemoveLabel { mailbox: m, .. } => m == TRASH,
+            RemoteAction::SetFlags { .. } => false,
+        };
+        (!alone).then(|| action.on(""))
+    }
+
+    async fn apply_batch(&self, actions: &[RemoteAction]) -> Result<(), ProviderError> {
+        Ok(self.apply_inner(actions).await?)
     }
 
     /// Gmail derives recipients from the To/Cc/Bcc headers of `raw` (it strips Bcc

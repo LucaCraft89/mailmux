@@ -375,6 +375,45 @@ async fn apply_actions(server: Server) {
     assert_eq!(removed, expected);
 }
 
+/// Several messages in one request, with and without MOVE on the server.
+async fn apply_batches(server: Server) {
+    let cfg = config(server, &unique_user("batch"));
+    let mut s = session(&cfg).await;
+    s.create_mailbox("Work").await.unwrap();
+    s.logout().await;
+    seed(&cfg, "INBOX", &["b1".into(), "b2".into(), "b3".into()]).await;
+    let p = ImapProvider::new(cfg);
+    let (rec, cursor) = sync(&p, None).await;
+    let ups = rec.upserts();
+    let go = |subject: &str| RemoteAction::Move { remote_id: id_of(&ups, subject).into(), to_mailbox: "Work".into() };
+    let both = [go("b1"), go("b3")];
+    assert_eq!(p.batch_key(&both[0]), p.batch_key(&both[1]));
+    let elsewhere = RemoteAction::Move { remote_id: both[1].remote_id().into(), to_mailbox: "Other".into() };
+    assert_ne!(p.batch_key(&both[0]), p.batch_key(&elsewhere));
+    p.apply_batch(&both).await.expect("move two");
+    let (rec, _) = sync(&p, Some(cursor)).await;
+    let mut removed = rec.removes();
+    removed.sort();
+    let mut expected: Vec<_> = both.iter().map(|a| a.remote_id().to_string()).collect();
+    expected.sort();
+    assert_eq!(removed, expected);
+    let mut moved: Vec<_> = rec.upserts().into_iter().filter(|(id, _)| id.starts_with("Work")).map(|(_, s)| s).collect();
+    moved.sort();
+    assert_eq!(moved, ["b1", "b3"]);
+}
+
+#[tokio::test]
+#[ignore = "needs tests/servers.sh start"]
+async fn greenmail_apply_batches() {
+    apply_batches(Server::GreenMail).await;
+}
+
+#[tokio::test]
+#[ignore = "needs tests/servers.sh start"]
+async fn dovecot_apply_batches() {
+    apply_batches(Server::Dovecot).await;
+}
+
 async fn idle_wakeup(server: Server) {
     let cfg = config(server, &unique_user("idle"));
     seed(&cfg, "INBOX", &["i1".into()]).await;
