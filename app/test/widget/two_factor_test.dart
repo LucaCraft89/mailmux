@@ -70,7 +70,7 @@ void main() {
         stored: loggedIn(),
         requests: reqs,
         handler: handler,
-        size: const Size(1400, 2400),
+        size: const Size(1400, 3200),
       );
       await tester.tap(find.text('Settings'));
       await settle(tester);

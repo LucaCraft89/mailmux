@@ -2,6 +2,51 @@ import 'package:material_ui/material_ui.dart';
 
 enum AppDensity { comfortable, standard, compact }
 
+/// How the seed colour becomes a palette.
+enum AppPalette {
+  balanced(DynamicSchemeVariant.tonalSpot),
+  vivid(DynamicSchemeVariant.vibrant),
+  exact(DynamicSchemeVariant.fidelity),
+  playful(DynamicSchemeVariant.expressive),
+  soft(DynamicSchemeVariant.neutral),
+  grey(DynamicSchemeVariant.monochrome);
+
+  const AppPalette(this.variant);
+  final DynamicSchemeVariant variant;
+}
+
+enum AppContrast {
+  standard(0),
+  medium(0.5),
+  high(1);
+
+  const AppContrast(this.level);
+  final double level;
+}
+
+enum AppTextSize {
+  small(0.9),
+  standard(1),
+  large(1.15),
+  largest(1.3);
+
+  const AppTextSize(this.factor);
+  final double factor;
+}
+
+T _named<T extends Enum>(List<T> values, Object? name, T or) =>
+    values.firstWhere((v) => v.name == name, orElse: () => or);
+
+String hexOf(int argb) =>
+    '#${(argb & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
+
+/// `#rrggbb`, with or without the `#`.
+int? parseHex(String s) {
+  final t = s.trim().replaceFirst('#', '');
+  if (!RegExp(r'^[0-9a-fA-F]{6}$').hasMatch(t)) return null;
+  return 0xFF000000 | int.parse(t, radix: 16);
+}
+
 /// Per-user appearance settings. Shaped as a flat, versioned JSON document so
 /// it can later be stored on the server (PLAN.md: "themes and settings are
 /// stored on the server per user and sync to every client") with
@@ -13,6 +58,10 @@ class ThemeSettings {
     this.themeMode = ThemeMode.system,
     this.density = AppDensity.standard,
     this.expressive = true,
+    this.palette = AppPalette.balanced,
+    this.contrast = AppContrast.standard,
+    this.black = false,
+    this.textSize = AppTextSize.standard,
     this.updatedAt,
   });
 
@@ -26,6 +75,14 @@ class ThemeSettings {
 
   /// Opt into Material 3 Expressive component variants and typography.
   final bool expressive;
+  final AppPalette palette;
+  final AppContrast contrast;
+
+  /// Black instead of dark grey behind everything in the dark theme.
+  final bool black;
+
+  /// On top of the device's own text size.
+  final AppTextSize textSize;
   final DateTime? updatedAt;
 
   ThemeSettings copyWith({
@@ -33,45 +90,84 @@ class ThemeSettings {
     ThemeMode? themeMode,
     AppDensity? density,
     bool? expressive,
+    AppPalette? palette,
+    AppContrast? contrast,
+    bool? black,
+    AppTextSize? textSize,
   }) => ThemeSettings(
     seedColor: seedColor ?? this.seedColor,
     themeMode: themeMode ?? this.themeMode,
     density: density ?? this.density,
     expressive: expressive ?? this.expressive,
+    palette: palette ?? this.palette,
+    contrast: contrast ?? this.contrast,
+    black: black ?? this.black,
+    textSize: textSize ?? this.textSize,
     updatedAt: DateTime.now().toUtc(),
   );
 
   Map<String, dynamic> toJson() => {
     'version': schemaVersion,
-    'seed_color':
-        '#${(seedColor & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}',
+    'seed_color': hexOf(seedColor),
     'theme_mode': themeMode.name,
     'density': density.name,
     'expressive': expressive,
+    'palette': palette.name,
+    'contrast': contrast.name,
+    'black': black,
+    'text_size': textSize.name,
     if (updatedAt != null) 'updated_at': updatedAt!.toIso8601String(),
   };
 
   factory ThemeSettings.fromJson(Map<String, dynamic> j) {
-    int seed = defaultSeed;
     final s = j['seed_color'];
-    if (s is String) {
-      final v = int.tryParse(s.replaceFirst('#', ''), radix: 16);
-      if (v != null) seed = 0xFF000000 | (v & 0xFFFFFF);
-    }
     return ThemeSettings(
-      seedColor: seed,
-      themeMode: ThemeMode.values.firstWhere(
-        (m) => m.name == j['theme_mode'],
-        orElse: () => ThemeMode.system,
-      ),
-      density: AppDensity.values.firstWhere(
-        (d) => d.name == j['density'],
-        orElse: () => AppDensity.standard,
-      ),
+      seedColor: (s is String ? parseHex(s) : null) ?? defaultSeed,
+      themeMode: _named(ThemeMode.values, j['theme_mode'], ThemeMode.system),
+      density: _named(AppDensity.values, j['density'], AppDensity.standard),
       expressive: j['expressive'] is bool ? j['expressive'] as bool : true,
+      palette: _named(AppPalette.values, j['palette'], AppPalette.balanced),
+      contrast: _named(AppContrast.values, j['contrast'], AppContrast.standard),
+      black: j['black'] == true,
+      textSize: _named(
+        AppTextSize.values,
+        j['text_size'],
+        AppTextSize.standard,
+      ),
       updatedAt: j['updated_at'] is String
           ? DateTime.tryParse(j['updated_at'] as String)
           : null,
+    );
+  }
+
+  /// The colours as a short text to share. Text size, density and light or
+  /// dark stay out: they fit a person, not a theme.
+  String get code => [
+    _codeMark,
+    hexOf(seedColor),
+    palette.name,
+    if (contrast != AppContrast.standard) contrast.name,
+    if (black) 'black',
+    if (!expressive) 'plain',
+  ].join(' ');
+
+  static const _codeMark = 'mailmux-theme';
+
+  /// These settings with the colours of a shared [code]; null if it is none.
+  /// Words this version does not know are skipped.
+  ThemeSettings? withCode(String code) {
+    final words = code.trim().split(RegExp(r'\s+'));
+    final seed = words.length < 2 ? null : parseHex(words[1]);
+    if (words.first != _codeMark || seed == null) return null;
+    final rest = words.skip(2).toSet();
+    T pick<T extends Enum>(List<T> values, T or) =>
+        values.firstWhere((v) => rest.contains(v.name), orElse: () => or);
+    return copyWith(
+      seedColor: seed,
+      palette: pick(AppPalette.values, AppPalette.balanced),
+      contrast: pick(AppContrast.values, AppContrast.standard),
+      black: rest.contains('black'),
+      expressive: !rest.contains('plain'),
     );
   }
 
@@ -81,10 +177,23 @@ class ThemeSettings {
       other.seedColor == seedColor &&
       other.themeMode == themeMode &&
       other.density == density &&
-      other.expressive == expressive;
+      other.expressive == expressive &&
+      other.palette == palette &&
+      other.contrast == contrast &&
+      other.black == black &&
+      other.textSize == textSize;
 
   @override
-  int get hashCode => Object.hash(seedColor, themeMode, density, expressive);
+  int get hashCode => Object.hash(
+    seedColor,
+    themeMode,
+    density,
+    expressive,
+    palette,
+    contrast,
+    black,
+    textSize,
+  );
 }
 
 /// Seed colours offered in the picker.
@@ -99,11 +208,28 @@ const seedChoices = <int>[
   0xFF546E7A,
 ];
 
-ThemeData buildTheme(ThemeSettings s, Brightness brightness) {
-  final scheme = ColorScheme.fromSeed(
+ColorScheme buildScheme(ThemeSettings s, Brightness brightness) {
+  final c = ColorScheme.fromSeed(
     seedColor: Color(s.seedColor),
     brightness: brightness,
+    dynamicSchemeVariant: s.palette.variant,
+    contrastLevel: s.contrast.level,
   );
+  if (!s.black || brightness == Brightness.light) return c;
+  Color darker(Color x) => Color.lerp(x, Colors.black, 0.4)!;
+  return c.copyWith(
+    surface: Colors.black,
+    surfaceDim: Colors.black,
+    surfaceContainerLowest: Colors.black,
+    surfaceContainerLow: darker(c.surfaceContainerLow),
+    surfaceContainer: darker(c.surfaceContainer),
+    surfaceContainerHigh: darker(c.surfaceContainerHigh),
+    surfaceContainerHighest: darker(c.surfaceContainerHighest),
+  );
+}
+
+ThemeData buildTheme(ThemeSettings s, Brightness brightness) {
+  final scheme = buildScheme(s, brightness);
   final variant = s.expressive
       ? StyleVariant.material3Expressive
       : StyleVariant.material3;

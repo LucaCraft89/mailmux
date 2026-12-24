@@ -263,7 +263,7 @@ A rule is a search query (the same language as `/search`) plus actions. Enabled 
 - `Agent = {"id","name","account_ids","label_ids","can_change","created_at","last_used"}`. At most 20. Changing the password removes them all.
 
 `POST /mcp` (outside `/api/v1`) is an MCP server over Streamable HTTP. It takes
-`Authorization: Bearer <key>`, only keys made here; these keys open nothing else.
+`Authorization: Bearer <key>`; these keys open nothing else.
 Protocol versions 2026-07-28 (stateless), 2025-11-25 and 2025-06-18. The key
 is one made here or one the assistant got by signing in.
 
