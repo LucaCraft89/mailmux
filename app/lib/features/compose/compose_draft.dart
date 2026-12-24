@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../../core/api/models.dart';
+import '../../core/offline/letters.dart';
 import '../../core/util/emails.dart';
 import 'outgoing.dart';
 
@@ -18,7 +19,27 @@ class ComposeDraft {
     this.revision,
     this.format,
     this.attachments = const [],
+    this.letter,
   });
+
+  /// Reopens something the server does not have yet.
+  factory ComposeDraft.fromLetter(Letter letter) {
+    final d = Draft.fromJson(letter.content);
+    return ComposeDraft(
+      accountId: d.accountId,
+      to: d.to,
+      cc: d.cc,
+      bcc: d.bcc,
+      subject: d.subject,
+      body: d.source ?? d.text,
+      inReplyToMessage: d.inReplyToMessage,
+      draftId: letter.draftId,
+      revision: letter.revision,
+      format: BodyFormat.parse(d.format),
+      attachments: d.attachments,
+      letter: letter,
+    );
+  }
 
   /// Reopens a saved Mailmux draft.
   factory ComposeDraft.fromDraft(Draft d) => ComposeDraft(
@@ -48,6 +69,9 @@ class ComposeDraft {
     format: BodyFormat.parse(r.format),
     attachments: r.attachments,
   );
+
+  /// Set when this is kept on the device only.
+  final Letter? letter;
 
   final String? accountId;
   final List<String> to;

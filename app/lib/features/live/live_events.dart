@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/prefs/ui_prefs.dart';
 import '../../core/api/api_error.dart';
@@ -86,9 +87,10 @@ class LiveEventsController extends Notifier<LiveState> {
   LiveState build() {
     final session = ref.watch(sessionProvider);
     ref.onDispose(_stop);
-    final pending = ref.read(offlineCacheProvider).pending;
-    pending.addListener(_waiting);
-    ref.onDispose(() => pending.removeListener(_waiting));
+    final OfflineCache(:pending, :letters) = ref.read(offlineCacheProvider);
+    final waiting = Listenable.merge([pending, letters]);
+    waiting.addListener(_waiting);
+    ref.onDispose(() => waiting.removeListener(_waiting));
     if (session.phase == SessionPhase.loggedIn && session.token != null) {
       Future.microtask(_connect);
     }
@@ -107,22 +109,29 @@ class LiveEventsController extends Notifier<LiveState> {
     _resend = null;
   }
 
-  /// A change is waiting though the connection is up: one request got lost.
+  /// Something is waiting though the connection is up: one request got lost.
   void _waiting() {
-    if (ref.read(offlineCacheProvider).pending.isEmpty) return;
+    final OfflineCache(:pending, :letters) = ref.read(offlineCacheProvider);
+    if (pending.isEmpty && letters.due.isEmpty) return;
     if (!state.connected || (_resend?.isActive ?? false)) return;
     _resend = Timer(const Duration(seconds: 10), _sendPending);
   }
 
   Future<void> _sendPending() async {
     if (!ref.mounted) return;
-    final refused = await ref.read(apiProvider).sendPending();
+    final api = ref.read(apiProvider);
+    final refused = await api.sendPending();
+    final (sent, unsent) = await api.sendLetters();
     if (!ref.mounted) return;
-    if (refused > 0) {
-      _changed(); // back to how they are
-      final toasts = ref.read(toastsProvider.notifier);
-      final l = toasts.l10n;
-      if (l != null) toasts.error(l.changesRefused(refused));
+    if (refused > 0) _changed(); // back to how they are
+    final toasts = ref.read(toastsProvider.notifier);
+    final l = toasts.l10n;
+    if (l != null) {
+      if (refused > 0) toasts.error(l.changesRefused(refused));
+      if (unsent > 0) toasts.error(l.lettersNotSent(unsent));
+      if (sent > 0) {
+        toasts.show(l.lettersSending(sent), icon: Icons.send_outlined);
+      }
     }
     _waiting(); // stopped half way
   }

@@ -156,7 +156,7 @@ mailboxes: archiving takes it out of the Inbox and leaves the others, moving tak
 | POST | `/contact-groups` | `{"name","members"?}` (≤1000 addresses, lowercased, repeats dropped) | the group; 409 when the name is taken (case ignored) |
 | PATCH | `/contact-groups/{id}` | `{"name"?,"members"?}` (members replaces the list) | the group |
 | DELETE | `/contact-groups/{id}` | | `{"ok":true}` |
-| POST | `/send` | `SendRequest`, plus optionally `delay_secs` (≤120, "undo send") or `send_at` (RFC 3339, ≤1 year ahead) | `{"ok":true}`, or `{"ok":true,"outbox_id","send_at"}` when queued |
+| POST | `/send` | `SendRequest`, plus optionally `delay_secs` (≤120, "undo send") or `send_at` (RFC 3339, ≤1 year ahead) | `{"ok":true}`, or `{"ok":true,"outbox_id","send_at"}` when queued. With `client_id` (a UUID the client makes up for the message) it always goes through the outbox, and asking again with the same id, because no answer came, gives the first one's `outbox_id` and sends nothing. `replaces`: ids of earlier versions that got no answer; 409 `already_sent` if one of them had arrived |
 | POST | `/uploads` | raw file bytes as the body (≤25 MB), `filename` query, `Content-Type` header | `Upload = {"id","filename","content_type","size","created_at"}` |
 | GET | `/uploads/{id}` | | the uploaded bytes (`attachment` disposition) |
 | GET | `/outbox` | | `[{"id","account_id","to":[string],"subject","send_at","status":"pending"\|"sending"\|"failed","attempts","last_error"}]` |
@@ -167,7 +167,7 @@ mailboxes: archiving takes it out of the Inbox and leaves the others, moving tak
 | GET | `/drafts/{id}` | | `Draft` |
 | PUT | `/drafts/{id}` | `DraftSave` with `revision` (the one you edited) | `Draft`; 409 if another device saved since |
 | DELETE | `/drafts/{id}` | | `{"ok":true}` |
-| POST | `/drafts/{id}/send` | optional `{"delay_secs"}` or `{"send_at"}` as for `/send`; `revision`: send only if the draft is still at it, else 409 | as `/send`; the draft is deleted once sent or queued |
+| POST | `/drafts/{id}/send` | optional `{"delay_secs"}` or `{"send_at"}` as for `/send`; `revision`: send only if the draft is still at it, else 409; `client_id` and `replaces` as for `/send` | as `/send`; the draft is deleted once sent or queued |
 | GET | `/push/vapid-key` | | `{"public_key"}`: base64url, for `pushManager.subscribe({applicationServerKey})` |
 | GET | `/push/subscriptions` | | `[{"id","kind","device_name","created_at","last_success_at","failures"}]` |
 | POST | `/push/subscriptions` | `{"kind":"webpush"\|"unifiedpush","endpoint","keys":{"p256dh","auth"},"device_name"}` | subscription |

@@ -24,7 +24,10 @@ import 'send_toasts.dart';
 import 'outgoing.dart';
 import 'recipient_field.dart';
 import '../settings/contacts_screen.dart' show contactGroupsProvider;
+import '../../core/offline/letters.dart';
+import '../../core/offline/offline_cache.dart';
 import '../../core/toast/toast.dart';
+import '../live/live_events.dart';
 
 /// Opens the composer: a docked window on wide layouts (see
 /// [ComposerWindows]), a full-screen page otherwise. Completes when it closes.
@@ -54,7 +57,8 @@ ComposeOpener composeOpener(BuildContext context) {
       : openComposer(navigator.context, draft);
 }
 
-enum _SaveStatus { none, saving, saved, failed }
+/// `kept`: on this device, until the server is back.
+enum _SaveStatus { none, saving, saved, kept, failed }
 
 /// Plain-text composer (Markdown/WYSIWYG comes later).
 ///
@@ -112,6 +116,31 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
   final _bytes = <String, Uint8List>{};
   int _uploading = 0;
 
+  // ---- Without the server ----
+  late final OfflineCache _offline = ref.read(offlineCacheProvider);
+
+  /// What the letter is called on this device, and by the server once sent.
+  late String _letterId = widget.draft.letter?.id ?? newUuid();
+  late List<String> _replaces = widget.draft.letter?.replaces ?? const [];
+
+  /// What was last handed to the server under [_letterId].
+  String? _triedAs;
+
+  void _keep(DraftSave content, {bool send = false, DateTime? at}) =>
+      _offline.letters.put(
+        Letter(
+          id: _letterId,
+          savedAt: DateTime.now(),
+          content: content.toJson(),
+          draftId: _draftId,
+          revision: _revision,
+          send: send,
+          sendAt: at,
+          replaces: _replaces,
+          tried: send && _triedAs != null,
+        ),
+      );
+
   // ---- Draft autosave ----
   late MailmuxApi _api;
   late String? _draftId = widget.draft.draftId;
@@ -152,7 +181,9 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
   void initState() {
     super.initState();
     _accountId = widget.draft.accountId;
-    _savedSnapshot = _snapshot(_content());
+    _offline.letters.open(_letterId);
+    // A letter the server does not have yet is not saved.
+    _savedSnapshot = widget.draft.letter == null ? _snapshot(_content()) : '';
     for (final c in [_to, _cc, _bcc]) {
       c.addListener(_changed);
       c.addListener(_onEdit);
@@ -185,6 +216,8 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
     if (!_finished && !_conflict && _hasUnsavedChanges) {
       unawaited(_save(_content()));
     }
+    // Then it is sent like the others.
+    unawaited(_chain.whenComplete(() => _offline.letters.close(_letterId)));
     for (final c in [_to, _cc, _bcc]) {
       c.dispose();
     }
@@ -323,6 +356,14 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
     final content = fixed ?? _content();
     final snap = _snapshot(content);
     if (snap == _savedSnapshot && content.accountId == _savedAccountId) return;
+    // On the device first: the server, or this app, may go any time.
+    if (_offline.active) {
+      _keep(content);
+      if (_offline.serverDown) {
+        _setStatus(_SaveStatus.kept);
+        return;
+      }
+    }
     _setStatus(_SaveStatus.saving);
     try {
       final id = _draftId;
@@ -343,6 +384,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
       // Record the id even when discarding meanwhile, so it can be deleted.
       _draftId = d.id;
       _revision = d.revision;
+      _offline.letters.remove(_letterId);
       if (_finished) return;
       _savedSnapshot = snap;
       _savedAccountId = content.accountId;
@@ -351,6 +393,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
       _setStatus(_SaveStatus.saved);
     } on ConflictException {
       _timer?.cancel();
+      _offline.letters.remove(_letterId);
       _conflict = true;
       _setStatus(_SaveStatus.none);
     } on NotFoundException catch (e) {
@@ -358,6 +401,9 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
       _draftsUnsupported = true;
       _saveError = e;
       _setStatus(_SaveStatus.none);
+    } on NetworkException catch (e) {
+      _saveError = e;
+      _setStatus(_offline.active ? _SaveStatus.kept : _SaveStatus.failed);
     } on ApiException catch (e) {
       _saveError = e;
       _setStatus(_SaveStatus.failed);
@@ -452,6 +498,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
         return;
       }
     }
+    _offline.letters.remove(_letterId);
     if (!mounted) return;
     final toasts = context.toasts;
     _close();
@@ -480,7 +527,26 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
     final l = context.l10n;
     final delay = at == null ? ref.read(undoSendSecsProvider) : null;
     late SendResult result;
+    final content = _content();
+    final snap = '${content.accountId} $at ${_snapshot(content)}';
+    if (_triedAs != null && _triedAs != snap) {
+      // No answer came last time, and this is not the same message.
+      final old = _letterId;
+      _replaces = [..._replaces, old];
+      _letterId = newUuid();
+      _triedAs = null;
+      _offline.letters
+        ..open(_letterId)
+        ..remove(old)
+        ..close(old);
+    }
     try {
+      if (_offline.active && _offline.serverDown) {
+        _timer?.cancel();
+        await _chain;
+        if (_conflict) return;
+        return _sendLater(content, at);
+      }
       _timer?.cancel();
       await _chain; // let a save in flight finish (it may create the draft)
       if (_draftId != null && !_conflict) {
@@ -488,10 +554,21 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
         await _save();
         if (_conflict) return; // the banner explains; nothing was sent
         final err = _saveError;
-        if (_status == _SaveStatus.failed && err != null) throw err;
-        result = await _api.sendDraft(_draftId!, delaySecs: delay, sendAt: at);
+        if (err != null &&
+            (_status == _SaveStatus.failed || _status == _SaveStatus.kept)) {
+          throw err;
+        }
+        _triedAs = snap;
+        result = await _api.sendDraft(
+          _draftId!,
+          delaySecs: delay,
+          sendAt: at,
+          clientId: _letterId,
+          replaces: _replaces,
+        );
       } else {
         final out = renderOutgoing(_body.text, _format, _attachments);
+        _triedAs = snap;
         result = await _api.send(
           SendRequest(
             accountId: _accountId!,
@@ -508,9 +585,12 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
           ),
           delaySecs: delay,
           sendAt: at,
+          clientId: _letterId,
+          replaces: _replaces,
         );
       }
       _finished = true;
+      _offline.letters.remove(_letterId);
       if (!mounted) return;
       if (result.outboxId != null) ref.invalidate(outboxProvider);
       final reopen = composeOpener(context);
@@ -526,11 +606,30 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
       );
     } on NotFoundException {
       setState(() => _error = l.sendNotSupported);
+    } on ConflictException {
+      // An earlier version did arrive. Sending once more is then meant.
+      _replaces = const [];
+      setState(() => _error = l.earlierVersionSent);
+    } on NetworkException catch (e) {
+      if (_offline.active && mounted) return _sendLater(content, at);
+      if (mounted) setState(() => _error = describeError(l, e));
     } on ApiException catch (e) {
       setState(() => _error = describeError(l, e));
     } finally {
       if (mounted) setState(() => _sending = false);
     }
+  }
+
+  /// The server is away: the message waits on this device.
+  void _sendLater(DraftSave content, DateTime? at) {
+    if (!mounted) return;
+    _finished = true;
+    _keep(content, send: true, at: at);
+    final reopen = composeOpener(context);
+    final l = context.l10n;
+    final sends = ref.read(sendToastsProvider);
+    _close();
+    sends.waiting(_letterId, reopen: reopen, l: l);
   }
 
   Future<void> _schedule() async {
@@ -588,6 +687,9 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
   Widget build(BuildContext context) {
     final l = context.l10n;
     _api = ref.watch(apiProvider);
+    ref.listen(liveEventsProvider.select((s) => s.connected), (_, up) {
+      if (up && _status == _SaveStatus.kept && !_sending) unawaited(_save());
+    });
     final accounts = ref.watch(accountsProvider).value ?? const <Account>[];
     if (_accountId == null && accounts.isNotEmpty) {
       _accountId = accounts.first.id;
@@ -606,6 +708,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
               switch (_status) {
                 _SaveStatus.saving => l.draftSaving,
                 _SaveStatus.failed => l.draftSaveFailed,
+                _SaveStatus.kept => l.draftKept,
                 _ => l.draftSaved,
               },
               key: const Key('compose.saveStatus'),

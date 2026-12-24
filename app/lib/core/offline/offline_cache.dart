@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/theme/theme_controller.dart';
+import 'letters.dart';
 import 'offline_store.dart';
 import 'pending_actions.dart';
 
@@ -12,19 +13,48 @@ final offlineStoreProvider = Provider<OfflineStore?>(
   (ref) => OfflineStore.platform(),
 );
 
-final offlineCacheProvider = Provider<OfflineCache>(
-  (ref) => OfflineCache(
+final offlineCacheProvider = Provider<OfflineCache>((ref) {
+  final sp = ref.read(sharedPreferencesProvider);
+  return OfflineCache(
     ref.watch(offlineStoreProvider),
     enabled: ref.read(offlineMailProvider),
     pending: PendingActions(
-      saved: ref.read(sharedPreferencesProvider).getString(_pendingKey),
-      save: (s) {
-        final sp = ref.read(sharedPreferencesProvider);
-        s == null ? sp.remove(_pendingKey) : sp.setString(_pendingKey, s);
-      },
+      saved: sp.getString(_pendingKey),
+      save: (s) =>
+          s == null ? sp.remove(_pendingKey) : sp.setString(_pendingKey, s),
     ),
-  ),
+    letters: Letters(
+      saved: [
+        for (final k in sp.getKeys())
+          if (k.startsWith(_letterKey)) ?sp.getString(k),
+      ],
+      save: (id, s) => s == null
+          ? sp.remove('$_letterKey$id')
+          : sp.setString('$_letterKey$id', s),
+    ),
+  );
+});
+
+/// Letters not in a composer now, newest first.
+final lettersProvider = NotifierProvider<_LettersList, List<Letter>>(
+  _LettersList.new,
 );
+
+class _LettersList extends Notifier<List<Letter>> {
+  @override
+  List<Letter> build() {
+    final letters = ref.watch(offlineCacheProvider).letters;
+    void changed() => ref.invalidateSelf();
+    letters.addListener(changed);
+    ref.onDispose(() => letters.removeListener(changed));
+    return [
+      for (final l in letters.all)
+        if (!letters.isOpen(l.id)) l,
+    ];
+  }
+}
+
+const _letterKey = 'offline_letter.';
 
 const _pendingKey = 'offline_pending';
 
@@ -50,8 +80,13 @@ class OfflineMailController extends Notifier<bool> {
 /// What the API client keeps to answer from when the server is away. Never
 /// throws: without storage there is simply nothing saved.
 class OfflineCache {
-  OfflineCache(this._store, {this.enabled = true, PendingActions? pending})
-    : pending = pending ?? PendingActions();
+  OfflineCache(
+    this._store, {
+    this.enabled = true,
+    PendingActions? pending,
+    Letters? letters,
+  }) : pending = pending ?? PendingActions(),
+       letters = letters ?? Letters();
 
   static const maxEntries = 2000;
   static const _maxBytes = 3 << 20;
@@ -62,6 +97,9 @@ class OfflineCache {
 
   /// Changes to send when the server is back.
   final PendingActions pending;
+
+  /// Drafts and messages the server does not have yet.
+  final Letters letters;
 
   /// The last request got no answer: don't wait long for the next one.
   bool serverDown = false;
@@ -142,7 +180,8 @@ class OfflineCache {
     }
   }
 
-  /// Signing out: nothing stays.
+  /// The session ended: only what the user wrote stays, for when they are
+  /// back.
   Future<void> forget() {
     pending.clear();
     return clear();

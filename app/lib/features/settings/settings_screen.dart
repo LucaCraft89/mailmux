@@ -274,6 +274,12 @@ class SettingsScreen extends ConsumerWidget {
                 child: FilledButton.tonalIcon(
                   key: const Key('settings.logout'),
                   onPressed: () async {
+                    final letters = ref.read(offlineCacheProvider).letters.all;
+                    if (letters.isNotEmpty &&
+                        !await _dropLetters(context, letters.length)) {
+                      return;
+                    }
+                    if (!context.mounted) return;
                     Navigator.of(context).popUntil((r) => r.isFirst);
                     await ref.read(sessionProvider.notifier).logout();
                   },
@@ -515,3 +521,27 @@ Widget _oneLine(String s) => FittedBox(
   fit: BoxFit.scaleDown,
   child: Text(s, maxLines: 1, softWrap: false),
 );
+
+/// Asks before signing out loses what was written without the server.
+Future<bool> _dropLetters(BuildContext context, int count) async {
+  final l = context.l10n;
+  return await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: Text(l.logout),
+          content: Text(l.logoutDropsLetters(count)),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: Text(l.cancel),
+            ),
+            FilledButton(
+              key: const Key('settings.logout.confirm'),
+              onPressed: () => Navigator.pop(c, true),
+              child: Text(l.logout),
+            ),
+          ],
+        ),
+      ) ??
+      false;
+}

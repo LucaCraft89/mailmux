@@ -982,5 +982,12 @@
   "offlineKeepHint": "Leggi senza connessione le conversazioni più recenti e ciò che hai aperto. Uscendo dall'account vengono rimosse. Disattiva su un dispositivo condiviso.",
   "changeQueued": "Verrà fatto quando il server tornerà disponibile",
   "changesWaiting": "{count, plural, =1{1 modifica in attesa.} other{{count} modifiche in attesa.}}",
-  "changesRefused": "{count, plural, =1{Una modifica fatta offline non è riuscita} other{{count} modifiche fatte offline non sono riuscite}}"
+  "changesRefused": "{count, plural, =1{Una modifica fatta offline non è riuscita} other{{count} modifiche fatte offline non sono riuscite}}",
+  "letterWaiting": "Verrà inviato quando il server tornerà disponibile",
+  "draftKept": "Salvata su questo dispositivo",
+  "earlierVersionSent": "Una versione precedente di questo messaggio è già stata inviata. Invia di nuovo per inviare anche questa.",
+  "lettersWaiting": "{count, plural, =1{1 messaggio in attesa di invio.} other{{count} messaggi in attesa di invio.}}",
+  "lettersSending": "{count, plural, =1{Invio del messaggio in attesa} other{Invio di {count} messaggi in attesa}}",
+  "lettersNotSent": "{count, plural, =1{Un messaggio in attesa non è stato inviato. È nelle Bozze.} other{{count} messaggi in attesa non sono stati inviati. Sono nelle Bozze.}}",
+  "logoutDropsLetters": "{count, plural, =1{Un messaggio o una bozza è solo su questo dispositivo e andrà perso.} other{{count} messaggi o bozze sono solo su questo dispositivo e andranno persi.}}"
 }
