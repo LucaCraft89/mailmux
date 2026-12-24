@@ -41,6 +41,10 @@ void main() {
     ]),
     '/api/v1/threads' => jsonResponse([]),
     '/api/v1/spam-filter' => jsonResponse(status()),
+    '/api/v1/accounts/$accountId/export' => () {
+      sent = jsonDecode(req.body);
+      return jsonResponse({'ticket': 'x', 'messages': 0});
+    }(),
     '/api/v1/accounts/$accountId/spam-filter' => () {
       sent = jsonDecode(req.body);
       on = (sent! as Map)['enabled'] as bool;
@@ -98,5 +102,23 @@ void main() {
     role = 'custom';
     await open(tester);
     expect(tile, findsNothing);
+  });
+
+  testWidgets('one folder can be exported', (tester) async {
+    await open(tester);
+    await tester.tap(find.byIcon(Icons.more_vert).last);
+    await settle(tester);
+    await tester.tap(find.text('Export mail'));
+    await settle(tester);
+    expect(find.textContaining('It is not encrypted'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('export.folder')));
+    await settle(tester);
+    await tester.tap(find.text('Junk').last);
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('export.start')));
+    await settle(tester);
+    expect(sent, {'mailbox_id': 'mb1'});
+    expect(find.text('There is no mail to export'), findsWidgets);
+    expect(find.byKey(const Key('export.start')), findsNothing);
   });
 }

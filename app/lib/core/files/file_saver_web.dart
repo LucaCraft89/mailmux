@@ -23,3 +23,14 @@ Future<String?> saveBytes(String filename, Uint8List bytes) async {
   );
   return null;
 }
+
+Future<bool> downloadFrom(Uri url) async {
+  final a = web.HTMLAnchorElement()
+    ..href = '$url'
+    ..download = ''
+    ..style.display = 'none';
+  web.document.body?.append(a);
+  a.click();
+  a.remove();
+  return true;
+}

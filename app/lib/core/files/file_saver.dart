@@ -10,6 +10,10 @@ import 'file_saver_io.dart'
 Future<String?> saveBytes(String filename, Uint8List bytes) =>
     impl.saveBytes(safeFilename(filename), bytes);
 
+/// Has the browser download a file from the server, however large. False when
+/// there is none to do it.
+Future<bool> downloadFrom(Uri url) => impl.downloadFrom(url);
+
 /// Strips path separators and control characters from a server filename.
 String safeFilename(String name) {
   final cleaned = name.replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f]'), '_').trim();

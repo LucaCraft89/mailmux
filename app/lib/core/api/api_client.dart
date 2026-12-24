@@ -652,6 +652,23 @@ class MailmuxApi {
         ),
       );
 
+  /// Where to download the mail of an account, or of one folder, as one file,
+  /// and how many messages it has. Good for a few minutes.
+  Future<({Uri url, int messages})> exportMail(
+    String accountId, {
+    String? mailboxId,
+  }) async {
+    final j = await _obj(
+      'POST',
+      '/accounts/$accountId/export',
+      body: {'mailbox_id': ?mailboxId},
+    );
+    return (
+      url: uri('/export/${jString(j, 'ticket')}'),
+      messages: jInt(j, 'messages'),
+    );
+  }
+
   Future<void> syncAccount(String id) =>
       _json('POST', '/accounts/${Uri.encodeComponent(id)}/sync');
 

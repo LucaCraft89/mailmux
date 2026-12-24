@@ -79,6 +79,8 @@ wrong code with `400 wrong_code` (not 401, so clients do not treat it as a dead 
 | GET | `/accounts/{id}/config` | | stored `ImapConfig` without credentials (`auth` keeps only `method`) |
 | PUT | `/accounts/{id}/config` | `ImapConfig` (reconnect). An empty or missing password keeps the stored one while `host` and `smtp.host` are unchanged, else `400 password_required` | `{"ok":true}` |
 | POST | `/accounts/{id}/sync` | | `{"ok":true}` |
+| POST | `/accounts/{id}/export` | `{"mailbox_id"?}`: one folder, or all mail of the account | `{"ticket","messages"}` |
+| GET | `/export/{ticket}` | without a session, for 5 minutes | the mail as an mbox file (mboxrd). Read and starred are in `Status` and `X-Status`, the folders in `X-Gmail-Labels`. Messages whose file is lost are listed in a last message. 429 while three exports are being written |
 | PUT | `/accounts/{id}/spam-filter` | `{"enabled"}`: the filter that learns from the user's own mail; IMAP and POP3 only, off by default. `400 no_spam_folder` | `SpamFilter` |
 | GET | `/spam-filter` | | `SpamFilter = {"spam","other","spam_needed","other_needed","ready"}`: examples in the user's mail now (mail in Spam; other mail that was read and kept). Nothing is moved before there are enough of both |
 | GET | `/oauth/{idp}/status` | | `{"configured": bool}` (admin has set up that OAuth client) |

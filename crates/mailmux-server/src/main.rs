@@ -187,6 +187,7 @@ async fn serve() -> anyhow::Result<()> {
         blobs,
         keys,
         events,
+        exports: Default::default(),
         passkeys: api::passkeys::Passkeys::new(cfg.public_url.as_deref()),
         sso: Default::default(),
         mcp_auth: Default::default(),
