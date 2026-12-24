@@ -71,6 +71,20 @@ void main() {
       expect(ids('inbox'), ['t1', 't2']);
     });
 
+    test('muted', () {
+      void mute(bool on) => p.add('/threads/mute', {
+        'thread_ids': ['t1'],
+        'muted': on,
+      });
+      mute(true);
+      expect(ids('inbox'), ['t2']);
+      expect((list('sent').first as Map)['muted'], true);
+      mute(false);
+      act('inbox');
+      expect(ids('inbox'), ['t1', 't2']);
+      expect((list('inbox').first as Map)['muted'], false);
+    });
+
     test('read and starred', () {
       p.add('/messages/m1/flags', {'seen': true}, thread: 't1');
       expect((list('inbox').first as Map)['unread_count'], 1);

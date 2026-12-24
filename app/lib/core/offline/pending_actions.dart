@@ -86,6 +86,7 @@ class PendingActions extends ChangeNotifier {
       final flags = switch (item['path']) {
         '/threads/actions' => null,
         '/threads/snooze' => null,
+        '/threads/mute' => null,
         final String p => p == '/threads/$id/flags' || item['thread'] == id,
         _ => null,
       };
@@ -103,6 +104,9 @@ class PendingActions extends ChangeNotifier {
           (body['thread_ids'] as List? ?? const []).contains(id)) {
         if (item['path'] == '/threads/snooze') {
           snoozed = body['until'] != null;
+        } else if (item['path'] == '/threads/mute') {
+          row['muted'] = body['muted'] == true;
+          if (body['muted'] == true && role == 'inbox') place = 'archive';
         } else if (body['op'] == 'move' && item['stays'] != true) {
           place = 'elsewhere';
         } else if (const {

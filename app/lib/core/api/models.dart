@@ -784,6 +784,7 @@ class ThreadSummary {
     this.avatarName = '',
     this.avatarVerified = false,
     this.snoozedUntil,
+    this.muted = false,
     this.labels = const [],
     this.trust = 'normal',
   });
@@ -797,6 +798,9 @@ class ThreadSummary {
 
   /// Hidden from the inbox until then (local time).
   final DateTime? snoozedUntil;
+
+  /// New mail in it skips the inbox and does not notify.
+  final bool muted;
 
   /// `last_date` exactly as the server sent it. Used as the `before` paging
   /// cursor so no precision is lost (web DateTime has only milliseconds).
@@ -845,6 +849,7 @@ class ThreadSummary {
     avatarName: avatarName,
     avatarVerified: avatarVerified,
     snoozedUntil: snoozedUntil,
+    muted: muted,
     labels: labels ?? this.labels,
     trust: trust,
   );
@@ -865,6 +870,7 @@ class ThreadSummary {
     avatarName: jString(j, 'avatar_name'),
     avatarVerified: jBool(j, 'avatar_verified'),
     snoozedUntil: jDate(j, 'snoozed_until'),
+    muted: jBool(j, 'muted'),
     labels: jStringList(j, 'labels'),
     trust: jString(j, 'trust', 'normal'),
   );
@@ -934,6 +940,7 @@ class MessageRow {
     required this.isAnswered,
     required this.isDraft,
     required this.mailboxes,
+    this.threadMuted = false,
   });
 
   final String id;
@@ -957,6 +964,9 @@ class MessageRow {
   /// `role:name` strings, e.g. `inbox:INBOX`.
   final List<String> mailboxes;
 
+  /// Its conversation is muted (only from `GET /threads/{id}`).
+  final bool threadMuted;
+
   String get fromLabel => fromName.isNotEmpty ? fromName : fromAddr;
 
   MessageRow copyWith({bool? isSeen, bool? isFlagged}) => MessageRow(
@@ -978,6 +988,7 @@ class MessageRow {
     isAnswered: isAnswered,
     isDraft: isDraft,
     mailboxes: mailboxes,
+    threadMuted: threadMuted,
   );
 
   factory MessageRow.fromJson(Json j) => MessageRow(
@@ -999,6 +1010,7 @@ class MessageRow {
     isAnswered: jBool(j, 'is_answered'),
     isDraft: jBool(j, 'is_draft'),
     mailboxes: jStringList(j, 'mailboxes'),
+    threadMuted: jBool(j, 'thread_muted'),
   );
 }
 

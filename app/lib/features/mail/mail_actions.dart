@@ -9,6 +9,7 @@ import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import 'mail_controllers.dart';
 import 'mail_view.dart';
+import 'mute.dart';
 import 'snooze.dart';
 import 'thread_actions.dart';
 import 'labels.dart';
@@ -25,6 +26,7 @@ enum MailAction {
   move('move'),
   label('label'),
   snooze('snooze'),
+  mute('mute'),
   toggleRead('toggle_read'),
   star('star'),
 
@@ -62,6 +64,7 @@ const placeableActions = [
   MailAction.move,
   MailAction.label,
   MailAction.snooze,
+  MailAction.mute,
   MailAction.toggleRead,
   MailAction.star,
   MailAction.reply,
@@ -80,6 +83,7 @@ const swipeActions = [
   MailAction.spam,
   MailAction.move,
   MailAction.snooze,
+  MailAction.mute,
   MailAction.none,
 ];
 
@@ -179,7 +183,7 @@ ThreadOp? opFor(MailAction a, MailView view) {
 /// [a] can be used in [view].
 bool actionApplies(MailAction a, MailView view) => switch (a) {
   MailAction.toggleRead || MailAction.star || MailAction.label => true,
-  MailAction.snooze => snoozeApplies(view),
+  MailAction.snooze || MailAction.mute => snoozeApplies(view),
   _ when a.composes => true,
   MailAction.none => false,
   _ => opFor(a, view) != null,
@@ -190,7 +194,9 @@ IconData actionIcon(
   MailView view, {
   bool unread = false,
   bool starred = false,
+  bool muted = false,
 }) => switch (a) {
+  MailAction.mute => muteIcon(!muted),
   MailAction.toggleRead =>
     unread ? Icons.mark_email_read_outlined : Icons.mark_email_unread_outlined,
   MailAction.star => starred ? Icons.star : Icons.star_border,
@@ -211,7 +217,9 @@ String actionLabel(
   MailView view, {
   bool unread = false,
   bool starred = false,
+  bool muted = false,
 }) => switch (a) {
+  MailAction.mute => muted ? l.actionUnmute : l.actionMute,
   MailAction.toggleRead => unread ? l.actionMarkRead : l.actionMarkUnread,
   MailAction.star => starred ? l.unstar : l.star,
   MailAction.snooze => l.actionSnooze,
@@ -225,6 +233,7 @@ String actionLabel(
 /// Name of [a] in settings, where no folder applies.
 String actionName(AppLocalizations l, MailAction a) => switch (a) {
   MailAction.toggleRead => l.actionReadUnread,
+  MailAction.mute => l.actionMute,
   MailAction.label => l.actionLabel,
   MailAction.star => l.star,
   MailAction.snooze => l.actionSnooze,
@@ -242,6 +251,7 @@ IconData actionSettingsIcon(MailAction a) => switch (a) {
   MailAction.label => Icons.label_outline,
   MailAction.star => Icons.star_border,
   MailAction.snooze => Icons.snooze,
+  MailAction.mute => muteIcon(true),
   MailAction.reply => Icons.reply,
   MailAction.replyAll => Icons.reply_all,
   MailAction.forward => Icons.forward,
@@ -315,6 +325,9 @@ Future<bool> runRowAction(
       if (at == null || !context.mounted) return false;
       await runSnooze(context, ref, threadIds: [thread.id], until: at);
       return view.folder == Folder.inbox;
+    case MailAction.mute:
+      await runMute(context, ref, threadIds: [thread.id], mute: !thread.muted);
+      return view.folder == Folder.inbox && !thread.muted;
     case MailAction.move:
       final t =
           target ??

@@ -19,6 +19,7 @@ CREATE TABLE messages (
     id uuid PRIMARY KEY,
     user_id uuid NOT NULL,
     account_id uuid NOT NULL,
+    thread_id uuid,
     subject text NOT NULL DEFAULT '',
     from_addr text NOT NULL DEFAULT '',
     from_name text NOT NULL DEFAULT '',
@@ -35,6 +36,7 @@ CREATE TABLE messages (
     trust text,
     search_tsv tsvector
 );
+CREATE TABLE threads (id uuid PRIMARY KEY, muted boolean NOT NULL DEFAULT false, snoozed_until timestamptz);
 CREATE TABLE message_mailboxes (message_id uuid NOT NULL, mailbox_id uuid NOT NULL);
 CREATE TABLE labels (id uuid PRIMARY KEY, user_id uuid NOT NULL, name text NOT NULL);
 CREATE TABLE label_members (label_id uuid NOT NULL, msg_key text NOT NULL);

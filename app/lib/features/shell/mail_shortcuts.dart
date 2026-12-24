@@ -6,6 +6,7 @@ import '../../core/api/models.dart';
 import '../../l10n/l10n.dart';
 import '../compose/compose_screen.dart';
 import '../mail/mail_controllers.dart';
+import '../mail/mute.dart';
 import '../mail/snooze.dart';
 import '../mail/thread_actions.dart';
 import '../../core/toast/toast.dart';
@@ -71,6 +72,7 @@ class _MailShortcutsState extends ConsumerState<MailShortcuts> {
       '!' => _act(ThreadOp.spam),
       's' => _star(),
       'b' => _snooze(),
+      'm' => _mute(),
       'c' => _do(() => openComposer(context)),
       '/' => _do(() => ref.read(searchFocusProvider).requestFocus()),
       '?' => _do(() => showShortcutsHelp(context)),
@@ -123,6 +125,17 @@ class _MailShortcutsState extends ConsumerState<MailShortcuts> {
       return false;
     }
     snoozeWithPicker(context, ref, threadIds: ids);
+    return true;
+  }
+
+  /// Mutes the targets, or unmutes them when all are muted.
+  bool _mute() {
+    final ids = _targets();
+    if (ids.isEmpty || !snoozeApplies(ref.read(selectedViewProvider))) {
+      return false;
+    }
+    final muted = _items.where((t) => ids.contains(t.id) && t.muted).length;
+    runMute(context, ref, threadIds: ids, mute: muted < ids.length);
     return true;
   }
 
@@ -194,6 +207,7 @@ Future<void> showShortcutsHelp(BuildContext context) {
     ('!', l.actionSpam),
     ('s', l.star),
     ('b', l.actionSnooze),
+    ('m', l.actionMute),
     ('c', l.compose),
     ('/', l.shortcutSearch),
     ('Esc', l.shortcutEscape),

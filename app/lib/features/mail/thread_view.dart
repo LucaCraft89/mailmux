@@ -26,6 +26,7 @@ import 'mail_view.dart';
 import '../settings/rules_screen.dart';
 import 'senders.dart';
 import '../settings/contacts_screen.dart' show editContact;
+import 'mute.dart';
 import 'snooze.dart';
 import 'thread_actions.dart';
 import 'trust_badge.dart';
@@ -302,6 +303,7 @@ class ThreadToolbar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
     final view = ref.watch(selectedViewProvider);
+    final muted = latest?.threadMuted ?? false;
     bool usable(MailAction a) =>
         actionApplies(a, view) && (!a.composes || latest != null);
     final chosen = [
@@ -357,6 +359,10 @@ class ThreadToolbar extends ConsumerWidget {
             threadIds: [threadId],
             onDone: view.folder == Folder.inbox ? onDone : null,
           );
+        case MailAction.mute:
+          final leaves = !muted && view.folder == Folder.inbox;
+          await runMute(context, ref, threadIds: [threadId], mute: !muted);
+          if (leaves) onDone?.call();
         case MailAction.label:
           await pickLabels(context, ref, threadIds: [threadId]);
         case MailAction.move:
@@ -379,8 +385,10 @@ class ThreadToolbar extends ConsumerWidget {
     }
 
     // In an open conversation everything has been read: offer "unread".
-    IconData icon(MailAction a) => actionIcon(a, view, starred: starred);
-    String label(MailAction a) => actionLabel(l, a, view, starred: starred);
+    IconData icon(MailAction a) =>
+        actionIcon(a, view, starred: starred, muted: muted);
+    String label(MailAction a) =>
+        actionLabel(l, a, view, starred: starred, muted: muted);
 
     final viewLabel = ref.watch(viewLabelProvider);
     return Row(

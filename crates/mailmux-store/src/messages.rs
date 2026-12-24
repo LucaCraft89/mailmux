@@ -471,6 +471,11 @@ pub async fn merge_threads(tx: &mut Tx, user: UserId, from: ThreadId, into: Thre
         .bind(user.0)
         .execute(&mut **tx)
         .await?;
+    sqlx::query("UPDATE threads SET muted = true WHERE id = $2 AND EXISTS (SELECT 1 FROM threads WHERE id = $1 AND muted)")
+        .bind(from.0)
+        .bind(into.0)
+        .execute(&mut **tx)
+        .await?;
     sqlx::query("UPDATE messages SET thread_id = $2 WHERE thread_id = $1")
         .bind(from.0)
         .bind(into.0)
@@ -532,6 +537,8 @@ pub struct ThreadSummary {
     pub avatar_verified: bool,
     /// Hidden from the inbox until then.
     pub snoozed_until: Option<DateTime<Utc>>,
+    /// New mail in it skips the inbox and does not notify.
+    pub muted: bool,
     /// Inbox tab: the category of the latest message from someone else.
     pub category: String,
     /// Mailmux labels on any of its messages.
@@ -617,7 +624,7 @@ const AVATAR_ADDR: &str = concat!(
 
 /// A listed thread's columns, from `threads t` and its `messages m` grouped
 /// by `t.id`. Costly per message: only for the threads of one page.
-const SUMMARY: &str = "t.id, t.subject, t.last_date, t.snoozed_until,
+const SUMMARY: &str = "t.id, t.subject, t.last_date, t.snoozed_until, t.muted,
                 (array_agg(m.snippet ORDER BY m.date DESC NULLS LAST))[1] AS snippet,
                 array_agg(DISTINCT coalesce(nullif(m.from_name, ''), m.from_addr)) AS participants,
                 count(*) AS message_count,
@@ -741,6 +748,7 @@ fn row_to_summary(r: &sqlx::postgres::PgRow) -> ThreadSummary {
         avatar_addr: r.get("avatar_addr"),
         avatar_name: r.get("avatar_name"),
         avatar_verified: r.get("avatar_verified"),
+        muted: r.try_get("muted").unwrap_or(false),
         snoozed_until: r.try_get("snoozed_until").ok().flatten(),
         category: r.try_get("category").unwrap_or_else(|_| "primary".into()),
         labels: r.try_get("labels").unwrap_or_default(),
@@ -769,6 +777,53 @@ pub async fn snooze_threads(
         record_change(tx, user, "thread", *id, "update").await?;
     }
     Ok(changed.into_iter().map(ThreadId).collect())
+}
+
+/// Mute or unmute threads. Muting ends a snooze, or the thread would come
+/// back to the top. Returns the threads changed.
+pub async fn mute_threads(tx: &mut Tx, user: UserId, threads: &[Uuid], muted: bool) -> Result<Vec<Uuid>> {
+    let changed: Vec<Uuid> = sqlx::query_scalar(
+        "UPDATE threads SET muted = $2, snoozed_until = CASE WHEN $2 THEN NULL ELSE snoozed_until END
+         WHERE id = ANY($1) AND muted <> $2 RETURNING id",
+    )
+    .bind(threads)
+    .bind(muted)
+    .fetch_all(&mut **tx)
+    .await?;
+    for id in &changed {
+        record_change(tx, user, "thread", *id, "update").await?;
+    }
+    Ok(changed)
+}
+
+pub async fn thread_muted(tx: &mut Tx, thread: ThreadId) -> Result<bool> {
+    let m: Option<bool> = sqlx::query_scalar("SELECT muted FROM threads WHERE id = $1").bind(thread.0).fetch_optional(&mut **tx).await?;
+    Ok(m.unwrap_or(false))
+}
+
+/// Which of `threads` have a message in an inbox.
+pub async fn threads_in_inbox(tx: &mut Tx, threads: &[Uuid]) -> Result<Vec<Uuid>> {
+    Ok(sqlx::query_scalar(
+        "SELECT DISTINCT m.thread_id FROM messages m JOIN message_mailboxes mm ON mm.message_id = m.id
+           JOIN mailboxes mb ON mb.id = mm.mailbox_id
+         WHERE m.thread_id = ANY($1) AND mb.role = 'inbox'",
+    )
+    .bind(threads)
+    .fetch_all(&mut **tx)
+    .await?)
+}
+
+/// Which of these messages are in the inbox but belong to a muted thread.
+pub async fn muted_in_inbox(tx: &mut Tx, ids: &[Uuid]) -> Result<Vec<Uuid>> {
+    Ok(sqlx::query_scalar(
+        "SELECT m.id FROM messages m JOIN threads t ON t.id = m.thread_id AND t.muted
+         WHERE m.id = ANY($1)
+           AND EXISTS (SELECT 1 FROM message_mailboxes mm JOIN mailboxes mb ON mb.id = mm.mailbox_id
+                       WHERE mm.message_id = m.id AND mb.role = 'inbox')",
+    )
+    .bind(ids)
+    .fetch_all(&mut **tx)
+    .await?)
 }
 
 /// Wake every thread whose snooze has ended, for all users (system
@@ -1831,6 +1886,25 @@ mod tests {
         let mine = [acc.id.0];
         assert_eq!(list_threads(&mut tx, &ThreadQuery { limit: 10, accounts: Some(&mine), ..Default::default() }).await.unwrap().len(), 1);
         assert!(list_threads(&mut tx, &ThreadQuery { limit: 10, accounts: Some(&[]), ..Default::default() }).await.unwrap().is_empty());
+
+        // Mute: listed as such, and what is in the inbox is found; it stays
+        // muted when it is joined to another thread.
+        assert_eq!(mute_threads(&mut tx, u.id, &[t.0], true).await.unwrap(), vec![t.0]);
+        assert!(mute_threads(&mut tx, u.id, &[t.0], true).await.unwrap().is_empty());
+        assert!(list_threads(&mut tx, &ThreadQuery { limit: 10, ..Default::default() }).await.unwrap()[0].muted);
+        assert!(thread_muted(&mut tx, t).await.unwrap());
+        assert!(muted_in_inbox(&mut tx, &[r.message_id.0]).await.unwrap().is_empty());
+        move_local(&mut tx, u.id, r.message_id, &[], Some(id_of("INBOX"))).await.unwrap();
+        assert_eq!(muted_in_inbox(&mut tx, &[r.message_id.0]).await.unwrap(), vec![r.message_id.0]);
+        assert_eq!(threads_in_inbox(&mut tx, &[t.0]).await.unwrap(), vec![t.0]);
+        move_local(&mut tx, u.id, r.message_id, &[id_of("INBOX")], None).await.unwrap();
+        let joined = ThreadId(Uuid::new_v4());
+        merge_threads(&mut tx, u.id, t, joined).await.unwrap();
+        assert!(thread_muted(&mut tx, joined).await.unwrap());
+        assert_eq!(mute_threads(&mut tx, u.id, &[joined.0], false).await.unwrap(), vec![joined.0]);
+        merge_threads(&mut tx, u.id, joined, t).await.unwrap();
+        assert!(!thread_muted(&mut tx, t).await.unwrap());
+        refresh_thread(&mut tx, u.id, t).await.unwrap();
 
         // Snooze: the Snoozed view lists it; waking brings it to the top.
         let later = chrono::Utc::now() + chrono::Duration::hours(2);

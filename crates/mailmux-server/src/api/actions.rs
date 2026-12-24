@@ -87,6 +87,40 @@ pub async fn thread_actions(
     run(&st, &user, req.op, &Pick::Threads(&req)).await
 }
 
+#[derive(Deserialize)]
+pub struct MuteRequest {
+    thread_ids: Vec<Uuid>,
+    muted: bool,
+    /// As in `ThreadActionRequest`: newer mail stays in the inbox.
+    as_of: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+/// Mute conversations: they leave the inbox, and so does new mail in them
+/// (see `rules::run_on_new`). Unmuting leaves the mail where it is;
+/// `archived` says which ones an undo should bring back.
+pub async fn mute_threads(
+    State(st): State<AppState>,
+    user: AuthUser,
+    Json(req): Json<MuteRequest>,
+) -> ApiResult<Json<serde_json::Value>> {
+    if req.thread_ids.is_empty() || req.thread_ids.len() > MAX_THREADS {
+        return Err(ApiError::BadRequest(format!("thread_ids must hold 1 to {MAX_THREADS} ids")));
+    }
+    let mut tx = st.store.user_tx(user.id).await?;
+    let changed = messages::mute_threads(&mut tx, user.id, &req.thread_ids, req.muted).await?.len();
+    let inbox = if req.muted { messages::threads_in_inbox(&mut tx, &req.thread_ids).await? } else { Vec::new() };
+    tx.commit().await?;
+    if changed > 0 {
+        st.notify(user.id, crate::state::Event::Changed { seq_hint: None });
+    }
+    let mut skipped = Vec::new();
+    if !inbox.is_empty() {
+        let archive = ThreadActionRequest { thread_ids: inbox.clone(), op: ThreadOp::Archive, mailbox_id: None, as_of: req.as_of };
+        skipped = run(&st, &user, ThreadOp::Archive, &Pick::Threads(&archive)).await?.0.skipped;
+    }
+    Ok(Json(serde_json::json!({ "changed": changed, "archived": inbox, "skipped": skipped })))
+}
+
 /// Messages emptied at once; the caller asks again while `more`.
 const MAX_EMPTY: i64 = 2000;
 

@@ -2419,5 +2419,24 @@
   "backupsFailing": "The server can't write backups. See the server's log.",
   "backupCopiesFailing": "Backups haven't been copied for a day. See Administration, Backups.",
   "ruleActionNotify": "Always notify",
-  "ruleActionSilent": "Don't notify"
+  "ruleActionSilent": "Don't notify",
+  "actionMute": "Mute",
+  "actionUnmute": "Unmute",
+  "mutedConversation": "Muted conversation",
+  "threadsMuted": "{count, plural, =1{Conversation muted: new replies skip the inbox} other{{count} conversations muted: new replies skip the inbox}}",
+  "@threadsMuted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "threadsUnmuted": "{count, plural, =1{Conversation unmuted} other{{count} conversations unmuted}}",
+  "@threadsUnmuted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

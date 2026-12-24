@@ -216,7 +216,10 @@ impl Builder {
                 Flag::Read => "m.is_seen".to_string(),
                 Flag::Starred => "m.is_flagged".to_string(),
                 Flag::Important => self.label("important"),
-                Flag::Muted => self.label("muted"),
+                Flag::Muted => format!(
+                    "({} OR EXISTS (SELECT 1 FROM threads mt WHERE mt.id = m.thread_id AND mt.muted))",
+                    self.label("muted")
+                ),
                 Flag::Snoozed => {
                     "EXISTS (SELECT 1 FROM threads st WHERE st.id = m.thread_id AND st.snoozed_until > now())"
                         .to_string()

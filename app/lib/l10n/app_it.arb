@@ -1023,5 +1023,10 @@
   "backupsFailing": "Il server non riesce a scrivere i backup. Controlla il log del server.",
   "backupCopiesFailing": "I backup non vengono copiati da un giorno. Vedi Amministrazione, Backup.",
   "ruleActionNotify": "Notifica sempre",
-  "ruleActionSilent": "Non notificare"
+  "ruleActionSilent": "Non notificare",
+  "actionMute": "Silenzia",
+  "actionUnmute": "Non silenziare più",
+  "mutedConversation": "Conversazione silenziata",
+  "threadsMuted": "{count, plural, =1{Conversazione silenziata: le nuove risposte saltano la Posta in arrivo} other{{count} conversazioni silenziate: le nuove risposte saltano la Posta in arrivo}}",
+  "threadsUnmuted": "{count, plural, =1{Conversazione non più silenziata} other{{count} conversazioni non più silenziate}}"
 }
