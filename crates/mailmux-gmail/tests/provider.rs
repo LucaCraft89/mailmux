@@ -339,6 +339,22 @@ async fn names_the_addresses_it_may_send_from() {
     assert_eq!(provider(&server).await.addresses().await.unwrap(), ["me@gmail.com", "shop@x.example"]);
 }
 
+#[tokio::test]
+async fn files_a_message_from_elsewhere() {
+    let server = MockServer::start().await;
+    mount_token(&server).await;
+    Mock::given(method("POST"))
+        .and(path(format!("{B}/messages")))
+        .and(query_param("internalDateSource", "dateHeader"))
+        .and(wiremock::matchers::body_json(json!({"raw": b64(b"Subject: x\r\n\r\ny"), "labelIds": ["Label_1", "UNREAD", "STARRED"]})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id": "1"})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let flags = Flags { flagged: true, ..Default::default() };
+    provider(&server).await.import("Label_1", b"Subject: x\r\n\r\ny", &flags, None).await.unwrap();
+}
+
 // ------------------------------------------------------------------ import
 
 #[tokio::test]

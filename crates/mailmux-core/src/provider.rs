@@ -223,6 +223,19 @@ pub trait MailProvider: Send + Sync {
         Ok(Vec::new())
     }
 
+    /// Files a message from elsewhere in a mailbox, without sending it.
+    /// `raw` has CRLF line ends.
+    async fn import(
+        &self,
+        mailbox: &str,
+        raw: &[u8],
+        flags: &Flags,
+        date: Option<chrono::DateTime<chrono::Utc>>,
+    ) -> Result<(), ProviderError> {
+        let _ = (mailbox, raw, flags, date);
+        Err(ProviderError::Unsupported("adding mail"))
+    }
+
     /// The provider takes recipients from the message headers rather than
     /// the envelope (Gmail and Graph APIs), so Bcc must be written as a
     /// header; the provider strips it before delivery.

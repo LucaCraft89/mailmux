@@ -693,6 +693,24 @@ class MailmuxApi {
     );
   }
 
+  /// Files one message from elsewhere in a folder: `added`, `present` or
+  /// `deleted` (only marked so in the file).
+  Future<String> importMessage(
+    String accountId,
+    String mailboxId,
+    Uint8List raw,
+  ) async {
+    final res = await _sendNow(
+      'POST',
+      '/accounts/${Uri.encodeComponent(accountId)}/import',
+      query: {'mailbox_id': mailboxId},
+      bytes: raw,
+      contentType: 'message/rfc822',
+      within: const Duration(minutes: 5),
+    );
+    return jString(jsonDecode(utf8.decode(res.bodyBytes)) as Json, 'result');
+  }
+
   Future<void> syncAccount(String id) =>
       _json('POST', '/accounts/${Uri.encodeComponent(id)}/sync');
 

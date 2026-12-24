@@ -414,6 +414,19 @@ pub async fn gc_orphans(tx: &mut Tx, user: UserId, account: AccountId) -> Result
 
 // ---------------------------------------------------------------- threads
 
+/// Whether the account has the message (by its Message-ID, else its bytes).
+pub async fn in_account(tx: &mut Tx, account: AccountId, message_id_hdr: Option<&str>, blob_hash: &str) -> Result<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM messages m JOIN message_copies c ON c.message_id = m.id
+         WHERE c.account_id = $1 AND CASE WHEN $2::text IS NULL THEN m.blob_hash = $3 ELSE m.message_id_hdr = $2 END)",
+    )
+    .bind(account.0)
+    .bind(message_id_hdr)
+    .bind(blob_hash)
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
 /// Fields the threading engine needs, for rebuilding its in-memory state.
 #[derive(Debug, Clone)]
 pub struct ThreadingRow {

@@ -287,6 +287,28 @@ impl MailProvider for JmapProvider {
         Ok(list.iter().filter_map(|i| i["email"].as_str()).filter(|e| !e.starts_with('*')).map(str::to_string).collect())
     }
 
+    async fn import(
+        &self,
+        mailbox: &str,
+        raw: &[u8],
+        flags: &mailmux_core::Flags,
+        date: Option<chrono::DateTime<chrono::Utc>>,
+    ) -> Result<(), ProviderError> {
+        let s = self.api.session().await?;
+        let blob = self.api.upload(raw).await?;
+        let marks = [(flags.seen, "$seen"), (flags.flagged, "$flagged"), (flags.answered, "$answered")];
+        let marks: serde_json::Map<String, Value> = marks.iter().filter(|m| m.0).map(|m| (m.1.to_string(), json!(true))).collect();
+        let mut m = json!({ "blobId": blob, "mailboxIds": { mailbox: true }, "keywords": marks });
+        if let Some(d) = date {
+            m["receivedAt"] = json!(d.to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
+        }
+        let r = self.api.call(vec![("Email/import", json!({ "accountId": s.account, "emails": { "m": m } }))]).await?.remove(0);
+        if r["created"]["m"].is_object() || r["notCreated"]["m"]["type"] == "alreadyExists" {
+            return Ok(());
+        }
+        Err(error::method(&r["notCreated"]["m"]).into())
+    }
+
     async fn send(&self, envelope: &Envelope, raw: &[u8]) -> Result<(), ProviderError> {
         Ok(self.send_inner(envelope, raw).await?)
     }

@@ -6,6 +6,7 @@ license.workspace = true
 description = "Generic IMAP/POP3 + SMTP providers for Mailmux"
 
 [dependencies]
+chrono.workspace = true
 mailmux-core.workspace = true
 async-trait.workspace = true
 bytes.workspace = true

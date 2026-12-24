@@ -355,6 +355,23 @@ impl MailProvider for ImapProvider {
         settle(&mut g, r)
     }
 
+    async fn import(
+        &self,
+        mailbox: &str,
+        raw: &[u8],
+        flags: &mailmux_core::Flags,
+        date: Option<chrono::DateTime<chrono::Utc>>,
+    ) -> Result<(), ProviderError> {
+        let marks = [(flags.seen, "\\Seen"), (flags.flagged, "\\Flagged"), (flags.answered, "\\Answered")];
+        let marks: Vec<&str> = marks.iter().filter(|m| m.0).map(|m| m.1).collect();
+        // RFC 3501: the day is padded with a space.
+        let at = date.map(|d| d.format("\"%e-%b-%Y %H:%M:%S +0000\"").to_string());
+        let mut g = self.ready(&self.conn).await?;
+        let conn = g.as_mut().expect("connected");
+        let r = conn.append_at(mailbox, Some(&format!("({})", marks.join(" "))), at.as_deref(), raw).await;
+        settle(&mut g, r)
+    }
+
     async fn send(&self, envelope: &Envelope, raw: &[u8]) -> Result<(), ProviderError> {
         smtp::send(&(&self.cfg).into(), envelope, raw).await?;
         if self.cfg.smtp_saves_sent {

@@ -1202,5 +1202,17 @@
   "forgottenBack": "Torna indietro",
   "viewSource": "Mostra sorgente",
   "sourceCut": "È mostrato solo l’inizio. Salva il messaggio per vederlo tutto.",
-  "copied": "Copiato"
+  "copied": "Copiato",
+  "importMail": "Importa la posta",
+  "importMailBody": "Aggiunge a questo account la posta di uno o più file: mbox (Thunderbird, Apple Mail, Google Takeout, Mailmux) o eml. Se il file è uno zip, estrailo prima. La posta già presente nell'account viene saltata.",
+  "importInto": "Cartella",
+  "importChoose": "Scegli i file",
+  "importStop": "Interrompi",
+  "importRunning": "Tieni aperto Mailmux finché non ha finito.",
+  "importAdded": "{count, plural, =0{Nessun messaggio aggiunto} one{1 messaggio aggiunto} other{{count} messaggi aggiunti}}",
+  "importPresent": "{count, plural, one{1 era già presente} other{{count} erano già presenti}}",
+  "importFailed": "{count, plural, one{1 non è stato aggiunto} other{{count} non sono stati aggiunti}}",
+  "importBroke": "L'importazione si è interrotta. Scegli di nuovo lo stesso file per continuare: niente viene aggiunto due volte.",
+  "importNoMail": "In questo file non c'è posta",
+  "importUnsupported": "A questo tipo di account non si può aggiungere posta. Funziona con IMAP, Gmail e JMAP."
 }

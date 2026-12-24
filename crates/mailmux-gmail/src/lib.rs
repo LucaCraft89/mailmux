@@ -274,6 +274,29 @@ impl MailProvider for GmailProvider {
         Ok(list.iter().filter(usable).filter_map(|a| a["sendAsEmail"].as_str()).map(str::to_string).collect())
     }
 
+    async fn import(
+        &self,
+        mailbox: &str,
+        raw: &[u8],
+        flags: &mailmux_core::Flags,
+        date: Option<chrono::DateTime<chrono::Utc>>,
+    ) -> Result<(), ProviderError> {
+        // Gmail takes the time from the Date header.
+        let _ = date;
+        let mut labels = vec![mailbox];
+        if !flags.seen {
+            labels.push("UNREAD");
+        }
+        if flags.flagged {
+            labels.push("STARRED");
+        }
+        let body = json!({ "raw": api::encode_b64url(raw), "labelIds": labels });
+        let query = [("internalDateSource", "dateHeader".to_string())];
+        let _: serde_json::Value =
+            self.api.json(reqwest::Method::POST, "messages", &query, Some(&body), api::RAW_TIMEOUT).await.map_err(ProviderError::from)?;
+        Ok(())
+    }
+
     async fn send(&self, envelope: &Envelope, raw: &[u8]) -> Result<(), ProviderError> {
         tracing::debug!(from = %envelope.from, recipients = envelope.to.len(), bytes = raw.len(), "sending via Gmail API");
         let body = json!({ "raw": api::encode_b64url(raw) });
