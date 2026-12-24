@@ -35,6 +35,9 @@ class AccountsController extends AsyncNotifier<List<Account>> {
     ),
   );
 
+  void applySpamFilter(String accountId, bool on) =>
+      _patch(accountId, (a) => a.copyWith(spamFilter: on));
+
   void _patch(String id, Account Function(Account) f) {
     final list = state.value;
     if (list == null) return;

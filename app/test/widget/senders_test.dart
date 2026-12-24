@@ -12,6 +12,7 @@ void main() {
   late List<http.Request> writes;
   late List<Map<String, dynamic>> entries;
   late List<String> mailboxes;
+  late bool filtered;
 
   setUp(() {
     writes = [];
@@ -28,6 +29,7 @@ void main() {
       },
     ];
     mailboxes = ['inbox:INBOX'];
+    filtered = false;
   });
 
   http.Response route(http.Request req) {
@@ -78,6 +80,7 @@ void main() {
         'from_addr': 'Promo@News.Shop.example',
         'text': 'Buy now',
         'attachments': [],
+        'spam_filtered': filtered,
       }),
       _ => jsonResponse({'error': 'not found'}, 404),
     };
@@ -140,6 +143,21 @@ void main() {
     expect(jsonDecode(writes.single.body), {
       'pattern': 'promo@news.shop.example',
       'kind': 'allow',
+    });
+  });
+
+  testWidgets('what the filter moved says so and goes back in one tap', (
+    tester,
+  ) async {
+    mailboxes = ['spam:Junk'];
+    filtered = true;
+    await openThread(tester);
+    expect(find.text('Your spam filter moved this here'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('notSpam.m0')));
+    await settle(tester);
+    expect(jsonDecode(writes.single.body), {
+      'thread_ids': ['t0'],
+      'op': 'inbox',
     });
   });
 

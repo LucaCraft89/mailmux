@@ -2,6 +2,7 @@ use axum::extract::{Path, State};
 use axum::Json;
 use mailmux_core::{AccountId, ProviderKind};
 use mailmux_store::accounts::{self, Account};
+use mailmux_store::spam;
 use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
@@ -150,6 +151,51 @@ pub async fn sync_now(State(st): State<AppState>, user: AuthUser, Path(id): Path
     tx.commit().await?;
     st.sync.sync_now(AccountId(id));
     Ok(Json(json!({ "ok": true })))
+}
+
+/// What the spam filter has to learn from.
+pub async fn spam_filter(State(st): State<AppState>, user: AuthUser) -> ApiResult<Json<spam::Status>> {
+    let mut tx = st.store.user_tx(user.id).await?;
+    let s = spam::status(&mut tx).await?;
+    tx.commit().await?;
+    Ok(Json(s))
+}
+
+#[derive(Deserialize)]
+pub struct SetSpamFilter {
+    enabled: bool,
+}
+
+/// Switches the spam filter for an account. Gmail and Outlook have their
+/// own, and without a Spam folder there is nowhere to move mail to.
+pub async fn set_spam_filter(
+    State(st): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+    Json(req): Json<SetSpamFilter>,
+) -> ApiResult<Json<spam::Status>> {
+    let id = AccountId(id);
+    let mut tx = st.store.user_tx(user.id).await?;
+    let acc = accounts::get_account(&mut tx, id).await?;
+    if req.enabled {
+        if acc.provider != ProviderKind::Imap {
+            return Err(ApiError::BadRequest("only IMAP accounts have this filter".into()));
+        }
+        if !accounts::list_mailboxes(&mut tx, Some(id)).await?.iter().any(|m| m.role == "spam") {
+            return Err(ApiError::BadRequest("no_spam_folder".into()));
+        }
+    }
+    spam::set_enabled(&mut tx, id, req.enabled).await?;
+    let status = spam::status(&mut tx).await?;
+    tx.commit().await?;
+    if req.enabled {
+        tokio::spawn(async move {
+            if let Err(e) = crate::spam::learn(&st, user.id).await {
+                tracing::warn!(error = ?e, "spam filter: learning failed");
+            }
+        });
+    }
+    Ok(Json(status))
 }
 
 #[cfg(test)]

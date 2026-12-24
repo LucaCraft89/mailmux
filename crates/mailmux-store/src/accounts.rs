@@ -50,6 +50,8 @@ pub struct Account {
     pub import_progress: serde_json::Value,
     pub last_sync_at: Option<DateTime<Utc>>,
     pub color: Option<String>,
+    /// New mail goes through the filter in `spam.rs`.
+    pub spam_filter: bool,
 }
 
 fn row_to_account(r: &sqlx::postgres::PgRow) -> Account {
@@ -68,6 +70,7 @@ fn row_to_account(r: &sqlx::postgres::PgRow) -> Account {
         import_progress: r.get("import_progress"),
         last_sync_at: r.get("last_sync_at"),
         color: r.get("color"),
+        spam_filter: r.get("spam_filter"),
     }
 }
 

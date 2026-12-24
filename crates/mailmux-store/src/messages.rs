@@ -1051,6 +1051,12 @@ pub async fn add_file_text(tx: &mut Tx, id: MessageId, text: &str) -> Result<()>
     Ok(())
 }
 
+/// How many of `ids` are unread.
+pub async fn count_unread(tx: &mut Tx, ids: &[Uuid]) -> Result<u64> {
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM messages WHERE id = ANY($1) AND NOT is_seen").bind(ids).fetch_one(&mut **tx).await?;
+    Ok(n as u64)
+}
+
 /// Messages that may have scanned attachments, newest first, after their
 /// other text went in (system transaction).
 pub async fn scans_to_index(tx: &mut Tx, limit: i64) -> Result<Vec<(UserId, MessageId, String)>> {

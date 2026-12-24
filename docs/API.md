@@ -77,6 +77,8 @@ wrong code with `400 wrong_code` (not 401, so clients do not treat it as a dead 
 | GET | `/accounts/{id}/config` | | stored `ImapConfig` without credentials (`auth` keeps only `method`) |
 | PUT | `/accounts/{id}/config` | `ImapConfig` (reconnect). An empty or missing password keeps the stored one while `host` and `smtp.host` are unchanged, else `400 password_required` | `{"ok":true}` |
 | POST | `/accounts/{id}/sync` | | `{"ok":true}` |
+| PUT | `/accounts/{id}/spam-filter` | `{"enabled"}`: the filter that learns from the user's own mail; IMAP only, off by default. `400 no_spam_folder` | `SpamFilter` |
+| GET | `/spam-filter` | | `SpamFilter = {"spam","other","spam_needed","other_needed","ready"}`: examples in the user's mail now (mail in Spam; other mail that was read and kept). Nothing is moved before there are enough of both |
 | GET | `/oauth/{idp}/status` | | `{"configured": bool}` (admin has set up that OAuth client) |
 | POST | `/oauth/{idp}/start` | `{"redirect_after"?: string, "login_hint"?: email}` (reconnecting an account: the provider preselects it) | `{"auth_url"}`: open it in a browser |
 | GET | `/oauth/{idp}/callback` | (the provider redirects here) | HTML page "account added, you can close this window" |
@@ -176,7 +178,7 @@ group's accounts (404 for an unknown group).
 
 `MessageRow = {"id","account_id","thread_id","message_id_hdr","subject","from_addr","from_name","to_addrs","cc_addrs","date","snippet","has_attachments","attachment_names","is_seen","is_flagged","is_answered","is_draft","mailboxes":["role:name"]}`
 
-`MessageBody = MessageRow + {"text","html"|null,"attachments":[{"filename","content_type","size","content_id","is_inline","part_index"}],"list_unsubscribe":{"uris","one_click"}|null,"has_calendar","invite":Invite|null,"bookings":[Booking],"plans":[Plan],"auto_calendar"|null,"remote_content_blocked"}`. `html` is also null when it nests absurdly deep. `auto_calendar` names the calendar the events went to on their own.
+`MessageBody = MessageRow + {"text","html"|null,"attachments":[{"filename","content_type","size","content_id","is_inline","part_index"}],"list_unsubscribe":{"uris","one_click"}|null,"has_calendar","invite":Invite|null,"bookings":[Booking],"plans":[Plan],"auto_calendar"|null,"spam_filtered","remote_content_blocked"}`. `spam_filtered`: the user's own spam filter moved it to Spam. `html` is also null when it nests absurdly deep. `auto_calendar` names the calendar the events went to on their own.
 
 `Booking = {"kind":"flight"|"train"|"bus"|"lodging"|"restaurant"|"car"|"event","title","start","end"|null,"all_day","location"|null,"reference"|null,"cancelled"}`: a ticket or reservation the sender describes with schema.org markup (JSON-LD or microdata) in the HTML. `start` and `end` are like in `Invite`; with an offset they are in the time of the place itself (a flight lands in the time of its destination). Empty when there is an `invite`.
 

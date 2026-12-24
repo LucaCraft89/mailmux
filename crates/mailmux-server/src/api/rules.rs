@@ -9,7 +9,7 @@ use axum::extract::{Path, State};
 use axum::Json;
 use mailmux_core::{AccountId, Flags, MessageId, ProviderKind, RemoteAction, UserId};
 use mailmux_store::rules::{self, Rule, RuleAction, RuleInput};
-use mailmux_store::{accounts, actions as queue, messages, senders, Tx};
+use mailmux_store::{accounts, actions as queue, messages, senders, spam, Tx};
 use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
@@ -150,10 +150,11 @@ pub async fn apply_now(State(st): State<AppState>, user: AuthUser, Path(id): Pat
 }
 
 /// Run every enabled rule on newly synced messages; only those that
-/// arrived in an inbox count (not sent mail, not drafts).
-pub async fn run_on_new(st: &AppState, user: UserId, ids: &[MessageId]) -> anyhow::Result<()> {
+/// arrived in an inbox count (not sent mail, not drafts). Returns how many
+/// unread ones went to Spam before that.
+pub async fn run_on_new(st: &AppState, user: UserId, ids: &[MessageId]) -> anyhow::Result<u64> {
     if ids.is_empty() {
-        return Ok(());
+        return Ok(0);
     }
     let mut tx = st.store.user_tx(user).await?;
     let raw: Vec<Uuid> = ids.iter().map(|m| m.0).collect();
@@ -175,6 +176,18 @@ pub async fn run_on_new(st: &AppState, user: UserId, ids: &[MessageId]) -> anyho
         run.changed = true;
     }
 
+    // Then the filter that learns, for accounts that have it on. No rule
+    // touches what it moves either.
+    let filtered = spam::detect(&mut tx, &raw).await?;
+    if !filtered.is_empty() {
+        let msgs: Vec<MessageId> = filtered.iter().copied().map(MessageId).collect();
+        run.op(&mut tx, user, ThreadOp::Spam, None, &msgs).await?;
+        spam::mark_filtered(&mut tx, &filtered, true).await?;
+        run.changed = true;
+    }
+    let spam_ids = [blocked, filtered].concat();
+    let quiet = messages::count_unread(&mut tx, &spam_ids).await?;
+
     let list: Vec<Rule> = rules::list(&mut tx).await?.into_iter().filter(|r| r.enabled).collect();
     let incoming: Vec<Uuid> = if list.is_empty() {
         Vec::new()
@@ -185,7 +198,7 @@ pub async fn run_on_new(st: &AppState, user: UserId, ids: &[MessageId]) -> anyho
                            WHERE mm.message_id = m.id AND mb.role = 'inbox')",
         )
         .bind(&raw)
-        .bind(&blocked)
+        .bind(&spam_ids)
         .fetch_all(&mut *tx)
         .await?
     };
@@ -199,7 +212,7 @@ pub async fn run_on_new(st: &AppState, user: UserId, ids: &[MessageId]) -> anyho
     }
     tx.commit().await?;
     run.finish(st, user);
-    Ok(())
+    Ok(quiet)
 }
 
 /// Accounts with queued provider actions, and whether anything changed.

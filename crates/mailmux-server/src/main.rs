@@ -25,6 +25,7 @@ mod push;
 mod ratelimit;
 mod sanitize;
 mod state;
+mod spam;
 mod sync;
 mod threads;
 mod vcard;
@@ -196,6 +197,7 @@ async fn serve() -> anyhow::Result<()> {
     tokio::spawn(categories::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(trust::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(carddav::run(state.clone(), shutdown_rx.clone()));
+    tokio::spawn(spam::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(auto_calendar::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(file_index::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(ocr::run(state.clone(), shutdown_rx.clone()));

@@ -420,6 +420,18 @@ class MailmuxApi {
     );
   }
 
+  Future<SpamFilterStatus> spamFilter() async =>
+      SpamFilterStatus.fromJson(await _obj('GET', '/spam-filter'));
+
+  Future<SpamFilterStatus> setSpamFilter(String accountId, bool on) async =>
+      SpamFilterStatus.fromJson(
+        await _obj(
+          'PUT',
+          '/accounts/${Uri.encodeComponent(accountId)}/spam-filter',
+          body: {'enabled': on},
+        ),
+      );
+
   Future<void> syncAccount(String id) =>
       _json('POST', '/accounts/${Uri.encodeComponent(id)}/sync');
 
