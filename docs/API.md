@@ -277,6 +277,8 @@ A rule is a search query (the same language as `/search`) plus actions. Enabled 
 | POST | `/ai/summary` | `{"thread_id","lang"}` (`lang`: the app's language, `en`, `it`…) | a stream, see below |
 | POST | `/ai/draft` | `{"message_id"?,"ask","lang"}`: an answer to a message, or a new one saying what `ask` says (at most 2,000 characters) | a stream |
 | POST | `/ai/ask` | `{"question","lang"}` (at most 500 characters) | a stream, see below |
+| POST | `/ai/chat` | `{"message","history"}` (at most 4000 characters) | a stream, see below |
+| POST | `/ai/chat/confirm` | `{"action","label","conversation_ids"}` | `{"changed","skipped"}` |
 | GET | `/ai/digest` | | `{"next_at","making","error","made_at","seen","digest": Digest\|null}`: the last overview of new mail. `next_at` is the next daily one, or null |
 | POST | `/ai/digest` | `{"days","lang","host"}`: write one about the inbox of the last 1 to 7 days, in the background; the `changed` event says when it is there | `{"ok":true}` |
 | DELETE | `/ai/digest` | | `{"ok":true}`; forgets the last one |
@@ -290,6 +292,13 @@ A rule is a search query (the same language as `/search`) plus actions. Enabled 
 The streams are `text/event-stream`: `data: {"text":"…"}` parts, then `data: {"done":true}` or
 `data: {"error":"ai_…"}` (also `ai_slow`, `ai_busy`, `ai_nothing`, `ai_broke_off`). One that ends with neither is
 incomplete. 404 when there is no model, 429 after 60 requests in an hour.
+
+`/ai/chat` is the assistant in the app; it needs a model that can use tools (`ai_no_tools` otherwise). It streams `{"text"}`
+parts, `{"used":{"tool","query"|"mail"}}` for what it looks up, and `{"proposal"}` for what it would change: `{"kind":"change",
+"action","label","mail"}` or `{"kind":"draft","account_id","to","cc","subject","text","in_reply_to_message"}`. Nothing changes
+until the app does it: `/ai/chat/confirm` takes the actions of `organise_mail`, `delete` goes through `/threads/actions`, and a
+draft opens in the composer. Before `{"done":true}` comes `{"history"}`, which goes back unchanged with the next message; the
+server keeps nothing. Every look-up is in the audit log, without search words or texts.
 
 `/ai/ask` streams `{"sources":[{"n","thread_id","subject","from","date"}]}`, up to 10 messages found by words and, where
 search by meaning is set up, by meaning (none from Trash or Spam, no drafts, none that look suspicious), then

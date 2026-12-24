@@ -425,6 +425,13 @@ class NoteCard extends StatelessWidget {
   }
 }
 
+void openMailSource(BuildContext context, DigestSource s) =>
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ThreadScreen(threadId: s.threadId, subject: s.subject),
+      ),
+    );
+
 /// A conversation, to open.
 class MailSourceTile extends StatelessWidget {
   const MailSourceTile(this.s, {super.key, this.date});
@@ -452,12 +459,7 @@ class MailSourceTile extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
       ),
       trailing: date == null ? null : Text(date!),
-      onTap: () => Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) =>
-              ThreadScreen(threadId: s.threadId, subject: s.subject),
-        ),
-      ),
+      onTap: () => openMailSource(context, s),
     );
   }
 }

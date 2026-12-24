@@ -17,7 +17,8 @@ const _hiddenPath = ['ai', 'hidden'];
 enum AiUse {
   conversation(['ai', 'agreed']),
   digest(['ai', 'agreedDigest']),
-  ask(['ai', 'agreedAsk']);
+  ask(['ai', 'agreedAsk']),
+  chat(['ai', 'agreedChat']);
 
   const AiUse(this.path);
   final List<String> path;
@@ -56,6 +57,7 @@ String describeAiError(AppLocalizations l, Object e) => switch (e) {
     'ai_busy' => l.aiBusy,
     'ai_nothing' => l.aiNothing,
     'ai_broke_off' => l.aiBrokeOff,
+    'ai_no_tools' => l.aiNoTools,
     _ => l.aiRefused,
   },
   RateLimitedException() => l.aiTooMany,
@@ -86,6 +88,7 @@ Future<bool> mayAskAi(
             AiUse.conversation => l.aiConsentBody(ai.host),
             AiUse.digest => l.digestConsentBody(ai.host),
             AiUse.ask => l.askConsentBody(ai.host),
+            AiUse.chat => l.chatConsentBody(ai.host),
           }),
         ),
         actions: [

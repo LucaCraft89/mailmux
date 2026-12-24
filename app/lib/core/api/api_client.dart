@@ -569,6 +569,40 @@ class MailmuxApi {
     },
   );
 
+  /// The assistant's answer, in parts, with what it looks up and proposes on
+  /// the way. The history goes back with the next message.
+  Stream<String> aiChat({
+    required String message,
+    required List<dynamic> history,
+    required void Function(List<dynamic>) onHistory,
+    required void Function(ChatLookup) onUsed,
+    required void Function(Proposal) onProposal,
+  }) => _written(
+    '/ai/chat',
+    {'message': message, 'history': history},
+    onOther: (j) {
+      if (j['history'] case final List<dynamic> h) onHistory(h);
+      if (j['used'] case final Json u) onUsed(ChatLookup.fromJson(u));
+      if (j['proposal'] case final Json p) {
+        if (Proposal.fromJson(p) case final p?) onProposal(p);
+      }
+    },
+  );
+
+  /// Does what the assistant proposed; returns how many were left out.
+  Future<int> aiChatConfirm({
+    required String action,
+    required String label,
+    required List<String> threadIds,
+  }) async => jInt(
+    await _obj(
+      'POST',
+      '/ai/chat/confirm',
+      body: {'action': action, 'label': label, 'conversation_ids': threadIds},
+    ),
+    'skipped',
+  );
+
   Future<DigestState> digest() async =>
       DigestState.fromJson(await _obj('GET', '/ai/digest'));
 

@@ -134,7 +134,15 @@ contents of attachments), and sends nothing itself. Set it up in the app under
 
 Without encryption (`http://`) only addresses in your own network are accepted.
 An Ollama you run elsewhere needs `OLLAMA_CONTEXT_LENGTH=12288`, or it drops the
-start of long conversations. Each user can ask 60 times an hour, and can hide
+start of long conversations.
+
+The **assistant** looks things up in the mail and proposes changes, which the
+user confirms. It needs a model that can use tools; `gemma3` cannot, and the
+app says so. In tests `qwen2.5:7b` (4.7 GB) worked but often gave up too early
+and took up to a minute and a half per question on four cores: for the assistant
+a larger model, on a graphics card or at a provider, is worth it.
+
+Each user can ask 60 times an hour, and can hide
 the buttons in Settings.
 
 ## Updating

@@ -95,6 +95,20 @@ pub async fn suggest(tx: &mut Tx, q: &str, limit: i64) -> Result<Vec<Contact>> {
     Ok(rows.iter().map(row_to_contact).collect())
 }
 
+/// Those of `emails` that are in some mail or in the address book.
+pub async fn known(tx: &mut Tx, emails: &[String]) -> Result<Vec<String>> {
+    let low: Vec<String> = emails.iter().map(|e| e.to_lowercase()).collect();
+    Ok(sqlx::query_scalar(
+        "SELECT lower(email) FROM contacts WHERE lower(email) = ANY($1)
+         UNION SELECT lower(email) FROM accounts WHERE lower(email) = ANY($1)
+         -- Others who got the same mail are no contacts yet.
+         UNION SELECT lower(a) FROM messages, unnest(to_addrs || cc_addrs) AS a WHERE lower(a) = ANY($1)",
+    )
+    .bind(low)
+    .fetch_all(&mut **tx)
+    .await?)
+}
+
 /// Those of `emails` (lower case) the user has written to, or their own.
 pub async fn written_to(tx: &mut Tx, emails: &[String]) -> Result<Vec<String>> {
     Ok(sqlx::query_scalar(
@@ -302,7 +316,7 @@ mod tests {
         let msgs = [
             put("mario@example.org", "Mario Rossi", &[&me], &[]),
             put("noreply@shop.example", "Shop", &[&me], &[]),
-            put("marta@example.org", "Marta", &[&me], &[]),
+            put("marta@example.org", "Marta", &[&me, "Third@example.org"], &[]),
             put(&me, "Me", &["Maria@Example.org", "mario@example.org"], &[("Maria@Example.org", "Maria Bianchi")]),
         ];
         for (i, m) in msgs.iter().enumerate() {
@@ -326,6 +340,11 @@ mod tests {
         assert!(suggest(&mut tx, "noreply", 10).await.unwrap().is_empty());
         assert!(suggest(&mut tx, "me-", 10).await.unwrap().is_empty());
         assert!(suggest(&mut tx, "%", 10).await.unwrap().is_empty());
+
+        let asked = ["THIRD@example.org", "marta@example.org", "made-up@example.org", me.as_str()].map(String::from);
+        let mut got = known(&mut tx, &asked).await.unwrap();
+        got.sort();
+        assert_eq!(got, ["marta@example.org", me.as_str(), "third@example.org"]);
 
         // Sender facts for the trust score.
         let f = sender_facts(&mut tx, "Mario@example.org", "").await.unwrap();
