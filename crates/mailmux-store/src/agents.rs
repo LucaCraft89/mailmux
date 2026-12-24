@@ -17,6 +17,8 @@ pub struct Agent {
     pub name: String,
     /// Accounts it may read; null: all of them.
     pub account_ids: Option<Vec<Uuid>>,
+    /// Only conversations with one of these labels; null: no such limit.
+    pub label_ids: Option<Vec<Uuid>>,
     /// May also organise mail and write drafts; never send or delete.
     pub can_change: bool,
     pub created_at: DateTime<Utc>,
@@ -29,8 +31,8 @@ impl Agent {
     }
 
     /// Its accounts, and never what is in Spam: nobody writes to assistants
-    /// like people who send spam.
-    pub fn sees(&self, m: &MessageRow) -> bool {
+    /// like people who send spam. Not yet the label limit: see [`visible`].
+    pub fn in_reach(&self, m: &MessageRow) -> bool {
         self.may_read(m.account_id.0) && !m.mailboxes.iter().any(|b| b.starts_with("spam:"))
     }
 }
@@ -41,6 +43,7 @@ fn row_to_agent(r: &sqlx::postgres::PgRow) -> Agent {
         user_id: UserId(r.get("user_id")),
         name: r.get("name"),
         account_ids: r.get("account_ids"),
+        label_ids: r.get("label_ids"),
         can_change: r.get("can_change"),
         created_at: r.get("created_at"),
         last_used: r.get("last_used"),
@@ -52,14 +55,42 @@ pub async fn list(tx: &mut Tx) -> Result<Vec<Agent>> {
     Ok(rows.iter().map(row_to_agent).collect())
 }
 
-pub async fn create(tx: &mut Tx, user: UserId, name: &str, token_hash: &[u8], accounts: Option<&[Uuid]>, can_change: bool) -> Result<Agent> {
-    let row = sqlx::query("INSERT INTO agents (id, user_id, name, token_hash, account_ids, can_change) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *")
+/// Those of `all` the assistant may see.
+pub async fn visible(tx: &mut Tx, agent: &Agent, mut all: Vec<MessageRow>) -> Result<Vec<MessageRow>> {
+    all.retain(|m| agent.in_reach(m));
+    if let Some(labels) = &agent.label_ids {
+        let threads: Vec<Uuid> = all.iter().filter_map(|m| m.thread_id).map(|t| t.0).collect();
+        let labelled: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT DISTINCT ml.thread_id FROM messages ml
+             JOIN label_members lm ON lm.user_id = ml.user_id AND lm.msg_key = mm_msg_key(ml.message_id_hdr, ml.blob_hash)
+             WHERE ml.thread_id = ANY($1) AND lm.label_id = ANY($2)",
+        )
+        .bind(&threads)
+        .bind(labels)
+        .fetch_all(&mut **tx)
+        .await?;
+        all.retain(|m| m.thread_id.is_some_and(|t| labelled.contains(&t.0)));
+    }
+    Ok(all)
+}
+
+/// What a new assistant may do.
+#[derive(Debug, Default)]
+pub struct Limits<'a> {
+    pub accounts: Option<&'a [Uuid]>,
+    pub labels: Option<&'a [Uuid]>,
+    pub can_change: bool,
+}
+
+pub async fn create(tx: &mut Tx, user: UserId, name: &str, token_hash: &[u8], limits: Limits<'_>) -> Result<Agent> {
+    let row = sqlx::query("INSERT INTO agents (id, user_id, name, token_hash, account_ids, can_change, label_ids) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *")
         .bind(Uuid::now_v7())
         .bind(user.0)
         .bind(name)
         .bind(token_hash)
-        .bind(accounts)
-        .bind(can_change)
+        .bind(limits.accounts)
+        .bind(limits.can_change)
+        .bind(limits.labels)
         .fetch_one(&mut **tx)
         .await?;
     Ok(row_to_agent(&row))
@@ -83,7 +114,7 @@ pub type Cursor = (DateTime<Utc>, Uuid);
 
 /// Messages (not conversations: those can span accounts the assistant may
 /// not read) matching a mailmux-search filter whose placeholders start at
-/// `$5`, newest first.
+/// `$6`, newest first.
 pub async fn search(
     tx: &mut Tx,
     agent: &Agent,
@@ -107,9 +138,13 @@ pub async fn search(
            AND ($3::timestamptz IS NULL OR m.date IS NULL OR (m.date, m.id) < ($3, $4::uuid))
            AND NOT EXISTS (SELECT 1 FROM message_mailboxes mmx JOIN mailboxes mbx ON mbx.id = mmx.mailbox_id
                            WHERE mmx.message_id = m.id AND mbx.role = 'spam')
+           AND ($5::uuid[] IS NULL OR EXISTS (
+                SELECT 1 FROM messages ml
+                JOIN label_members lm ON lm.user_id = ml.user_id AND lm.msg_key = mm_msg_key(ml.message_id_hdr, ml.blob_hash)
+                WHERE ml.thread_id = m.thread_id AND lm.label_id = ANY($5)))
          ORDER BY m.date DESC NULLS LAST, m.id DESC LIMIT $1"
     );
-    let q = sqlx::query(&sql).bind(limit).bind(accounts).bind(before.map(|b| b.0)).bind(before.map(|b| b.1));
+    let q = sqlx::query(&sql).bind(limit).bind(accounts).bind(before.map(|b| b.0)).bind(before.map(|b| b.1)).bind(&agent.label_ids);
     let rows = bind(q).fetch_all(&mut **tx).await?;
     Ok(rows.iter().map(row_to_message).collect())
 }
@@ -174,7 +209,7 @@ mod tests {
             ids.push(acc.id.0);
         }
         let hash = Uuid::new_v4().as_bytes().to_vec();
-        let made = create(&mut tx, u.id, "Claude", &hash, Some(&ids[..1]), false).await.unwrap();
+        let made = create(&mut tx, u.id, "Claude", &hash, Limits { accounts: Some(&ids[..1]), ..Default::default() }).await.unwrap();
         assert!(!made.can_change);
         assert!(set_can_change(&mut tx, made.id, true).await.unwrap().unwrap().can_change);
         assert!(set_can_change(&mut tx, Uuid::new_v4(), true).await.unwrap().is_none());
@@ -193,9 +228,34 @@ mod tests {
         assert_eq!(got, ["s00", "s01"]);
         assert!(search(&mut tx, &a, "TRUE", |q| q, Some(ids[1]), None, 10).await.unwrap().is_empty());
         let all = Agent { account_ids: None, ..a.clone() };
-        let seen = search(&mut tx, &all, "m.subject = $5", |q| q.bind("s11".to_string()), None, None, 10).await.unwrap();
+        let seen = search(&mut tx, &all, "m.subject = $6", |q| q.bind("s11".to_string()), None, None, 10).await.unwrap();
         assert_eq!(subjects(&seen), ["s11"]);
-        assert!(all.sees(&seen[0]) && !a.sees(&seen[0]));
+        assert!(all.in_reach(&seen[0]) && !a.in_reach(&seen[0]));
+
+        // With a label limit: only conversations that have the label.
+        let label = crate::labels::create(&mut tx, u.id, "For AI", None).await.unwrap();
+        let some = Agent { label_ids: Some(vec![label.id]), ..all.clone() };
+        assert!(search(&mut tx, &some, "TRUE", |q| q, None, None, 10).await.unwrap().is_empty());
+        assert!(visible(&mut tx, &some, seen.clone()).await.unwrap().is_empty());
+        // s10 and s11 are one conversation; the label is on s11 only.
+        let every = search(&mut tx, &all, "TRUE", |q| q, None, None, 10).await.unwrap();
+        for m in &every {
+            let thread = if m.subject.starts_with("s1") { seen[0].id.0 } else { m.id.0 };
+            crate::messages::assign_thread(&mut tx, u.id, m.id, mailmux_core::ThreadId(thread)).await.unwrap();
+        }
+        let every = search(&mut tx, &all, "TRUE", |q| q, None, None, 10).await.unwrap();
+        crate::labels::add_to_messages(&mut tx, u.id, label.id, &[seen[0].id.0]).await.unwrap();
+        for got in [search(&mut tx, &some, "TRUE", |q| q, None, None, 10).await.unwrap(), visible(&mut tx, &some, every.clone()).await.unwrap()] {
+            let mut got = subjects(&got);
+            got.sort();
+            assert_eq!(got, ["s10", "s11"]);
+        }
+        // Its accounts still count, and a deleted label opens nothing.
+        let both = Agent { account_ids: a.account_ids.clone(), ..some.clone() };
+        assert!(visible(&mut tx, &both, every.clone()).await.unwrap().is_empty());
+        crate::labels::delete(&mut tx, label.id).await.unwrap();
+        assert!(visible(&mut tx, &some, every).await.unwrap().is_empty());
+        assert!(search(&mut tx, &some, "TRUE", |q| q, None, None, 10).await.unwrap().is_empty());
         tx.commit().await.unwrap();
 
         assert_eq!(store.remove_agents(u.id).await.unwrap(), 1);

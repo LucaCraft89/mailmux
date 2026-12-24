@@ -29,6 +29,7 @@ void main() {
             'id': 'g1',
             'name': created!['name'],
             'account_ids': created!['account_ids'],
+            'label_ids': created!['label_ids'],
             'can_change': created!['can_change'],
             'last_used': null,
           });
@@ -39,9 +40,11 @@ void main() {
         case ('DELETE', '/api/v1/agents/g1'):
           agents.clear();
           return jsonResponse({'ok': true});
-        case (_, '/api/v1/threads') ||
-            (_, '/api/v1/mailboxes') ||
-            (_, '/api/v1/labels'):
+        case (_, '/api/v1/labels'):
+          return jsonResponse([
+            {'id': 'l1', 'name': 'For AI', 'color': null},
+          ]);
+        case (_, '/api/v1/threads') || (_, '/api/v1/mailboxes'):
           return jsonResponse([]);
       }
       return jsonResponse({'error': 'not found'}, 404);
@@ -68,11 +71,22 @@ void main() {
     expect(tester.widget<FilledButton>(save).onPressed, isNull);
     await tester.tap(find.byKey(const Key('agents.account.$accountId')));
     await settle(tester);
+    final limit = find.byKey(const Key('agents.limit'));
+    await tester.ensureVisible(limit);
+    await tester.tap(limit);
+    await settle(tester);
+    // No label picked yet.
+    expect(tester.widget<FilledButton>(save).onPressed, isNull);
+    final label = find.byKey(const Key('agents.label.l1'));
+    await tester.ensureVisible(label);
+    await tester.tap(label);
+    await settle(tester);
     await tester.tap(save);
     await settle(tester);
     expect(created, {
       'name': 'Claude',
       'account_ids': [accountId],
+      'label_ids': ['l1'],
       'can_change': false,
     });
     expect(find.text('https://mail.example.com/mcp'), findsOneWidget);
@@ -81,6 +95,7 @@ void main() {
     await settle(tester);
     expect(find.text('mailmux_agent_x'), findsNothing);
     expect(find.byKey(const Key('agents.row.g1')), findsOneWidget);
+    expect(find.textContaining('Only label: For AI'), findsOneWidget);
 
     final change = find.byKey(const Key('agents.change.g1'));
     expect(tester.widget<SwitchListTile>(change).value, isFalse);

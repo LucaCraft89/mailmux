@@ -20,7 +20,7 @@ use chrono::{DateTime, Utc};
 use mailmux_core::{MessageId, ThreadId};
 use mailmux_store::agents::{self, Agent};
 use mailmux_store::messages::{self, MessageRow};
-use mailmux_store::{accounts, drafts, labels, StoreError};
+use mailmux_store::{accounts, drafts, labels, StoreError, Tx};
 use rand::RngCore;
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -402,7 +402,7 @@ fn parse_cursor(s: &str) -> Option<(DateTime<Utc>, Uuid)> {
 
 async fn search_mail(st: &AppState, agent: &Agent, args: &Value) -> ApiResult<String> {
     let node = mailmux_search::parse(args["query"].as_str().unwrap_or_default()).map_err(|e| ApiError::BadRequest(e.to_string()))?;
-    let filter = mailmux_search::build_where(&node, 5);
+    let filter = mailmux_search::build_where(&node, 6);
     let mut where_sql = filter.sql;
     if !mailmux_search::has_location_filter(&node) {
         where_sql = format!(
@@ -512,25 +512,32 @@ async fn message_text(st: &AppState, agent: &Agent, m: &MessageRow, max: usize) 
     Ok(out)
 }
 
+async fn visible_message(tx: &mut Tx, agent: &Agent, id: Uuid) -> ApiResult<Option<MessageRow>> {
+    match messages::get_message(tx, MessageId(id)).await {
+        Ok(m) => Ok(agents::visible(tx, agent, vec![m]).await?.pop()),
+        Err(StoreError::NotFound) => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+async fn visible_conversation(tx: &mut Tx, agent: &Agent, id: Uuid) -> ApiResult<Vec<MessageRow>> {
+    let all = messages::thread_messages(tx, ThreadId(id)).await?;
+    Ok(agents::visible(tx, agent, all).await?)
+}
+
 async fn read_message(st: &AppState, agent: &Agent, args: &Value) -> ApiResult<String> {
     let id = arg_id(args)?;
     let mut tx = st.store.user_tx(agent.user_id).await?;
-    let row = messages::get_message(&mut tx, MessageId(id)).await;
+    let m = visible_message(&mut tx, agent, id).await?.ok_or(ApiError::NotFound)?;
     tx.commit().await?;
-    let m = match row {
-        Ok(m) if agent.sees(&m) => m,
-        Ok(_) | Err(StoreError::NotFound) => return Err(ApiError::NotFound),
-        Err(e) => return Err(e.into()),
-    };
     Ok(fence("One message.")(&message_text(st, agent, &m, MAX_TEXT).await?))
 }
 
 async fn read_conversation(st: &AppState, agent: &Agent, args: &Value) -> ApiResult<String> {
     let id = arg_id(args)?;
     let mut tx = st.store.user_tx(agent.user_id).await?;
-    let mut all = messages::thread_messages(&mut tx, ThreadId(id)).await?;
+    let all = visible_conversation(&mut tx, agent, id).await?;
     tx.commit().await?;
-    all.retain(|m| agent.sees(m));
     if all.is_empty() {
         return Err(ApiError::NotFound);
     }
@@ -551,9 +558,14 @@ async fn read_conversation(st: &AppState, agent: &Agent, args: &Value) -> ApiRes
     Ok(format!("{note}\n\n{}", parts.join("\n\n")))
 }
 
+/// One limited to labels knows no others.
+fn may_use(agent: &Agent, label: Uuid) -> bool {
+    agent.label_ids.as_ref().is_none_or(|ids| ids.contains(&label))
+}
+
 async fn list_labels(st: &AppState, agent: &Agent) -> ApiResult<String> {
     let mut tx = st.store.user_tx(agent.user_id).await?;
-    let names: Vec<String> = labels::list(&mut tx).await?.into_iter().map(|l| l.name).collect();
+    let names: Vec<String> = labels::list(&mut tx).await?.into_iter().filter(|l| may_use(agent, l.id)).map(|l| l.name).collect();
     tx.commit().await?;
     Ok(serde_json::to_string_pretty(&names).map_err(anyhow::Error::from)?)
 }
@@ -582,8 +594,8 @@ async fn organise_mail(st: &AppState, agent: &Agent, args: &Value) -> ApiResult<
     // By message: the user's other accounts can have copies here too.
     let mut found: Vec<Vec<MessageRow>> = Vec::new();
     for id in &ids {
-        let mut l = messages::thread_messages(&mut tx, ThreadId(*id)).await?;
-        l.retain(|m| agent.sees(m) && !is_in(m, "trash"));
+        let mut l = visible_conversation(&mut tx, agent, *id).await?;
+        l.retain(|m| !is_in(m, "trash"));
         if l.is_empty() {
             return Err(ApiError::BadRequest(format!("{id} is no conversation you can change; nothing was changed")));
         }
@@ -598,7 +610,7 @@ async fn organise_mail(st: &AppState, agent: &Agent, args: &Value) -> ApiResult<
             run.op(&mut tx, user, op, None, &picked(&|_| true)).await?;
             for id in &ids {
                 let now = messages::thread_messages(&mut tx, ThreadId(*id)).await?;
-                let inbox = now.iter().filter(|m| agent.sees(m)).any(|m| is_in(m, "inbox"));
+                let inbox = now.iter().filter(|m| agent.in_reach(m)).any(|m| is_in(m, "inbox"));
                 left += usize::from(inbox == (action == "archive"));
             }
         }
@@ -615,7 +627,7 @@ async fn organise_mail(st: &AppState, agent: &Agent, args: &Value) -> ApiResult<
         "unstar" => run.flags(&mut tx, user, &picked(&|m| m.is_flagged), None, Some(false)).await?,
         _ => {
             let name = args["label"].as_str().unwrap_or_default().trim();
-            let label = labels::find_by_name(&mut tx, name).await?.ok_or_else(|| bad("label: a name from list_labels; nothing was changed"))?;
+            let label = labels::find_by_name(&mut tx, name).await?.filter(|l| may_use(agent, l.id)).ok_or_else(|| bad("label: a name from list_labels; nothing was changed"))?;
             let msgs: Vec<Uuid> = picked(&|_| true).into_iter().map(|m| m.0).collect();
             if action == "add_label" {
                 labels::add_to_messages(&mut tx, user, label.id, &msgs).await?;
@@ -669,11 +681,7 @@ async fn create_draft(st: &AppState, agent: &Agent, args: &Value) -> ApiResult<S
     let original = match args["reply_to"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
         Some(id) => {
             let id = Uuid::parse_str(id).map_err(|_| bad("reply_to: a message id"))?;
-            match messages::get_message(&mut tx, MessageId(id)).await {
-                Ok(m) if agent.sees(&m) => Some(m),
-                Ok(_) | Err(StoreError::NotFound) => return Err(bad("reply_to: no such message")),
-                Err(e) => return Err(e.into()),
-            }
+            Some(visible_message(&mut tx, agent, id).await?.ok_or_else(|| bad("reply_to: no such message"))?)
         }
         None => None,
     };

@@ -1753,5 +1753,16 @@
   "agentRemoveBody": "Its key stops working at once.",
   "agentCanChange": "Organise mail and write drafts",
   "agentCanChangeHint": "Archive, mark, star and label. You send the drafts yourself. A message written to trick the assistant could get other mail archived or marked read.",
-  "agentClaudeAi": "In claude.ai, add a custom connector with this address and the request header Authorization, with the value Bearer followed by a space and the key. Your server must be reachable from the internet."
+  "agentClaudeAi": "In claude.ai, add a custom connector with this address and the request header Authorization, with the value Bearer followed by a space and the key. Your server must be reachable from the internet.",
+  "agentLimit": "Only mail with certain labels",
+  "agentLimitHint": "It sees a conversation only while one of these labels is on it.",
+  "agentOnlyLabels": "Only label: {names}",
+  "agentNoLabels": "Its labels were deleted: it sees no mail",
+  "@agentOnlyLabels": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  }
 }

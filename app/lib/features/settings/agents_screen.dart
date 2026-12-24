@@ -8,6 +8,7 @@ import '../../core/toast/toast.dart';
 import '../../core/util/dates.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
+import '../mail/labels.dart';
 import '../accounts/accounts_controller.dart';
 
 final agentsProvider = FutureProvider.autoDispose<List<Agent>>(
@@ -84,12 +85,20 @@ class AgentsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
     final accounts = ref.watch(accountByIdProvider);
+    final labels = ref.watch(labelByIdProvider);
     final locale = Localizations.localeOf(context).toString();
     String reads(Agent a) {
       final ids = a.accountIds;
       if (ids == null) return l.agentAllAccounts;
       final known = [for (final id in ids) ?accounts[id]?.email];
       return known.isEmpty ? l.agentNoAccounts : known.join(', ');
+    }
+
+    String limit(Agent a) {
+      final ids = a.labelIds;
+      if (ids == null) return '';
+      final known = [for (final id in ids) ?labels[id]?.name];
+      return '\n${known.isEmpty ? l.agentNoLabels : l.agentOnlyLabels(known.join(', '))}';
     }
 
     return Scaffold(
@@ -121,7 +130,7 @@ class AgentsScreen extends ConsumerWidget {
                         leading: const Icon(Icons.smart_toy_outlined),
                         title: Text(a.name),
                         subtitle: Text(
-                          '${reads(a)}\n${a.lastUsed == null ? l.agentNeverUsed : l.agentLastUsed(formatFullDate(a.lastUsed, locale: locale))}',
+                          '${reads(a)}${limit(a)}\n${a.lastUsed == null ? l.agentNeverUsed : l.agentLastUsed(formatFullDate(a.lastUsed, locale: locale))}',
                         ),
                         isThreeLine: true,
                         trailing: IconButton(
@@ -162,6 +171,8 @@ class _AddAgentDialog extends ConsumerStatefulWidget {
 class _AddAgentDialogState extends ConsumerState<_AddAgentDialog> {
   final _name = TextEditingController();
   bool _all = true;
+  bool _limit = false;
+  final _labels = <String>{};
   bool _canChange = false;
   final _picked = <String>{};
   bool _busy = false;
@@ -185,6 +196,7 @@ class _AddAgentDialogState extends ConsumerState<_AddAgentDialog> {
           .createAgent(
             _name.text.trim(),
             _all ? null : _picked.toList(),
+            labelIds: _limit ? _labels.toList() : null,
             canChange: _canChange,
           );
       if (mounted) Navigator.of(context).pop(made);
@@ -202,8 +214,12 @@ class _AddAgentDialogState extends ConsumerState<_AddAgentDialog> {
     final l = context.l10n;
     final t = Theme.of(context);
     final accounts = ref.watch(accountsProvider).value ?? const <Account>[];
+    final labels = ref.watch(labelsProvider).value ?? const <MailLabel>[];
     final ready =
-        !_busy && _name.text.trim().isNotEmpty && (_all || _picked.isNotEmpty);
+        !_busy &&
+        _name.text.trim().isNotEmpty &&
+        (_all || _picked.isNotEmpty) &&
+        (!_limit || _labels.isNotEmpty);
     return AlertDialog(
       scrollable: true,
       title: Text(l.agentAdd),
@@ -243,6 +259,26 @@ class _AddAgentDialogState extends ConsumerState<_AddAgentDialog> {
                   value: _picked.contains(a.id),
                   onChanged: (v) => setState(
                     () => v == true ? _picked.add(a.id) : _picked.remove(a.id),
+                  ),
+                ),
+            if (labels.isNotEmpty)
+              SwitchListTile(
+                key: const Key('agents.limit'),
+                contentPadding: EdgeInsets.zero,
+                title: Text(l.agentLimit),
+                subtitle: Text(l.agentLimitHint),
+                value: _limit,
+                onChanged: (v) => setState(() => _limit = v),
+              ),
+            if (_limit)
+              for (final a in labels)
+                CheckboxListTile(
+                  key: Key('agents.label.${a.id}'),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(a.name, overflow: TextOverflow.ellipsis),
+                  value: _labels.contains(a.id),
+                  onChanged: (v) => setState(
+                    () => v == true ? _labels.add(a.id) : _labels.remove(a.id),
                   ),
                 ),
             SwitchListTile(
