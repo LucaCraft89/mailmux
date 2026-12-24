@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:mailmux/core/api/models.dart';
+import 'package:mailmux/features/mail/booking_card.dart';
 import 'package:mailmux/features/mail/invite_card.dart';
 import 'package:mailmux/l10n/l10n.dart';
 import 'package:material_ui/material_ui.dart';
@@ -87,6 +88,44 @@ void main() {
 
     await show(tester, {'method': 'cancel', 'title': 'Budget'});
     expect(find.text('Cancelled event'), findsOneWidget);
+  });
+
+  testWidgets('shows a booking in the time of its place', (tester) async {
+    Future<void> card(Map<String, dynamic> j) => tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: BookingCard(
+              booking: Booking.fromJson(j),
+              index: 0,
+              messageId: 'm0',
+            ),
+          ),
+        ),
+      ),
+    );
+    final flight = {
+      'kind': 'flight',
+      'title': 'UA 110 SFO → JFK',
+      'start': '2027-03-04T20:15:00-08:00',
+      'end': '2027-03-05T06:30:00-05:00',
+      'reference': 'RXJ34P',
+    };
+    await card(flight);
+    for (final t in [
+      'Flight',
+      'UA 110 SFO → JFK',
+      'Thu, Mar 4, 2027, 20:15 – Fri, Mar 5, 2027, 06:30',
+      'Booking code: RXJ34P',
+      'Add to calendar',
+    ]) {
+      expect(find.text(t), findsOneWidget);
+    }
+    await card({...flight, 'cancelled': true});
+    expect(find.text('Flight · cancelled'), findsOneWidget);
+    expect(find.text('Remove from calendar'), findsOneWidget);
   });
 
   group('answering', () {

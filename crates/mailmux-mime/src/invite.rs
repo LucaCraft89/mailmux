@@ -77,12 +77,18 @@ pub enum CalendarChange {
     Outdated,
 }
 
-/// The identifier of the event in a raw message.
-pub fn invite_uid(raw: &[u8]) -> Option<String> {
-    in_calendar(raw, |ics| {
+/// The calendar file in a raw message that [`invite`] shows.
+pub fn calendar_file(raw: &[u8]) -> Option<String> {
+    in_calendar(raw, |ics| read(ics).map(|_| ics.to_string()))
+}
+
+/// The identifier of the event in a calendar file.
+pub fn invite_uid(ics: &str) -> Option<String> {
+    let uid = || {
         let Entry::ICalendar(cal) = Parser::new(ics).entry() else { return None };
         Some(main_event(&cal)?.uid()?.to_string())
-    })
+    };
+    std::panic::catch_unwind(uid).ok().flatten()
 }
 
 /// Whether an iCalendar file holds the event `uid`.
@@ -91,11 +97,11 @@ pub fn has_event(ics: &str, uid: &str) -> bool {
     std::panic::catch_unwind(has).unwrap_or(false)
 }
 
-/// What the event in a raw message changes in a calendar that holds
-/// `existing` for it (an iCalendar file). `me` is the user's address and
+/// What the event in a received calendar file changes in a calendar that
+/// holds `existing` for it (a file too). `me` is the user's address and
 /// what they answered.
-pub fn calendar_change(raw: &[u8], existing: Option<&str>, me: Option<(&str, &str)>) -> Option<CalendarChange> {
-    in_calendar(raw, |ics| change(ics, existing, me))
+pub fn calendar_change(ics: &str, existing: Option<&str>, me: Option<(&str, &str)>) -> Option<CalendarChange> {
+    std::panic::catch_unwind(|| change(ics, existing, me)).ok().flatten()
 }
 
 /// An event and its alarms.
@@ -475,6 +481,9 @@ mod tests {
 
     #[test]
     fn calendar_changes() {
+        fn calendar_change(raw: &[u8], old: Option<&str>, me: Option<(&str, &str)>) -> Option<CalendarChange> {
+            super::calendar_change(&calendar_file(raw)?, old, me)
+        }
         let mail = |method: &str, events: &[&str]| {
             let events: String = events.iter().map(|e| format!("BEGIN:VEVENT\r\nUID:u-1\r\n{e}\r\nEND:VEVENT\r\n")).collect();
             format!("Content-Type: text/calendar\r\n\r\nBEGIN:VCALENDAR\r\nMETHOD:{method}\r\nBEGIN:VTIMEZONE\r\nTZID:Zone\r\nBEGIN:STANDARD\r\nDTSTART:16010101T000000\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0100\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\n{events}END:VCALENDAR\r\n")
@@ -485,7 +494,7 @@ mod tests {
         };
         let count = |s: &str, l: &str| s.lines().filter(|x| *x == l).count();
         let series = mail("REQUEST", &["SEQUENCE:1\r\nSUMMARY:Weekly\r\nDTSTART;TZID=Zone:20260701T090000\r\nRRULE:FREQ=WEEKLY\r\nORGANIZER:mailto:anna@x.example\r\nATTENDEE:mailto:bo@x.example\r\nBEGIN:VALARM\r\nACTION:EMAIL\r\nEND:VALARM"]);
-        assert_eq!(invite_uid(series.as_bytes()).as_deref(), Some("u-1"));
+        assert_eq!(invite_uid(&calendar_file(series.as_bytes()).unwrap()).as_deref(), Some("u-1"));
         let first = save(&series, None, Some(("BO@x.example", "accepted")));
         assert!(!first.contains("METHOD") && !first.contains("VALARM") && first.contains("PARTSTAT=ACCEPTED"), "{first}");
         assert!(first.contains("SCHEDULE-AGENT=CLIENT") && count(&first, "BEGIN:VTIMEZONE") == 1, "{first}");

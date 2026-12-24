@@ -120,6 +120,9 @@ pub struct MessageBody {
     has_calendar: bool,
     /// The event the message is about (docs/API.md, `Invite`).
     invite: Option<InviteView>,
+    /// Tickets and reservations (docs/API.md, `Booking`); none next to an
+    /// invitation.
+    bookings: Vec<mailmux_mime::Booking>,
     remote_content_blocked: bool,
     /// Trust badge and its reasons (docs/API.md, `Trust`).
     trust: mailmux_mime::Trust,
@@ -196,12 +199,12 @@ pub async fn answer_invite(
     Ok(Json(json!({ "ok": true })))
 }
 
-/// A message with an event, and the user's address and answer to it.
+/// A message's calendar file, and the user's address and answer to it.
 pub(super) async fn invite_for_calendar(
     st: &AppState,
     user: &AuthUser,
     id: MessageId,
-) -> ApiResult<(Vec<u8>, Option<(String, String)>)> {
+) -> ApiResult<(Option<String>, Option<(String, String)>)> {
     let (row, raw) = load_raw(st, user, id).await?;
     let mut me = None;
     if let Some(invite) = mailmux_mime::invite(&raw) {
@@ -211,7 +214,18 @@ pub(super) async fn invite_for_calendar(
         }
         tx.commit().await?;
     }
-    Ok((raw, me))
+    Ok((mailmux_mime::calendar_file(&raw), me))
+}
+
+/// The message's nth booking as a calendar file.
+pub(super) async fn booking_for_calendar(st: &AppState, user: &AuthUser, id: MessageId, n: usize) -> ApiResult<String> {
+    let (_, raw) = load_raw(st, user, id).await?;
+    let find = move || {
+        let parsed = mailmux_mime::parse(&raw);
+        let b = mailmux_mime::bookings(parsed.html_body.as_deref()?).into_iter().nth(n)?;
+        Some(b.ics(parsed.date.unwrap_or_default()))
+    };
+    tokio::task::spawn_blocking(find).await.map_err(anyhow::Error::from)?.ok_or(ApiError::NotFound)
 }
 
 #[derive(Deserialize)]
@@ -228,8 +242,10 @@ pub async fn get_message(
     Query(p): Query<MessageParams>,
 ) -> ApiResult<Json<MessageBody>> {
     let (row, raw) = load_raw(&st, &user, MessageId(id)).await?;
-    let (parsed, invite, mut html, blocked, remote) = tokio::task::spawn_blocking(move || {
-        let parsed = mailmux_mime::parse(&raw);
+    let (parsed, invite, bookings, mut html, blocked, remote) = tokio::task::spawn_blocking(move || {
+        let mut parsed = mailmux_mime::parse(&raw);
+        // Built to stall the server: the text will do.
+        parsed.html_body = parsed.html_body.filter(|h| mailmux_mime::html_depth(h) <= mailmux_mime::MAX_HTML_NESTING);
         let (html, blocked, remote) = match parsed.html_body.as_deref() {
             Some(h) if p.images => {
                 let (clean, remote) = crate::sanitize::sanitize_with_images(h);
@@ -242,7 +258,11 @@ pub async fn get_message(
             None => (None, false, Vec::new()),
         };
         let invite = parsed.has_calendar.then(|| mailmux_mime::invite(&raw)).flatten();
-        (parsed, invite, html, blocked, remote)
+        let bookings = match &parsed.html_body {
+            Some(h) if invite.is_none() => mailmux_mime::bookings(h),
+            _ => Vec::new(),
+        };
+        (parsed, invite, bookings, html, blocked, remote)
     })
     .await
     .map_err(anyhow::Error::from)?;
@@ -276,6 +296,7 @@ pub async fn get_message(
         list_unsubscribe: parsed.list_unsubscribe,
         has_calendar: parsed.has_calendar,
         invite,
+        bookings,
         remote_content_blocked: blocked,
         trust,
     }))

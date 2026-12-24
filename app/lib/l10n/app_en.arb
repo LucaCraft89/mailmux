@@ -1517,5 +1517,28 @@
   },
   "calendarErrorNotFound": "No calendar you can add events to was found there. Try the full CalDAV address your provider gives.",
   "calendarErrorServer": "The calendar server gave an answer Mailmux could not use. Nothing was changed.",
-  "calendarErrorRefused": "The server does not let you change this calendar."
+  "calendarErrorRefused": "The server does not let you change this calendar.",
+  "bookingFlight": "Flight",
+  "bookingTrain": "Train",
+  "bookingBus": "Bus",
+  "bookingLodging": "Accommodation",
+  "bookingRestaurant": "Restaurant",
+  "bookingCar": "Car rental",
+  "bookingEvent": "Event",
+  "bookingCancelled": "{kind} · cancelled",
+  "@bookingCancelled": {
+    "placeholders": {
+      "kind": {
+        "type": "String"
+      }
+    }
+  },
+  "bookingReference": "Booking code: {code}",
+  "@bookingReference": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  }
 }

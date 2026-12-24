@@ -106,6 +106,7 @@ Typical: IMAP 993 `tls`, SMTP 465 `tls` or 587 `starttls`.
 | POST | `/messages/{id}/unsubscribe` | | `{"ok":true}` once the sender accepted the one-click request (RFC 8058); 400 when `list_unsubscribe.one_click` is false or has no https address, 502 when the sender refused |
 | POST | `/messages/{id}/invite/answer` | `{"answer":"accepted"\|"tentative"\|"declined","subject"?: string}` | `{"ok":true}` once an iTIP reply was mailed to the organizer from `invite.answer_from`; 400 when that is null |
 | POST | `/messages/{id}/invite/calendar` | | `{"result":"added"\|"updated"\|"removed"\|"absent"\|"outdated","calendar":name}`: brings the calendar in line with the message's event (by UID; a cancellation removes it; `absent`: it was not there; `outdated`: the calendar has a later version, nothing changed). A changed occurrence leaves the rest of its series. The user's alarms stay, the sender's are dropped. 400 `no_calendar`, or a `caldav_*` code (`caldav_refused`: read-only) |
+| POST | `/messages/{id}/bookings/{n}/calendar` | | the same for the nth of `bookings`, from 0; the later message about a booking wins |
 | GET | `/messages/{id}/raw` | | `message/rfc822` bytes |
 | GET | `/messages/{id}/attachments/{part_index}` | | file download |
 | POST | `/messages/{id}/flags` | `{"seen"?: bool, "flagged"?: bool}` | `{"ok":true}` |
@@ -162,7 +163,9 @@ group's accounts (404 for an unknown group).
 
 `MessageRow = {"id","account_id","thread_id","message_id_hdr","subject","from_addr","from_name","to_addrs","cc_addrs","date","snippet","has_attachments","attachment_names","is_seen","is_flagged","is_answered","is_draft","mailboxes":["role:name"]}`
 
-`MessageBody = MessageRow + {"text","html"|null,"attachments":[{"filename","content_type","size","content_id","is_inline","part_index"}],"list_unsubscribe":{"uris","one_click"}|null,"has_calendar","invite":Invite|null,"remote_content_blocked"}`.
+`MessageBody = MessageRow + {"text","html"|null,"attachments":[{"filename","content_type","size","content_id","is_inline","part_index"}],"list_unsubscribe":{"uris","one_click"}|null,"has_calendar","invite":Invite|null,"bookings":[Booking],"remote_content_blocked"}`. `html` is also null when it nests absurdly deep.
+
+`Booking = {"kind":"flight"|"train"|"bus"|"lodging"|"restaurant"|"car"|"event","title","start","end"|null,"all_day","location"|null,"reference"|null,"cancelled"}`: a ticket or reservation the sender describes with schema.org markup (JSON-LD or microdata) in the HTML. `start` and `end` are like in `Invite`; with an offset they are in the time of the place itself (a flight lands in the time of its destination). Empty when there is an `invite`.
 
 `Invite = {"method":"request"|"cancel"|"reply"|"counter"|"publish","title","location","start","end","all_day","time_zone","repeats":"daily"|"weekly"|"monthly"|"yearly"|"other"|null,"organizer":Attendee|null,"attendees":[Attendee],"more","answer":"accepted"|"tentative"|"declined"|null,"answer_from":email|null}`, `Attendee = {"name","address","status":"accepted"|"declined"|"tentative"|"none"}`: the event in the message's calendar part. `start` and `end` are dates when `all_day` (`end` is the last day, null for a single one), else RFC 3339 times. They have no offset when the event names no time zone, or one the server cannot resolve, which is then in `time_zone`: show such a time as it is, never converted. `more` counts further events in the file. `answer` is what the user answered from Mailmux; `answer_from` is their address an answer would come from, null when there is nothing to answer (not a request, no organizer, or their own event).
 

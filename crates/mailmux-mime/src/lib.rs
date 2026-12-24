@@ -5,6 +5,7 @@
 //! panics or fails hard: hostile or malformed input yields a best-effort
 //! result with whatever fields could be recovered.
 
+mod booking;
 mod category;
 mod invite;
 mod subject;
@@ -19,7 +20,8 @@ use std::collections::BTreeSet;
 
 pub use subject::normalize_subject;
 pub use category::{classify, Category};
-pub use invite::{calendar_change, has_event, invite, invite_reply, invite_uid, Attendee, CalendarChange, Invite};
+pub use booking::{bookings, Booking};
+pub use invite::{calendar_change, calendar_file, has_event, invite, invite_reply, invite_uid, Attendee, CalendarChange, Invite};
 pub use trust::{assess as assess_trust, AuthSummary, Trust, TrustContext, TrustLevel, TrustReason};
 
 /// Maximum snippet length in characters.
@@ -179,6 +181,29 @@ pub fn extract_part(raw: &[u8], part_index: u32) -> Option<Vec<u8>> {
     })
     .ok()
     .flatten()
+}
+
+/// HTML nested deeper than this is not worth parsing: the time it takes
+/// grows with the square of the depth, and no real mail comes close.
+pub const MAX_HTML_NESTING: usize = 3000;
+
+/// At most how deep the elements of `html` nest, counting tags that are
+/// never closed as nesting. Cheap, to tell what is safe to parse.
+pub fn html_depth(html: &str) -> usize {
+    const VOID: [&str; 12] = ["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "wbr"];
+    let (mut depth, mut max) = (0usize, 0);
+    for t in html.split('<').skip(1) {
+        if t.starts_with('/') {
+            depth = depth.saturating_sub(1);
+        } else if t.starts_with(|c: char| c.is_ascii_alphabetic()) {
+            let name = &t[..t.find(|c: char| !c.is_ascii_alphanumeric()).unwrap_or(t.len())];
+            if !VOID.iter().any(|v| name.eq_ignore_ascii_case(v)) {
+                depth += 1;
+                max = max.max(depth);
+            }
+        }
+    }
+    max
 }
 
 fn fallback(raw: &[u8]) -> ParsedMessage {

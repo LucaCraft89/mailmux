@@ -1030,6 +1030,50 @@ class Invite {
   }
 }
 
+/// A ticket or reservation in a message (`Booking` in docs/API.md).
+class Booking {
+  const Booking({
+    required this.kind,
+    required this.title,
+    required this.start,
+    this.end,
+    this.allDay = false,
+    this.location,
+    this.reference,
+    this.cancelled = false,
+  });
+  final String kind;
+  final String title;
+
+  /// As the clocks show it there.
+  final DateTime? start;
+
+  /// The last day, included, when [allDay].
+  final DateTime? end;
+  final bool allDay;
+  final String? location;
+  final String? reference;
+  final bool cancelled;
+
+  /// A time with an offset is in the time of its place: shown as it is.
+  /// One in UTC says nothing about the place: shown in the reader's.
+  static DateTime? _time(String? s) => s == null
+      ? null
+      : DateTime.tryParse(s.replaceFirst(RegExp(r'[+-]\d\d:\d\d$'), ''))
+            ?.toLocal();
+
+  factory Booking.fromJson(Json j) => Booking(
+    kind: jString(j, 'kind', 'event'),
+    title: jString(j, 'title'),
+    start: _time(jStringOrNull(j, 'start')),
+    end: _time(jStringOrNull(j, 'end')),
+    allDay: jBool(j, 'all_day'),
+    location: jStringOrNull(j, 'location'),
+    reference: jStringOrNull(j, 'reference'),
+    cancelled: jBool(j, 'cancelled'),
+  );
+}
+
 class InvitePerson {
   const InvitePerson(this.name, this.address, this.status);
   final String? name;
@@ -1058,6 +1102,7 @@ class MessageBody {
     required this.remoteContentBlocked,
     this.trust,
     this.invite,
+    this.bookings = const [],
   });
 
   final MessageRow row;
@@ -1073,6 +1118,7 @@ class MessageBody {
   /// Null from a server without trust scores.
   final Trust? trust;
   final Invite? invite;
+  final List<Booking> bookings;
 
   factory MessageBody.fromJson(Json j) {
     final lu = j['list_unsubscribe'];
@@ -1092,6 +1138,7 @@ class MessageBody {
       trust: j['trust'] is Map<String, dynamic>
           ? Trust.fromJson(j['trust'] as Json)
           : null,
+      bookings: asJsonList(j['bookings']).map(Booking.fromJson).toList(),
       invite: j['invite'] is Map<String, dynamic>
           ? Invite.fromJson(j['invite'] as Json)
           : null,

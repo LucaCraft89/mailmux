@@ -74,12 +74,12 @@ async fn write(c: &Client, method: Method, url: Url, condition: (&'static str, &
     }
 }
 
-/// Brings the calendar in line with the event in a raw message.
-pub async fn apply(c: &Client, calendar: &Url, raw: &[u8], me: Option<(&str, &str)>) -> Result<Outcome, DavError> {
+/// Brings the calendar in line with the event in a calendar file.
+pub async fn apply(c: &Client, calendar: &Url, ics: &str, me: Option<(&str, &str)>) -> Result<Outcome, DavError> {
     use mailmux_mime::CalendarChange as Change;
-    let Some(uid) = mailmux_mime::invite_uid(raw) else { return Ok(Outcome::Nothing) };
+    let Some(uid) = mailmux_mime::invite_uid(ics) else { return Ok(Outcome::Nothing) };
     let held = find(c, calendar, &uid).await?;
-    let change = mailmux_mime::calendar_change(raw, held.as_ref().map(|h| h.ics.as_str()), me);
+    let change = mailmux_mime::calendar_change(ics, held.as_ref().map(|h| h.ics.as_str()), me);
     // Nothing that changed since it was read is overwritten. A weak tag
     // cannot be compared.
     let tag = held.as_ref().and_then(|h| h.etag.clone()).filter(|t| !t.starts_with("W/")).unwrap_or_else(|| "*".into());
@@ -169,9 +169,9 @@ mod tests {
         assert_eq!(calendars(&c).await.unwrap(), [Calendar { url: work.to_string(), name: "Work & co".into() }]);
 
         let mail = |method: &str, seq: u32| {
-            format!("Content-Type: text/calendar\r\n\r\nBEGIN:VCALENDAR\r\nMETHOD:{method}\r\nBEGIN:VEVENT\r\nUID:u-1\r\nSEQUENCE:{seq}\r\nDTSTART:20260701T090000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
+            format!("BEGIN:VCALENDAR\r\nMETHOD:{method}\r\nBEGIN:VEVENT\r\nUID:u-1\r\nSEQUENCE:{seq}\r\nDTSTART:20260701T090000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
         };
-        let go = async |cal: &Url, m: String| apply(&c, cal, m.as_bytes(), None).await;
+        let go = async |cal: &Url, m: String| apply(&c, cal, &m, None).await;
         assert_eq!(go(&work, mail("CANCEL", 1)).await, Ok(Outcome::Absent));
         assert_eq!(go(&work, mail("REQUEST", 1)).await, Ok(Outcome::Added));
         assert_eq!(go(&work, mail("REQUEST", 2)).await, Ok(Outcome::Updated));

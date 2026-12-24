@@ -27,6 +27,7 @@ import '../settings/contacts_screen.dart' show editContact;
 import 'snooze.dart';
 import 'thread_actions.dart';
 import 'trust_badge.dart';
+import 'booking_card.dart';
 import 'invite_card.dart';
 import 'unsubscribe.dart';
 import '../../core/toast/toast.dart';
@@ -677,6 +678,14 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
                 InviteCard(
                   invite: invite,
                   // Not for likely scams: it would only confirm the address.
+                  messageId: inSpam || body.trust?.level == 'suspicious'
+                      ? null
+                      : message.id,
+                ),
+              for (final (n, booking) in body.bookings.indexed)
+                BookingCard(
+                  booking: booking,
+                  index: n,
                   messageId: inSpam || body.trust?.level == 'suspicious'
                       ? null
                       : message.id,
