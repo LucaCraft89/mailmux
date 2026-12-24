@@ -307,7 +307,7 @@ Every fault below has a defined behaviour before any code is written; the design
 | Malformed or hostile MIME and HTML | Tolerant parser stores the raw message untouched; the view falls back to sanitised text |
 | Prompt injection in an email | Content is fenced as untrusted, dangerous tools need your approval, every action is audited |
 | Disk filling up | Done: admins are warned at a threshold, then no new mail is fetched and nothing is indexed until there is room (other programs can still fill the disk) |
-| Database or blob loss | Restore from backup; mail re-syncs from providers; overlay labels, rules, contacts and settings come only from the backup |
+| Database or blob loss | Restore from backup; a mail file that is missing or damaged is fetched again when the message is opened; mail re-syncs from providers; overlay labels, rules, contacts and settings come only from the backup |
 | Master key lost | Stored tokens are unrecoverable; every account needs re-authentication and a re-sync, so the key backup is part of setup |
 | Failed upgrade or migration | Automatic backup before each migration; versioned migrations; documented rollback |
 | Clock skew | Health page checks time against NTP, since OAuth, TOTP and DKIM validity depend on it |
