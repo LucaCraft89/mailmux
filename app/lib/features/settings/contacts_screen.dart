@@ -14,6 +14,7 @@ import '../../core/util/emails.dart';
 import '../compose/body_editor.dart' show filePickerProvider;
 import '../compose/recipient_field.dart';
 import 'carddav_screen.dart';
+import 'duplicates_screen.dart';
 
 /// Rows fetched per search; enough for most books, and search narrows it.
 const contactsPage = 300;
@@ -44,19 +45,24 @@ Future<void> editContact(
   String email = '',
   String name = '',
   bool existing = false,
+  List<String> others = const [],
 }) async {
   final l = context.l10n;
-  final r = await showDialog<(String, String)>(
+  final r = await showDialog<_ContactEdit>(
     context: context,
-    builder: (_) =>
-        _ContactDialog(email: email, name: name, existing: existing),
+    builder: (_) => _ContactDialog(
+      email: email,
+      name: name,
+      existing: existing,
+      others: others,
+    ),
   );
   if (r == null || !context.mounted) return;
   final toasts = context.toasts;
   try {
-    await ref.read(apiProvider).saveContact(r.$1, r.$2);
-    toasts.show(l.contactSaved(r.$1));
-    ref.invalidate(contactBookProvider);
+    await ref.read(apiProvider).saveContact(r.email, r.name, others: r.others);
+    toasts.show(l.contactSaved(r.email));
+    refreshContacts(ref);
   } on ApiException catch (e) {
     toasts.error(describeError(l, e));
   }
@@ -99,7 +105,7 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
     final toasts = context.toasts;
     try {
       await ref.read(apiProvider).hideContact(c.email);
-      ref.invalidate(contactBookProvider);
+      refreshContacts(ref);
       toasts.show(l.contactRemoved(c.email));
     } on ApiException catch (e) {
       toasts.error(describeError(l, e));
@@ -125,7 +131,7 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
     try {
       final n = await ref.read(apiProvider).importVcard(text);
       toasts.show(l.contactsImported(n));
-      ref.invalidate(contactBookProvider);
+      refreshContacts(ref);
     } on ApiException catch (e) {
       toasts.error(describeError(l, e));
     }
@@ -140,6 +146,9 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
         : ref.watch(
             contactBookProvider((q: _q, saved: _saved, written: _view == 3)),
           );
+    final same = _groups || _q.isNotEmpty
+        ? 0
+        : ref.watch(contactDuplicatesProvider).value?.length ?? 0;
     return Scaffold(
       appBar: AppBar(
         title: Text(l.contactsTitle),
@@ -217,6 +226,18 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
                   ),
                 ),
               ),
+              if (same > 0)
+                ListTile(
+                  key: const Key('contacts.duplicates'),
+                  leading: const Icon(Icons.merge),
+                  title: Text(l.duplicatesFound(same)),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const DuplicatesScreen(),
+                    ),
+                  ),
+                ),
               if (_groups)
                 Expanded(child: _GroupList(query: _q))
               else
@@ -263,6 +284,7 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
                               email: list[i].email,
                               name: list[i].name,
                               existing: true,
+                              others: list[i].others,
                             ),
                             onRemove: () => _remove(list[i]),
                           );
@@ -320,6 +342,7 @@ class _ContactTile extends StatelessWidget {
       subtitle: Text(
         [
           if (hasName) c.email,
+          if (c.others.isNotEmpty) l.contactOthers(c.others.length),
           if (c.sentCount > 0) l.contactSent(c.sentCount),
           if (c.recvCount > 0) l.contactReceived(c.recvCount),
         ].join(' · '),
@@ -336,24 +359,31 @@ class _ContactTile extends StatelessWidget {
   }
 }
 
-class _ContactDialog extends StatefulWidget {
+typedef _ContactEdit = ({String email, String name, List<String>? others});
+
+class _ContactDialog extends ConsumerStatefulWidget {
   const _ContactDialog({
     required this.email,
     required this.name,
     required this.existing,
+    required this.others,
   });
   final String email;
   final String name;
   final bool existing;
+  final List<String> others;
 
   @override
-  State<_ContactDialog> createState() => _ContactDialogState();
+  ConsumerState<_ContactDialog> createState() => _ContactDialogState();
 }
 
-class _ContactDialogState extends State<_ContactDialog> {
+class _ContactDialogState extends ConsumerState<_ContactDialog> {
   final _form = GlobalKey<FormState>();
   late final _email = TextEditingController(text: widget.email);
   late final _name = TextEditingController(text: widget.name);
+  late final _others = RecipientController(widget.others);
+  late String _main = widget.email;
+  String? _error;
 
   static final _valid = RegExp(
     r'^[^\s@,;"<>]+@[a-z0-9-]+(\.[a-z0-9-]+)+$',
@@ -364,13 +394,36 @@ class _ContactDialogState extends State<_ContactDialog> {
   void dispose() {
     _email.dispose();
     _name.dispose();
+    _others.dispose();
     super.dispose();
   }
 
   void _submit() {
     if (!_form.currentState!.validate()) return;
+    final name = _name.text.trim();
+    if (!widget.existing) {
+      Navigator.of(context).pop((
+        email: _email.text.trim().toLowerCase(),
+        name: name,
+        others: null,
+      ));
+      return;
+    }
+    _others.commitPending();
+    if (!_others.allValid) {
+      setState(() => _error = context.l10n.recipientInvalid);
+      return;
+    }
+    final others = {
+      widget.email,
+      for (final o in _others.addresses) bareAddress(o).toLowerCase(),
+    }.where((o) => o != _main).toList();
+    final same =
+        _main == widget.email &&
+        others.length == widget.others.length &&
+        others.every(widget.others.contains);
     Navigator.of(context)
-        .pop((_email.text.trim().toLowerCase(), _name.text.trim()));
+        .pop((email: _main, name: name, others: same ? null : others));
   }
 
   @override
@@ -379,6 +432,7 @@ class _ContactDialogState extends State<_ContactDialog> {
     final fixed = widget.existing || widget.email.isNotEmpty;
     return AlertDialog(
       title: Text(widget.existing ? l.contactEdit : l.contactAdd),
+      scrollable: true,
       content: Form(
         key: _form,
         child: Column(
@@ -398,16 +452,52 @@ class _ContactDialogState extends State<_ContactDialog> {
               onFieldSubmitted: (_) => _submit(),
             ),
             const SizedBox(height: 8),
-            TextFormField(
-              key: const Key('contacts.email'),
-              controller: _email,
-              enabled: !fixed,
-              keyboardType: TextInputType.emailAddress,
-              decoration: InputDecoration(labelText: l.contactEmail),
-              validator: (v) =>
-                  _valid.hasMatch(v?.trim() ?? '') ? null : l.contactInvalid,
-              onFieldSubmitted: (_) => _submit(),
-            ),
+            if (widget.others.isNotEmpty)
+              DropdownButtonFormField<String>(
+                key: const Key('contacts.main'),
+                initialValue: _main,
+                isExpanded: true,
+                decoration: InputDecoration(labelText: l.contactMain),
+                items: [
+                  for (final a in [widget.email, ...widget.others])
+                    DropdownMenuItem(
+                      value: a,
+                      child: Text(a, overflow: TextOverflow.ellipsis),
+                    ),
+                ],
+                onChanged: (v) => _main = v ?? _main,
+              )
+            else
+              TextFormField(
+                key: const Key('contacts.email'),
+                controller: _email,
+                enabled: !fixed,
+                keyboardType: TextInputType.emailAddress,
+                decoration: InputDecoration(labelText: l.contactEmail),
+                validator: (v) =>
+                    _valid.hasMatch(v?.trim() ?? '') ? null : l.contactInvalid,
+                onFieldSubmitted: (_) => _submit(),
+              ),
+            if (widget.existing) ...[
+              const SizedBox(height: 12),
+              RecipientField(
+                key: const Key('contacts.others'),
+                controller: _others,
+                label: l.contactOthersLabel,
+                suggest: (q) => ref.read(apiProvider).suggestContacts(q),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  _error ?? l.contactOthersHint,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: _error == null
+                        ? null
+                        : Theme.of(context).colorScheme.error,
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
       ),

@@ -144,6 +144,7 @@ pub fn router(state: AppState) -> Router {
         .route("/carddav/{id}", delete(carddav::delete))
         .route("/carddav/{id}/sync", post(carddav::sync))
         .route("/contacts/book", get(contacts::book))
+        .route("/contacts/duplicates", get(contacts::duplicates))
         .route(
             "/contacts/import",
             post(contacts::import).layer(axum::extract::DefaultBodyLimit::max(contacts::MAX_IMPORT_BYTES)),
