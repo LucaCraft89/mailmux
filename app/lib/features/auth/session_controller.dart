@@ -162,6 +162,7 @@ class SessionController extends Notifier<SessionState> {
       if (token != null) {
         try {
           final me = await api.me();
+          _offline.letters.user = me.id;
           state = SessionState(
             phase: SessionPhase.loggedIn,
             server: server,
@@ -180,6 +181,7 @@ class SessionController extends Notifier<SessionState> {
         // Read what is on this device; the live connection keeps trying and
         // logs out if the session has ended meanwhile.
         _offline.serverDown = true;
+        _offline.letters.user = saved.id;
         state = SessionState(
           phase: SessionPhase.loggedIn,
           server: server,
@@ -211,6 +213,7 @@ class SessionController extends Notifier<SessionState> {
   /// Back to the server picker (native apps, or web pointing elsewhere).
   Future<void> changeServer() async {
     await ref.read(credentialStoreProvider).delete(_kToken);
+    _offline.letters.clear();
     await _offline.forget();
     state = SessionState(phase: SessionPhase.needsServer, server: state.server);
   }
@@ -252,6 +255,7 @@ class SessionController extends Notifier<SessionState> {
     final store = ref.read(credentialStoreProvider);
     await store.write(_kServer, server.toString());
     await store.write(_kToken, res.token);
+    _offline.letters.user = res.user.id;
     state = SessionState(
       phase: SessionPhase.loggedIn,
       server: server,
@@ -296,6 +300,7 @@ class SessionController extends Notifier<SessionState> {
     } on ApiException {
       // Already invalid or offline: forget the token locally anyway.
     }
+    _offline.letters.clear();
     await expire();
   }
 

@@ -48,6 +48,24 @@ pub async fn insert(tx: &mut Tx, id: Uuid, user: UserId, account: AccountId, con
     Ok(())
 }
 
+/// Notes that the client's message `client` became `id`. False when it was
+/// already handed in.
+pub async fn note_sent(tx: &mut Tx, user: UserId, client: Uuid, id: Uuid) -> Result<bool> {
+    let n = sqlx::query("INSERT INTO send_keys (user_id, client_id, outbox_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING")
+        .bind(user.0)
+        .bind(client)
+        .bind(id)
+        .execute(&mut **tx)
+        .await?
+        .rows_affected();
+    Ok(n == 1)
+}
+
+/// The outbox id one of these client messages got, if any was handed in.
+pub async fn sent_as(tx: &mut Tx, clients: &[Uuid]) -> Result<Option<Uuid>> {
+    Ok(sqlx::query_scalar("SELECT outbox_id FROM send_keys WHERE client_id = ANY($1) LIMIT 1").bind(clients).fetch_optional(&mut **tx).await?)
+}
+
 /// The user's outbox, soonest first.
 pub async fn list(tx: &mut Tx) -> Result<Vec<OutboxRow>> {
     let rows = sqlx::query("SELECT * FROM outbox ORDER BY send_at, id").fetch_all(&mut **tx).await?;
@@ -192,6 +210,13 @@ mod tests {
         assert_eq!((f.status.as_str(), f.attempts, f.last_error.as_deref()), ("failed", 1, Some("smtp down")));
         assert!(send_now(&mut tx, due).await.unwrap());
         assert!(send_now(&mut tx, later).await.unwrap());
+
+        // The same message handed in twice.
+        let client = Uuid::new_v4();
+        assert_eq!(sent_as(&mut tx, &[client]).await.unwrap(), None);
+        assert!(note_sent(&mut tx, u.id, client, due).await.unwrap());
+        assert!(!note_sent(&mut tx, u.id, client, later).await.unwrap());
+        assert_eq!(sent_as(&mut tx, &[Uuid::new_v4(), client]).await.unwrap(), Some(due));
         tx.commit().await.unwrap();
 
         let mut sys = store.system_tx().await.unwrap();

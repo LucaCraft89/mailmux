@@ -21,7 +21,9 @@ const MAX_ATTEMPTS: i32 = 5;
 /// A message this much overdue asks before it goes.
 const GRACE: chrono::Duration = chrono::Duration::hours(1);
 
-pub async fn queue(st: &AppState, user: UserId, req: &SendRequest, at: DateTime<Utc>) -> ApiResult<Uuid> {
+/// `client` is the client's own id for the message: a second one with the same
+/// id is not queued, and gets the id of the first.
+pub async fn queue(st: &AppState, user: UserId, req: &SendRequest, at: DateTime<Utc>, client: Option<Uuid>) -> ApiResult<Uuid> {
     let id = Uuid::now_v7();
     let dek = st.keys.dek(&st.store, user).await?;
     let plain = serde_json::to_vec(req).map_err(anyhow::Error::from)?;
@@ -29,6 +31,11 @@ pub async fn queue(st: &AppState, user: UserId, req: &SendRequest, at: DateTime<
     let mut tx = st.store.user_tx(user).await?;
     // Fails (404) for an account that is not the user's.
     mailmux_store::accounts::get_account(&mut tx, AccountId(req.account_id)).await?;
+    if let Some(c) = client {
+        if !outbox::note_sent(&mut tx, user, c, id).await? {
+            return Ok(outbox::sent_as(&mut tx, &[c]).await?.unwrap_or(id));
+        }
+    }
     let uploads: Vec<Uuid> = req.attachments.iter().map(|a| a.upload_id).collect();
     outbox::insert(&mut tx, id, user, AccountId(req.account_id), &enc, at, &uploads).await?;
     tx.commit().await?;

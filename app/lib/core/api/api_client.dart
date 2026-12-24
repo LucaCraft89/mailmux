@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import '../offline/letters.dart';
 import '../offline/offline_cache.dart';
 import 'api_error.dart';
 import 'http_date.dart';
@@ -1515,13 +1516,125 @@ class MailmuxApi {
     SendRequest req, {
     int? delaySecs,
     DateTime? sendAt,
+    String? clientId,
+    List<String> replaces = const [],
   }) async => _sendResult(
     await _json(
       'POST',
       '/send',
-      body: {...req.toJson(), ..._timing(delaySecs, sendAt)},
+      body: {
+        ...req.toJson(),
+        ..._timing(delaySecs, sendAt),
+        ..._once(clientId, replaces),
+      },
     ),
   );
+
+  /// [id] is this device's own for the message, so that asking again after
+  /// no answer came does not send it twice.
+  static Json _once(String? id, List<String> replaces) => {
+    'client_id': ?id,
+    if (replaces.isNotEmpty) 'replaces': replaces,
+  };
+
+  /// Hands in what was written without the server, in order. Returns how
+  /// many messages are on their way, and how many could not be sent and are
+  /// drafts again.
+  Future<(int, int)> sendLetters() async {
+    final letters = offline?.letters;
+    var sent = 0, failed = 0;
+    if (letters == null || letters.sending != null) return (sent, failed);
+    try {
+      for (var letter in letters.due) {
+        letters.sending = letter.id;
+        try {
+          if (!letter.send) {
+            await _uploadDraft(letter);
+            letters.remove(letter.id);
+            continue;
+          }
+          final late = letter.sendAt == null
+              ? null
+              : DateTime.now().difference(letter.sendAt!);
+          if (late != null && late > _tooLate) {
+            // It may no longer be true: the user decides.
+            letters.replace(letter, letter.asDraft());
+            failed++;
+            continue;
+          }
+          final due = late != null && !late.isNegative;
+          letters.put(letter = letter.asTried());
+          await _sendNow(
+            'POST',
+            '/send',
+            body: {
+              ...letter.content,
+              ..._timing(null, due ? null : letter.sendAt),
+              ..._once(letter.id, letter.replaces),
+            },
+          );
+          letters.remove(letter.id);
+          sent++;
+          await _dropDraft(letter);
+        } on NetworkException {
+          break;
+        } on UnauthorizedException {
+          break;
+        } on RateLimitedException {
+          break;
+        } on ServerException {
+          letters.refuse(letter.id);
+        } on ApiException {
+          if (letter.send) {
+            // Refused, or an earlier version did go out: nothing is lost,
+            // and what the user sends next is meant.
+            letters.replace(letter, letter.asDraft(replaces: const []));
+            failed++;
+          } else {
+            letters.refuse(letter.id);
+          }
+        }
+      }
+    } finally {
+      letters.sending = null;
+    }
+    return (sent, failed);
+  }
+
+  /// As the server holds messages that are overdue.
+  static const _tooLate = Duration(hours: 1);
+
+  Future<void> _uploadDraft(Letter letter) async {
+    if (letter.draftId case final id?) {
+      try {
+        await _sendNow(
+          'PUT',
+          _draftPath(id),
+          body: {...letter.content, 'revision': letter.revision ?? 0},
+        );
+        return;
+      } on NotFoundException {
+        // Deleted or sent elsewhere: keep the text as a new one.
+      } on ConflictException {
+        // Changed elsewhere meanwhile: keep both.
+      }
+    }
+    await _sendNow('POST', '/drafts', body: letter.content);
+  }
+
+  /// The draft a sent letter came from, unless it was changed since.
+  Future<void> _dropDraft(Letter letter) async {
+    final id = letter.draftId;
+    if (id == null) return;
+    try {
+      final d = asJson(_decode(await _sendNow('GET', _draftPath(id))));
+      if (d['revision'] == letter.revision) {
+        await _sendNow('DELETE', _draftPath(id));
+      }
+    } on ApiException {
+      // Already gone, or it stays as a draft.
+    }
+  }
 
   static Json _timing(int? delaySecs, DateTime? sendAt) => {
     if (sendAt != null) 'send_at': sendAt.toUtc().toIso8601String(),
@@ -1595,8 +1708,14 @@ class MailmuxApi {
     int? revision,
     int? delaySecs,
     DateTime? sendAt,
+    String? clientId,
+    List<String> replaces = const [],
   }) async {
-    final timing = {..._timing(delaySecs, sendAt), 'revision': ?revision};
+    final timing = {
+      ..._timing(delaySecs, sendAt),
+      ..._once(clientId, replaces),
+      'revision': ?revision,
+    };
     return _sendResult(
       await _json(
         'POST',

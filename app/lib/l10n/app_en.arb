@@ -2294,5 +2294,40 @@
         "type": "int"
       }
     }
+  },
+  "letterWaiting": "Will be sent when the server is back",
+  "draftKept": "Saved on this device",
+  "earlierVersionSent": "An earlier version of this message was already sent. Send again to send this one too.",
+  "lettersWaiting": "{count, plural, =1{1 message is waiting to be sent.} other{{count} messages are waiting to be sent.}}",
+  "@lettersWaiting": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "lettersSending": "{count, plural, =1{Sending the message that was waiting} other{Sending {count} messages that were waiting}}",
+  "@lettersSending": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "lettersNotSent": "{count, plural, =1{A waiting message was not sent. It is in Drafts.} other{{count} waiting messages were not sent. They are in Drafts.}}",
+  "@lettersNotSent": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "logoutDropsLetters": "{count, plural, =1{One message or draft is only on this device and will be lost.} other{{count} messages or drafts are only on this device and will be lost.}}",
+  "@logoutDropsLetters": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   }
 }

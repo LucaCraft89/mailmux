@@ -37,6 +37,7 @@ pub const TABLES: &[(&str, &str)] = &[
     ("uploads", "id IN (SELECT unnest(upload_ids) FROM drafts UNION SELECT unnest(upload_ids) FROM outbox)"),
     ("drafts", "TRUE"),
     ("outbox", "TRUE"),
+    ("send_keys", "TRUE"),
 ];
 
 /// One table's rows as a JSON array.

@@ -14,6 +14,8 @@ import '../../core/util/highlight.dart';
 import '../../l10n/l10n.dart';
 import '../accounts/accounts_controller.dart';
 import 'destroy.dart';
+import '../../core/offline/letters.dart';
+import '../../core/offline/offline_cache.dart';
 import 'drafts_section.dart';
 import 'mail_controllers.dart';
 import 'mail_actions.dart';
@@ -198,11 +200,23 @@ class _ThreadListState extends ConsumerState<ThreadList> {
     final groupMembers = v.groupId == null
         ? null
         : ref.watch(accountGroupByIdProvider)[v.groupId]?.accountIds;
+    // Written on this device and not on the server yet.
+    final letters = !v.isSearch && v.folder == Folder.drafts
+        ? [
+            for (final x in ref.watch(lettersProvider))
+              if ((v.accountId == null ||
+                      x.content['account_id'] == v.accountId) &&
+                  (groupMembers?.contains(x.content['account_id']) ?? true))
+                x,
+          ]
+        : const <Letter>[];
+    final newer = {for (final x in letters) ?x.draftId};
     final drafts = !v.isSearch && v.folder == Folder.drafts
         ? [
             for (final d
                 in ref.watch(mailmuxDraftsProvider).value ?? const <Draft>[])
-              if ((v.accountId == null || d.accountId == v.accountId) &&
+              if (!newer.contains(d.id) &&
+                  (v.accountId == null || d.accountId == v.accountId) &&
                   (groupMembers?.contains(d.accountId) ?? true))
                 d,
           ]
@@ -210,8 +224,9 @@ class _ThreadListState extends ConsumerState<ThreadList> {
     final header = <Widget>[
       if (s.items.isNotEmpty && ref.watch(canEmptyProvider(v)))
         EmptyFolderRow(view: v),
-      if (drafts.isNotEmpty) ...[
+      if (drafts.isNotEmpty || letters.isNotEmpty) ...[
         DraftsHeading(l.mailmuxDrafts),
+        for (final x in letters) LetterTile(key: ValueKey(x.id), letter: x),
         for (final d in drafts) MailmuxDraftTile(key: ValueKey(d.id), draft: d),
         if (s.items.isNotEmpty) ...[
           const Divider(height: 16),

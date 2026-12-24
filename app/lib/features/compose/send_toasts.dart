@@ -7,12 +7,14 @@ import '../../core/api/api_client.dart';
 import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
 import '../../core/haptics.dart';
+import '../../core/offline/offline_cache.dart';
 import '../../core/toast/toast.dart';
 import '../../core/util/dates.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import '../mail/mail_controllers.dart';
 import '../mail/mail_view.dart';
+import 'compose_draft.dart';
 import 'compose_screen.dart';
 import 'outbox.dart';
 
@@ -115,6 +117,26 @@ class SendToasts {
     // Undo stops making sense once the server starts sending.
     t.check = Timer(wait, () => _afterDeadline(id));
   }
+
+  /// The toast for a message that waits on this device for the server.
+  void waiting(
+    String id, {
+    required ComposeOpener reopen,
+    required AppLocalizations l,
+  }) => _toasts.show(
+    l.letterWaiting,
+    icon: Icons.schedule_send_outlined,
+    key: const Key('sent.snack'),
+    action: ToastAction(l.undo, key: const Key('sent.undo'), () async {
+      final letter = _ref.read(offlineCacheProvider).letters.take(id);
+      if (letter == null) {
+        _toasts.show(l.alreadySending);
+      } else {
+        await reopen(ComposeDraft.fromLetter(letter));
+      }
+    }),
+    duration: const Duration(seconds: 8),
+  );
 
   void _afterDeadline(String id) {
     final t = _tracked[id];

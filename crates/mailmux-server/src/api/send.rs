@@ -11,7 +11,7 @@ use mail_builder::MessageBuilder;
 
 use crate::api::uploads::{AttachmentRef, OutFile};
 use mailmux_core::{AccountId, Envelope, MessageId, OutgoingFile};
-use mailmux_store::{accounts, messages};
+use mailmux_store::{accounts, messages, outbox};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
@@ -55,6 +55,13 @@ pub struct SendRequest {
 pub struct SendTiming {
     pub(crate) send_at: Option<DateTime<Utc>>,
     pub(crate) delay_secs: Option<u32>,
+    /// The client's own id for this message. Asking again with the same id
+    /// (no answer came the first time) does not send it twice.
+    pub(crate) client_id: Option<Uuid>,
+    /// Earlier versions of this message that got no answer either: if one of
+    /// them did arrive, this one is refused (409 `already_sent`).
+    #[serde(default)]
+    pub(crate) replaces: Vec<Uuid>,
 }
 
 /// Longest "undo send" window.
@@ -247,21 +254,40 @@ pub async fn send(
         .map(Json)
 }
 
-/// Sends now, or validates and queues in the outbox for later.
+/// The answer when the client's message was handed in before.
+pub(crate) async fn already(st: &AppState, user_id: mailmux_core::UserId, timing: &SendTiming) -> ApiResult<Option<serde_json::Value>> {
+    let Some(client) = timing.client_id else { return Ok(None) };
+    let mut tx = st.store.user_tx(user_id).await?;
+    let id = outbox::sent_as(&mut tx, &[client]).await?;
+    let earlier = outbox::sent_as(&mut tx, &timing.replaces).await?;
+    tx.commit().await?;
+    match (id, earlier) {
+        (Some(id), _) => Ok(Some(json!({ "ok": true, "outbox_id": id }))),
+        (None, Some(_)) => Err(ApiError::Conflict("already_sent".into())),
+        (None, None) => Ok(None),
+    }
+}
+
+/// Sends now, or validates and queues in the outbox for later. A message with
+/// a `client_id` always goes through the outbox, which sends it once.
 pub(crate) async fn send_or_queue(
     st: &AppState,
     user_id: mailmux_core::UserId,
     req: &SendRequest,
     timing: &SendTiming,
 ) -> ApiResult<serde_json::Value> {
-    match timing.resolve(Utc::now())? {
+    if let Some(done) = already(st, user_id, timing).await? {
+        return Ok(done);
+    }
+    let now = Utc::now();
+    match timing.resolve(now)?.or(timing.client_id.map(|_| now)) {
         None => {
             send_mail(st, user_id, req).await?;
             Ok(json!({ "ok": true }))
         }
         Some(at) => {
             recipients(req)?;
-            let id = crate::outbox::queue(st, user_id, req, at).await?;
+            let id = crate::outbox::queue(st, user_id, req, at, timing.client_id).await?;
             Ok(json!({ "ok": true, "outbox_id": id, "send_at": at }))
         }
     }
@@ -529,6 +555,7 @@ mod tests {
             SendTiming {
                 send_at,
                 delay_secs,
+                ..Default::default()
             }
             .resolve(now)
         };

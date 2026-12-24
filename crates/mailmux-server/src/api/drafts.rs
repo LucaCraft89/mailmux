@@ -13,7 +13,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::api::auth::AuthUser;
-use crate::api::send::{parse_recipient, send_or_queue, SendRequest, SendTiming};
+use crate::api::send::{already, parse_recipient, send_or_queue, SendRequest, SendTiming};
 use crate::error::{ApiError, ApiResult};
 use crate::keys::draft_aad;
 use crate::state::{AppState, Event};
@@ -209,6 +209,10 @@ pub async fn send(
     body: Option<Json<SendDraft>>,
 ) -> ApiResult<Json<serde_json::Value>> {
     let (revision, timing) = body.map(|Json(b)| (b.revision, b.timing)).unwrap_or_default();
+    // Asked again: the draft is gone by now.
+    if let Some(done) = already(&st, user.id, &timing).await? {
+        return Ok(Json(done));
+    }
     let mut tx = st.store.user_tx(user.id).await?;
     let row = drafts::get(&mut tx, id).await?;
     tx.commit().await?;
