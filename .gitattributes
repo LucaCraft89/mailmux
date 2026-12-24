@@ -1,0 +1,2 @@
+# Signed test messages: a changed line end breaks the signature.
+*.eml -text

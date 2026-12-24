@@ -56,6 +56,9 @@ pub struct Config {
     /// call. Any user can make one call them. Other calls go to public
     /// https addresses only.
     pub webhook_hosts: Vec<String>,
+    /// Certificates (PEM) of authorities that may also vouch for S/MIME
+    /// signatures, a company's own for instance.
+    pub smime_ca_file: Option<PathBuf>,
 }
 
 impl Default for Config {
@@ -82,6 +85,7 @@ impl Default for Config {
             disk_reserve_mb: 1024,
             time_server: Some("time.cloudflare.com".into()),
             webhook_hosts: Vec::new(),
+            smime_ca_file: None,
         }
     }
 }
@@ -162,6 +166,9 @@ impl Config {
         }
         if let Ok(v) = std::env::var("MAILMUX_WEBHOOK_HOSTS") {
             cfg.webhook_hosts = v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+        }
+        if let Ok(v) = std::env::var("MAILMUX_SMIME_CA_FILE") {
+            cfg.smime_ca_file = Some(v.trim()).filter(|v| !v.is_empty()).map(PathBuf::from);
         }
         if let Ok(v) = std::env::var("MAILMUX_POLL_INTERVAL_SECS") {
             cfg.poll_interval_secs = v.parse()?;

@@ -2497,5 +2497,71 @@
   },
   "webhookUnreachable": "The webhook could not be reached",
   "webhookBlocked": "This address is not allowed: use https on the internet, or ask the admin to allow the host",
-  "webhookFull": "Too many webhook calls are waiting: some were dropped"
+  "webhookFull": "Too many webhook calls are waiting: some were dropped",
+  "signedBy": "Signed by {address}",
+  "@signedBy": {
+    "placeholders": {
+      "address": {
+        "type": "String"
+      }
+    }
+  },
+  "signedByOther": "Signed by someone else: {address}",
+  "@signedByOther": {
+    "placeholders": {
+      "address": {
+        "type": "String"
+      }
+    }
+  },
+  "signedUnknown": "Signed, but the signer is not verified",
+  "signedExpired": "Signed with a certificate that was not valid",
+  "signedExpiredKey": "Signed with a key that was not valid",
+  "signedRevoked": "Signed with a key its owner has withdrawn",
+  "signedNoKey": "Signed, key not known",
+  "signedChanged": "The signature does not match this message",
+  "signedUnsupported": "Signed in a way Mailmux can't check",
+  "encryptedMail": "This message is encrypted",
+  "signedValidHelp": "The message is as it was signed, and a recognised authority issued the certificate for this address. Mailmux does not check whether the certificate was revoked.",
+  "signedValidPgpHelp": "The message is as it was signed, with the key published for this address.",
+  "signedByOtherHelp": "The signature is good, but it belongs to another address than the sender's.",
+  "signedUnknownHelp": "The message is as it was signed, but no authority Mailmux knows issued the certificate. Anyone can make one like this, with any name.",
+  "signedExpiredHelp": "The message is as it was signed, but outside the time the signer could sign in.",
+  "signedRevokedHelp": "Someone else may have the key: this may not be from the sender.",
+  "signedNoKeyHelp": "To check it, Mailmux needs the sender's key. Looking it up asks the sender's domain, then keys.openpgp.org. They can tell that someone reads this mail.",
+  "signedChangedHelp": "The text or an attachment was changed after it was signed. Mailing lists do this too, but so does a forger.",
+  "signedUnsupportedHelp": "The signature is damaged, or made in a way that is too old or too rare. Treat the message as not signed.",
+  "encryptedMailHelp": "Mailmux never has your private keys, so it can't read it. Open it in the mail app that has your key.",
+  "signedFindKey": "Look up the key",
+  "signedKeyNotFound": "No key is published for {address}",
+  "@signedKeyNotFound": {
+    "placeholders": {
+      "address": {
+        "type": "String"
+      }
+    }
+  },
+  "signedName": "Name in the certificate",
+  "signedAddresses": "Signer's address",
+  "signedIssuer": "Certificate issued by",
+  "signedKey": "Key",
+  "signedKeySource": "Key found at",
+  "signedKeyFromDomain": "{domain}, the sender's own domain",
+  "@signedKeyFromDomain": {
+    "placeholders": {
+      "domain": {
+        "type": "String"
+      }
+    }
+  },
+  "signedWhen": "Signed on",
+  "signedCovers": "The signature covers the text and the attachments, not the subject.",
+  "signedOtherKey": "The key published for {address} is not the one that signed this",
+  "@signedOtherKey": {
+    "placeholders": {
+      "address": {
+        "type": "String"
+      }
+    }
+  }
 }

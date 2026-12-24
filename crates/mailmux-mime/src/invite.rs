@@ -261,7 +261,8 @@ fn change(ics: &str, existing: Option<&str>, me: Option<(&str, &str)>) -> Option
 /// Runs `f` on the message's calendar parts until one gives something.
 fn in_calendar<T>(raw: &[u8], f: impl Fn(&str) -> Option<T>) -> Option<T> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let msg = MessageParser::default().parse(raw)?;
+        let raw = crate::protected::opened(raw);
+        let msg = MessageParser::default().parse(&raw[..])?;
         msg.parts.iter().filter(|p| super::is_calendar(p)).find_map(|p| {
             let ics = match &p.body {
                 PartType::Text(t) | PartType::Html(t) => t.to_string(),

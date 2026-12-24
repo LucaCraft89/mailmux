@@ -1,0 +1,253 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/api/api_error.dart';
+import '../../core/api/models.dart';
+import '../../core/toast/toast.dart';
+import '../../core/util/dates.dart';
+import '../../l10n/l10n.dart';
+import '../auth/session_controller.dart';
+import '../theme/theme_settings.dart';
+import 'mail_controllers.dart';
+
+String _title(AppLocalizations l, MessageSignature s, String from) =>
+    switch (s.status) {
+      'valid' => l.signedBy(from),
+      'other_address' => l.signedByOther(
+        s.addresses.isEmpty ? '?' : s.addresses.first,
+      ),
+      'unknown_signer' => l.signedUnknown,
+      'expired' => s.openPgp ? l.signedExpiredKey : l.signedExpired,
+      'revoked' => l.signedRevoked,
+      'no_key' => l.signedNoKey,
+      'changed' => l.signedChanged,
+      'encrypted' => l.encryptedMail,
+      _ => l.signedUnsupported,
+    };
+
+String _meaning(AppLocalizations l, MessageSignature s) => switch (s.status) {
+  'valid' => s.openPgp ? l.signedValidPgpHelp : l.signedValidHelp,
+  'other_address' => l.signedByOtherHelp,
+  'unknown_signer' => l.signedUnknownHelp,
+  'expired' => l.signedExpiredHelp,
+  'revoked' => l.signedRevokedHelp,
+  'no_key' => l.signedNoKeyHelp,
+  'changed' => l.signedChangedHelp,
+  'encrypted' => l.encryptedMailHelp,
+  _ => l.signedUnsupportedHelp,
+};
+
+/// Above a message's body: whether its S/MIME or OpenPGP signature holds.
+/// A small line, or a banner when the reader should look twice.
+class SignatureLine extends ConsumerStatefulWidget {
+  const SignatureLine({
+    super.key,
+    required this.signature,
+    required this.messageId,
+    required this.from,
+  });
+  final MessageSignature signature;
+  final String messageId;
+
+  /// The message's From address.
+  final String from;
+
+  @override
+  ConsumerState<SignatureLine> createState() => _SignatureLineState();
+}
+
+class _SignatureLineState extends ConsumerState<SignatureLine> {
+  bool _busy = false;
+
+  Future<void> _findKey() async {
+    if (_busy) return;
+    final l = context.l10n;
+    final toasts = context.toasts;
+    setState(() => _busy = true);
+    try {
+      final (:found, :status) = await ref
+          .read(apiProvider)
+          .findSigningKey(widget.messageId);
+      if (!found) {
+        toasts.show(l.signedKeyNotFound(widget.from));
+      } else if (status == 'no_key') {
+        toasts.show(l.signedOtherKey(widget.from));
+      }
+      if (mounted) ref.invalidate(messageBodyProvider(widget.messageId));
+    } on ApiException catch (e) {
+      toasts.error(describeError(l, e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _details() async {
+    final find = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      builder: (_) =>
+          _SignatureSheet(signature: widget.signature, from: widget.from),
+    );
+    if (find == true && mounted) await _findKey();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    final t = Theme.of(context);
+    final cs = t.colorScheme;
+    final s = widget.signature;
+    final id = widget.messageId;
+    final title = _title(l, s, widget.from);
+    final key = Key('signature.$id');
+    final find = s.status == 'no_key'
+        ? TextButton(
+            key: Key('signature.find.$id'),
+            style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+            onPressed: _busy ? null : _findKey,
+            child: Text(l.signedFindKey),
+          )
+        : null;
+    if (!s.warns && s.status != 'encrypted') {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            TextButton.icon(
+              key: key,
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                foregroundColor: s.status == 'valid'
+                    ? cs.primary
+                    : cs.onSurfaceVariant,
+              ),
+              onPressed: _details,
+              icon: Icon(
+                s.status == 'valid'
+                    ? Icons.workspace_premium_outlined
+                    : Icons.draw_outlined,
+                size: 18,
+              ),
+              label: Text(title),
+            ),
+            ?find,
+          ],
+        ),
+      );
+    }
+    final bg = s.warns ? cs.tertiaryContainer : cs.surfaceContainerHigh;
+    final fg = s.warns ? cs.onTertiaryContainer : cs.onSurface;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        key: key,
+        color: bg,
+        borderRadius: Corners.of(context, 12),
+        child: InkWell(
+          borderRadius: Corners.of(context, 12),
+          onTap: _details,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  s.warns ? Icons.warning_amber_rounded : Icons.lock_outline,
+                  color: fg,
+                  size: 22,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: t.textTheme.titleSmall?.copyWith(color: fg),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        _meaning(l, s),
+                        style: t.textTheme.bodySmall?.copyWith(color: fg),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// What the signature says, and what it does not.
+class _SignatureSheet extends StatelessWidget {
+  const _SignatureSheet({required this.signature, required this.from});
+  final MessageSignature signature;
+  final String from;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    final s = signature;
+    final signed = s.status != 'encrypted';
+    Widget fact(String label, String value) => ListTile(
+      contentPadding: EdgeInsets.zero,
+      dense: true,
+      title: Text(label),
+      subtitle: SelectableText(value),
+    );
+    return SafeArea(
+      child: ListView(
+        key: const Key('signature.sheet'),
+        shrinkWrap: true,
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        children: [
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(_title(l, s, from)),
+            subtitle: Text(_meaning(l, s)),
+          ),
+          if (s.name case final name?) fact(l.signedName, name),
+          if (s.addresses.isNotEmpty)
+            fact(l.signedAddresses, s.addresses.join(', ')),
+          if (s.issuer case final issuer?) fact(l.signedIssuer, issuer),
+          if (s.key case final key?) fact(l.signedKey, spacedKey(key)),
+          if (s.keySource case final source?)
+            fact(
+              l.signedKeySource,
+              source == 'domain'
+                  ? l.signedKeyFromDomain(from.split('@').last)
+                  : 'keys.openpgp.org',
+            ),
+          if (s.signedAt case final at?)
+            fact(l.signedWhen, formatFullDate(at, locale: locale)),
+          if (signed)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              leading: const Icon(Icons.info_outline),
+              title: Text(l.signedCovers),
+            ),
+          if (signed && s.openPgp && s.status != 'valid')
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton(
+                key: const Key('signature.sheet.find'),
+                onPressed: () => Navigator.of(context).pop(true),
+                child: Text(l.signedFindKey),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A fingerprint in groups of four, to compare by eye.
+String spacedKey(String key) =>
+    RegExp('.{1,4}').allMatches(key).map((m) => m[0]).join(' ');

@@ -239,7 +239,7 @@ Each message gets a badge (Trusted, Normal, Caution, Suspicious) with the reason
 **Certificates and signatures**
 
 - IMAP and SMTP connections verify TLS certificates. Home servers with self-signed certificates use trust on first use, showing the fingerprint for approval.
-- S/MIME and OpenPGP signature verification arrives in a later phase. Private keys never live on the server.
+- S/MIME and OpenPGP signatures on received mail are verified. Private keys never live on the server.
 
 **Users and login**
 

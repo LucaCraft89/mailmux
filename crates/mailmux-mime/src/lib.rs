@@ -7,8 +7,10 @@
 
 mod booking;
 mod category;
+pub mod cms;
 mod invite;
 mod plans;
+mod protected;
 mod subject;
 mod trust;
 
@@ -23,6 +25,7 @@ pub use subject::normalize_subject;
 pub use category::{classify, Category};
 pub use booking::{event_file, bookings, Booking};
 pub use plans::{plans, Plan};
+pub use protected::{protected, single_from, Protected};
 pub use invite::{as_cancelled, calendar_change, calendar_file, has_event, invite, invite_reply, invite_uid, organizer, without_people, Attendee, CalendarChange, Invite};
 pub use trust::{assess as assess_trust, AuthSummary, Trust, TrustContext, TrustLevel, TrustReason};
 
@@ -164,7 +167,8 @@ impl ParsedMessage {
 /// Parse a raw RFC 5322 message. Never panics; on unparseable input the
 /// result holds best-effort fields (at least `size` and a text body).
 pub fn parse(raw: &[u8]) -> ParsedMessage {
-    let mut p = std::panic::catch_unwind(|| parse_inner(raw)).unwrap_or_else(|_| fallback(raw));
+    let mut p = std::panic::catch_unwind(|| parse_inner(&protected::opened(raw))).unwrap_or_else(|_| fallback(raw));
+    p.size = raw.len();
     make_storable(&mut p);
     p
 }
@@ -215,7 +219,8 @@ fn make_storable(p: &mut ParsedMessage) {
 /// the message cannot be parsed, or the part is a multipart container.
 pub fn extract_part(raw: &[u8], part_index: u32) -> Option<Vec<u8>> {
     std::panic::catch_unwind(|| {
-        let msg = MessageParser::default().parse(raw)?;
+        let raw = protected::opened(raw);
+        let msg = MessageParser::default().parse(&raw[..])?;
         let part = msg.parts.get(part_index as usize)?;
         match &part.body {
             PartType::Text(t) | PartType::Html(t) => Some(t.as_bytes().to_vec()),
@@ -367,8 +372,10 @@ fn bodies(msg: &Message<'_>) -> (String, Option<String>) {
 }
 
 fn attachments(msg: &Message<'_>) -> Vec<Attachment> {
+    let signature = protected::signature_part(msg);
     msg.attachments
         .iter()
+        .filter(|id| Some(**id) != signature)
         .filter_map(|&id| {
             let part = msg.parts.get(id as usize)?;
             let size = match &part.body {

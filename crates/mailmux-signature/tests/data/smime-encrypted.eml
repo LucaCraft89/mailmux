@@ -1,0 +1,22 @@
+From: Anna <anna@example.com>
+To: me@example.com
+Subject: Bonifico
+Date: Thu, 24 Dec 2026 10:00:00 +0000
+Message-ID: <encrypted@test>
+MIME-Version: 1.0
+Content-Disposition: attachment; filename="smime.p7m"
+Content-Type: application/pkcs7-mime; smime-type=enveloped-data; name="smime.p7m"
+Content-Transfer-Encoding: base64
+
+MIIB+gYJKoZIhvcNAQcDoIIB6zCCAecCAQAxggFRMIIBTQIBADA1MC8xFDASBgNV
+BAoMC1Rlc3QgTWlkZGxlMRcwFQYDVQQDDA5UZXN0IE1pZGRsZSBDQQICIIowDQYJ
+KoZIhvcNAQEBBQAEggEApvVqXICzReYRFL8NJjaAyclu009r9iwMcBC1OEm8IoXb
+aSDx+jCVgS6uBeMJxw3QI4RtSqVaXehCoGQadkNC/EhJ2iSKmT9i+oQr9UebfT/S
+5m8bwVTSXjck5nAWPWblHkfBYA+jwF4EO9kKLgkNm6cYWoEdS2URm4e5nbxfY7tM
+C3LVZRsH7P2L3HRC/gMBCutdL9m8+Q09ravk+W3GFhlHMH8JA4T8lshS3ULPCoY4
+UGoPnzWRhNheW0nxScRhpBDODY6JhXCZKCnaKjrKE8QMCOwLgj+Q1z+2MSKCZ+5D
+zXdKKUcjM4fpTFMQn/RDBpM8zfmFMUZzRIAg0bH1bTCBjAYJKoZIhvcNAQcBMB0G
+CWCGSAFlAwQBKgQQXX/WICvEfBhaFu35RBf01IBgc5fRr40f6SsyscvDXQYS0GPZ
+J7atlN4QOLoFmzR5Pg9tBrJJ5XqLRaDUIewru9W1wVX2Pzb//A8DKtyO5qQVkLLP
+37vDayPpOzNEn+9guA1YHXpx5pDXJGPnUHT2J6nW
+
