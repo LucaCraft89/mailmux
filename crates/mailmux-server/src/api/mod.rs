@@ -24,6 +24,7 @@ pub mod mcp;
 pub mod mcp_auth;
 pub mod oauth;
 mod outbox;
+mod parts;
 pub mod passkeys;
 pub mod push;
 pub mod rules;
@@ -182,7 +183,8 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/hooks/graph/lifecycle",
             post(hooks::graph_lifecycle).layer(axum::extract::DefaultBodyLimit::max(1024 * 1024)),
-        );
+        )
+        .layer(axum::middleware::from_fn_with_state(state.clone(), parts::join));
 
     let web_dir = state.config.web_dir.clone();
     let web = ServeDir::new(&web_dir).fallback(ServeFile::new(web_dir.join("index.html")));
@@ -205,7 +207,7 @@ pub fn router(state: AppState) -> Router {
         .route("/readyz", get(readyz))
         .fallback_service(web)
         .layer(CompressionLayer::new().compress_when(SizeAbove::new(1024).and(compressible)))
-        .layer(RequestBodyLimitLayer::new(50 * 1024 * 1024))
+        .layer(RequestBodyLimitLayer::new(parts::MAX_BODY))
         .layer(TraceLayer::new_for_http());
     if !state.config.cors_origins.is_empty() {
         let origins: Vec<HeaderValue> = state.config.cors_origins.iter().filter_map(|o| o.parse().ok()).collect();
@@ -213,7 +215,7 @@ pub fn router(state: AppState) -> Router {
             CorsLayer::new()
                 .allow_origin(AllowOrigin::list(origins))
                 .allow_methods([Method::GET, Method::POST, Method::PUT, Method::PATCH, Method::DELETE])
-                .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]),
+                .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE, parts::HEADER]),
         );
     }
     router.with_state(state)

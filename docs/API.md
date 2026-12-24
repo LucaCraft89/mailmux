@@ -158,6 +158,7 @@ mailboxes: archiving takes it out of the Inbox and leaves the others, moving tak
 | DELETE | `/contact-groups/{id}` | | `{"ok":true}` |
 | POST | `/send` | `SendRequest`, plus optionally `delay_secs` (≤120, "undo send") or `send_at` (RFC 3339, ≤1 year ahead) | `{"ok":true}`, or `{"ok":true,"outbox_id","send_at"}` when queued. With `client_id` (a UUID the client makes up for the message) it always goes through the outbox, and asking again with the same id, because no answer came, gives the first one's `outbox_id` and sends nothing. `replaces`: ids of earlier versions that got no answer; 409 `already_sent` if one of them had arrived |
 | POST | `/uploads` | raw file bytes as the body (≤25 MB), `filename` query, `Content-Type` header | `Upload = {"id","filename","content_type","size","created_at"}` |
+| any | any | `X-Body-Parts: id,id,…` and no body | The body is the contents of these uploads in order (≤50 MB in all), which are then deleted. The app sends bodies over 960 kB this way, to get through proxies with a limit |
 | GET | `/uploads/{id}` | | the uploaded bytes (`attachment` disposition) |
 | GET | `/outbox` | | `[{"id","account_id","to":[string],"subject","send_at","status":"pending"\|"sending"\|"failed","attempts","last_error"}]` |
 | DELETE | `/outbox/{id}` | | the queued `SendRequest` (undo / edit); `409 already_sending` while it is being sent |

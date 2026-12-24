@@ -36,6 +36,8 @@ sealed class ApiException implements Exception {
                 );
         }
         return ConflictException(message);
+      case 413:
+        return const TooLargeException();
       case 429:
         return RateLimitedException(message);
       case 502:
@@ -102,6 +104,11 @@ class AiException implements Exception {
   final String code;
   @override
   String toString() => 'AiException($code)';
+}
+
+/// A proxy in front of the server refuses even a piece of a large request.
+class TooLargeException extends ApiException {
+  const TooLargeException() : super(413, 'too_large');
 }
 
 class RateLimitedException extends ApiException {

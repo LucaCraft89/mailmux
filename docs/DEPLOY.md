@@ -39,7 +39,8 @@ mail.example.org {
 
 The `/api/v1/events` endpoint is a long-lived Server-Sent Events stream, so turn
 off response buffering if your proxy buffers by default (nginx:
-`proxy_buffering off;`).
+`proxy_buffering off;`). Its limit on request size may stay at the usual 1 MB: the
+app sends larger files in pieces.
 
 If the proxy runs on another machine, set `MAILMUX_BIND=0.0.0.0` in `.env` and
 firewall port 8080 to the proxy. If it runs in a Docker network, attach it to

@@ -312,7 +312,7 @@ Every fault below has a defined behaviour before any code is written; the design
 | Failed upgrade or migration | Automatic backup before each migration; versioned migrations; documented rollback |
 | Clock skew | Done: the clock is compared with a time server and admins are warned, since OAuth, TOTP and DKIM validity depend on it |
 | Reverse proxy misconfiguration | Trusted-proxy list decides which headers to believe; startup warns when none is set |
-| Large attachment through a proxy with a body-size limit | Resumable chunked uploads and a warning that names the limiting proxy |
+| Large attachment through a proxy with a body-size limit | Done: the app sends large requests in pieces under 1 MB, trying a lost piece again; an error says so if a proxy refuses even those |
 
 ## Build versus reuse
 
