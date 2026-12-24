@@ -227,21 +227,6 @@ pub async fn run_on_new(st: &AppState, user: UserId, ids: &[MessageId]) -> anyho
 }
 
 /// Accounts with queued provider actions, and whether anything changed.
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn empty_queries_are_refused() {
-        for q in ["", "from:", "from:(", "   "] {
-            assert!(matches_everything(&mailmux_search::parse(q).unwrap()), "{q:?}");
-        }
-        for q in ["hello", "from:a@b.c", "-from:x", "is:unread"] {
-            assert!(!matches_everything(&mailmux_search::parse(q).unwrap()), "{q:?}");
-        }
-    }
-}
-
 #[derive(Default)]
 pub(crate) struct Run {
     touched: BTreeSet<AccountId>,
@@ -492,4 +477,19 @@ pub async fn import(
     Ok(Json(
         json!({"created": created, "skipped": skipped, "notes": notes}),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_queries_are_refused() {
+        for q in ["", "from:", "from:(", "   "] {
+            assert!(matches_everything(&mailmux_search::parse(q).unwrap()), "{q:?}");
+        }
+        for q in ["hello", "from:a@b.c", "-from:x", "is:unread"] {
+            assert!(!matches_everything(&mailmux_search::parse(q).unwrap()), "{q:?}");
+        }
+    }
 }
