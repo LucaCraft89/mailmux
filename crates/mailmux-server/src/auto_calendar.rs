@@ -132,7 +132,7 @@ async fn one(st: &AppState, user: UserId, id: MessageId, t: &Target, clients: &m
 }
 
 /// Not in Spam or Trash, nor only among the user's own.
-fn in_reach(mailboxes: &[String]) -> bool {
+pub fn in_reach(mailboxes: &[String]) -> bool {
     let role = |r: &str| mailboxes.iter().any(|m| m.split(':').next() == Some(r));
     !role("spam") && !role("trash") && (role("inbox") || !(role("sent") || role("drafts")))
 }

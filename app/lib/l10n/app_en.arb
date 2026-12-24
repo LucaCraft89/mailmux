@@ -2726,5 +2726,43 @@
         "type": "String"
       }
     }
-  }
+  },
+  "awayTitle": "Out of office",
+  "awayHint": "Reply automatically while you are away",
+  "awayOnUntil": "On until {date}",
+  "@awayOnUntil": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "awayFrom": "Starts on {date}",
+  "@awayFrom": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "awaySwitch": "Send automatic replies",
+  "awayIntro": "Each person who writes to you gets one reply. Newsletters, mailing lists and automatic mail get none.",
+  "awayFirstDay": "First day",
+  "awayLastDay": "Last day",
+  "awaySubjectHelp": "The subject you are answering is added after it.",
+  "awayText": "Your reply",
+  "awayTextHint": "I am away until Monday and will answer when I am back.",
+  "awayKnownOnly": "Only people I know",
+  "awayKnownOnlyHint": "People you have written to or saved as contacts",
+  "awayAccounts": "Accounts that answer",
+  "awayAnswered": "{count, plural, =1{1 person got your reply} other{{count} people got your reply}}",
+  "@awayAnswered": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "awaySavedOn": "Automatic replies are set",
+  "awaySavedOff": "Automatic replies are off"
 }

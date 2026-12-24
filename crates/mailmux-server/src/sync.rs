@@ -852,6 +852,7 @@ impl StoreSink {
             has_attachments: parsed.attachments.iter().any(|a| !a.is_inline),
             sender_verified: auth.sender_verified(parsed),
             category: Some(mailmux_mime::classify(parsed).as_str().to_string()),
+            automatic: parsed.auto_submitted.as_deref().is_some_and(|v| v != "no"),
             attachment_names: parsed
                 .attachments
                 .iter()
@@ -904,6 +905,9 @@ impl StoreSink {
             self.new_messages += 1;
             if self.run_rules {
                 self.rule_queue.push(out.message_id);
+                if mailmux_mime::may_auto_reply(parsed, raw) {
+                    mailmux_store::away::enqueue(&mut tx, self.user, out.message_id).await?;
+                }
                 if parsed.has_calendar || parsed.html_body.as_deref().is_some_and(|h| h.contains("schema.org")) {
                     mailmux_store::calendar::enqueue(&mut tx, self.user, out.message_id).await?;
                 }

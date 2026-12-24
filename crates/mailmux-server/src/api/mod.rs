@@ -1,4 +1,5 @@
 pub mod accounts;
+pub mod away;
 pub(crate) mod actions;
 mod arrange;
 mod agents;
@@ -141,6 +142,7 @@ pub fn router(state: AppState) -> Router {
         .route("/contacts", get(contacts::suggest))
         .route("/contact-groups", get(contact_groups::list).post(contact_groups::create))
         .route("/contact-groups/{id}", axum::routing::patch(contact_groups::update).delete(contact_groups::delete))
+        .route("/away", get(away::get).put(away::put))
         .route("/calendar", get(calendar::get).put(calendar::connect).delete(calendar::disconnect))
         .route("/calendar/google", post(calendar::google_start))
         .route("/calendar/choose", post(calendar::choose))

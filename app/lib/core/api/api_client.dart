@@ -1422,6 +1422,26 @@ class MailmuxApi {
     }
   }
 
+  /// The out-of-office reply, null when it was never set up.
+  Future<Away?> away() async {
+    final j = await _json('GET', '/away');
+    return j is Json ? Away.fromJson(j) : null;
+  }
+
+  Future<void> setAway(Away a) => _obj(
+    'PUT',
+    '/away',
+    body: {
+      'enabled': a.enabled,
+      'starts': a.starts.toUtc().toIso8601String(),
+      'ends': a.ends.toUtc().toIso8601String(),
+      'subject': a.subject,
+      'text': a.text,
+      'accounts': a.accounts,
+      'known_only': a.knownOnly,
+    },
+  );
+
   /// The calendar events are added to, null when none is connected.
   Future<CalendarTarget?> calendar() async {
     final j = await _json('GET', '/calendar');
