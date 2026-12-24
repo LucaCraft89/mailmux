@@ -833,10 +833,10 @@ mod tests {
     }
 
     #[test]
-    fn changes_are_offered_only_when_allowed_and_never_delete() {
+    fn changes_are_offered_only_when_allowed_and_deleting_only_asks() {
         let names = |c: bool| tools(c, false).as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
         assert_eq!(names(true)[..names(false).len()], names(false));
-        assert_eq!(names(true)[names(false).len()..], ["organise_mail", "create_draft", "ask_to_send"]);
+        assert_eq!(names(true)[names(false).len()..], ["organise_mail", "create_draft", "ask_to_send", "ask_to_delete"]);
         let by_meaning = |on: bool| tools(false, on)[1]["inputSchema"]["properties"]["by_meaning"].is_object();
         assert!(by_meaning(true) && !by_meaning(false));
         assert!(!ACTIONS.iter().any(|a| a.contains("trash") || a.contains("spam") || a.contains("delete")));
