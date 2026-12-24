@@ -2,8 +2,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/api/api_error.dart';
 import '../../core/toast/toast.dart';
 import '../../l10n/l10n.dart';
+import '../auth/session_controller.dart';
+import 'own_files.dart';
 import 'theme_controller.dart';
 import 'theme_settings.dart';
 
@@ -225,7 +228,7 @@ class _ColorDialogState extends State<_ColorDialog> {
   }
 }
 
-/// Everything about the colours and the text size.
+/// Everything about the look.
 class ThemeScreen extends ConsumerWidget {
   const ThemeScreen({super.key});
 
@@ -256,7 +259,15 @@ class ThemeScreen extends ConsumerWidget {
             icon: const Icon(Icons.restart_alt),
             onPressed: () {
               const d = ThemeSettings();
-              change((t) => t.withCode(d.code)!.copyWith(textSize: d.textSize));
+              change(
+                (t) => t
+                    .withCode(d.code)!
+                    .copyWith(
+                      textSize: d.textSize,
+                      background: () => null,
+                      font: () => null,
+                    ),
+              );
             },
           ),
         ],
@@ -319,6 +330,48 @@ class ThemeScreen extends ConsumerWidget {
                 value: s.black,
                 onChanged: (v) => change((t) => t.copyWith(black: v)),
               ),
+              title(l.themeCorners),
+              SegmentedButton<AppCorners>(
+                key: const Key('theme.corners'),
+                showSelectedIcon: false,
+                segments: [
+                  for (final (v, text) in [
+                    (AppCorners.square, l.cornersSquare),
+                    (AppCorners.standard, l.contrastStandard),
+                    (AppCorners.round, l.cornersRound),
+                  ])
+                    ButtonSegment(value: v, label: Text(text, maxLines: 1)),
+                ],
+                selected: {s.corners},
+                onSelectionChanged: (v) =>
+                    change((t) => t.copyWith(corners: v.first)),
+              ),
+              title(l.themeBackground),
+              const _OwnFile(font: false),
+              if (s.background != null) ...[
+                const SizedBox(height: 8),
+                SegmentedButton<AppBackdrop>(
+                  key: const Key('theme.backdrop'),
+                  showSelectedIcon: false,
+                  segments: [
+                    for (final (v, text) in [
+                      (AppBackdrop.subtle, l.backdropSubtle),
+                      (AppBackdrop.medium, l.contrastMedium),
+                      (AppBackdrop.strong, l.backdropStrong),
+                    ])
+                      ButtonSegment(value: v, label: Text(text, maxLines: 1)),
+                  ],
+                  selected: {s.backdrop},
+                  onSelectionChanged: (v) =>
+                      change((t) => t.copyWith(backdrop: v.first)),
+                ),
+              ],
+              const SizedBox(height: 4),
+              Text(l.themeBackgroundHint, style: hint),
+              title(l.themeFont),
+              const _OwnFile(font: true),
+              const SizedBox(height: 4),
+              Text(l.themeFontHint, style: hint),
               title(l.textSize),
               SegmentedButton<AppTextSize>(
                 key: const Key('theme.textSize'),
@@ -377,6 +430,106 @@ class ThemeScreen extends ConsumerWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Chooses or removes the user's own picture or font.
+class _OwnFile extends ConsumerStatefulWidget {
+  const _OwnFile({required this.font});
+  final bool font;
+
+  @override
+  ConsumerState<_OwnFile> createState() => _OwnFileState();
+}
+
+class _OwnFileState extends ConsumerState<_OwnFile> {
+  bool _busy = false;
+
+  String get _kind => widget.font ? 'font' : 'background';
+
+  Future<void> _choose() async {
+    final l = context.l10n;
+    final toasts = context.toasts;
+    final picked = await ref.read(themeFilePickerProvider)(font: widget.font);
+    if (picked == null || !mounted) return;
+    final (name, bytes) = picked;
+    setState(() => _busy = true);
+    try {
+      final hash = await ref.read(apiProvider).putThemeFile(_kind, bytes);
+      if (widget.font && await loadFont(hash, bytes) == null) {
+        await ref.read(apiProvider).deleteThemeFile(_kind, hash);
+        toasts.error(l.themeFontInvalid);
+        return;
+      }
+      if (!mounted) return;
+      await ref
+          .read(themeSettingsProvider.notifier)
+          .update(
+            (t) => widget.font
+                ? t.copyWith(font: () => (hash, name))
+                : t.copyWith(background: () => hash),
+          );
+    } on NotFoundException {
+      toasts.error(l.themeFilesUnsupported);
+    } on ApiException catch (e) {
+      toasts.error(
+        e.statusCode == 400
+            ? (widget.font ? l.themeFontInvalid : l.themeBackgroundInvalid)
+            : describeError(l, e),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _remove(String hash) async {
+    await ref
+        .read(themeSettingsProvider.notifier)
+        .update(
+          (t) => widget.font
+              ? t.copyWith(font: () => null)
+              : t.copyWith(background: () => null),
+        );
+    try {
+      await ref.read(apiProvider).deleteThemeFile(_kind, hash);
+    } on ApiException {
+      // Out of use already; the server drops old files by itself.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    final s = ref.watch(themeSettingsProvider);
+    final hash = widget.font ? s.font : s.background;
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        OutlinedButton.icon(
+          key: Key('theme.$_kind.choose'),
+          icon: _busy
+              ? const SizedBox.square(
+                  dimension: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : Icon(widget.font ? Icons.font_download : Icons.image_outlined),
+          label: Text(
+            widget.font
+                ? s.fontName ?? l.themeFontChoose
+                : l.themeBackgroundChoose,
+          ),
+          onPressed: _busy ? null : _choose,
+        ),
+        if (hash != null)
+          TextButton(
+            key: Key('theme.$_kind.remove'),
+            onPressed: _busy ? null : () => _remove(hash),
+            child: Text(l.remove),
+          ),
+      ],
     );
   }
 }

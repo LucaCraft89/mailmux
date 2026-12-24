@@ -12,6 +12,7 @@ import '../../l10n/l10n.dart';
 import '../mail/html_view.dart';
 import 'file_intake.dart';
 import 'outgoing.dart';
+import '../theme/theme_settings.dart';
 
 // ---- File picking (overridable in tests) ----
 
@@ -391,7 +392,7 @@ class _BodyEditorState extends State<BodyEditor> implements FileIntakeTarget {
 
     final toolbar = Material(
       color: cs.surfaceContainerHigh,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: Corners.of(context, 16),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
         child: Wrap(

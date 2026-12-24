@@ -25,6 +25,7 @@ pub mod rules;
 mod rules_import;
 pub mod send;
 pub mod hooks;
+pub mod theme_files;
 pub mod uploads;
 
 use axum::extract::State;
@@ -100,6 +101,8 @@ pub fn router(state: AppState) -> Router {
         .route("/uploads/{id}", get(uploads::get))
         .route("/avatars", get(avatars::get))
         .route("/prefs", get(prefs::get).patch(prefs::patch))
+        .route("/theme/{kind}", axum::routing::put(theme_files::put).layer(axum::extract::DefaultBodyLimit::max(theme_files::MAX_UPLOAD)))
+        .route("/theme/{kind}/{hash}", get(theme_files::get).delete(theme_files::delete))
         .route("/account-groups", get(groups::list).post(groups::create))
         .route("/account-groups/order", axum::routing::put(groups::reorder))
         .route("/account-groups/{id}", axum::routing::put(groups::update).delete(groups::delete))

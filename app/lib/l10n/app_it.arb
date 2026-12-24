@@ -822,5 +822,19 @@
   "approvalTitle": "Inviare questo messaggio?",
   "approvalFrom": "Scritto da {name}",
   "approvalNewRecipients": "Non hai mai scritto a {addresses}. Invia solo se sai di chi si tratta.",
-  "approvalGone": "Nel frattempo questo messaggio è stato modificato, inviato o eliminato."
+  "approvalGone": "Nel frattempo questo messaggio è stato modificato, inviato o eliminato.",
+  "themeCorners": "Angoli",
+  "cornersSquare": "Squadrati",
+  "cornersRound": "Tondi",
+  "themeBackground": "Immagine di sfondo",
+  "themeBackgroundChoose": "Scegli immagine",
+  "themeBackgroundHint": "Si vede dietro l'elenco della posta e le cartelle, finché il testo resta leggibile. È conservata cifrata sul tuo server, senza il luogo e l'ora aggiunti dalla fotocamera.",
+  "themeBackgroundInvalid": "Scegli un'immagine JPEG, PNG, GIF o WebP.",
+  "backdropSubtle": "Leggero",
+  "backdropStrong": "Forte",
+  "themeFont": "Carattere",
+  "themeFontChoose": "Scegli file del carattere",
+  "themeFontHint": "Un file TrueType o OpenType (.ttf, .otf) di massimo 8 MB. I messaggi mantengono i propri caratteri.",
+  "themeFontInvalid": "Questo carattere non si può usare. Scegli un file .ttf o .otf di massimo 8 MB.",
+  "themeFilesUnsupported": "Questo server è troppo vecchio per questa funzione. Prima aggiornalo."
 }

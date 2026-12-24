@@ -27,6 +27,7 @@ pub mod rules;
 pub mod passkeys;
 pub mod sessions;
 pub mod settings;
+pub mod theme_files;
 pub mod ui_prefs;
 pub mod uploads;
 pub mod spam;

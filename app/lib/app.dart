@@ -14,6 +14,7 @@ import 'features/compose/file_intake.dart';
 import 'features/live/live_events.dart';
 import 'features/settings/agents_screen.dart';
 import 'features/shell/home_shell.dart';
+import 'features/theme/own_files.dart';
 import 'features/theme/theme_controller.dart';
 import 'features/theme/theme_settings.dart';
 import 'l10n/l10n.dart';
@@ -28,11 +29,12 @@ class MailmuxApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = ref.watch(themeSettingsProvider);
+    final font = ref.watch(ownFontProvider).value;
     return MaterialApp(
       onGenerateTitle: (c) => c.l10n.appTitle,
       debugShowCheckedModeBanner: false,
-      theme: buildTheme(theme, Brightness.light),
-      darkTheme: buildTheme(theme, Brightness.dark),
+      theme: buildTheme(theme, Brightness.light, font: font),
+      darkTheme: buildTheme(theme, Brightness.dark, font: font),
       themeMode: theme.themeMode,
       localizationsDelegates: const [
         AppLocalizations.delegate,

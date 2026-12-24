@@ -12,6 +12,7 @@ import 'account_scope.dart';
 import 'accounts_controller.dart';
 import 'accounts_screen.dart';
 import 'add_account_screen.dart';
+import '../theme/theme_settings.dart';
 
 /// The picture for a scope: the account's own picture, the group's colour
 /// dots, or a stack icon for all accounts.
@@ -282,7 +283,7 @@ class AccountSwitcherSheet extends ConsumerWidget {
 
     return Material(
       color: cs.surfaceContainerHigh,
-      borderRadius: BorderRadius.circular(28),
+      borderRadius: Corners.of(context, 28),
       clipBehavior: Clip.antiAlias,
       elevation: 3,
       child: SingleChildScrollView(
@@ -310,7 +311,7 @@ class AccountSwitcherSheet extends ConsumerWidget {
             ),
             Material(
               color: cs.surfaceContainerLowest,
-              borderRadius: BorderRadius.circular(20),
+              borderRadius: Corners.of(context, 20),
               clipBehavior: Clip.antiAlias,
               child: Padding(
                 padding: const EdgeInsets.all(4),
@@ -430,10 +431,10 @@ class _Row extends StatelessWidget {
         curve: Curves.easeOutCubic,
         decoration: BoxDecoration(
           color: selected ? cs.secondaryContainer : Colors.transparent,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: Corners.of(context, 16),
         ),
         child: InkWell(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: Corners.of(context, 16),
           onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),

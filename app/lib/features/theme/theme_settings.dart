@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:material_ui/material_ui.dart';
 
 enum AppDensity { comfortable, standard, compact }
@@ -34,6 +36,27 @@ enum AppTextSize {
   final double factor;
 }
 
+/// How round everything is.
+enum AppCorners {
+  square(0.25),
+  standard(1),
+  round(1.6);
+
+  const AppCorners(this.factor);
+  final double factor;
+}
+
+/// How much of the user's own picture shows behind the mail. Where text
+/// needs it, less does.
+enum AppBackdrop {
+  subtle(0.92),
+  medium(0.82),
+  strong(0.68);
+
+  const AppBackdrop(this.cover);
+  final double cover;
+}
+
 T _named<T extends Enum>(List<T> values, Object? name, T or) =>
     values.firstWhere((v) => v.name == name, orElse: () => or);
 
@@ -62,6 +85,11 @@ class ThemeSettings {
     this.contrast = AppContrast.standard,
     this.black = false,
     this.textSize = AppTextSize.standard,
+    this.corners = AppCorners.standard,
+    this.background,
+    this.backdrop = AppBackdrop.medium,
+    this.font,
+    this.fontName,
     this.updatedAt,
   });
 
@@ -83,6 +111,15 @@ class ThemeSettings {
 
   /// On top of the device's own text size.
   final AppTextSize textSize;
+  final AppCorners corners;
+
+  /// The user's own picture on the server, by its hash.
+  final String? background;
+  final AppBackdrop backdrop;
+
+  /// The user's own font on the server, by its hash, and the file's name.
+  final String? font;
+  final String? fontName;
   final DateTime? updatedAt;
 
   ThemeSettings copyWith({
@@ -94,6 +131,10 @@ class ThemeSettings {
     AppContrast? contrast,
     bool? black,
     AppTextSize? textSize,
+    AppCorners? corners,
+    AppBackdrop? backdrop,
+    String? Function()? background,
+    (String, String)? Function()? font,
   }) => ThemeSettings(
     seedColor: seedColor ?? this.seedColor,
     themeMode: themeMode ?? this.themeMode,
@@ -103,6 +144,11 @@ class ThemeSettings {
     contrast: contrast ?? this.contrast,
     black: black ?? this.black,
     textSize: textSize ?? this.textSize,
+    corners: corners ?? this.corners,
+    backdrop: backdrop ?? this.backdrop,
+    background: background == null ? this.background : background(),
+    font: font == null ? this.font : font()?.$1,
+    fontName: font == null ? fontName : font()?.$2,
     updatedAt: DateTime.now().toUtc(),
   );
 
@@ -116,11 +162,18 @@ class ThemeSettings {
     'contrast': contrast.name,
     'black': black,
     'text_size': textSize.name,
+    'corners': corners.name,
+    'backdrop': backdrop.name,
+    // Null, not left out: the preferences are merged.
+    'background': background,
+    'font': font,
+    'font_name': fontName,
     if (updatedAt != null) 'updated_at': updatedAt!.toIso8601String(),
   };
 
   factory ThemeSettings.fromJson(Map<String, dynamic> j) {
     final s = j['seed_color'];
+    String? text(String k) => j[k] is String ? j[k] as String : null;
     return ThemeSettings(
       seedColor: (s is String ? parseHex(s) : null) ?? defaultSeed,
       themeMode: _named(ThemeMode.values, j['theme_mode'], ThemeMode.system),
@@ -134,13 +187,18 @@ class ThemeSettings {
         j['text_size'],
         AppTextSize.standard,
       ),
+      corners: _named(AppCorners.values, j['corners'], AppCorners.standard),
+      backdrop: _named(AppBackdrop.values, j['backdrop'], AppBackdrop.medium),
+      background: text('background'),
+      font: text('font'),
+      fontName: text('font_name'),
       updatedAt: j['updated_at'] is String
           ? DateTime.tryParse(j['updated_at'] as String)
           : null,
     );
   }
 
-  /// The colours as a short text to share. Text size, density and light or
+  /// The colours and corners as a short text to share. Text size, density and light or
   /// dark stay out: they fit a person, not a theme.
   String get code => [
     _codeMark,
@@ -149,6 +207,7 @@ class ThemeSettings {
     if (contrast != AppContrast.standard) contrast.name,
     if (black) 'black',
     if (!expressive) 'plain',
+    if (corners != AppCorners.standard) corners.name,
   ].join(' ');
 
   static const _codeMark = 'mailmux-theme';
@@ -168,6 +227,7 @@ class ThemeSettings {
       contrast: pick(AppContrast.values, AppContrast.standard),
       black: rest.contains('black'),
       expressive: !rest.contains('plain'),
+      corners: pick(AppCorners.values, AppCorners.standard),
     );
   }
 
@@ -181,7 +241,12 @@ class ThemeSettings {
       other.palette == palette &&
       other.contrast == contrast &&
       other.black == black &&
-      other.textSize == textSize;
+      other.textSize == textSize &&
+      other.corners == corners &&
+      other.background == background &&
+      other.backdrop == backdrop &&
+      other.font == font &&
+      other.fontName == fontName;
 
   @override
   int get hashCode => Object.hash(
@@ -193,7 +258,32 @@ class ThemeSettings {
     contrast,
     black,
     textSize,
+    corners,
+    background,
+    backdrop,
+    font,
+    fontName,
   );
+}
+
+/// Corners of the app's own shapes, as round as the user wants them.
+@immutable
+class Corners extends ThemeExtension<Corners> {
+  const Corners(this.factor);
+  final double factor;
+
+  /// [radius] is what the standard look has.
+  static BorderRadius of(BuildContext context, double radius) =>
+      BorderRadius.circular(
+        radius * (Theme.of(context).extension<Corners>()?.factor ?? 1),
+      );
+
+  @override
+  Corners copyWith() => this;
+
+  @override
+  Corners lerp(Corners? other, double t) =>
+      Corners(ui.lerpDouble(factor, other?.factor ?? factor, t)!);
 }
 
 /// Seed colours offered in the picker.
@@ -228,7 +318,8 @@ ColorScheme buildScheme(ThemeSettings s, Brightness brightness) {
   );
 }
 
-ThemeData buildTheme(ThemeSettings s, Brightness brightness) {
+/// [font] is the family of the user's own font, once loaded.
+ThemeData buildTheme(ThemeSettings s, Brightness brightness, {String? font}) {
   final scheme = buildScheme(s, brightness);
   final variant = s.expressive
       ? StyleVariant.material3Expressive
@@ -238,17 +329,54 @@ ThemeData buildTheme(ThemeSettings s, Brightness brightness) {
     AppDensity.standard => VisualDensity.standard,
     AppDensity.compact => VisualDensity.compact,
   };
+  final f = s.corners.factor;
+  RoundedRectangleBorder? shape(double radius) => f == 1
+      ? null
+      : RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius * f));
+  // Buttons and other pills are as round as can be already.
+  final pill = f < 1 ? shape(32) : null;
+  final button = pill == null
+      ? null
+      : ButtonStyle(shape: WidgetStatePropertyAll(pill));
   return ThemeData(
     colorScheme: scheme,
-    fontFamily: 'Inter',
+    fontFamily: font ?? 'Inter',
+    fontFamilyFallback: font == null ? null : const ['Inter'],
+    extensions: [Corners(f)],
+    cardTheme: CardThemeData(shape: shape(12)),
+    dialogTheme: DialogThemeData(shape: shape(28)),
+    chipTheme: ChipThemeData(shape: shape(8)),
+    popupMenuTheme: PopupMenuThemeData(shape: shape(f > 1 ? 12 : 4)),
+    searchBarTheme: SearchBarThemeData(
+      shape: pill == null ? null : WidgetStatePropertyAll(pill),
+    ),
+    navigationDrawerTheme: NavigationDrawerThemeData(indicatorShape: pill),
+    navigationRailTheme: NavigationRailThemeData(indicatorShape: pill),
+    segmentedButtonTheme: SegmentedButtonThemeData(style: button),
+    bottomSheetTheme: BottomSheetThemeData(
+      shape: f == 1
+          ? null
+          : RoundedRectangleBorder(
+              borderRadius: BorderRadius.vertical(top: Radius.circular(28 * f)),
+            ),
+    ),
     visualDensity: density,
     typography: s.expressive ? Typography.material2025() : null,
-    filledButtonTheme: FilledButtonThemeData(variant: variant),
-    outlinedButtonTheme: OutlinedButtonThemeData(variant: variant),
-    textButtonTheme: TextButtonThemeData(variant: variant),
-    elevatedButtonTheme: ElevatedButtonThemeData(variant: variant),
-    iconButtonTheme: IconButtonThemeData(variant: variant),
-    floatingActionButtonTheme: FloatingActionButtonThemeData(variant: variant),
+    filledButtonTheme: FilledButtonThemeData(variant: variant, style: button),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      variant: variant,
+      style: button,
+    ),
+    textButtonTheme: TextButtonThemeData(variant: variant, style: button),
+    elevatedButtonTheme: ElevatedButtonThemeData(
+      variant: variant,
+      style: button,
+    ),
+    iconButtonTheme: IconButtonThemeData(variant: variant, style: button),
+    floatingActionButtonTheme: FloatingActionButtonThemeData(
+      variant: variant,
+      shape: shape(16),
+    ),
     listTileTheme: ListTileThemeData(visualDensity: density),
     pageTransitionsTheme: const PageTransitionsTheme(
       builders: {
@@ -259,8 +387,10 @@ ThemeData buildTheme(ThemeSettings s, Brightness brightness) {
         TargetPlatform.fuchsia: FadeForwardsPageTransitionsBuilder(),
       },
     ),
-    inputDecorationTheme: const InputDecorationThemeData(
-      border: OutlineInputBorder(),
+    inputDecorationTheme: InputDecorationThemeData(
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(f > 1 ? 16 : 4 * f),
+      ),
     ),
   );
 }

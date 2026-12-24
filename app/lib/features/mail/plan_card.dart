@@ -8,6 +8,7 @@ import '../../core/toast/toast.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import '../settings/calendar_screen.dart';
+import '../theme/theme_settings.dart';
 
 /// A meeting the text of a message talks about, offered for the calendar.
 class PlanCard extends ConsumerWidget {
@@ -45,7 +46,7 @@ class PlanCard extends ConsumerWidget {
       child: Material(
         key: Key('plan.$index'),
         color: cs.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: Corners.of(context, 12),
         child: ListTile(
           leading: const Icon(Icons.event_outlined),
           title: Text('“${plan.text}”', style: const TextStyle(fontSize: 14)),

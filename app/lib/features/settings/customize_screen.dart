@@ -10,6 +10,7 @@ import '../mail/mail_controllers.dart';
 import '../mail/mail_view.dart';
 import '../../core/prefs/ui_prefs.dart';
 import '../shell/home_shell.dart' show folderIcon, folderLabel;
+import '../theme/theme_settings.dart';
 
 /// Swipes, row buttons, the conversation toolbar and the navigation list.
 /// Everything here is synced to the user's other devices.
@@ -369,7 +370,7 @@ class _ReorderList<T> extends ConsumerWidget {
       proxyDecorator: (child, _, a) => Material(
         elevation: 4 * a.value,
         color: cs.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: Corners.of(context, 12),
         child: child,
       ),
       onReorderItem: (from, to) {
