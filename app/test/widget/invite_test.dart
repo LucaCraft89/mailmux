@@ -93,6 +93,7 @@ void main() {
     late List<http.Request> sent;
     late String? answer;
     late String level;
+    Map<String, dynamic>? calendar;
 
     Future<void> open(WidgetTester tester) async {
       sent = [];
@@ -121,6 +122,24 @@ void main() {
             answer = (jsonDecode(req.body) as Map)['answer'] as String;
             return jsonResponse({'ok': true});
           }
+          if (req.url.path.endsWith('/invite/calendar')) {
+            return calendar == null
+                ? jsonResponse({'error': 'no_calendar'}, 400)
+                : jsonResponse({'result': 'added', 'calendar': 'Work'});
+          }
+          if (req.url.path == '/api/v1/calendar') {
+            if (req.method == 'PUT') {
+              calendar = {
+                'url': 'https://cloud.example.com/',
+                'username': 'me',
+                'calendars': [
+                  {'url': 'https://cloud.example.com/w/', 'name': 'Work'},
+                ],
+                'calendar': 'https://cloud.example.com/w/',
+              };
+            }
+            return http.Response(jsonEncode(calendar), 200);
+          }
           return switch (req.url.path) {
             '/api/v1/setup' => jsonResponse({'needs_setup': false}),
             '/api/v1/auth/me' => jsonResponse(meJson()),
@@ -136,6 +155,7 @@ void main() {
               'invite': {
                 'method': 'request',
                 'title': 'Budget',
+                'start': '2026-12-24T18:00:00',
                 'organizer': {'name': 'Anna', 'address': 'anna@x.example'},
                 'answer': answer,
                 'answer_from': 'me@example.com',
@@ -174,11 +194,33 @@ void main() {
       expect(selected(tester, 'declined'), isFalse);
     });
 
+    testWidgets('goes to a calendar once one is connected', (tester) async {
+      level = 'normal';
+      calendar = null;
+      await open(tester);
+      await tester.tap(find.byKey(const Key('invite.calendar')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('calendar.connect')));
+      await settle(tester);
+      for (final f in ['url', 'username', 'password']) {
+        await tester.enterText(find.byKey(Key('dav.$f')), 'x');
+      }
+      await tester.tap(find.byKey(const Key('dav.save')));
+      await settle(tester);
+      expect(find.byKey(const Key('calendar.Work')), findsOneWidget);
+      await tester.pageBack();
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('invite.calendar')));
+      await settle(tester);
+      expect(textContaining('Added to Work'), findsWidgets);
+    });
+
     testWidgets('is not offered on suspicious mail', (tester) async {
       level = 'suspicious';
       await open(tester);
       expect(find.byKey(const Key('invite')), findsOneWidget);
       expect(find.byKey(const Key('invite.accepted')), findsNothing);
+      expect(find.byKey(const Key('invite.calendar')), findsNothing);
     });
   });
 }

@@ -31,13 +31,16 @@ String describeError(AppLocalizations l, Object error) {
   };
 }
 
-/// Message for a `carddav_*` code from the server, null for anything else.
+/// Message for a `carddav_*` or `caldav_*` code from the server, null for anything else.
 String? cardDavError(AppLocalizations l, String code) => switch (code) {
-  'carddav_url' => l.cardDavErrorUrl,
-  'carddav_auth' => l.cardDavErrorAuth,
-  'carddav_unreachable' => l.cardDavErrorUnreachable,
+  'carddav_url' || 'caldav_url' => l.cardDavErrorUrl,
+  'carddav_auth' || 'caldav_auth' => l.cardDavErrorAuth,
+  'carddav_unreachable' || 'caldav_unreachable' => l.cardDavErrorUnreachable,
   'carddav_not_found' => l.cardDavErrorNotFound,
   'carddav_too_large' => l.cardDavErrorTooLarge,
   'carddav_server' => l.cardDavErrorServer,
+  'caldav_not_found' => l.calendarErrorNotFound,
+  'caldav_refused' => l.calendarErrorRefused,
+  'caldav_server' || 'caldav_too_large' => l.calendarErrorServer,
   _ => null,
 };

@@ -3,8 +3,8 @@
 use calcard::common::PartialDateTime;
 use calcard::icalendar::{
     ICalendar, ICalendarComponent, ICalendarComponentType, ICalendarEntry, ICalendarFrequency, ICalendarMethod,
-    ICalendarParameter, ICalendarParameterName, ICalendarParameterValue, ICalendarParticipationStatus, ICalendarProperty as P, ICalendarStatus,
-    ICalendarValue,
+    ICalendarParameter, ICalendarParameterName, ICalendarParameterValue, ICalendarParticipationStatus, ICalendarProperty as P, ICalendarScheduleAgentValue,
+    ICalendarStatus, ICalendarValue,
 };
 use calcard::{Entry, Parser};
 use chrono::{DateTime, Days, NaiveDate, NaiveDateTime, SecondsFormat, TimeDelta, TimeZone, Utc};
@@ -64,6 +64,152 @@ pub fn invite_reply(raw: &[u8], me: &str, answer: &str, now: DateTime<Utc>) -> O
         _ => return None,
     };
     in_calendar(raw, |ics| reply(ics, me, status.clone(), now))
+}
+
+/// What a message does to the event as a calendar holds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CalendarChange {
+    /// Save this file.
+    Save(String),
+    /// The event is called off.
+    Remove,
+    /// The calendar has a later version than this message.
+    Outdated,
+}
+
+/// The identifier of the event in a raw message.
+pub fn invite_uid(raw: &[u8]) -> Option<String> {
+    in_calendar(raw, |ics| {
+        let Entry::ICalendar(cal) = Parser::new(ics).entry() else { return None };
+        Some(main_event(&cal)?.uid()?.to_string())
+    })
+}
+
+/// Whether an iCalendar file holds the event `uid`.
+pub fn has_event(ics: &str, uid: &str) -> bool {
+    let has = || matches!(Parser::new(ics).entry(), Entry::ICalendar(c) if !events_of(&c, uid).is_empty());
+    std::panic::catch_unwind(has).unwrap_or(false)
+}
+
+/// What the event in a raw message changes in a calendar that holds
+/// `existing` for it (an iCalendar file). `me` is the user's address and
+/// what they answered.
+pub fn calendar_change(raw: &[u8], existing: Option<&str>, me: Option<(&str, &str)>) -> Option<CalendarChange> {
+    in_calendar(raw, |ics| change(ics, existing, me))
+}
+
+/// An event and its alarms.
+type Event = (ICalendarComponent, Vec<ICalendarComponent>);
+
+fn events_of(cal: &ICalendar, uid: &str) -> Vec<Event> {
+    let part = |id: &u32| cal.components.get(*id as usize);
+    cal.components
+        .iter()
+        .filter(|c| c.component_type == ICalendarComponentType::VEvent && c.uid() == Some(uid))
+        .map(|c| {
+            let alarms = c.component_ids.iter().filter_map(part).filter(|a| a.component_type == ICalendarComponentType::VAlarm);
+            let bare = |c: &ICalendarComponent| ICalendarComponent { component_ids: Vec::new(), ..c.clone() };
+            (bare(c), alarms.map(bare).collect())
+        })
+        .collect()
+}
+
+fn change(ics: &str, existing: Option<&str>, me: Option<(&str, &str)>) -> Option<CalendarChange> {
+    let Entry::ICalendar(cal) = Parser::new(ics).entry() else { return None };
+    let uid = main_event(&cal)?.uid()?.to_string();
+    let cancel = match read(ics)?.method {
+        "cancel" => true,
+        "request" | "publish" => false,
+        _ => return None,
+    };
+    let old_cal = existing.and_then(|e| match Parser::new(e).entry() {
+        Entry::ICalendar(c) => Some(c),
+        _ => None,
+    });
+    let old = old_cal.as_ref().map(|c| events_of(c, &uid)).unwrap_or_default();
+    let mut new = events_of(&cal, &uid);
+    let occurrence = |e: &Event| e.0.property(&P::RecurrenceId).map(|r| r.values.clone());
+    let sequence = |e: &Event| match e.0.property(&P::Sequence).and_then(|s| s.values.first()) {
+        Some(ICalendarValue::Integer(n)) => *n,
+        _ => 0,
+    };
+    let same = |a: &Event| old.iter().find(|b| occurrence(a) == occurrence(b));
+    if new.iter().any(|n| same(n).is_some_and(|o| sequence(o) > sequence(n))) {
+        return Some(CalendarChange::Outdated);
+    }
+    let whole = new.iter().any(|e| !e.0.is_recurrence_override());
+    if cancel && whole {
+        return Some(CalendarChange::Remove);
+    }
+    for e in &mut new {
+        // Alarms are the user's own: theirs stay, the sender's never come in.
+        e.1 = same(e).map(|o| o.1.clone()).unwrap_or_default();
+        let ev = &mut e.0;
+        if cancel {
+            ev.entries.retain(|x| x.name != P::Status);
+            ev.add_property(P::Status, ICalendarValue::Status(ICalendarStatus::Cancelled));
+        }
+        if ev.property(&P::Dtstart).is_none() {
+            let mut start = ev.property(&P::RecurrenceId)?.clone();
+            start.name = P::Dtstart;
+            ev.entries.push(start);
+        }
+        for x in &mut ev.entries {
+            match x.name {
+                // The calendar server must not write to the organizer: the
+                // user answers from here.
+                P::Organizer => {
+                    x.params.retain(|p| p.name != ICalendarParameterName::ScheduleAgent);
+                    x.params.push(ICalendarParameter::schedule_agent(ICalendarScheduleAgentValue::Client));
+                }
+                P::Attendee => {
+                    let Some((address, answer)) = me else { continue };
+                    let status = match answer {
+                        "accepted" => ICalendarParticipationStatus::Accepted,
+                        "tentative" => ICalendarParticipationStatus::Tentative,
+                        "declined" => ICalendarParticipationStatus::Declined,
+                        _ => continue,
+                    };
+                    if x.calendar_address().is_some_and(|a| a.trim().eq_ignore_ascii_case(address)) {
+                        x.params.retain(|p| p.name != ICalendarParameterName::Partstat);
+                        x.params.push(ICalendarParameter::partstat(status));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    // One changed occurrence leaves the rest of the series as it is.
+    let mut events = new;
+    if !whole {
+        let kept: Vec<Event> = old.iter().filter(|o| !events.iter().any(|n| occurrence(n) == occurrence(o))).cloned().collect();
+        events.splice(0..0, kept);
+    }
+
+    let mut root = ICalendarComponent::new(ICalendarComponentType::VCalendar);
+    root.add_property(P::Version, ICalendarValue::Text("2.0".into()));
+    root.add_property(P::Prodid, ICalendarValue::Text("-//Mailmux//EN".into()));
+    let mut out = ICalendar { components: vec![root] };
+    for (mut ev, alarms) in events {
+        let at = out.components.len() as u32;
+        out.components[0].component_ids.push(at);
+        ev.component_ids = (1..=alarms.len() as u32).map(|i| at + i).collect();
+        out.components.push(ev);
+        out.components.extend(alarms);
+    }
+    out.copy_timezones(&cal);
+    if let Some(mut rest) = old_cal.filter(|_| !whole) {
+        let zone = |c: &ICalendarComponent| c.property(&P::Tzid).map(|t| t.values.clone());
+        let have: Vec<_> =
+            out.components.iter().filter(|c| c.component_type == ICalendarComponentType::VTimezone).map(zone).collect();
+        for c in &mut rest.components {
+            if c.component_type == ICalendarComponentType::VTimezone && have.contains(&zone(c)) {
+                c.component_type = ICalendarComponentType::VTodo; // not copied
+            }
+        }
+        out.copy_timezones(&rest);
+    }
+    Some(CalendarChange::Save(out.to_string()))
 }
 
 /// Runs `f` on the message's calendar parts until one gives something.
@@ -325,6 +471,45 @@ mod tests {
         assert_eq!(back.attendees, [Attendee { name: Some("Bo".into()), address: "bo@x.example".into(), status: "accepted" }]);
         assert_eq!(invite_reply(ask.as_bytes(), "bo@x.example", "perhaps", now), None);
         assert_eq!(invite_reply(mail("SUMMARY:no uid").as_bytes(), "bo@x.example", "accepted", now), None);
+    }
+
+    #[test]
+    fn calendar_changes() {
+        let mail = |method: &str, events: &[&str]| {
+            let events: String = events.iter().map(|e| format!("BEGIN:VEVENT\r\nUID:u-1\r\n{e}\r\nEND:VEVENT\r\n")).collect();
+            format!("Content-Type: text/calendar\r\n\r\nBEGIN:VCALENDAR\r\nMETHOD:{method}\r\nBEGIN:VTIMEZONE\r\nTZID:Zone\r\nBEGIN:STANDARD\r\nDTSTART:16010101T000000\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0100\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\n{events}END:VCALENDAR\r\n")
+        };
+        let save = |m: &str, old: Option<&str>, me| match calendar_change(m.as_bytes(), old, me) {
+            Some(CalendarChange::Save(s)) => s,
+            other => panic!("{other:?}"),
+        };
+        let count = |s: &str, l: &str| s.lines().filter(|x| *x == l).count();
+        let series = mail("REQUEST", &["SEQUENCE:1\r\nSUMMARY:Weekly\r\nDTSTART;TZID=Zone:20260701T090000\r\nRRULE:FREQ=WEEKLY\r\nORGANIZER:mailto:anna@x.example\r\nATTENDEE:mailto:bo@x.example\r\nBEGIN:VALARM\r\nACTION:EMAIL\r\nEND:VALARM"]);
+        assert_eq!(invite_uid(series.as_bytes()).as_deref(), Some("u-1"));
+        let first = save(&series, None, Some(("BO@x.example", "accepted")));
+        assert!(!first.contains("METHOD") && !first.contains("VALARM") && first.contains("PARTSTAT=ACCEPTED"), "{first}");
+        assert!(first.contains("SCHEDULE-AGENT=CLIENT") && count(&first, "BEGIN:VTIMEZONE") == 1, "{first}");
+
+        // The user's alarm outlives an update, and one moved occurrence
+        // leaves the series alone.
+        let mine = first.replace("END:VEVENT", "BEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT5M\r\nEND:VALARM\r\nEND:VEVENT");
+        let updated = save(&series.replace("SUMMARY:Weekly", "SUMMARY:Moved"), Some(&mine), None);
+        assert!(updated.contains("SUMMARY:Moved") && updated.contains("ACTION:DISPLAY") && !updated.contains("ACTION:EMAIL"), "{updated}");
+        let one = "SEQUENCE:2\r\nRECURRENCE-ID;TZID=Zone:20260708T090000\r\nSUMMARY:Later";
+        let moved = save(&mail("REQUEST", &[&format!("{one}\r\nDTSTART;TZID=Zone:20260708T110000")]), Some(&mine), None);
+        assert_eq!(["BEGIN:VEVENT", "BEGIN:VTIMEZONE", "BEGIN:VALARM", "SUMMARY:Weekly", "SUMMARY:Later"].map(|l| count(&moved, l)), [2, 1, 1, 1, 1], "{moved}");
+        let off = save(&mail("CANCEL", &[one]), Some(&moved), None);
+        assert_eq!(["BEGIN:VEVENT", "STATUS:CANCELLED", "SUMMARY:Weekly"].map(|l| count(&off, l)), [2, 1, 1], "{off}");
+        assert!(off.contains("DTSTART;TZID=Zone:20260708T090000"), "{off}");
+
+        let cancel = mail("CANCEL", &["SEQUENCE:1"]);
+        assert_eq!(calendar_change(cancel.as_bytes(), Some(&mine), None), Some(CalendarChange::Remove));
+        let newer = mine.replace("SEQUENCE:1", "SEQUENCE:5");
+        for m in [&series, &cancel] {
+            assert_eq!(calendar_change(m.as_bytes(), Some(&newer), None), Some(CalendarChange::Outdated));
+        }
+        assert_eq!(calendar_change(mail("REPLY", &["SUMMARY:x"]).as_bytes(), None, None), None);
+        assert_eq!(calendar_change(mail("REQUEST", &["SUMMARY:no start"]).as_bytes(), None, None), None);
     }
 
     #[test]

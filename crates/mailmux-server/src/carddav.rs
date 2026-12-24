@@ -1,6 +1,6 @@
 //! Reads address books from CardDAV servers (Nextcloud, Radicale, Baikal,
 //! iCloud, Fastmail...) into the contacts. One way: nothing is ever written
-//! to the server.
+//! to the server. `caldav.rs` shares the client.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -26,6 +26,7 @@ const MAX_NAME: usize = 200;
 
 const DAV: &str = "DAV:";
 const CARD: &str = "urn:ietf:params:xml:ns:carddav";
+const CAL: &str = "urn:ietf:params:xml:ns:caldav";
 const CS: &str = "http://calendarserver.org/ns/";
 
 /// What went wrong, as the code the app shows a message for.
@@ -43,6 +44,9 @@ pub enum DavError {
     TooLarge,
     #[error("carddav_server")]
     Server,
+    /// The user may not write there.
+    #[error("carddav_refused")]
+    Refused,
 }
 
 /// The address the user typed, tidied: https unless it says otherwise, no
@@ -90,7 +94,7 @@ fn may_follow(from: &Url, to: &Url) -> bool {
     }
 }
 
-struct Client {
+pub(crate) struct Client {
     http: reqwest::Client,
     username: String,
     password: String,
@@ -98,8 +102,8 @@ struct Client {
 }
 
 #[derive(Debug, Default)]
-struct Response {
-    href: String,
+pub(crate) struct Response {
+    pub(crate) href: String,
     status: Option<u16>,
     collection: bool,
     addressbook: bool,
@@ -107,6 +111,16 @@ struct Response {
     home: Option<String>,
     ctag: Option<String>,
     card: Option<String>,
+    pub(crate) name: Option<String>,
+    pub(crate) etag: Option<String>,
+    pub(crate) calendar: bool,
+    pub(crate) calendar_home: Option<String>,
+    /// False when a calendar says it is for other things (tasks).
+    pub(crate) takes_events: bool,
+    /// False when the server says the user may not add to it.
+    pub(crate) writable: bool,
+    /// Calendar data.
+    pub(crate) events: Option<String>,
 }
 
 struct Book {
@@ -115,7 +129,7 @@ struct Book {
 }
 
 impl Client {
-    fn new(base: Url, username: &str, password: &str) -> Result<Self, DavError> {
+    pub(crate) fn new(base: Url, username: &str, password: &str) -> Result<Self, DavError> {
         let http = reqwest::Client::builder()
             .user_agent(concat!("mailmux/", env!("CARGO_PKG_VERSION")))
             .connect_timeout(Duration::from_secs(10))
@@ -128,26 +142,24 @@ impl Client {
     }
 
     /// The link `href` found at `at`, if the password may go there.
-    fn link(&self, at: &Url, href: &str) -> Result<Url, DavError> {
+    pub(crate) fn link(&self, at: &Url, href: &str) -> Result<Url, DavError> {
         let u = at.join(href.trim()).map_err(|_| DavError::Server)?;
         if may_follow(&self.base, &u) { Ok(u) } else { Err(DavError::Server) }
     }
 
     /// `Ok(None)`: the server has nothing of the kind there.
-    async fn ask(&self, method: &str, url: &Url, depth: &str, body: &str) -> Result<Option<(Url, Vec<Response>)>, DavError> {
+    pub(crate) async fn ask(&self, method: &str, url: &Url, depth: &str, body: &str) -> Result<Option<(Url, Vec<Response>)>, DavError> {
         let mut url = url.clone();
         for _ in 0..6 {
             let mut res = self
-                .http
                 .request(Method::from_bytes(method.as_bytes()).expect("a valid method"), url.clone())
-                .basic_auth(&self.username, Some(&self.password))
                 .header("Depth", depth)
                 .header("Content-Type", "application/xml; charset=utf-8")
                 .body(format!("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n{body}"))
                 .send()
                 .await
                 .map_err(|e| {
-                    tracing::debug!(error = %e.without_url(), "CardDAV request failed");
+                    tracing::debug!(error = %e.without_url(), "DAV request failed");
                     DavError::Unreachable
                 })?;
             let status = res.status();
@@ -178,15 +190,33 @@ impl Client {
     }
 
     async fn look(&self, url: &Url, depth: &str) -> Result<Option<(Url, Vec<Response>)>, DavError> {
-        const PROPS: &str = r#"<d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:carddav" xmlns:s="http://calendarserver.org/ns/"><d:prop><d:resourcetype/><d:current-user-principal/><c:addressbook-home-set/><s:getctag/></d:prop></d:propfind>"#;
+        const PROPS: &str = r#"<d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:carddav" xmlns:k="urn:ietf:params:xml:ns:caldav" xmlns:s="http://calendarserver.org/ns/"><d:prop><d:resourcetype/><d:displayname/><d:current-user-principal/><d:current-user-privilege-set/><c:addressbook-home-set/><k:calendar-home-set/><k:supported-calendar-component-set/><s:getctag/></d:prop></d:propfind>"#;
         self.ask("PROPFIND", url, depth, PROPS).await
     }
 
-    /// The user's address books (RFC 6764): the address itself when it is
-    /// one, else through the principal and its address book home.
+    pub(crate) fn request(&self, method: Method, url: Url) -> reqwest::RequestBuilder {
+        self.http.request(method, url).basic_auth(&self.username, Some(&self.password))
+    }
+
     async fn books(&self) -> Result<Vec<Book>, DavError> {
+        let found = self.collections("/.well-known/carddav", |r| r.addressbook, |r| r.home.clone()).await?;
+        // Nextcloud's "Recently contacted" is picked up from mail, as
+        // Mailmux does itself.
+        let books = found.into_iter().filter(|(url, _)| !url.path().contains("z-app-generated"));
+        let books: Vec<Book> = books.map(|(url, r)| Book { url, ctag: r.ctag }).collect();
+        if books.is_empty() { Err(DavError::NotFound) } else { Ok(books) }
+    }
+
+    /// The user's collections of a kind (RFC 6764): the address itself when
+    /// it is one, else through the principal and its `home`.
+    pub(crate) async fn collections(
+        &self,
+        well_known: &str,
+        wanted: fn(&Response) -> bool,
+        home: fn(&Response) -> Option<String>,
+    ) -> Result<Vec<(Url, Response)>, DavError> {
         let mut tries = vec![self.base.clone()];
-        for p in ["/.well-known/carddav", "/"] {
+        for p in [well_known, "/"] {
             let u = self.base.join(p).map_err(|_| DavError::Url)?;
             if !tries.contains(&u) {
                 tries.push(u);
@@ -195,30 +225,26 @@ impl Client {
         for t in tries {
             let Some((at, list)) = self.look(&t, "0").await? else { continue };
             let Some(first) = list.into_iter().next() else { continue };
-            if first.addressbook {
-                return Ok(vec![Book { url: at, ctag: first.ctag }]);
+            if wanted(&first) {
+                return Ok(vec![(at, first)]);
             }
-            let mut home = first.home.map(|h| self.link(&at, &h)).transpose()?;
-            if home.is_none() {
+            let mut place = home(&first).map(|h| self.link(&at, &h)).transpose()?;
+            if place.is_none() {
                 if let Some(p) = &first.principal {
                     if let Some((at, list)) = self.look(&self.link(&at, p)?, "0").await? {
-                        home = list.into_iter().find_map(|r| r.home).map(|h| self.link(&at, &h)).transpose()?;
+                        place = list.iter().find_map(home).map(|h| self.link(&at, &h)).transpose()?;
                     }
                 }
             }
-            let Some(home) = home else { continue };
-            let Some((at, list)) = self.look(&home, "1").await? else { continue };
-            let mut books = Vec::new();
-            for r in list {
-                // Nextcloud's "Recently contacted" is picked up from mail,
-                // as Mailmux does itself.
-                if r.addressbook && !r.href.contains("z-app-generated") {
-                    books.push(Book { url: self.link(&at, &r.href)?, ctag: r.ctag });
-                }
+            let Some(place) = place else { continue };
+            let Some((at, list)) = self.look(&place, "1").await? else { continue };
+            let mut found = Vec::new();
+            for r in list.into_iter().filter(wanted) {
+                found.push((self.link(&at, &r.href)?, r));
             }
-            if !books.is_empty() {
-                books.sort_by(|a, b| a.url.cmp(&b.url));
-                return Ok(books);
+            if !found.is_empty() {
+                found.sort_by(|a, b| a.0.cmp(&b.0));
+                return Ok(found);
             }
         }
         Err(DavError::NotFound)
@@ -273,7 +299,7 @@ impl Client {
     }
 }
 
-fn escape(s: &str) -> String {
+pub(crate) fn escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
@@ -295,7 +321,7 @@ fn multistatus(xml: &str) -> Result<Vec<Response>, DavError> {
     let href_in = |n: roxmltree::Node| n.children().find(|c| c.has_tag_name((DAV, "href"))).map(text);
     let mut out = Vec::new();
     for r in root.children().filter(|c| c.has_tag_name((DAV, "response"))) {
-        let mut x = Response { href: href_in(r).unwrap_or_default().trim().to_string(), status: code(r), ..Default::default() };
+        let mut x = Response { href: href_in(r).unwrap_or_default().trim().to_string(), status: code(r), takes_events: true, writable: true, ..Default::default() };
         for ps in r.children().filter(|c| c.has_tag_name((DAV, "propstat"))) {
             if code(ps).is_some_and(|c| c != 200) {
                 // Servers also report a missing card this way.
@@ -308,8 +334,19 @@ fn multistatus(xml: &str) -> Result<Vec<Response>, DavError> {
                 match (p.tag_name().namespace(), p.tag_name().name()) {
                     (Some(DAV), "resourcetype") => {
                         x.collection = p.children().any(|c| c.has_tag_name((DAV, "collection")));
+                        x.calendar = p.children().any(|c| c.has_tag_name((CAL, "calendar")));
                         x.addressbook = p.children().any(|c| c.has_tag_name((CARD, "addressbook")));
                     }
+                    (Some(DAV), "displayname") => x.name = Some(text(p).trim().to_string()).filter(|t| !t.is_empty()),
+                    (Some(DAV), "getetag") => x.etag = Some(text(p).trim().to_string()).filter(|t| !t.is_empty()),
+                    (Some(DAV), "current-user-privilege-set") => {
+                        x.writable = ["all", "write", "write-content", "bind"].iter().any(|w| p.descendants().any(|n| n.has_tag_name((DAV, *w))));
+                    }
+                    (Some(CAL), "supported-calendar-component-set") => {
+                        x.takes_events = p.children().any(|c| c.attribute("name").is_some_and(|n| n.eq_ignore_ascii_case("VEVENT")));
+                    }
+                    (Some(CAL), "calendar-home-set") => x.calendar_home = href_in(p),
+                    (Some(CAL), "calendar-data") => x.events = Some(text(p)),
                     (Some(DAV), "current-user-principal") => x.principal = href_in(p),
                     (Some(CARD), "addressbook-home-set") => x.home = href_in(p),
                     (Some(CS), "getctag") => x.ctag = Some(text(p)).filter(|t| !t.is_empty()),

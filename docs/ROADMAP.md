@@ -27,4 +27,4 @@ The full product plan lives in `docs/PLAN.md` . This file tracks phases and gate
 - Embeddings + semantic search, AI features, built-in agent, MCP server
 
 ## Phase 5: Calendar and extras
-- ICS invites (done: shown on the message with time, place and guests, and answered from there; still to come: adding them to a calendar), schema.org, free-text event suggestions; Tier 2 providers (JMAP, Proton Bridge, EWS; POP3 done); theming editor
+- ICS invites (done: shown on the message with time, place and guests, answered from there, and added to a CalDAV calendar; still to come: Google and Outlook calendars, adding automatically), schema.org, free-text event suggestions; Tier 2 providers (JMAP, Proton Bridge, EWS; POP3 done); theming editor

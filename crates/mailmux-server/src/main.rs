@@ -14,6 +14,7 @@ mod keys;
 mod outbox;
 mod providers;
 mod snooze;
+mod caldav;
 mod carddav;
 mod categories;
 mod trust;

@@ -196,6 +196,24 @@ pub async fn answer_invite(
     Ok(Json(json!({ "ok": true })))
 }
 
+/// A message with an event, and the user's address and answer to it.
+pub(super) async fn invite_for_calendar(
+    st: &AppState,
+    user: &AuthUser,
+    id: MessageId,
+) -> ApiResult<(Vec<u8>, Option<(String, String)>)> {
+    let (row, raw) = load_raw(st, user, id).await?;
+    let mut me = None;
+    if let Some(invite) = mailmux_mime::invite(&raw) {
+        let mut tx = st.store.user_tx(user.id).await?;
+        if let Some(answer) = messages::invite_answer(&mut tx, id).await? {
+            me = answering(&mut tx, row.account_id, &invite).await?.map(|(a, _)| (a.email, answer));
+        }
+        tx.commit().await?;
+    }
+    Ok((raw, me))
+}
+
 #[derive(Deserialize)]
 pub struct MessageParams {
     /// Fetch remote images and put them in the HTML.

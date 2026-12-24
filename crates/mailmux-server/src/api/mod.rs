@@ -1,6 +1,7 @@
 pub mod accounts;
 pub(crate) mod actions;
 pub mod auth;
+mod calendar;
 mod carddav;
 mod contact_groups;
 mod contacts;
@@ -69,6 +70,7 @@ pub fn router(state: AppState) -> Router {
         .route("/messages/{id}", get(mail::get_message))
         .route("/messages/{id}/unsubscribe", post(mail::unsubscribe))
         .route("/messages/{id}/invite/answer", post(mail::answer_invite))
+        .route("/messages/{id}/invite/calendar", post(calendar::add_invite))
         .route("/messages/{id}/raw", get(mail::get_raw))
         .route("/messages/{id}/attachments/{part}", get(mail::get_attachment))
         .route("/messages/{id}/flags", post(mail::update_flags))
@@ -89,6 +91,8 @@ pub fn router(state: AppState) -> Router {
         .route("/contacts", get(contacts::suggest))
         .route("/contact-groups", get(contact_groups::list).post(contact_groups::create))
         .route("/contact-groups/{id}", axum::routing::patch(contact_groups::update).delete(contact_groups::delete))
+        .route("/calendar", get(calendar::get).put(calendar::connect).delete(calendar::disconnect))
+        .route("/calendar/choose", post(calendar::choose))
         .route("/carddav", get(carddav::list).post(carddav::add))
         .route("/carddav/{id}", delete(carddav::delete))
         .route("/carddav/{id}/sync", post(carddav::sync))

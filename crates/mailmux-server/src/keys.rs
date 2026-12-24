@@ -84,6 +84,10 @@ pub fn carddav_aad(user: UserId) -> Vec<u8> {
     format!("mailmux:carddav:{}", user.0).into_bytes()
 }
 
+pub fn caldav_aad(user: UserId) -> Vec<u8> {
+    format!("mailmux:caldav:{}", user.0).into_bytes()
+}
+
 pub fn totp_aad(user: UserId) -> Vec<u8> {
     format!("mailmux:totp:{}", user.0).into_bytes()
 }

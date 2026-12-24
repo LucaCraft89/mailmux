@@ -8,6 +8,7 @@ import '../../core/util/dates.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import 'contacts_screen.dart' show contactBookProvider;
+import 'dav_sign_in_dialog.dart';
 
 final cardDavProvider = FutureProvider.autoDispose<List<CardDavSource>>(
   (ref) => ref.watch(apiProvider).cardDavSources(),
@@ -46,7 +47,13 @@ class _CardDavScreenState extends ConsumerState<CardDavScreen> {
     final s = await showDialog<CardDavSource>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => _CardDavDialog(source: source),
+      builder: (_) => DavSignInDialog<CardDavSource>(
+        title: source == null ? l.cardDavAdd : l.cardDavSignIn,
+        url: source?.url,
+        username: source?.username,
+        connect: (api, url, username, password) =>
+            api.addCardDav(url, username, password),
+      ),
     );
     if (s == null || !mounted) return;
     _reload();
@@ -198,139 +205,6 @@ class _CardDavScreenState extends ConsumerState<CardDavScreen> {
               ),
         ),
       ),
-    );
-  }
-}
-
-class _CardDavDialog extends ConsumerStatefulWidget {
-  const _CardDavDialog({this.source});
-  final CardDavSource? source;
-
-  @override
-  ConsumerState<_CardDavDialog> createState() => _CardDavDialogState();
-}
-
-class _CardDavDialogState extends ConsumerState<_CardDavDialog> {
-  final _form = GlobalKey<FormState>();
-  late final _url = TextEditingController(text: widget.source?.url);
-  late final _user = TextEditingController(text: widget.source?.username);
-  final _password = TextEditingController();
-  bool _busy = false;
-  String? _error;
-
-  @override
-  void dispose() {
-    _url.dispose();
-    _user.dispose();
-    _password.dispose();
-    super.dispose();
-  }
-
-  Future<void> _submit() async {
-    if (_busy || !_form.currentState!.validate()) return;
-    final l = context.l10n;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      final s = await ref
-          .read(apiProvider)
-          .addCardDav(_url.text.trim(), _user.text.trim(), _password.text);
-      if (mounted) Navigator.of(context).pop(s);
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _error = describeError(l, e);
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l = context.l10n;
-    final fixed = widget.source != null;
-    String? needed(String? v) =>
-        (v ?? '').trim().isEmpty ? l.cardDavRequired : null;
-    return AlertDialog(
-      title: Text(fixed ? l.cardDavSignIn : l.cardDavAdd),
-      scrollable: true,
-      content: SizedBox(
-        width: 440,
-        child: Form(
-          key: _form,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TextFormField(
-                key: const Key('carddav.url'),
-                controller: _url,
-                enabled: !fixed && !_busy,
-                autofocus: !fixed,
-                keyboardType: TextInputType.url,
-                autocorrect: false,
-                decoration: InputDecoration(
-                  labelText: l.cardDavUrl,
-                  hintText: 'cloud.example.com',
-                ),
-                validator: needed,
-              ),
-              const SizedBox(height: 8),
-              TextFormField(
-                key: const Key('carddav.username'),
-                controller: _user,
-                enabled: !fixed && !_busy,
-                autocorrect: false,
-                decoration: InputDecoration(labelText: l.cardDavUsername),
-                validator: needed,
-              ),
-              const SizedBox(height: 8),
-              TextFormField(
-                key: const Key('carddav.password'),
-                controller: _password,
-                enabled: !_busy,
-                autofocus: fixed,
-                obscureText: true,
-                decoration: InputDecoration(
-                  labelText: l.password,
-                  helperText: l.cardDavPasswordHint,
-                  helperMaxLines: 4,
-                ),
-                validator: (v) => (v ?? '').isEmpty ? l.cardDavRequired : null,
-                onFieldSubmitted: (_) => _submit(),
-              ),
-              if (_error != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: Text(
-                    _error!,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: _busy ? null : () => Navigator.of(context).pop(),
-          child: Text(l.cancel),
-        ),
-        FilledButton(
-          key: const Key('carddav.save'),
-          onPressed: _busy ? null : _submit,
-          child: _busy
-              ? const SizedBox.square(
-                  dimension: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : Text(l.cardDavConnect),
-        ),
-      ],
     );
   }
 }

@@ -737,6 +737,41 @@ class MailmuxApi {
         ),
       );
 
+  /// The calendar events are added to, null when none is connected.
+  Future<CalendarTarget?> calendar() async {
+    final j = await _json('GET', '/calendar');
+    return j is Json ? CalendarTarget.fromJson(j) : null;
+  }
+
+  Future<CalendarTarget> connectCalendar(
+    String url,
+    String username,
+    String password,
+  ) async => CalendarTarget.fromJson(
+    await _obj(
+      'PUT',
+      '/calendar',
+      body: {'url': url, 'username': username, 'password': password},
+    ),
+  );
+
+  Future<void> chooseCalendar(String url) =>
+      _obj('POST', '/calendar/choose', body: {'calendar': url});
+
+  Future<void> disconnectCalendar() => _obj('DELETE', '/calendar');
+
+  /// Brings the calendar in line with the message's event. `result` is
+  /// `added`, `updated`, `removed`, `absent` or `outdated`.
+  Future<({String result, String calendar})> inviteToCalendar(
+    String messageId,
+  ) async {
+    final j = await _obj(
+      'POST',
+      '/messages/${Uri.encodeComponent(messageId)}/invite/calendar',
+    );
+    return (result: jString(j, 'result'), calendar: jString(j, 'calendar'));
+  }
+
   /// Address books read from CardDAV servers.
   Future<List<CardDavSource>> cardDavSources() async =>
       (await _list('/carddav')).map(CardDavSource.fromJson).toList();
