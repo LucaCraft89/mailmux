@@ -275,7 +275,7 @@ One Flutter codebase produces the Android app, the Windows app and the web app, 
 
 - Material 3 Expressive throughout, with a theme editor for seed colour and scheme variants, shapes, density, typography and uploaded fonts.
 - Custom backgrounds with blur and opacity, and window transparency where the platform allows it: Mica or Acrylic on Windows, backdrop blur on the web.
-- Automatic contrast checks stop a background from making text unreadable. Themes export and import as shareable packs.
+- Automatic contrast checks stop a background from making text unreadable. Themes export and import as shareable packs: a short text with the colours and corners, or a file that also holds the picture and the font.
 - Themes and settings are stored on the server per user and sync to every client. Each device can override them, including a “use system colour” choice for Android’s wallpaper-based dynamic colour.
 
 **Outage handling**

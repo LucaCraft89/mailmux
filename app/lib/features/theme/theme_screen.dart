@@ -8,6 +8,7 @@ import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import 'own_files.dart';
 import 'theme_controller.dart';
+import 'theme_pack.dart';
 import 'theme_settings.dart';
 
 Color _on(Color c) => ThemeData.estimateBrightnessForColor(c) == Brightness.dark
@@ -426,6 +427,10 @@ class ThemeScreen extends ConsumerWidget {
                   ),
                 ],
               ),
+              const SizedBox(height: 16),
+              Text(l.themeFileHint, style: hint),
+              const SizedBox(height: 8),
+              const ThemePackButtons(),
             ],
           ),
         ),

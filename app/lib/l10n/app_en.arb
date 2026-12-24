@@ -1811,7 +1811,7 @@
   "textSize": "Text size",
   "textSizeHint": "On top of your device's own setting. Messages with their own design keep theirs.",
   "themeShare": "Share this theme",
-  "themeShareHint": "Copies the colours as a short text that anyone can use in their Mailmux.",
+  "themeShareHint": "The colours and corners as a short text that anyone can use in their Mailmux.",
   "themeCopy": "Copy theme",
   "themeCopied": "Theme copied",
   "themePaste": "Use a shared theme",
@@ -2563,5 +2563,9 @@
         "type": "String"
       }
     }
-  }
+  },
+  "themeFileHint": "A file also takes your picture and font along. Pass on only those you may share.",
+  "themeSave": "Save as file",
+  "themeOpen": "Open file",
+  "themeOpened": "Theme in use"
 }

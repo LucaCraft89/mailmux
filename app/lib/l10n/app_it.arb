@@ -805,7 +805,7 @@
   "textSize": "Dimensione del testo",
   "textSizeHint": "Si aggiunge all'impostazione del dispositivo. I messaggi con una propria grafica mantengono la loro.",
   "themeShare": "Condividi questo tema",
-  "themeShareHint": "Copia i colori come breve testo che chiunque può usare nel proprio Mailmux.",
+  "themeShareHint": "I colori e gli angoli come breve testo, che chiunque può usare nel proprio Mailmux.",
   "themeCopy": "Copia il tema",
   "themeCopied": "Tema copiato",
   "themePaste": "Usa un tema condiviso",
@@ -1084,5 +1084,9 @@
   "signedKeyFromDomain": "{domain}, il dominio del mittente",
   "signedWhen": "Firmato il",
   "signedCovers": "La firma copre il testo e gli allegati, non l'oggetto.",
-  "signedOtherKey": "La chiave pubblicata per {address} non è quella che ha firmato"
+  "signedOtherKey": "La chiave pubblicata per {address} non è quella che ha firmato",
+  "themeFileHint": "Un file porta con sé anche la tua immagine e il tuo font. Condividi solo quelli che puoi condividere.",
+  "themeSave": "Salva come file",
+  "themeOpen": "Apri file",
+  "themeOpened": "Tema in uso"
 }
