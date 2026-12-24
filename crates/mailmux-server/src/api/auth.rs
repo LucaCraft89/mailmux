@@ -1,5 +1,5 @@
 //! First-run setup, login (password + optional TOTP), sessions.
-//! Passkeys and OIDC come in Phase 2.
+//! Passkeys are in `passkeys.rs`; OIDC comes later.
 
 use std::net::SocketAddr;
 
@@ -120,10 +120,12 @@ fn me_of(u: &User) -> MeResponse {
 #[derive(Serialize)]
 pub struct SetupStatus {
     needs_setup: bool,
+    /// Whether this server can take passkeys (`public_url` is set).
+    passkeys: bool,
 }
 
 pub async fn setup_status(State(st): State<AppState>) -> ApiResult<Json<SetupStatus>> {
-    Ok(Json(SetupStatus { needs_setup: st.store.user_count().await? == 0 }))
+    Ok(Json(SetupStatus { needs_setup: st.store.user_count().await? == 0, passkeys: st.passkeys.available() }))
 }
 
 #[derive(Deserialize)]
@@ -227,22 +229,27 @@ pub async fn login(
     }
 
     st.login_limiter.reset(&format!("user:{email}"));
+    open_session(&st, user.id, &req.device_name, json!({ "recovery_code": recovery_used }), &ip).await.map(Json)
+}
+
+/// Starts a session for a user who has proved who they are.
+pub(crate) async fn open_session(
+    st: &AppState,
+    user: UserId,
+    device_name: &str,
+    mut detail: serde_json::Value,
+    ip: &str,
+) -> ApiResult<LoginResponse> {
     let token = new_token();
     let expires_at = Utc::now() + Duration::days(st.config.session_days);
-    let device = if req.device_name.is_empty() { "unknown device".to_string() } else { req.device_name.chars().take(100).collect() };
-    let sid = st.store.create_session(user.id, &token_hash(&token), &device, expires_at).await?;
-    st.store
-        .audit(
-            Some(user.id),
-            "user",
-            "login.success",
-            json!({ "session": sid, "device": device, "recovery_code": recovery_used }),
-            Some(&ip),
-        )
-        .await?;
-    // Re-read so recovery_codes_left reflects a code just used.
-    let user = st.store.user_by_id(user.id).await?;
-    Ok(Json(LoginResponse { token, expires_at, user: me_of(&user) }))
+    let device = if device_name.is_empty() { "unknown device".to_string() } else { device_name.chars().take(100).collect() };
+    let sid = st.store.create_session(user, &token_hash(&token), &device, expires_at).await?;
+    detail["session"] = json!(sid);
+    detail["device"] = json!(device);
+    st.store.audit(Some(user), "user", "login.success", detail, Some(ip)).await?;
+    // Read now, so recovery_codes_left reflects a code just used.
+    let user = st.store.user_by_id(user).await?;
+    Ok(LoginResponse { token, expires_at, user: me_of(&user) })
 }
 
 /// Argon2id hash of a random string, used to equalise timing for unknown users.
@@ -417,14 +424,7 @@ pub async fn change_password(
     Json(req): Json<ChangePassword>,
 ) -> ApiResult<Json<serde_json::Value>> {
     let u = st.store.user_by_id(user.id).await?;
-    reauth(&st, &u, &req.current_password).await?;
-    if u.totp_secret_enc.is_some() {
-        let code = req.code.trim();
-        if code.is_empty() {
-            return Err(ApiError::BadRequest("totp_required".into()));
-        }
-        check_second_factor(&st, &u, code).await?.ok_or_else(|| ApiError::BadRequest("wrong_code".into()))?;
-    }
+    reauth_full(&st, &u, &req.current_password, &req.code).await?;
     if req.new_password == req.current_password {
         return Err(ApiError::BadRequest("new password must differ from the current one".into()));
     }
@@ -484,6 +484,19 @@ async fn reauth(st: &AppState, user: &User, password: &str) -> ApiResult<()> {
     if !ok {
         st.store.audit(Some(user.id), "user", "reauth.failed", json!({}), None).await?;
         return Err(ApiError::BadRequest("wrong_password".into()));
+    }
+    Ok(())
+}
+
+/// [`reauth`], plus a second-factor code when two-factor login is on.
+pub(crate) async fn reauth_full(st: &AppState, user: &User, password: &str, code: &str) -> ApiResult<()> {
+    reauth(st, user, password).await?;
+    if user.totp_secret_enc.is_some() {
+        let code = code.trim();
+        if code.is_empty() {
+            return Err(ApiError::BadRequest("totp_required".into()));
+        }
+        check_second_factor(st, user, code).await?.ok_or_else(|| ApiError::BadRequest("wrong_code".into()))?;
     }
     Ok(())
 }

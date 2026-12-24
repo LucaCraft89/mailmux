@@ -148,6 +148,52 @@ class MailmuxApi {
   Future<bool> needsSetup() async =>
       jBool(await _obj('GET', '/setup'), 'needs_setup');
 
+  /// Whether the server can take passkeys.
+  Future<bool> passkeysAvailable() async =>
+      jBool(await _obj('GET', '/setup'), 'passkeys');
+
+  Future<PasskeyChallenge> beginPasskeyLogin() async =>
+      PasskeyChallenge.fromJson(await _obj('POST', '/auth/passkeys/login'));
+
+  Future<LoginResult> finishPasskeyLogin({
+    required String id,
+    required Json credential,
+    required String deviceName,
+  }) async => LoginResult.fromJson(
+    await _obj(
+      'POST',
+      '/auth/passkeys/login/confirm',
+      body: {'id': id, 'credential': credential, 'device_name': deviceName},
+    ),
+  );
+
+  Future<List<PasskeyInfo>> passkeys() async =>
+      (await _list('/auth/passkeys')).map(PasskeyInfo.fromJson).toList();
+
+  Future<PasskeyChallenge> beginPasskey({
+    required String password,
+    String code = '',
+  }) async => PasskeyChallenge.fromJson(
+    await _obj(
+      'POST',
+      '/auth/passkeys',
+      body: {'password': password, 'code': code},
+    ),
+  );
+
+  Future<void> confirmPasskey({
+    required String id,
+    required String name,
+    required Json credential,
+  }) => _obj(
+    'POST',
+    '/auth/passkeys/confirm',
+    body: {'id': id, 'name': name, 'credential': credential},
+  );
+
+  Future<void> removePasskey(String id) =>
+      _json('DELETE', '/auth/passkeys/${Uri.encodeComponent(id)}');
+
   Future<Me> setup({
     required String email,
     required String password,

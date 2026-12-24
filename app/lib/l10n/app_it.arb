@@ -644,5 +644,20 @@
   "inviteAnswerSent": "Risposta inviata a {organizer}",
   "inviteSubjectAccepted": "Accettato: {title}",
   "inviteSubjectTentative": "Forse: {title}",
-  "inviteSubjectDeclined": "Rifiutato: {title}"
+  "inviteSubjectDeclined": "Rifiutato: {title}",
+  "passkeyLogin": "Accedi con una passkey",
+  "passkeyLoginFailed": "Passkey non accettata",
+  "passkeysTitle": "Passkey",
+  "passkeysBody": "Accedi con impronta, volto o PIN del dispositivo al posto della password.",
+  "passkeysNeedUrl": "Questo server ha bisogno di un indirizzo https (public_url) per usare le passkey.",
+  "passkeysNeedBrowser": "Aggiungi e usa le passkey nell'app web.",
+  "passkeyAdd": "Aggiungi passkey",
+  "passkeyName": "Nome",
+  "passkeyAdded": "Passkey aggiunta",
+  "passkeyFailed": "La passkey non è stata aggiunta",
+  "passkeyRemove": "Rimuovi",
+  "passkeyRemoveTitle": "Rimuovere {name}?",
+  "passkeyRemoveBody": "Non potrà più accedere a Mailmux. Il dispositivo potrebbe continuare a mostrarla finché non la elimini anche lì.",
+  "passkeyNeverUsed": "Aggiunta il {date}, mai usata",
+  "passkeyLastUsed": "Ultimo uso: {date}"
 }

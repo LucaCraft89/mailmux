@@ -863,6 +863,38 @@ class MessageRow {
   );
 }
 
+/// A started passkey login or registration.
+class PasskeyChallenge {
+  const PasskeyChallenge(this.id, this.options);
+  final String id;
+
+  /// WebAuthn options for the browser, binary fields in base64url.
+  final Json options;
+
+  factory PasskeyChallenge.fromJson(Json j) =>
+      PasskeyChallenge(jString(j, 'id'), j['options'] as Json? ?? const {});
+}
+
+class PasskeyInfo {
+  const PasskeyInfo({
+    required this.id,
+    required this.name,
+    this.createdAt,
+    this.lastUsedAt,
+  });
+  final String id;
+  final String name;
+  final DateTime? createdAt;
+  final DateTime? lastUsedAt;
+
+  factory PasskeyInfo.fromJson(Json j) => PasskeyInfo(
+    id: jString(j, 'id'),
+    name: jString(j, 'name'),
+    createdAt: DateTime.tryParse(jString(j, 'created_at')),
+    lastUsedAt: DateTime.tryParse(jString(j, 'last_used_at')),
+  );
+}
+
 class AttachmentInfo {
   const AttachmentInfo({
     required this.filename,

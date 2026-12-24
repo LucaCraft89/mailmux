@@ -174,6 +174,7 @@ async fn serve() -> anyhow::Result<()> {
         blobs,
         keys,
         events,
+        passkeys: api::passkeys::Passkeys::new(cfg.public_url.as_deref()),
         login_limiter: RateLimiter::new(10, Duration::from_secs(15 * 60)),
         sync: sync_handle,
         push: pusher,

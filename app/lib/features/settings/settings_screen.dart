@@ -13,6 +13,7 @@ import '../auth/session_controller.dart';
 import '../theme/theme_controller.dart';
 import 'push_settings.dart';
 import 'password_settings.dart';
+import 'passkey_settings.dart';
 import 'totp_settings.dart';
 import '../theme/theme_settings.dart';
 import '../../core/toast/toast.dart';
@@ -161,7 +162,13 @@ class SettingsScreen extends ConsumerWidget {
               _Section(
                 title: l.security,
                 child: const Column(
-                  children: [PasswordPanel(), Divider(height: 32), TotpPanel()],
+                  children: [
+                    PasswordPanel(),
+                    Divider(height: 32),
+                    PasskeyPanel(),
+                    Divider(height: 32),
+                    TotpPanel(),
+                  ],
                 ),
               ),
               _Section(title: l.sessions, child: const _SessionsPanel()),
