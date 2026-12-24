@@ -35,10 +35,16 @@ class SelectedView extends Notifier<MailView> {
     state = MailView.folder(f, accountId: s.accountId, groupId: s.groupId);
   }
 
-  /// Searches [query] within the picked accounts, or everywhere.
-  void search(String query, {bool everywhere = false}) {
+  /// Searches [query] within the picked accounts, or everywhere. A new
+  /// search stays [byMeaning] if the last one was.
+  void search(String query, {bool everywhere = false, bool? byMeaning}) {
     final s = everywhere ? AccountScope.all : ref.read(accountScopeProvider);
-    state = MailView.search(query, accountId: s.accountId, groupId: s.groupId);
+    state = MailView.search(
+      query,
+      accountId: s.accountId,
+      groupId: s.groupId,
+      byMeaning: byMeaning ?? state.byMeaning,
+    );
   }
 }
 
@@ -85,6 +91,8 @@ class ThreadListState {
     this.hasMore = true,
     this.error,
     this.highlight = const [],
+    this.canSearchMeaning = false,
+    this.pending = 0,
   });
 
   final List<ThreadSummary> items;
@@ -95,6 +103,12 @@ class ThreadListState {
 
   /// Search terms to highlight (from `/search`).
   final List<String> highlight;
+
+  /// The server can search by meaning.
+  final bool canSearchMeaning;
+
+  /// Messages a search by meaning cannot find yet.
+  final int pending;
 
   ThreadListState copyWith({
     List<ThreadSummary>? items,
@@ -111,6 +125,8 @@ class ThreadListState {
     hasMore: hasMore ?? this.hasMore,
     error: clearError ? null : (error ?? this.error),
     highlight: highlight ?? this.highlight,
+    canSearchMeaning: canSearchMeaning,
+    pending: pending,
   );
 }
 
@@ -158,13 +174,17 @@ class ThreadListController extends Notifier<ThreadListState> {
           limit: limit,
           account: view.accountId,
           group: view.groupId,
+          meaning: view.byMeaning,
         );
         if (!ref.mounted || gen != _generation) return;
         state = ThreadListState(
           items: r.threads,
           loading: false,
-          hasMore: r.threads.length >= limit,
+          // Found by meaning is a single page.
+          hasMore: r.pending == null && r.threads.length >= limit,
           highlight: r.highlight,
+          canSearchMeaning: r.canSearchMeaning,
+          pending: r.pending ?? 0,
         );
       } else {
         // Keep what the user already scrolled through (up to the API max).

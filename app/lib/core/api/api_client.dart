@@ -1093,6 +1093,7 @@ class MailmuxApi {
     String? beforeId,
     String? account,
     String? group,
+    bool meaning = false,
   }) async => SearchResult.fromJson(
     await _obj(
       'GET',
@@ -1104,6 +1105,7 @@ class MailmuxApi {
         'before_id': ?beforeId,
         'account': ?account,
         'group': ?group,
+        if (meaning) 'meaning': 'true',
       },
     ),
   );

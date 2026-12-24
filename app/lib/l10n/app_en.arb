@@ -1817,5 +1817,16 @@
   "themePaste": "Use a shared theme",
   "themeCode": "Theme text",
   "themeCodeInvalid": "This is not a Mailmux theme",
-  "themeUse": "Use theme"
+  "themeUse": "Use theme",
+  "searchByMeaning": "By meaning",
+  "searchByMeaningHint": "Finds mail about the same thing in other words, best match first",
+  "searchMeaningPending": "{count, plural, =1{1 message not indexed yet} other{{count} messages not indexed yet}}",
+  "@searchMeaningPending": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  }
 }

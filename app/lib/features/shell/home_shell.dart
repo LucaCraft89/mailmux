@@ -506,36 +506,9 @@ class _ListPaneState extends ConsumerState<_ListPane> {
           duration: Durations.medium2,
           curve: Curves.easeOutCubic,
           alignment: Alignment.topCenter,
-          child: !(widget.view.isSearch && !widget.view.isUnscoped)
+          child: !widget.view.isSearch
               ? const SizedBox(width: double.infinity)
-              : Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-                  child: Wrap(
-                    spacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Text(
-                        l.searchScoped(
-                          scopeName(
-                            l,
-                            ref.watch(accountScopeProvider),
-                            accounts,
-                            ref.watch(accountGroupByIdProvider),
-                          ),
-                        ),
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                      ActionChip(
-                        key: const Key('search.everywhere'),
-                        avatar: const Icon(Icons.all_inbox_rounded, size: 18),
-                        label: Text(l.searchEverywhere),
-                        onPressed: () => ref
-                            .read(selectedViewProvider.notifier)
-                            .search(widget.view.query!, everywhere: true),
-                      ),
-                    ],
-                  ),
-                ),
+              : _SearchOptions(view: widget.view),
         ),
         if (widget.view.folder == Folder.inbox &&
             !widget.view.isSearch &&
@@ -552,6 +525,70 @@ class _ListPaneState extends ConsumerState<_ListPane> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Below a search: where it looked, and by what.
+class _SearchOptions extends ConsumerWidget {
+  const _SearchOptions({required this.view});
+  final MailView view;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = context.l10n;
+    final small = Theme.of(context).textTheme.bodySmall;
+    final views = ref.read(selectedViewProvider.notifier);
+    final (can, pending) = ref.watch(
+      threadListProvider(view).select((s) => (s.canSearchMeaning, s.pending)),
+    );
+    final scoped = !view.isUnscoped;
+    final meaning = can || view.byMeaning;
+    if (!scoped && !meaning) return const SizedBox(width: double.infinity);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+      child: Wrap(
+        spacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          if (meaning)
+            Tooltip(
+              message: l.searchByMeaningHint,
+              child: FilterChip(
+                key: const Key('search.meaning'),
+                avatar: const Icon(Icons.lightbulb_outline_rounded, size: 18),
+                showCheckmark: false,
+                label: Text(l.searchByMeaning),
+                selected: view.byMeaning,
+                onSelected: (v) => views.search(
+                  view.query!,
+                  everywhere: view.isUnscoped,
+                  byMeaning: v,
+                ),
+              ),
+            ),
+          if (scoped) ...[
+            Text(
+              l.searchScoped(
+                scopeName(
+                  l,
+                  ref.watch(accountScopeProvider),
+                  ref.watch(accountByIdProvider),
+                  ref.watch(accountGroupByIdProvider),
+                ),
+              ),
+              style: small,
+            ),
+            ActionChip(
+              key: const Key('search.everywhere'),
+              avatar: const Icon(Icons.all_inbox_rounded, size: 18),
+              label: Text(l.searchEverywhere),
+              onPressed: () => views.search(view.query!, everywhere: true),
+            ),
+          ],
+          if (pending > 0) Text(l.searchMeaningPending(pending), style: small),
+        ],
+      ),
     );
   }
 }

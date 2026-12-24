@@ -52,6 +52,8 @@ pub struct Inner {
     /// None when `config.avatars` is off.
     pub avatars: Option<crate::avatars::Avatars>,
     pub dkim: crate::dkim::DkimChecker,
+    /// None when `config.ai_url` is unset.
+    pub embedder: Option<crate::meaning::Embedder>,
     /// Fetches addresses found in mail.
     pub web: crate::web::Web,
 }

@@ -12,7 +12,7 @@ use chrono::{DateTime, Utc};
 use futures::Stream;
 use mailmux_core::{AccountId, Flags, MailboxId, MessageId, RemoteAction, ThreadId};
 use mailmux_store::messages::{self, ThreadQuery, ThreadSummary};
-use mailmux_store::{accounts, actions, groups};
+use mailmux_store::{accounts, actions, groups, vectors};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio_stream::wrappers::BroadcastStream;
@@ -485,63 +485,107 @@ pub struct SearchParams {
     /// Only messages of this account, or of the accounts in this group.
     account: Option<Uuid>,
     group: Option<Uuid>,
+    /// By what the plain words mean, best first.
+    #[serde(default)]
+    meaning: bool,
 }
 
 #[derive(Serialize)]
 pub struct SearchResponse {
     threads: Vec<ThreadSummary>,
     highlight: Vec<String>,
+    /// This server can search by meaning.
+    meaning: bool,
+    /// Found by meaning: best first, a single page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    by_meaning: Option<ByMeaning>,
+}
+
+#[derive(Serialize)]
+pub struct ByMeaning {
+    /// Messages not read yet, which this search cannot find.
+    pending: i64,
 }
 
 pub async fn search(State(st): State<AppState>, user: AuthUser, Query(p): Query<SearchParams>) -> ApiResult<Json<SearchResponse>> {
     let node = mailmux_search::parse(&p.q).map_err(|e| ApiError::BadRequest(e.to_string()))?;
-    let filter = mailmux_search::build_where(&node, 2);
-    // Like Gmail, trash and spam are excluded unless the query names a location.
-    let mut where_sql = filter.sql.clone();
-    if !mailmux_search::has_location_filter(&node) {
-        where_sql.push_str(
-            " AND NOT EXISTS (SELECT 1 FROM message_mailboxes mmx JOIN mailboxes mbx ON mbx.id = mmx.mailbox_id
-               WHERE mmx.message_id = m.id AND mbx.role IN ('trash', 'spam'))",
-        );
-    }
     let mut tx = st.store.user_tx(user.id).await?;
-    let scope = match (p.account, p.group) {
+    let accounts = match (p.account, p.group) {
         (Some(a), _) => Some(vec![a]),
         (None, Some(g)) => Some(groups::get(&mut tx, g).await?.ok_or(ApiError::NotFound)?.account_ids),
         (None, None) => None,
     };
-    if let Some(ids) = scope {
-        // Uuids print as plain hex and dashes, so they are safe to inline;
-        // binding them would shift the filter's numbered placeholders.
-        let list = ids.iter().map(|id| format!("'{id}'::uuid")).collect::<Vec<_>>().join(",");
-        where_sql.push_str(&format!(" AND m.account_id = ANY(ARRAY[{list}]::uuid[])"));
+    let limit = p.limit.unwrap_or(50).clamp(1, 200);
+    if p.meaning {
+        let e = st.embedder.as_ref().ok_or_else(|| ApiError::BadRequest("search by meaning is not set up".into()))?;
+        let (words, rest) = mailmux_search::split_words(&node);
+        // With only filters there is no meaning to look for.
+        if !words.is_empty() {
+            tx.commit().await?;
+            let to = e.query(&words).await.map_err(|err| {
+                tracing::warn!(error = ?err, "the model for search by meaning did not answer");
+                ApiError::Upstream("the model for search by meaning did not answer".into())
+            })?;
+            let mut tx = st.store.user_tx(user.id).await?;
+            let filter = mailmux_search::build_where(&rest, 1);
+            let where_sql = scoped(&filter.sql, &node, accounts);
+            let next = 1 + filter.params.len();
+            let found = vectors::nearest(&mut tx, &where_sql, |q| bind(q, filter.params), next, e.model(), &to, limit.min(MAX_BY_MEANING)).await?;
+            let ids: Vec<Uuid> = e.good(found).into_iter().map(|t| t.0).collect();
+            let page = messages::SearchPage { before: None, before_id: None, next_placeholder: 3 };
+            let mut threads = messages::search_threads(&mut tx, "m.thread_id = ANY($2)", |q| q.bind(ids.clone()), MAX_BY_MEANING, page).await?;
+            threads.sort_by_key(|t| ids.iter().position(|i| *i == t.id.0));
+            let pending = vectors::pending(&mut tx, e.model()).await?;
+            tx.commit().await?;
+            return Ok(Json(SearchResponse { threads, highlight: vec![], meaning: true, by_meaning: Some(ByMeaning { pending }) }));
+        }
     }
+    let filter = mailmux_search::build_where(&node, 2);
+    let where_sql = scoped(&filter.sql, &node, accounts);
     let page = messages::SearchPage {
         before: p.before,
         before_id: p.before_id.map(ThreadId),
         next_placeholder: 2 + filter.params.len(),
     };
-    let params = filter.params.clone();
-    let threads = messages::search_threads(
-        &mut tx,
-        &where_sql,
-        move |mut q| {
-            for p in params {
-                q = match p {
-                    mailmux_search::SqlParam::Text(s) => q.bind(s),
-                    mailmux_search::SqlParam::Int4(i) => q.bind(i),
-                    mailmux_search::SqlParam::Int8(i) => q.bind(i),
-                    mailmux_search::SqlParam::Date(d) => q.bind(d),
-                };
-            }
-            q
-        },
-        p.limit.unwrap_or(50),
-        page,
-    )
-    .await?;
+    let threads = messages::search_threads(&mut tx, &where_sql, |q| bind(q, filter.params), limit, page).await?;
     tx.commit().await?;
-    Ok(Json(SearchResponse { threads, highlight: mailmux_search::highlight_terms(&node) }))
+    Ok(Json(SearchResponse { threads, highlight: mailmux_search::highlight_terms(&node), meaning: st.embedder.is_some(), by_meaning: None }))
+}
+
+/// Conversations found by meaning, at most: further ones hardly fit.
+const MAX_BY_MEANING: i64 = 50;
+
+/// The filter within `accounts`. Like Gmail, trash and spam are excluded
+/// unless the query names a location.
+fn scoped(filter: &str, node: &mailmux_search::Node, accounts: Option<Vec<Uuid>>) -> String {
+    let mut sql = filter.to_string();
+    if !mailmux_search::has_location_filter(node) {
+        sql.push_str(
+            " AND NOT EXISTS (SELECT 1 FROM message_mailboxes mmx JOIN mailboxes mbx ON mbx.id = mmx.mailbox_id
+               WHERE mmx.message_id = m.id AND mbx.role IN ('trash', 'spam'))",
+        );
+    }
+    if let Some(ids) = accounts {
+        // Uuids print as plain hex and dashes, so they are safe to inline;
+        // binding them would shift the filter's numbered placeholders.
+        let list = ids.iter().map(|id| format!("'{id}'::uuid")).collect::<Vec<_>>().join(",");
+        sql.push_str(&format!(" AND m.account_id = ANY(ARRAY[{list}]::uuid[])"));
+    }
+    sql
+}
+
+type PgQuery<'q> = sqlx::query::Query<'q, sqlx::Postgres, sqlx::postgres::PgArguments>;
+
+fn bind(mut q: PgQuery<'_>, params: Vec<mailmux_search::SqlParam>) -> PgQuery<'_> {
+    for p in params {
+        q = match p {
+            mailmux_search::SqlParam::Text(s) => q.bind(s),
+            mailmux_search::SqlParam::Int4(i) => q.bind(i),
+            mailmux_search::SqlParam::Int8(i) => q.bind(i),
+            mailmux_search::SqlParam::Date(d) => q.bind(d),
+        };
+    }
+    q
 }
 
 /// Unread inbox conversations per account and group, for the switcher.

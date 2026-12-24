@@ -56,17 +56,22 @@ class MailView {
     this.groupId,
     this.category,
   }) : query = null,
+       byMeaning = false,
        mailboxId = null,
        mailboxName = null,
        labelId = null,
        labelName = null;
-  const MailView.search(String this.query, {this.accountId, this.groupId})
-    : folder = null,
-      mailboxId = null,
-      mailboxName = null,
-      labelId = null,
-      labelName = null,
-      category = null;
+  const MailView.search(
+    String this.query, {
+    this.accountId,
+    this.groupId,
+    this.byMeaning = false,
+  }) : folder = null,
+       mailboxId = null,
+       mailboxName = null,
+       labelId = null,
+       labelName = null,
+       category = null;
 
   /// Conversations with one Mailmux label, in any mailbox of the scope.
   const MailView.label(
@@ -76,6 +81,7 @@ class MailView {
     this.groupId,
   }) : folder = null,
        query = null,
+       byMeaning = false,
        mailboxId = null,
        mailboxName = null,
        category = null;
@@ -88,6 +94,7 @@ class MailView {
   }) : folder = null,
        groupId = null,
        query = null,
+       byMeaning = false,
        labelId = null,
        labelName = null,
        category = null;
@@ -100,6 +107,7 @@ class MailView {
         query!,
         accountId: scope.accountId,
         groupId: scope.groupId,
+        byMeaning: byMeaning,
       );
     }
     if (isLabel) {
@@ -135,6 +143,9 @@ class MailView {
   final String? accountId;
   final String? groupId;
   final String? query;
+
+  /// Search by what the words mean, best match first.
+  final bool byMeaning;
   final String? mailboxId;
 
   /// Inbox tab (`GET /threads?category=`); null: the whole inbox, or the
@@ -161,6 +172,7 @@ class MailView {
       other.accountId == accountId &&
       other.groupId == groupId &&
       other.query == query &&
+      other.byMeaning == byMeaning &&
       other.mailboxId == mailboxId &&
       other.labelId == labelId &&
       other.category == category;
@@ -171,6 +183,7 @@ class MailView {
     accountId,
     groupId,
     query,
+    byMeaning,
     mailboxId,
     labelId,
     category,
