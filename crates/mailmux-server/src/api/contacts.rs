@@ -75,9 +75,23 @@ pub struct SaveContact {
     /// Empty hands the name back to what mail says.
     #[serde(default)]
     name: String,
+    /// Every other address of the same person; unchanged when left out.
+    others: Option<Vec<String>>,
 }
 
-/// Adds an address to the address book or renames it.
+/// Most addresses one person has.
+const MAX_OTHERS: usize = 30;
+
+/// Contacts that may be one person.
+pub async fn duplicates(State(st): State<AppState>, user: AuthUser) -> ApiResult<Json<Vec<Vec<Contact>>>> {
+    let mut tx = st.store.user_tx(user.id).await?;
+    let list = contacts::duplicates(&mut tx).await?;
+    tx.commit().await?;
+    Ok(Json(list))
+}
+
+/// Adds an address to the address book, renames it, or says which other
+/// addresses are the same person's.
 pub async fn save(
     State(st): State<AppState>,
     user: AuthUser,
@@ -92,8 +106,20 @@ pub async fn save(
             "name: at most {MAX_NAME} characters"
         )));
     }
+    let set = req.others.is_some();
+    let others = req.others.unwrap_or_default();
+    if others.len() > MAX_OTHERS {
+        return Err(ApiError::BadRequest(format!("others: at most {MAX_OTHERS} addresses")));
+    }
+    if others.iter().any(|o| !crate::vcard::valid(&o.trim().to_lowercase())) {
+        return Err(ApiError::BadRequest("others: not an email address".into()));
+    }
     let mut tx = st.store.user_tx(user.id).await?;
-    let c = contacts::save(&mut tx, user.id, &email, &req.name).await?;
+    let mut c = contacts::save(&mut tx, user.id, &email, &req.name).await?;
+    if set {
+        contacts::set_others(&mut tx, user.id, &c.email, &others).await?;
+    }
+    c.others = contacts::others(&mut tx, &c.email).await?;
     tx.commit().await?;
     Ok(Json(c))
 }

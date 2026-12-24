@@ -1132,5 +1132,16 @@
   "printMail": "Stampa",
   "saveOriginal": "Scarica originale (.eml)",
   "mailOwnColors": "Mostra con i suoi colori",
-  "mailThemeColors": "Mostra con colori scuri"
+  "mailThemeColors": "Mostra con colori scuri",
+  "duplicatesTitle": "Possibili doppioni",
+  "duplicatesHint": "Questi contatti hanno lo stesso nome. Scegli l’indirizzo principale: è quello suggerito quando scrivi.",
+  "duplicatesNone": "Nessun doppione rimasto.",
+  "duplicatesFound": "{count, plural, =1{1 possibile doppione} other{{count} possibili doppioni}}",
+  "duplicatesApart": "Non è la stessa persona",
+  "duplicatesMerge": "Unisci",
+  "duplicatesMerged": "{name}: contatti uniti",
+  "contactOthers": "{count, plural, =1{1 altro indirizzo} other{{count} altri indirizzi}}",
+  "contactMain": "Indirizzo principale",
+  "contactOthersLabel": "Altri indirizzi",
+  "contactOthersHint": "Della stessa persona. Quello principale viene suggerito quando scrivi."
 }

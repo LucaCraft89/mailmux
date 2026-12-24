@@ -16,10 +16,12 @@ void main() {
   late List<Map<String, dynamic>> book;
   late List<Uri> queries;
   late List<Map<String, dynamic>> groups;
+  late List<List<Map<String, dynamic>>> same;
 
   setUp(() {
     writes = [];
     queries = [];
+    same = [];
     groups = [
       {
         'id': 'g1',
@@ -89,6 +91,13 @@ void main() {
       };
       return jsonResponse(groups[i]);
     }
+    if (p == '/api/v1/prefs') {
+      return jsonResponse({
+        'revision': 1,
+        'doc': req.method == 'GET' ? {} : jsonDecode(req.body),
+      });
+    }
+    if (p == '/api/v1/contacts/duplicates') return jsonResponse(same);
     if (p == '/api/v1/contacts/import') {
       return jsonResponse({'imported': 2, 'duplicates': 0});
     }
@@ -98,6 +107,7 @@ void main() {
         book.removeWhere((c) => c['email'] == email);
         return jsonResponse({'ok': true});
       }
+      same = [];
       final name = (jsonDecode(req.body) as Map)['name'] as String;
       book.removeWhere((c) => c['email'] == email);
       final c = {
@@ -200,6 +210,66 @@ void main() {
     await settle(tester);
     expect(writes.single.url.path, '/api/v1/contacts/marco%40example.org');
     expect(find.text('Marco'), findsOneWidget);
+  });
+
+  testWidgets('duplicates merge under the chosen address', (tester) async {
+    Map<String, dynamic> c(String email, String name) => {
+      'email': email,
+      'name': name,
+      'sent_count': 1,
+      'recv_count': 0,
+      'saved': true,
+      'others': email.startsWith('anna@') ? ['a@old.example'] : <String>[],
+    };
+    same = [
+      [
+        c('anna@example.com', 'Anna Rossi'),
+        c('a.rossi@w.example', 'Rossi Anna'),
+      ],
+      [c('info@a.example', 'Info Desk'), c('info@b.example', 'Info Desk')],
+    ];
+    await open(tester);
+    await tester.tap(find.text('2 possible duplicates'));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('duplicates.apart.info@a.example')));
+    await settle(tester);
+    expect(find.text('Info Desk'), findsNothing);
+    await tester.tap(
+      find.byKey(const Key('duplicates.main.a.rossi@w.example')),
+    );
+    await settle(tester, 4);
+    await tester.tap(
+      find.byKey(const Key('duplicates.merge.anna@example.com')),
+    );
+    await settle(tester);
+    final put = writes.firstWhere((w) => w.url.path.contains('/contacts/'));
+    expect(put.url.path, '/api/v1/contacts/a.rossi%40w.example');
+    expect(jsonDecode(put.body), {
+      'name': 'Rossi Anna',
+      'others': ['anna@example.com', 'a@old.example'],
+    });
+    expect(find.text('No duplicates left.'), findsOneWidget);
+  });
+
+  testWidgets('a contact takes other addresses', (tester) async {
+    await open(tester);
+    await tester.tap(find.byKey(const Key('contacts.row.anna@example.com')));
+    await settle(tester);
+    await tester.enterText(
+      find.descendant(
+        of: find.byKey(const Key('contacts.others')),
+        matching: find.byType(TextField),
+      ),
+      'anna@work.example ',
+    );
+    await settle(tester);
+    await tester.ensureVisible(find.byKey(const Key('contacts.save')));
+    await tester.tap(find.byKey(const Key('contacts.save')));
+    await settle(tester);
+    expect(jsonDecode(writes.single.body), {
+      'name': 'Anna Rossi',
+      'others': ['anna@work.example'],
+    });
   });
 
   testWidgets('imports a vCard file', (tester) async {

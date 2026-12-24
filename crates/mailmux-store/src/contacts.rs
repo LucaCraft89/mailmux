@@ -18,7 +18,13 @@ pub struct Contact {
     /// In the address book (added, edited or imported by the user), not
     /// only picked up from mail.
     pub saved: bool,
+    /// Other addresses of the same person. The counts of [`book`] include
+    /// them.
+    pub others: Vec<String>,
 }
+
+/// In a query on `contacts c`: `c` is listed under this other contact.
+const HAS_MAIN: &str = "EXISTS (SELECT 1 FROM contacts m WHERE m.user_id = c.user_id AND m.email = c.main AND NOT m.hidden)";
 
 /// Counts a newly imported message: its recipients when the user sent it,
 /// else its sender.
@@ -78,8 +84,11 @@ pub async fn suggest(tx: &mut Tx, q: &str, limit: i64) -> Result<Vec<Contact>> {
     }
     let pat: String = q.chars().flat_map(|c| if matches!(c, '%' | '_' | '\\') { vec!['\\', c] } else { vec![c] }).collect();
     let rows = sqlx::query(
-        "SELECT email, name, sent_count, recv_count, last_at, saved FROM contacts
+        "SELECT email, name, sent_count, recv_count, last_at, saved FROM contacts c
          WHERE NOT hidden
+           -- Another address of someone only when their main one does not match.
+           AND NOT EXISTS (SELECT 1 FROM contacts m WHERE m.user_id = c.user_id AND m.email = c.main AND NOT m.hidden
+               AND (m.email LIKE $1 || '%' OR (' ' || lower(unaccent(m.name))) LIKE '% ' || unaccent($1) || '%'))
            AND (email LIKE $1 || '%' OR (' ' || lower(unaccent(name))) LIKE '% ' || unaccent($1) || '%')
            AND (sent_count > 0 OR saved OR email !~ '^(no-?reply|do-?not-?reply|notifications?|mailer-daemon|bounces?)[@+.-]')
          ORDER BY sent_count > 0 OR saved DESC,
@@ -128,6 +137,7 @@ fn row_to_contact(r: &sqlx::postgres::PgRow) -> Contact {
         recv_count: r.get("recv_count"),
         last_at: r.get("last_at"),
         saved: r.get("saved"),
+        others: r.try_get("others").unwrap_or_default(),
     }
 }
 
@@ -146,13 +156,25 @@ pub enum Book {
 pub async fn book(tx: &mut Tx, q: &str, which: Book, limit: i64, offset: i64) -> Result<Vec<Contact>> {
     let q = q.trim().to_lowercase();
     let pat: String = q.chars().flat_map(|c| if matches!(c, '%' | '_' | '\\') { vec!['\\', c] } else { vec![c] }).collect();
-    let rows = sqlx::query(
-        "SELECT email, name, sent_count, recv_count, last_at, saved FROM contacts
-         WHERE NOT hidden AND (saved OR NOT $2) AND (sent_count > 0 OR NOT $5)
-           AND ($1 = '' OR email LIKE '%' || $1 || '%' OR lower(unaccent(name)) LIKE '%' || unaccent($1) || '%')
+    let rows = sqlx::query(&format!(
+        "WITH parts AS (
+             SELECT main, array_agg(email ORDER BY email) AS others, sum(sent_count)::int AS sent, sum(recv_count)::int AS recv,
+                    max(last_at) AS last, bool_or(saved) AS saved, string_agg(email || ' ' || lower(unaccent(name)), ' ') AS words
+             FROM contacts WHERE main IS NOT NULL AND NOT hidden GROUP BY main
+         ), people AS (
+             SELECT c.email, c.name, c.sent_count + coalesce(p.sent, 0) AS sent_count, c.recv_count + coalesce(p.recv, 0) AS recv_count,
+                    greatest(c.last_at, p.last) AS last_at, c.saved OR coalesce(p.saved, false) AS saved,
+                    coalesce(p.others, '{{}}') AS others, p.words
+             FROM contacts c LEFT JOIN parts p ON p.main = c.email
+             WHERE NOT c.hidden AND (c.main IS NULL OR NOT {HAS_MAIN})
+         )
+         SELECT * FROM people
+         WHERE (saved OR NOT $2) AND (sent_count > 0 OR NOT $5)
+           AND ($1 = '' OR email LIKE '%' || $1 || '%' OR lower(unaccent(name)) LIKE '%' || unaccent($1) || '%'
+                OR words LIKE '%' || unaccent($1) || '%')
          ORDER BY CASE WHEN $5 THEN sent_count END DESC, saved OR sent_count > 0 DESC, lower(coalesce(nullif(name, ''), email)), email
-         LIMIT $3 OFFSET $4",
-    )
+         LIMIT $3 OFFSET $4"
+    ))
     .bind(&pat)
     .bind(which == Book::Saved)
     .bind(limit.clamp(1, 500))
@@ -184,12 +206,76 @@ pub async fn save(tx: &mut Tx, user: UserId, email: &str, name: &str) -> Result<
     Ok(row_to_contact(&r))
 }
 
+/// The other addresses of the person whose main address is `email`.
+pub async fn others(tx: &mut Tx, email: &str) -> Result<Vec<String>> {
+    Ok(sqlx::query_scalar("SELECT email FROM contacts WHERE main = lower($1) AND NOT hidden ORDER BY email")
+        .bind(email.trim())
+        .fetch_all(&mut **tx)
+        .await?)
+}
+
+/// Makes `others` the other addresses of the person at `email`, a contact
+/// already saved. Those left out stand on their own again; those that had
+/// others bring them along. The user's own addresses are skipped.
+pub async fn set_others(tx: &mut Tx, user: UserId, email: &str, others: &[String]) -> Result<()> {
+    let main = email.trim().to_lowercase();
+    let list: Vec<String> = others.iter().map(|o| o.trim().to_lowercase()).filter(|o| *o != main).collect();
+    sqlx::query("UPDATE contacts SET main = NULL WHERE email = $1 OR (main = $1 AND email <> ALL($2))")
+        .bind(&main)
+        .bind(&list)
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query("UPDATE contacts SET main = $1 WHERE main = ANY($2)").bind(&main).bind(&list).execute(&mut **tx).await?;
+    sqlx::query(
+        "INSERT INTO contacts (user_id, email, main)
+         SELECT $1, o, $2 FROM (SELECT DISTINCT unnest($3::text[]) AS o) l
+         WHERE o NOT IN (SELECT lower(email) FROM accounts)
+         ON CONFLICT (user_id, email) DO UPDATE SET main = $2, hidden = false",
+    )
+    .bind(user.0)
+    .bind(&main)
+    .bind(&list)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Contacts that look like one person: the same full name, whatever the
+/// order of its words. Only among those the user wrote to or saved. A
+/// stranger with a friend's name is what the trust score warns of, and must
+/// not be offered as that friend. The most used address comes first.
+pub async fn duplicates(tx: &mut Tx) -> Result<Vec<Vec<Contact>>> {
+    let rows = sqlx::query(&format!(
+        "SELECT email, name, sent_count, recv_count, last_at, saved, lower(unaccent(name)) AS key,
+                coalesce((SELECT array_agg(o.email ORDER BY o.email) FROM contacts o WHERE o.user_id = c.user_id AND o.main = c.email AND NOT o.hidden), '{{}}') AS others
+         FROM contacts c
+         WHERE NOT hidden AND (sent_count > 0 OR saved) AND trim(name) LIKE '% %' AND name NOT LIKE '%@%'
+           AND (main IS NULL OR NOT {HAS_MAIN})
+         ORDER BY sent_count DESC, recv_count DESC, email"
+    ))
+    .fetch_all(&mut **tx)
+    .await?;
+    let mut same: std::collections::BTreeMap<String, Vec<Contact>> = Default::default();
+    for r in &rows {
+        let key: String = r.get("key");
+        let mut words: Vec<&str> = key.split_whitespace().collect();
+        words.sort_unstable();
+        same.entry(words.join(" ")).or_default().push(row_to_contact(r));
+    }
+    Ok(same.into_values().filter(|l| l.len() > 1).collect())
+}
+
 /// Takes an address out of the address book and suggestions (the counts
-/// stay, so writing to it again brings it back).
+/// stay, so writing to it again brings it back), with the others of the
+/// same person.
 pub async fn hide(tx: &mut Tx, user: UserId, email: &str) -> Result<()> {
+    sqlx::query("UPDATE contacts SET hidden = true, saved = false, name_locked = false, main = NULL WHERE main = lower($1)")
+        .bind(email.trim())
+        .execute(&mut **tx)
+        .await?;
     sqlx::query(
         "INSERT INTO contacts (user_id, email, hidden) VALUES ($1, lower($2), true)
-         ON CONFLICT (user_id, email) DO UPDATE SET hidden = true, saved = false, name_locked = false",
+         ON CONFLICT (user_id, email) DO UPDATE SET hidden = true, saved = false, name_locked = false, main = NULL",
     )
     .bind(user.0)
     .bind(email.trim())
@@ -207,7 +293,8 @@ pub struct SenderFacts {
     pub sent_count: i64,
     /// Messages received from it, this one included.
     pub recv_count: i64,
-    /// Another address the user wrote to under this same display name.
+    /// Another address the user wrote to under this same display name,
+    /// unless the user said that both are one person.
     pub same_name_other_address: Option<String>,
     /// Domains the user has written to.
     pub known_domains: Vec<String>,
@@ -235,6 +322,7 @@ pub async fn sender_facts(tx: &mut Tx, email: &str, name: &str) -> Result<Sender
         sqlx::query_scalar(
             "SELECT email FROM contacts WHERE sent_count > 0 AND email <> $1
                AND lower(regexp_replace(trim(name), '\\s+', ' ', 'g')) = lower($2)
+               AND coalesce(main, email) <> coalesce((SELECT main FROM contacts WHERE email = $1), $1)
              ORDER BY sent_count DESC LIMIT 1",
         )
         .bind(&email)
@@ -390,6 +478,39 @@ mod tests {
         assert!(book(&mut tx, "marta", Book::Saved, 10, 0).await.unwrap()[0].saved);
         hide(&mut tx, u.id, "nicolo@example.net").await.unwrap();
         assert!(book(&mut tx, "nicolo", Book::Everyone, 10, 0).await.unwrap().is_empty());
+
+        // One person, several addresses. A stranger with the name is no
+        // duplicate.
+        save(&mut tx, u.id, "mario@example.org", "Mario Rossi").await.unwrap();
+        save(&mut tx, u.id, "m.rossi@work.example", "Rossi Mario").await.unwrap();
+        let fake = put("mario@fake.example", "Mario Rossi", &[me.as_str()], &[]);
+        ingest(&mut tx, u.id, acc.id, "INBOX\u{1F}1\u{1F}60", &[], &Flags::default(), &fake).await.unwrap();
+        let d = duplicates(&mut tx).await.unwrap();
+        assert_eq!(d.len(), 1);
+        assert_eq!(d[0].iter().map(|c| c.email.as_str()).collect::<Vec<_>>(), ["mario@example.org", "m.rossi@work.example"]);
+        let list = ["M.Rossi@work.example", "rossi@old.example", me.as_str(), "mario@example.org"].map(String::from);
+        set_others(&mut tx, u.id, "mario@example.org", &list).await.unwrap();
+        assert!(duplicates(&mut tx).await.unwrap().is_empty());
+        assert_eq!(others(&mut tx, "Mario@example.org").await.unwrap(), ["m.rossi@work.example", "rossi@old.example"]);
+        for q in ["rossi@old", "mario"] {
+            let b = book(&mut tx, q, Book::Saved, 10, 0).await.unwrap();
+            assert_eq!((b.len(), b[0].email.as_str(), b[0].others.len()), (1, "mario@example.org", 2), "{q}");
+        }
+        // Suggested once by name; by its own address when only that matches.
+        let hits = |l: Vec<Contact>| l.into_iter().map(|c| c.email).collect::<Vec<_>>();
+        assert_eq!(hits(suggest(&mut tx, "rossi", 10).await.unwrap()), ["mario@example.org", "mario@fake.example"]);
+        assert_eq!(hits(suggest(&mut tx, "m.rossi", 10).await.unwrap()), ["m.rossi@work.example"]);
+        // The person's other address raises no alarm, a stranger's does.
+        assert_eq!(sender_facts(&mut tx, "rossi@old.example", "Mario Rossi").await.unwrap().same_name_other_address, None);
+        assert!(sender_facts(&mut tx, "mario@fake.example", "Mario Rossi").await.unwrap().same_name_other_address.is_some());
+        // Another main address takes the rest along; one left out is free.
+        set_others(&mut tx, u.id, "m.rossi@work.example", &["mario@example.org".into()]).await.unwrap();
+        assert_eq!(others(&mut tx, "m.rossi@work.example").await.unwrap(), ["mario@example.org", "rossi@old.example"]);
+        assert!(others(&mut tx, "mario@example.org").await.unwrap().is_empty());
+        set_others(&mut tx, u.id, "m.rossi@work.example", &["mario@example.org".into()]).await.unwrap();
+        assert_eq!(others(&mut tx, "m.rossi@work.example").await.unwrap(), ["mario@example.org"]);
+        hide(&mut tx, u.id, "m.rossi@work.example").await.unwrap();
+        assert!(book(&mut tx, "mario@example", Book::Everyone, 10, 0).await.unwrap().is_empty());
     }
 }
 

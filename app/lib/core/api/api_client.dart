@@ -1367,14 +1367,32 @@ class MailmuxApi {
 
   /// Add [email] to the address book, or rename it. An empty [name] hands
   /// the name back to what mail says.
-  Future<Contact> saveContact(String email, String name) async =>
-      Contact.fromJson(
-        await _obj(
-          'PUT',
-          '/contacts/${Uri.encodeComponent(email)}',
-          body: {'name': name},
-        ),
+  Future<Contact> saveContact(
+    String email,
+    String name, {
+    List<String>? others,
+  }) async => Contact.fromJson(
+    await _obj(
+      'PUT',
+      '/contacts/${Uri.encodeComponent(email)}',
+      body: {'name': name, 'others': ?others},
+    ),
+  );
+
+  /// Contacts that may be one person, the most used address first.
+  Future<List<List<Contact>>> contactDuplicates() async {
+    try {
+      final r = jsonDecode(
+        utf8.decode((await _send('GET', '/contacts/duplicates')).bodyBytes),
       );
+      return [
+        for (final l in r as List)
+          [for (final c in l as List) Contact.fromJson(asJson(c))],
+      ];
+    } on NotFoundException {
+      return const [];
+    }
+  }
 
   /// The calendar events are added to, null when none is connected.
   Future<CalendarTarget?> calendar() async {

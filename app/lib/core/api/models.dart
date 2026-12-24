@@ -574,6 +574,7 @@ class Contact {
     this.sentCount = 0,
     this.recvCount = 0,
     this.saved = false,
+    this.others = const [],
     this.members,
   });
   final String email;
@@ -593,12 +594,16 @@ class Contact {
   /// Added, edited or imported by the user, not only picked up from mail.
   final bool saved;
 
+  /// Other addresses of the same person (address book only).
+  final List<String> others;
+
   factory Contact.fromJson(Json j) => Contact(
     email: jString(j, 'email'),
     name: jString(j, 'name'),
     sentCount: jInt(j, 'sent_count'),
     recvCount: jInt(j, 'recv_count'),
     saved: jBool(j, 'saved'),
+    others: [for (final o in (j['others'] as List? ?? const [])) '$o'],
   );
 
   /// What goes into a recipient chip: `Name <email>` when there is a name.

@@ -2656,5 +2656,37 @@
   "printMail": "Print",
   "saveOriginal": "Download original (.eml)",
   "mailOwnColors": "Show in its own colors",
-  "mailThemeColors": "Show in dark colors"
+  "mailThemeColors": "Show in dark colors",
+  "duplicatesTitle": "Possible duplicates",
+  "duplicatesHint": "These contacts have the same name. Pick the main address: it is the one suggested when you write.",
+  "duplicatesNone": "No duplicates left.",
+  "duplicatesFound": "{count, plural, =1{1 possible duplicate} other{{count} possible duplicates}}",
+  "@duplicatesFound": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "duplicatesApart": "Not the same person",
+  "duplicatesMerge": "Merge",
+  "duplicatesMerged": "Merged {name}",
+  "@duplicatesMerged": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "contactOthers": "{count, plural, =1{1 more address} other{{count} more addresses}}",
+  "@contactOthers": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "contactMain": "Main address",
+  "contactOthersLabel": "Other addresses",
+  "contactOthersHint": "Of the same person. The main address is the one suggested when you write."
 }
