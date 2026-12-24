@@ -745,6 +745,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
       context,
       ref,
       messageId: widget.draft.isForward ? null : widget.draft.inReplyToMessage,
+      to: _to.addresses.firstOrNull,
     );
     if (text == null || !mounted) return;
     final now = _body.value;

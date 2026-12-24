@@ -128,6 +128,12 @@ mod tests {
             read.sort();
             read.dedup();
             assert_eq!(read, open);
+            // Nor the mail that shows how the user writes.
+            let own = ["a@x.example".to_string()];
+            let sent = crate::messages::sent_to(&mut tx, &own, "doc2@ward.clinic.example", None, true, 9).await.unwrap();
+            assert_eq!(sent.len(), usize::from(open.contains(&threads[1])));
+            assert_eq!(crate::messages::sent_to(&mut tx, &own, "doc2@ward.clinic.example", None, false, 9).await.unwrap().len(), 1);
+            assert!(crate::messages::sent_to(&mut tx, &own, "doc2@ward.clinic.example", Some(threads[1]), false, 9).await.unwrap().is_empty());
             // Nor does a model for search by meaning get them.
             let mut unread = crate::vectors::todo(&mut tx, "none", 100_000, true).await.unwrap();
             unread.retain(|t| t.user == u);

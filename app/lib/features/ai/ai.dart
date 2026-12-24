@@ -346,11 +346,13 @@ bool bringsItsOwn(String draft, String ask) =>
     _risky.allMatches(draft).any((m) => !ask.contains(m[0]!));
 
 /// Has a message drafted: an answer to [messageId], or a new one. Gives the
-/// text the user took, null if none.
+/// text the user took, null if none. [to] is who gets it, if known: the draft
+/// greets them as the user does.
 Future<String?> draftWithAi(
   BuildContext context,
   WidgetRef ref, {
   String? messageId,
+  String? to,
 }) async {
   final ai = ref.read(aiWriterProvider);
   if (ai == null || !await mayAskAi(context, ref, ai, use: AiUse.draft)) {
@@ -359,14 +361,15 @@ Future<String?> draftWithAi(
   if (!context.mounted) return null;
   return showDialog<String>(
     context: context,
-    builder: (_) => _DraftDialog(ai: ai, messageId: messageId),
+    builder: (_) => _DraftDialog(ai: ai, messageId: messageId, to: to),
   );
 }
 
 class _DraftDialog extends ConsumerStatefulWidget {
-  const _DraftDialog({required this.ai, this.messageId});
+  const _DraftDialog({required this.ai, this.messageId, this.to});
   final AiStatus ai;
   final String? messageId;
+  final String? to;
 
   @override
   ConsumerState<_DraftDialog> createState() => _DraftDialogState();
@@ -406,6 +409,7 @@ class _DraftDialogState extends ConsumerState<_DraftDialog> {
           .read(apiProvider)
           .aiDraft(
             messageId: widget.messageId,
+            likeTo: widget.to,
             ask: _ask.text.trim(),
             lang: _lang(context),
             host: ai.host,

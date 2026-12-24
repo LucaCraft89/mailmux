@@ -1921,7 +1921,7 @@
       }
     }
   },
-  "aiConsentBody": "The language model of this server runs at {host}. When you ask for a summary or a draft, the whole conversation is sent there, and the rules of that company apply to it. Nothing is sent unless you ask.",
+  "aiConsentBody": "The language model of this server runs at {host}. When you ask for a summary or a draft, the whole conversation is sent there, for a draft also how you usually greet that person and sign off, and the rules of that company apply to it. Nothing is sent unless you ask.",
   "@aiConsentBody": {
     "placeholders": {
       "host": {
