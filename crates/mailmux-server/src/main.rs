@@ -13,6 +13,7 @@ mod file_index;
 mod graph_push;
 mod keys;
 mod ocr;
+mod old_office;
 mod outbox;
 mod providers;
 mod snooze;

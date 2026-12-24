@@ -1,4 +1,4 @@
-//! Text out of attachments, for search: PDF, Office and OpenDocument files
+//! Text out of attachments, for search: PDF, Office (old and new) and OpenDocument files
 //! and plain text. These formats come from strangers and their parsers can
 //! be made to crash, loop or eat memory, so each file is read by a child
 //! process (`mailmux extract-text <kind>`) with a time and a memory limit
@@ -10,6 +10,8 @@ use std::time::Duration;
 
 use quick_xml::events::Event;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+use crate::old_office;
 
 /// Most text kept of one file, in bytes.
 pub const MAX_TEXT: usize = 200_000;
@@ -27,16 +29,22 @@ pub enum Kind {
     Xlsx,
     Pptx,
     Odf,
+    Doc,
+    Xls,
+    Ppt,
     Text,
 }
 
 impl Kind {
-    const ALL: [(Kind, &'static str); 6] = [
+    const ALL: [(Kind, &'static str); 9] = [
         (Kind::Pdf, "pdf"),
         (Kind::Docx, "docx"),
         (Kind::Xlsx, "xlsx"),
         (Kind::Pptx, "pptx"),
         (Kind::Odf, "odf"),
+        (Kind::Doc, "doc"),
+        (Kind::Xls, "xls"),
+        (Kind::Ppt, "ppt"),
         (Kind::Text, "text"),
     ];
 
@@ -53,6 +61,9 @@ impl Kind {
             Some("xlsx" | "xlsm") => return Some(Kind::Xlsx),
             Some("pptx" | "pptm") => return Some(Kind::Pptx),
             Some("odt" | "ods" | "odp") => return Some(Kind::Odf),
+            Some("doc" | "dot") => return Some(Kind::Doc),
+            Some("xls" | "xlt") => return Some(Kind::Xls),
+            Some("ppt" | "pps" | "pot") => return Some(Kind::Ppt),
             Some("txt" | "csv" | "tsv" | "md" | "log") => return Some(Kind::Text),
             _ => {}
         }
@@ -62,6 +73,9 @@ impl Kind {
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" => Some(Kind::Xlsx),
             "application/vnd.openxmlformats-officedocument.presentationml.presentation" => Some(Kind::Pptx),
             t if t.starts_with("application/vnd.oasis.opendocument.") => Some(Kind::Odf),
+            "application/msword" => Some(Kind::Doc),
+            "application/vnd.ms-excel" => Some(Kind::Xls),
+            "application/vnd.ms-powerpoint" => Some(Kind::Ppt),
             "text/plain" | "text/csv" | "text/markdown" if filename.is_some() => Some(Kind::Text),
             _ => None,
         }
@@ -166,6 +180,18 @@ fn read(kind: Kind, file: &[u8]) -> anyhow::Result<String> {
     Ok(match kind {
         Kind::Pdf => pdf_extract::extract_text_from_mem(file)?,
         Kind::Text => plain(file),
+        // Some programs write the new format under the old name.
+        Kind::Doc | Kind::Xls | Kind::Ppt if file.starts_with(b"PK") => read(
+            match kind {
+                Kind::Doc => Kind::Docx,
+                Kind::Xls => Kind::Xlsx,
+                _ => Kind::Pptx,
+            },
+            file,
+        )?,
+        Kind::Doc => old_office::doc(file)?,
+        Kind::Xls => old_office::xls(file)?,
+        Kind::Ppt => old_office::ppt(file)?,
         Kind::Docx => office(file, |n| {
             n.strip_prefix("word/").is_some_and(|n| {
                 n == "document.xml" || ["header", "footer", "footnotes", "endnotes", "comments"].iter().any(|p| n.starts_with(p))
@@ -283,6 +309,7 @@ mod tests {
         let odt = zipped(&[("content.xml", "<o:text xmlns:o='o'><o:p>Verbale<o:s/>di <o:span>riunione</o:span></o:p></o:text>")]);
         assert_eq!(read(Kind::Odf, &odt).unwrap(), "Verbale di riunione\n");
         assert!(read(Kind::Docx, b"not a zip").is_err());
+        assert_eq!(read(Kind::Doc, &docx).unwrap(), "Contratto & caffè\ndue\n");
     }
 
     #[test]
