@@ -164,10 +164,50 @@ impl ParsedMessage {
 /// Parse a raw RFC 5322 message. Never panics; on unparseable input the
 /// result holds best-effort fields (at least `size` and a text body).
 pub fn parse(raw: &[u8]) -> ParsedMessage {
-    match std::panic::catch_unwind(|| parse_inner(raw)) {
-        Ok(p) => p,
-        Err(_) => fallback(raw),
+    let mut p = std::panic::catch_unwind(|| parse_inner(raw)).unwrap_or_else(|_| fallback(raw));
+    make_storable(&mut p);
+    p
+}
+
+/// Longest id or address kept, in bytes: the longest line mail may have.
+const MAX_ID: usize = 998;
+
+/// A database takes neither NUL characters in text nor endless keys in an
+/// index. Nothing else in a message may keep it from being stored.
+fn make_storable(p: &mut ParsedMessage) {
+    fn no_nul(s: &mut String) {
+        if s.contains('\0') {
+            *s = s.replace('\0', "");
+        }
     }
+    let ids = |v: &mut Vec<String>| {
+        v.iter_mut().for_each(no_nul);
+        v.retain(|id| !id.is_empty() && id.len() <= MAX_ID);
+    };
+    // Without one, a message is told apart by its contents.
+    p.message_id.iter_mut().for_each(no_nul);
+    p.message_id = p.message_id.take().filter(|id| !id.is_empty() && id.len() <= MAX_ID);
+    ids(&mut p.in_reply_to);
+    ids(&mut p.references);
+    let people = p.from.iter_mut().chain(&mut p.sender).chain(&mut p.reply_to).chain(&mut p.to).chain(&mut p.cc).chain(&mut p.bcc);
+    for a in people {
+        no_nul(&mut a.address);
+        a.name.iter_mut().for_each(no_nul);
+        if a.address.len() > MAX_ID {
+            let end = (0..=MAX_ID).rev().find(|&i| a.address.is_char_boundary(i)).unwrap_or(0);
+            a.address.truncate(end);
+        }
+    }
+    for f in &mut p.attachments {
+        f.filename.iter_mut().chain(&mut f.content_id).for_each(no_nul);
+        no_nul(&mut f.content_type);
+    }
+    if let Some(u) = &mut p.list_unsubscribe {
+        u.uris.iter_mut().for_each(no_nul);
+    }
+    p.authentication_results.iter_mut().for_each(no_nul);
+    let single = p.subject.iter_mut().chain(&mut p.html_body).chain(&mut p.list_id).chain(&mut p.precedence).chain(&mut p.auto_submitted);
+    single.chain([&mut p.normalized_subject, &mut p.text_body, &mut p.snippet]).for_each(no_nul);
 }
 
 /// Decoded bytes of the MIME part at `part_index` (see
@@ -524,6 +564,23 @@ mod tests {
         }
         raw.push_str(&format!("From: {from}\r\nSubject: x\r\n\r\nbody\r\n"));
         super::parse(raw.as_bytes())
+    }
+
+    #[test]
+    fn nothing_a_database_refuses() {
+        let long = "x".repeat(3000);
+        let raw = format!(
+            "From: \"A\0b\" <{}\u{e8}@x.example>\r\nTo: \"c\0\" <d@x.example>\r\nSubject: =?utf-8?B?YQBi?=\r\nMessage-ID: <{long}@x>\r\n\
+             References: <{long}@x> <ok@x>\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nHel\0lo\r\n\
+             --b\r\nContent-Type: text/html\r\n\r\n<p>\0hi</p>\r\n--b\r\nContent-Type: application/pdf; name=\"a\0.pdf\"\r\n\r\nx\r\n--b--\r\n",
+            "y".repeat(997),
+        );
+        let p = parse(raw.as_bytes());
+        assert!(!format!("{p:?}").contains("\\0"), "{p:?}");
+        assert_eq!((p.subject.as_deref(), p.message_id), (Some("ab"), None));
+        assert_eq!(p.references, ["ok@x"]);
+        assert!(p.text_body.contains("Hello"));
+        assert!(p.from.unwrap().address.len() <= MAX_ID);
     }
 
     #[test]

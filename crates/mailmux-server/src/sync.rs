@@ -673,6 +673,27 @@ fn store_err(e: impl std::fmt::Display) -> ProviderError {
     ProviderError::Transient(format!("local storage: {e}"))
 }
 
+/// The database refuses this value and always will: a data error (class 22)
+/// or a size limit (54), as opposed to being down or busy.
+fn refused_for_its_data(e: &anyhow::Error) -> bool {
+    e.chain()
+        .filter_map(|c| c.downcast_ref::<sqlx::Error>())
+        .filter_map(|e| e.as_database_error()?.code())
+        .any(|c| c.starts_with("22") || c.starts_with("54"))
+}
+
+/// What is left of a message the database refuses.
+fn bare(p: &mailmux_mime::ParsedMessage) -> mailmux_mime::ParsedMessage {
+    let short = |s: &str| s.chars().filter(|c| !c.is_control()).take(200).collect::<String>();
+    mailmux_mime::ParsedMessage {
+        subject: p.subject.as_deref().map(short),
+        from: p.from.as_ref().map(|f| mailmux_mime::EmailAddress { address: short(&f.address), ..Default::default() }),
+        date: p.date,
+        size: p.size,
+        ..Default::default()
+    }
+}
+
 impl StoreSink {
     async fn upsert(
         &mut self,
@@ -710,16 +731,35 @@ impl StoreSink {
         };
         let raw2 = raw.clone();
         let parsed = tokio::task::spawn_blocking(move || mailmux_mime::parse(&raw2)).await?;
+        tx.commit().await?;
+        match self.store(&message, &raw, &parsed).await {
+            // One odd message must not stop the account's sync for good: it
+            // is kept with little more than its subject to find it by.
+            Err(e) if refused_for_its_data(&e) => {
+                tracing::warn!(remote_id = %message.remote_id, error = ?e, "message stored without its text");
+                self.store(&message, &raw, &bare(&parsed)).await
+            }
+            r => r,
+        }
+    }
+
+    async fn store(
+        &mut self,
+        message: &mailmux_core::RemoteMessageRef,
+        raw: &Bytes,
+        parsed: &mailmux_mime::ParsedMessage,
+    ) -> anyhow::Result<()> {
+        let mut tx = self.st.store.user_tx(self.user).await?;
         // Before the blob lock: DNS lookups may take a while. A first import
         // leaves its mail to the background job instead of waiting on DNS.
-        let mut auth = crate::trust::AuthFacts::load(&mut tx, self.account, &parsed, None).await?;
-        let check_later = auth.needs_own_check(&parsed) && !self.run_rules;
-        if auth.needs_own_check(&parsed) && !check_later {
+        let mut auth = crate::trust::AuthFacts::load(&mut tx, self.account, parsed, None).await?;
+        let check_later = auth.needs_own_check(parsed) && !self.run_rules;
+        if auth.needs_own_check(parsed) && !check_later {
             let from = parsed.from.as_ref().map(|f| f.address.as_str()).unwrap_or_default();
-            auth.dkim_domain = self.st.dkim.aligned_pass(&raw, from).await;
+            auth.dkim_domain = self.st.dkim.aligned_pass(raw, from).await;
         }
-        let hash = hash_raw(&raw);
-        let ct = self.dek.encrypt(&raw, &blob_aad(self.user, &hash))?;
+        let hash = hash_raw(raw);
+        let ct = self.dek.encrypt(raw, &blob_aad(self.user, &hash))?;
         // Kept until `tx` commits the message row (see `lock_blob_write`).
         mailmux_store::uploads::lock_blob_write(&mut tx).await?;
         self.st.blobs.put(self.user, &hash, Bytes::from(ct)).await?;
@@ -748,8 +788,8 @@ impl StoreSink {
             snippet: parsed.snippet.clone(),
             body_text: parsed.text_body.clone(),
             has_attachments: parsed.attachments.iter().any(|a| !a.is_inline),
-            sender_verified: auth.sender_verified(&parsed),
-            category: Some(mailmux_mime::classify(&parsed).as_str().to_string()),
+            sender_verified: auth.sender_verified(parsed),
+            category: Some(mailmux_mime::classify(parsed).as_str().to_string()),
             attachment_names: parsed
                 .attachments
                 .iter()
@@ -776,12 +816,12 @@ impl StoreSink {
         if out.created {
             if !check_later {
                 // Before the rules run, so `trust:` can match.
-                let trust = crate::trust::assess(&mut tx, &parsed, &auth).await?;
+                let trust = crate::trust::assess(&mut tx, parsed, &auth).await?;
                 messages::set_auth(
                     &mut tx,
                     out.message_id,
                     crate::trust::level_str(&trust),
-                    auth.sender_verified(&parsed),
+                    auth.sender_verified(parsed),
                     auth.dkim_domain.as_deref(),
                 )
                 .await?;

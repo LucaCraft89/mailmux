@@ -162,12 +162,12 @@ impl Pop3Session {
         Ok(())
     }
 
-    async fn read_line(&mut self, buf: &mut Vec<u8>) -> Result<(), ImapError> {
+    async fn read_line(&mut self, buf: &mut Vec<u8>, max: usize) -> Result<(), ImapError> {
         buf.clear();
         let n = timeout(
             self.io,
             (&mut self.stream)
-                .take(MAX_LINE as u64)
+                .take(max as u64)
                 .read_until(b'\n', buf),
         )
         .await
@@ -184,7 +184,7 @@ impl Pop3Session {
     /// One status line: `Ok(text)` for `+OK text`, an error for `-ERR`.
     async fn reply(&mut self, during_auth: bool) -> Result<String, ImapError> {
         let mut buf = Vec::new();
-        self.read_line(&mut buf).await?;
+        self.read_line(&mut buf, MAX_LINE).await?;
         let line = String::from_utf8_lossy(&buf).trim_end().to_string();
         if let Some(rest) = line.strip_prefix("+OK") {
             Ok(rest.trim().to_string())
@@ -214,7 +214,8 @@ impl Pop3Session {
         let mut out = Vec::new();
         let mut line = Vec::new();
         loop {
-            self.read_line(&mut line).await?;
+            // Mail has lines of any length, such as HTML without a break.
+            self.read_line(&mut line, limit.saturating_sub(out.len()) + 3).await?;
             let Some(body) = unstuff(&line) else {
                 return Ok(out);
             };
