@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/api/api_client.dart' show ForwardFiles;
 import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
 import '../../core/toast/toast.dart';
@@ -84,7 +85,7 @@ Future<void> forwardMessage(
   final toasts = context.toasts;
   final text = asAttachment ? '' : await _bodyText(context, ref, msg, bodyText);
   if (text == null || !context.mounted) return;
-  final ({List<Attachment> attachments, List<String> skipped}) files;
+  final ForwardFiles files;
   try {
     files = await ref
         .read(apiProvider)
@@ -96,6 +97,9 @@ Future<void> forwardMessage(
   if (!context.mounted) return;
   if (files.skipped.isNotEmpty) {
     toasts.show(l.forwardSkipped(files.skipped.join(', ')));
+  }
+  if (files.infected.isNotEmpty) {
+    toasts.error(l.forwardInfected(files.infected.join(', ')));
   }
   final locale = Localizations.localeOf(context).toLanguageTag();
   final from = msg.fromName.isEmpty

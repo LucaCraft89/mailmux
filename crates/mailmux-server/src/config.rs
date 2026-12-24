@@ -59,6 +59,9 @@ pub struct Config {
     /// Certificates (PEM) of authorities that may also vouch for S/MIME
     /// signatures, a company's own for instance.
     pub smime_ca_file: Option<PathBuf>,
+    /// A ClamAV daemon (`host` or `host:port`) that checks attachments for
+    /// viruses. Unset: they are not checked.
+    pub clamav: Option<String>,
 }
 
 impl Default for Config {
@@ -86,6 +89,7 @@ impl Default for Config {
             time_server: Some("time.cloudflare.com".into()),
             webhook_hosts: Vec::new(),
             smime_ca_file: None,
+            clamav: None,
         }
     }
 }
@@ -169,6 +173,9 @@ impl Config {
         }
         if let Ok(v) = std::env::var("MAILMUX_SMIME_CA_FILE") {
             cfg.smime_ca_file = Some(v.trim()).filter(|v| !v.is_empty()).map(PathBuf::from);
+        }
+        if let Ok(v) = std::env::var("MAILMUX_CLAMAV") {
+            cfg.clamav = Some(v.trim().to_string()).filter(|v| !v.is_empty());
         }
         if let Ok(v) = std::env::var("MAILMUX_POLL_INTERVAL_SECS") {
             cfg.poll_interval_secs = v.parse()?;

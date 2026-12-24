@@ -142,6 +142,8 @@ pub struct MessageBody {
     trust: mailmux_mime::Trust,
     /// Its S/MIME or OpenPGP signature (docs/API.md, `Signature`).
     signature: Option<crate::signatures::SignatureView>,
+    /// Whether `/messages/{id}/viruses` checks the attachments.
+    virus_scan: bool,
 }
 
 #[derive(Serialize)]
@@ -325,6 +327,7 @@ pub async fn get_message(
         remote_content_blocked: blocked,
         trust,
         signature,
+        virus_scan: st.virus_scanner.is_some(),
     }))
 }
 
@@ -390,15 +393,50 @@ pub async fn get_raw(State(st): State<AppState>, user: AuthUser, Path(id): Path<
     Ok(([(header::CONTENT_TYPE, "message/rfc822")], raw))
 }
 
+/// What the virus scanner says about each attachment; 404 without one.
+pub async fn scan_attachments(State(st): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> ApiResult<Json<serde_json::Value>> {
+    let scanner = st.virus_scanner.as_ref().ok_or(ApiError::NotFound)?;
+    let (_, raw) = load_raw(&st, user.id, MessageId(id)).await?;
+    let files = tokio::task::spawn_blocking(move || {
+        let parsed = mailmux_mime::parse(&raw);
+        parsed.attachments.iter().filter_map(|a| Some((a.part_index, mailmux_mime::extract_part(&raw, a.part_index)?))).collect::<Vec<_>>()
+    })
+    .await
+    .map_err(anyhow::Error::from)?;
+    let started = std::time::Instant::now();
+    let mut out = Vec::with_capacity(files.len());
+    for (part, file) in files {
+        // Someone is waiting: the rest is checked when it is downloaded.
+        let verdict = if started.elapsed().as_secs() < 60 { scanner.scan(&file).await } else { crate::clamav::Verdict::Unchecked };
+        let mut v = serde_json::to_value(verdict).map_err(anyhow::Error::from)?;
+        v["part_index"] = part.into();
+        out.push(v);
+    }
+    Ok(Json(json!({ "files": out })))
+}
+
+#[derive(Deserialize)]
+pub struct AttachmentParams {
+    /// Hand it out even if the scanner finds a virus: it can be wrong.
+    #[serde(default)]
+    infected: bool,
+}
+
 pub async fn get_attachment(
     State(st): State<AppState>,
     user: AuthUser,
     Path((id, part)): Path<(Uuid, u32)>,
+    Query(p): Query<AttachmentParams>,
 ) -> ApiResult<impl IntoResponse> {
     let (_, raw) = load_raw(&st, user.id, MessageId(id)).await?;
     let parsed = mailmux_mime::parse(&raw);
     let att = parsed.attachments.into_iter().find(|a| a.part_index == part).ok_or(ApiError::NotFound)?;
     let bytes = mailmux_mime::extract_part(&raw, part).ok_or(ApiError::NotFound)?;
+    if let Some(scanner) = st.virus_scanner.as_ref().filter(|_| !p.infected) {
+        if let crate::clamav::Verdict::Infected { virus } = scanner.scan(&bytes).await {
+            return Err(ApiError::Conflict(format!("virus found: {virus}")));
+        }
+    }
     let filename = att.filename.unwrap_or_else(|| "attachment".into()).replace(['"', '\r', '\n', '\\'], "_");
     Ok((
         [

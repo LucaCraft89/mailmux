@@ -87,6 +87,30 @@ It reads English and Italian. For others, build with
 `docker compose build --build-arg OCR_LANGUAGES=eng+ita+deu`, using [Tesseract's codes](https://tesseract-ocr.github.io/tessdoc/Data-Files-in-different-versions.html). Outside Docker, install `tesseract` and `pdftoppm` and
 set `MAILMUX_OCR=eng+ita`.
 
+## Virus scan (optional)
+
+[ClamAV](https://www.clamav.net) can check attachments on your own server; no
+file leaves it. Add to `.env`
+
+```bash
+COMPOSE_PROFILES=antivirus
+MAILMUX_CLAMAV=clamav
+```
+
+and run `docker compose up -d` (several profiles: `COMPOSE_PROFILES=ai,antivirus`).
+The first start downloads the list of known viruses and takes some minutes. ClamAV keeps
+that list in memory: its makers ask for 3 GB at least, 4 GB better. A ClamAV that runs
+elsewhere works too, as `host:port`; the files travel to it unencrypted.
+
+Files are checked when a message is opened and again when one is downloaded or
+forwarded, because a new virus is often unknown on the day it arrives. An infected
+file is marked, comes out only after a warning, and is not forwarded. When
+ClamAV is down, files can still be downloaded and the app says they could
+not be checked.
+
+It finds known viruses only. New ones, password-protected archives and links to bad sites
+pass, so "no known virus found" does not mean a file is safe.
+
 ## Proton Mail (optional)
 
 See [PROTON.md](PROTON.md).

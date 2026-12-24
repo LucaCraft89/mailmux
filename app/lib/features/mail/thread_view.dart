@@ -9,13 +9,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
-import '../../core/files/file_saver.dart';
 import '../../core/prefs/ui_prefs.dart';
 import '../../core/util/dates.dart';
 import '../../core/util/highlight.dart';
 import '../../l10n/l10n.dart';
 import '../accounts/accounts_controller.dart';
 import '../auth/session_controller.dart';
+import 'attachments.dart';
 import 'compose_actions.dart';
 import 'destroy.dart';
 import 'html_view.dart';
@@ -651,22 +651,6 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
     ref.read(uiPrefsProvider.notifier).set(_alwaysPath, on ? true : null);
   }
 
-  Future<void> _download(AttachmentInfo a) async {
-    final l = context.l10n;
-    final toasts = context.toasts;
-    try {
-      final bytes = await ref
-          .read(apiProvider)
-          .attachment(message.id, a.partIndex);
-      final path = await saveBytes(a.filename ?? 'attachment', bytes);
-      toasts.show(path == null ? l.downloadStarted : l.savedTo(path));
-    } on ApiException catch (e) {
-      toasts.error(describeError(l, e));
-    } catch (_) {
-      toasts.error(l.errorUnexpected);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
@@ -899,20 +883,10 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
                 ),
               if (files.isNotEmpty) ...[
                 const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final a in files)
-                      ActionChip(
-                        avatar: const Icon(Icons.download, size: 18),
-                        label: Text(
-                          '${a.filename ?? l.attachmentUnnamed} · ${_size(a.size)}',
-                        ),
-                        tooltip: l.download,
-                        onPressed: () => _download(a),
-                      ),
-                  ],
+                AttachmentChips(
+                  messageId: message.id,
+                  files: files,
+                  scanned: body.virusScan,
                 ),
               ],
               const SizedBox(height: 12),
@@ -1035,10 +1009,4 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
       ),
     );
   }
-}
-
-String _size(int bytes) {
-  if (bytes < 1024) return '$bytes B';
-  if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(0)} KB';
-  return '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';
 }

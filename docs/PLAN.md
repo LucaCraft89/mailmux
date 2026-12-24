@@ -166,7 +166,7 @@ The feature set matches Gmail’s daily workflow, with the organisation layer ru
 **Attachments and safe viewing**
 
 - Remote images are blocked by default and loaded through a server proxy on request, which also strips tracking pixels. HTML mail renders in a sandboxed view with scripts removed.
-- Attachments are previewed in-app, searchable by name and content, and scanned by an optional ClamAV sidecar.
+- Attachments are previewed in-app, searchable by name and content, and scanned by an optional ClamAV sidecar when a message is opened and when a file is taken out.
 - One-click unsubscribe uses the List-Unsubscribe headers when a sender provides them.
 
 **Everyday polish**
@@ -179,7 +179,7 @@ AI is optional, runs on models you choose, and never gets more authority than yo
 
 **Model backends**
 
-- Adapters for OpenAI-compatible endpoints (Ollama, vLLM, llama.cpp, LM Studio, OpenRouter, OpenAI), Anthropic and Gemini.
+- One adapter for OpenAI's chat API: Ollama, vLLM, llama.cpp, LM Studio, OpenRouter, OpenAI, and Anthropic and Gemini through their compatible addresses.
 - Per-task routing: a small local model for classification and embeddings, a stronger one for drafting and the agent.
 - A privacy rule per account, label or sender can force local-only processing, so mail marked sensitive never reaches a cloud model.
 

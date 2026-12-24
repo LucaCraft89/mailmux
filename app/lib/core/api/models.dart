@@ -1648,6 +1648,7 @@ class MessageBody {
     this.autoCalendar,
     this.spamFiltered = false,
     this.plans = const [],
+    this.virusScan = false,
   });
 
   final MessageRow row;
@@ -1675,6 +1676,9 @@ class MessageBody {
   /// The account's own spam filter moved it to Spam.
   final bool spamFiltered;
 
+  /// The server can check the attachments for viruses.
+  final bool virusScan;
+
   factory MessageBody.fromJson(Json j) {
     final lu = j['list_unsubscribe'];
     final html = jStringOrNull(j, 'html');
@@ -1698,6 +1702,7 @@ class MessageBody {
           : null,
       autoCalendar: jStringOrNull(j, 'auto_calendar'),
       spamFiltered: jBool(j, 'spam_filtered'),
+      virusScan: jBool(j, 'virus_scan'),
       plans: asJsonList(j['plans']).map(Plan.fromJson).toList(),
       bookings: asJsonList(j['bookings']).map(Booking.fromJson).toList(),
       invite: j['invite'] is Map<String, dynamic>
@@ -1705,6 +1710,23 @@ class MessageBody {
           : null,
     );
   }
+}
+
+/// What the server's virus scanner says about a file.
+@immutable
+class FileCheck {
+  const FileCheck({required this.checked, this.virus});
+
+  /// False where the scanner is down or refuses the file.
+  final bool checked;
+
+  /// The name of the virus, null if none is known in it.
+  final String? virus;
+
+  factory FileCheck.fromJson(Json j) => FileCheck(
+    checked: jString(j, 'status') != 'unchecked',
+    virus: jString(j, 'status') == 'infected' ? jString(j, 'virus') : null,
+  );
 }
 
 /// An S/MIME or OpenPGP signature (`Signature` in docs/API.md).

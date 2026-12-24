@@ -75,6 +75,8 @@ pub struct Inner {
     pub webhooks: crate::webhooks::Webhooks,
     /// Who may vouch for S/MIME signatures.
     pub smime_roots: mailmux_signature::smime::Roots,
+    /// None when `config.clamav` is unset.
+    pub virus_scanner: Option<crate::clamav::Scanner>,
 }
 
 impl std::ops::Deref for AppState {

@@ -47,6 +47,8 @@ services:
       # Own servers that rules may call (docs/DEPLOY.md).
       MAILMUX_WEBHOOK_HOSTS: ${MAILMUX_WEBHOOK_HOSTS:-}
       MAILMUX_SMIME_CA_FILE: ${MAILMUX_SMIME_CA_FILE:-}
+      # Checks attachments for viruses (docs/DEPLOY.md).
+      MAILMUX_CLAMAV: ${MAILMUX_CLAMAV:-}
     secrets: [mailmux_db_password, mailmux_master_key]
     volumes:
       - data:/var/lib/mailmux
@@ -68,6 +70,15 @@ services:
       OLLAMA_CONTEXT_LENGTH: 12288
     volumes:
       - models:/root/.ollama
+
+  # Checks attachments for viruses. Started only with the profile
+  # `antivirus`; reachable only by the containers here.
+  clamav:
+    image: clamav/clamav:stable_base
+    restart: unless-stopped
+    profiles: [antivirus]
+    volumes:
+      - viruses:/var/lib/clamav
 
   # Proton Mail Bridge, for Proton accounts (docs/PROTON.md). Started only
   # with the profile `proton`; reachable only by the containers here.
@@ -96,3 +107,4 @@ volumes:
   db:
   models:
   data:
+  viruses:

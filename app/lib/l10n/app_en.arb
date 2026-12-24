@@ -2567,5 +2567,28 @@
   "themeFileHint": "A file also takes your picture and font along. Pass on only those you may share.",
   "themeSave": "Save as file",
   "themeOpen": "Open file",
-  "themeOpened": "Theme in use"
+  "themeOpened": "Theme in use",
+  "virusFound": "Virus found",
+  "virusFoundHint": "Best delete this message. If you know the sender, tell them: someone may be using their account.",
+  "virusDownloadAsk": "The virus scanner says {name} is dangerous. It is rarely wrong. Download it only if you know exactly what it is.",
+  "@virusDownloadAsk": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "virusDownloadAnyway": "Download anyway",
+  "virusChecking": "Checking for viruses…",
+  "virusNone": "No known virus found",
+  "virusNoneOthers": "No known virus found in the others",
+  "virusUnchecked": "Could not be checked for viruses",
+  "forwardInfected": "Not forwarded, virus found: {names}",
+  "@forwardInfected": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  }
 }
