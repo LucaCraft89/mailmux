@@ -159,6 +159,10 @@ pub async fn run(st: AppState, mut shutdown: watch::Receiver<bool>) {
     let mut failing = false;
     loop {
         let start = Instant::now();
+        tokio::select! {
+            _ = st.disk.room() => {}
+            _ = shutdown.changed() => return,
+        }
         let pause = tokio::select! {
             r = batch(&st, e) => match r {
                 Ok(n) => {

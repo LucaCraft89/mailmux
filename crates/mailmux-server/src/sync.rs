@@ -375,6 +375,7 @@ async fn worker(
             rule_queue: Vec::new(),
             last_cursor: None,
             recover: (failures > 0 || acc.status != AccountStatus::Active).then(|| acc.clone()),
+            no_room: false,
         };
         let res = provider.sync(cursor.clone(), &mut sink).await;
         match res {
@@ -485,6 +486,22 @@ async fn worker(
                     )
                     .await;
                 return;
+            }
+            Err(_) if sink.no_room => {
+                cursor = sink.last_cursor.take().or(cursor);
+                tracing::warn!("disk full: no new mail until there is room");
+                loop {
+                    tokio::select! {
+                        _ = st.disk.room() => break,
+                        cmd = cmds.recv() => match cmd {
+                            Some(WorkerCmd::SyncNow) => {}
+                            Some(WorkerCmd::StoreSent(raw)) => pending_sent.push(raw),
+                            None => return,
+                        },
+                        _ = shutdown.changed() => return,
+                    }
+                }
+                continue;
             }
             Err(e) => {
                 // Resume from the last checkpoint, not from where this attempt started:
@@ -703,6 +720,8 @@ struct StoreSink {
     /// Set when the account is flagged degraded/erroring: the first successful
     /// checkpoint shows sync is moving again and flips it back to active.
     recover: Option<Account>,
+    /// Stopped at a new message: no room on the disk.
+    no_room: bool,
 }
 
 fn store_err(e: impl std::fmt::Display) -> ProviderError {
@@ -753,6 +772,11 @@ impl StoreSink {
             .await?;
             tx.commit().await?;
             return Ok(());
+        }
+        // A sent message kept only here goes in: there is no other copy.
+        if self.st.disk.full() && !message.remote_id.starts_with(LOCAL_SENT_PREFIX) {
+            self.no_room = true;
+            anyhow::bail!("the disk is full");
         }
         let raw = match raw {
             Some(r) => r,

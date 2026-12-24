@@ -215,6 +215,7 @@ Each `data:` line is JSON with a `type`:
 - `{"type":"changed","seq_hint":null}`: something changed; refetch the current list or call `/changes`
 - `{"type":"account_status","account_id","status"}`
 - `{"type":"import_progress","account_id","done","total"}`
+- `{"type":"disk","level","free_mb"}`: space on the server's disk, sent on connecting and when it changes. `full`: no new mail is fetched until there is room; `low`: a warning, which only admins get (others see `ok`, and never `free_mb`)
 - `{"type":"server_going_down"}`: show a banner; queue actions until `/readyz` answers again
 
 ## Health
@@ -246,6 +247,7 @@ after an account's first import), `{"type":"snooze_ended","count"}` (snoozed
 conversations came back), `{"type":"account_needs_reauth","account_id"}`,
 `{"type":"approval_needed"}` (an assistant asks to send a message or to delete mail),
 `{"type":"digest_ready"}` (the daily overview of new mail is there),
+`{"type":"disk_space","full"}` (to admins: the server's disk is running out, or did),
 `{"type":"test"}`. Endpoints must be https (http only for localhost). A subscription the
 push service reports gone (404/410) is removed; one that fails 10 times in a row is dropped.
 

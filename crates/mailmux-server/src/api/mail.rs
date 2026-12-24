@@ -15,7 +15,9 @@ use mailmux_store::messages::{self, ThreadQuery, ThreadSummary};
 use mailmux_store::{accounts, actions, groups, vectors};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use tokio_stream::wrappers::BroadcastStream;
+use tokio_stream::wrappers::{BroadcastStream, WatchStream};
+use crate::disk::Level;
+use crate::state::Event;
 use tokio_stream::StreamExt;
 use uuid::Uuid;
 
@@ -615,11 +617,18 @@ pub async fn changes(
 /// Server-sent events: content-free change notifications for this user.
 pub async fn events(State(st): State<AppState>, user: AuthUser) -> Sse<impl Stream<Item = Result<SseEvent, Infallible>>> {
     let uid = user.id;
+    let admin = user.role == mailmux_store::users::Role::Admin;
+    // Sent on connecting too, so a client that missed the change catches up.
+    let disk = WatchStream::new(st.disk.subscribe()).map(move |s| {
+        let level = if s.level == Level::Low && !admin { Level::Ok } else { s.level };
+        let event = Event::Disk { level, free_mb: if admin { s.free_mb } else { 0 } };
+        Ok(SseEvent::default().json_data(&event).unwrap_or_default())
+    });
     let stream = BroadcastStream::new(st.events.subscribe()).filter_map(move |ev| match ev {
         Ok(e) if e.user == uid => Some(Ok(SseEvent::default().json_data(&e.event).unwrap_or_default())),
         // Lagged receivers get a generic "changed" so the client re-syncs via /changes.
         Err(_) => Some(Ok(SseEvent::default().data(r#"{"type":"changed","seq_hint":null}"#))),
         _ => None,
     });
-    Sse::new(stream).keep_alive(KeepAlive::default())
+    Sse::new(stream.merge(disk)).keep_alive(KeepAlive::default())
 }

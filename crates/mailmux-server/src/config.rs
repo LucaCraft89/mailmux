@@ -47,6 +47,9 @@ pub struct Config {
     pub backup_interval_hours: u64,
     /// Backups kept; older ones are deleted.
     pub backup_keep: usize,
+    /// Free disk space to leave: below it no new mail is fetched. 0: fetch
+    /// until the disk is full.
+    pub disk_reserve_mb: u64,
 }
 
 impl Default for Config {
@@ -70,6 +73,7 @@ impl Default for Config {
             backup_dir: None,
             backup_interval_hours: 24,
             backup_keep: 14,
+            disk_reserve_mb: 1024,
         }
     }
 }
@@ -135,6 +139,11 @@ impl Config {
         }
         if let Ok(v) = std::env::var("MAILMUX_BACKUP_KEEP") {
             cfg.backup_keep = v.parse()?;
+        }
+        if let Ok(v) = std::env::var("MAILMUX_DISK_RESERVE_MB") {
+            if !v.trim().is_empty() {
+                cfg.disk_reserve_mb = v.trim().parse()?;
+            }
         }
         if let Ok(v) = std::env::var("MAILMUX_POLL_INTERVAL_SECS") {
             cfg.poll_interval_secs = v.parse()?;

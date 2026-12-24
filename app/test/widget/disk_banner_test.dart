@@ -1,0 +1,55 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:mailmux/core/sse/sse_client.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../helpers/fakes.dart';
+
+void main() {
+  http.Response route(http.Request req) => switch (req.url.path) {
+    '/api/v1/setup' => jsonResponse({'needs_setup': false}),
+    '/api/v1/auth/me' => jsonResponse(meJson()),
+    '/api/v1/accounts' => jsonResponse([accountJson()]),
+    '/api/v1/threads' || '/api/v1/mailboxes' => jsonResponse([]),
+    _ => jsonResponse({'error': 'not found'}, 404),
+  };
+
+  testWidgets('a full disk shows until there is room; low can be closed', (
+    tester,
+  ) async {
+    final sse = SilentSse();
+    await pumpApp(
+      tester,
+      handler: route,
+      sse: sse,
+      stored: {'server_url': 'https://mail.example.com', 'session_token': 't'},
+    );
+    Future<void> disk(String level, int free) async {
+      sse.controllers.last.add(
+        SseMessage('{"type":"disk","level":"$level","free_mb":$free}'),
+      );
+      await settle(tester);
+    }
+
+    final low = find.byKey(const Key('banner.diskLow'));
+    final full = find.byKey(const Key('banner.diskFull'));
+    await disk('low', 2500);
+    expect(low, findsOneWidget);
+    expect(textContaining('2.4 GB left'), findsWidgets);
+    await tester.tap(
+      find.descendant(of: low, matching: find.byType(TextButton)),
+    );
+    await settle(tester);
+    expect(low, findsNothing);
+    await disk('low', 2400);
+    expect(low, findsNothing);
+
+    await disk('full', 900);
+    expect(textContaining('900 MB left'), findsWidgets);
+    // Others are not told how much is left.
+    await disk('full', 0);
+    expect(textContaining('New mail waits'), findsWidgets);
+    await disk('ok', 0);
+    expect(full, findsNothing);
+  });
+}

@@ -20,6 +20,10 @@ const MAX_FILES: usize = 20;
 
 pub async fn run(st: AppState, mut shutdown: watch::Receiver<bool>) {
     loop {
+        tokio::select! {
+            _ = st.disk.room() => {}
+            _ = shutdown.changed() => return,
+        }
         let pause = tokio::select! {
             r = batch(&st) => match r {
                 Ok(n) if n > 0 => BUSY_PAUSE,
