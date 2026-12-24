@@ -1029,6 +1029,42 @@ class SsoStatus {
   }
 }
 
+/// The server's language model. [model] is empty when there is none.
+class AiStatus {
+  const AiStatus({required this.model, this.host = '', this.own = false});
+  final String model;
+  final String host;
+
+  /// It runs in the server's own network, so mail does not leave it.
+  final bool own;
+
+  factory AiStatus.fromJson(Json j) => AiStatus(
+    model: jString(j, 'model'),
+    host: jString(j, 'host'),
+    own: jBool(j, 'own'),
+  );
+}
+
+class AiAdminConfig {
+  const AiAdminConfig({
+    required this.configured,
+    required this.url,
+    required this.model,
+    required this.hasKey,
+  });
+  final bool configured;
+  final String url;
+  final String model;
+  final bool hasKey;
+
+  factory AiAdminConfig.fromJson(Json j) => AiAdminConfig(
+    configured: jBool(j, 'configured'),
+    url: jString(j, 'url'),
+    model: jString(j, 'model'),
+    hasKey: jBool(j, 'has_key'),
+  );
+}
+
 class SsoAdminConfig {
   const SsoAdminConfig({
     required this.configured,

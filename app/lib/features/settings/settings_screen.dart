@@ -12,6 +12,7 @@ import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import '../theme/theme_controller.dart';
 import '../theme/theme_screen.dart';
+import '../ai/ai.dart';
 import 'agents_screen.dart';
 import 'calendar_screen.dart';
 import 'push_settings.dart';
@@ -189,6 +190,21 @@ class SettingsScreen extends ConsumerWidget {
                   ),
                 ),
               ),
+              if (ref.watch(aiStatusProvider).value != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Card.outlined(
+                    clipBehavior: Clip.antiAlias,
+                    child: SwitchListTile(
+                      key: const Key('settings.ai'),
+                      secondary: const Icon(Icons.auto_awesome_outlined),
+                      title: Text(l.aiShow),
+                      subtitle: Text(l.aiShowHint),
+                      value: !ref.watch(aiHiddenProvider),
+                      onChanged: (on) => hideAi(ref, !on),
+                    ),
+                  ),
+                ),
               _Section(
                 title: l.sendingSection,
                 child: const Column(

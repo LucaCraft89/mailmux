@@ -96,6 +96,14 @@ class UntrustedCertificateException extends ApiException {
   }
 }
 
+/// The language model did not answer; [code] says why (`ai_...`).
+class AiException implements Exception {
+  const AiException(this.code);
+  final String code;
+  @override
+  String toString() => 'AiException($code)';
+}
+
 class RateLimitedException extends ApiException {
   const RateLimitedException(String message) : super(429, message);
 }

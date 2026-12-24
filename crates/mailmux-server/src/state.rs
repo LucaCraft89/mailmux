@@ -44,6 +44,9 @@ pub struct Inner {
     pub login_limiter: RateLimiter,
     /// Requests of AI assistants.
     pub agent_limiter: RateLimiter,
+    /// Requests to the language model.
+    pub ai_limiter: RateLimiter,
+    pub ai_turns: &'static tokio::sync::Semaphore,
     pub passkeys: crate::api::passkeys::Passkeys,
     pub sso: crate::api::sso::Sso,
     pub mcp_auth: crate::api::mcp_auth::McpAuth,

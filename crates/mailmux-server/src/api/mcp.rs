@@ -375,7 +375,7 @@ fn tools(can_change: bool, by_meaning: bool) -> Value {
 const ACTIONS: [&str; 8] = ["archive", "inbox", "mark_read", "mark_unread", "star", "unstar", "add_label", "remove_label"];
 
 /// Mail between two marks nobody else knows, without invisible characters.
-fn fence(what: &str) -> impl Fn(&str) -> String {
+pub(super) fn fence(what: &str) -> impl Fn(&str) -> String {
     let mut b = [0u8; 8];
     rand::thread_rng().fill_bytes(&mut b);
     let mark = format!("mail-{}", u64::from_ne_bytes(b));
@@ -396,7 +396,7 @@ pub(super) fn visible(s: &str) -> String {
         .collect()
 }
 
-fn cut(s: &str, max: usize) -> (&str, bool) {
+pub(super) fn cut(s: &str, max: usize) -> (&str, bool) {
     match s.char_indices().nth(max) {
         Some((i, _)) => (&s[..i], true),
         None => (s, false),

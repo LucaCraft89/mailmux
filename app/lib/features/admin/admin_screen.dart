@@ -9,6 +9,7 @@ import '../auth/session_controller.dart';
 import '../../core/toast/toast.dart';
 import '../../core/files/file_saver.dart';
 import '../../core/util/dates.dart';
+import '../ai/ai.dart';
 import 'sso_tab.dart';
 
 final adminUsersProvider = FutureProvider.autoDispose<List<Me>>(
@@ -29,7 +30,7 @@ class AdminScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
     return DefaultTabController(
-      length: 5,
+      length: 6,
       child: Scaffold(
         appBar: AppBar(
           title: Text(l.admin),
@@ -41,6 +42,7 @@ class AdminScreen extends ConsumerWidget {
               Tab(text: l.googleOAuth),
               Tab(text: l.microsoftOAuth),
               Tab(key: const Key('admin.tab.sso'), text: l.ssoTitle),
+              Tab(key: const Key('admin.tab.ai'), text: l.aiTitle),
               Tab(key: const Key('admin.tab.backups'), text: l.backups),
             ],
           ),
@@ -51,6 +53,7 @@ class AdminScreen extends ConsumerWidget {
             _OAuthTab(OAuthIdp.google),
             _OAuthTab(OAuthIdp.microsoft),
             SsoTab(),
+            AiTab(),
             _BackupsTab(),
           ],
         ),

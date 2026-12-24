@@ -1,3 +1,4 @@
+import '../ai/ai.dart';
 import '../../core/motion/motion.dart';
 
 import 'dart:async';
@@ -558,6 +559,23 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
     ];
   }
 
+  Future<void> _draftWithAi() async {
+    final text = await draftWithAi(
+      context,
+      ref,
+      messageId: widget.draft.isForward ? null : widget.draft.inReplyToMessage,
+    );
+    if (text == null || !mounted) return;
+    final now = _body.value;
+    // Where the user was typing, else above the quote.
+    final at = now.selection.isValid ? now.selection.start : 0;
+    final insert = writtenText(text, _format);
+    _body.value = TextEditingValue(
+      text: now.text.replaceRange(at, at, insert),
+      selection: TextSelection.collapsed(offset: at + insert.length),
+    );
+  }
+
   Future<void> _hideContact(Contact c) async {
     try {
       await ref.read(apiProvider).hideContact(c.email);
@@ -760,6 +778,19 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
                     decoration: InputDecoration(labelText: l.subjectLabel),
                   ),
                   const SizedBox(height: 12),
+                  if (ref.watch(aiProvider) != null)
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: OutlinedButton.icon(
+                          key: const Key('compose.ai'),
+                          icon: const Icon(Icons.auto_awesome_outlined),
+                          label: Text(l.aiDraft),
+                          onPressed: _sending ? null : _draftWithAi,
+                        ),
+                      ),
+                    ),
                   BodyEditor(
                     controller: _body,
                     format: _format,

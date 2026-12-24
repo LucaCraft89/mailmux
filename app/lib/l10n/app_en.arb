@@ -1881,5 +1881,76 @@
   "themeFontChoose": "Choose font file",
   "themeFontHint": "A TrueType or OpenType file (.ttf, .otf) of at most 8 MB. Messages keep their own fonts.",
   "themeFontInvalid": "This font can't be used. Choose a .ttf or .otf file of at most 8 MB.",
-  "themeFilesUnsupported": "This server is too old for this. Update it first."
+  "themeFilesUnsupported": "This server is too old for this. Update it first.",
+  "aiTitle": "AI",
+  "aiSummarise": "Summarise",
+  "aiSummary": "Summary",
+  "aiReading": "Reading the mail… this can take a minute.",
+  "aiSource": "Written by {model} at {host}. It can be wrong: check what matters.",
+  "@aiSource": {
+    "placeholders": {
+      "model": {
+        "type": "String"
+      },
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "aiSourceOwn": "Written by {model} on your own server. It can be wrong: check what matters.",
+  "@aiSourceOwn": {
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
+  "aiDraft": "Draft with AI",
+  "aiAsk": "What should it say?",
+  "aiAskReplyHint": "Yes, but not before Tuesday",
+  "aiAskNewHint": "Ask the landlord when the heating will be fixed",
+  "aiWrite": "Write",
+  "aiWriteAgain": "Write again",
+  "aiInsert": "Insert",
+  "aiDraftText": "Draft",
+  "aiConsentTitle": "Send mail to {host}?",
+  "@aiConsentTitle": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "aiConsentBody": "The language model of this server runs at {host}. When you ask for a summary or a draft, the whole conversation is sent there, and the rules of that company apply to it. Nothing is sent unless you ask.",
+  "@aiConsentBody": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "aiConsentYes": "Agree",
+  "aiShow": "AI summaries and drafts",
+  "aiShowHint": "Show the buttons in conversations and when writing. Mail goes to the model only when you press one.",
+  "aiAdminIntro": "A language model can summarise conversations and draft messages when a user asks. It gets the text of that conversation. Use Ollama on your own machine, or a provider with OpenAI's chat API.",
+  "aiAddress": "Address",
+  "aiAddressHelp": "For a provider, the address its OpenAI-compatible API is documented with, such as https://api.example.com/v1. Outside your own network it must start with https.",
+  "aiModel": "Model",
+  "aiModelHelp": "With Ollama, download it first: ollama pull gemma3:4b",
+  "aiKey": "API key",
+  "aiKeyHelp": "Empty for Ollama.",
+  "aiKeyKeep": "Leave empty to keep the stored one, for the same address.",
+  "aiOff": "Turn off",
+  "aiOffDone": "AI is off",
+  "aiUnreachable": "The language model cannot be reached.",
+  "aiSlow": "The language model took too long.",
+  "aiKeyRefused": "The language model refused the API key.",
+  "aiModelUnknown": "There is no such model at this address.",
+  "aiAddressBad": "This address cannot be used. Outside your own network it must start with https.",
+  "aiBusy": "The language model is busy or its quota is used up. Try again later.",
+  "aiNothing": "The language model gave no answer.",
+  "aiBrokeOff": "The answer broke off. Try again.",
+  "aiRefused": "The language model refused the request.",
+  "aiTooMany": "That is a lot of requests. Try again in a while.",
+  "aiRisky": "This has a link, an address or an account number from the mail. Check who wrote it before you use it."
 }

@@ -13,6 +13,7 @@ pub mod groups;
 mod labels;
 mod senders;
 pub mod sso;
+pub mod ai;
 pub mod prefs;
 pub mod mail;
 pub mod mcp;
@@ -64,6 +65,10 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/sso/link", post(sso::link_start).delete(sso::unlink))
         .route("/auth/sso/link/finish", post(sso::link_finish))
         .route("/auth/sso/callback", get(sso::callback))
+        .route("/admin/ai", get(ai::admin_get).put(ai::admin_put).delete(ai::admin_delete))
+        .route("/ai", get(ai::status))
+        .route("/ai/summary", post(ai::summary))
+        .route("/ai/draft", post(ai::draft))
         .route("/admin/sso", get(sso::admin_get).put(sso::admin_put).delete(sso::admin_delete))
         .route("/auth/totp/recovery-codes", post(auth::recovery_codes_regenerate))
         .route("/admin/users", get(auth::admin_list_users).post(auth::admin_create_user))

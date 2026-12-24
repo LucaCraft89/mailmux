@@ -185,6 +185,8 @@ async fn serve() -> anyhow::Result<()> {
         mcp_auth: Default::default(),
         login_limiter: RateLimiter::new(10, Duration::from_secs(15 * 60)),
         agent_limiter: RateLimiter::new(api::mcp::PER_MINUTE, Duration::from_secs(60)),
+        ai_limiter: RateLimiter::new(api::ai::PER_HOUR, Duration::from_secs(3600)),
+        ai_turns: Box::leak(Box::new(tokio::sync::Semaphore::new(api::ai::AT_ONCE))),
         sync: sync_handle,
         push: pusher,
         avatars: if cfg.avatars { Some(avatars::Avatars::new(avatars::upstream()?)) } else { None },
