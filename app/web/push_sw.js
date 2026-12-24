@@ -1,9 +1,11 @@
-// Mailmux push service worker.
+// Mailmux service worker: push notifications, and starting the app without
+// the server.
 //
-// Registered by the app (lib/core/push/device_push_web.dart) only when the
-// user turns on "Notifications on this device". It is served same-origin
-// from the web build root because the server's CSP allows scripts from 'self'
-// only. It has no fetch handler: it never caches or intercepts requests.
+// Registered by flutter_bootstrap.js. It is served same-origin from the web
+// build root because the server's CSP allows scripts from 'self' only.
+//
+// It keeps the app's own files only, and uses them only when the server does
+// not answer. Mail is kept by the app itself (lib/core/offline), never here.
 //
 // Payloads are content-free wake-ups (docs/API.md, "Push"):
 //   {"type":"new_mail","count":N}, {"type":"snooze_ended","count":N},
@@ -65,6 +67,74 @@ function noticeFor(data) {
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
+
+const APP_CACHE = 'mailmux-app';
+const PATIENCE_MS = 5000;
+
+// What the file is kept as, or null for anything that is not the app's.
+function appFile(url, isPage) {
+  const u = new URL(url);
+  const scope = new URL(self.registration.scope);
+  if (u.origin !== scope.origin || !u.pathname.startsWith(scope.pathname)) return null;
+  const path = u.pathname.slice(scope.pathname.length);
+  if (path === '' || path === 'index.html') return scope.href;
+  if (isPage) return null;
+  if (/^(assets|canvaskit|icons)\//.test(path) || /^[\w.-]+\.(js|mjs|wasm|json|png)$/.test(path)) {
+    return scope.origin + u.pathname;
+  }
+  return null;
+}
+
+async function keep(key, response) {
+  if (response.status !== 200 || response.redirected) return;
+  const cache = await caches.open(APP_CACHE);
+  await cache.put(key, response);
+}
+
+async function fromServerOrKept(event, key) {
+  const kept = async () => (await caches.open(APP_CACHE)).match(key);
+  const fetched = fetch(event.request).then((r) => {
+    event.waitUntil(keep(key, r.clone()).catch(() => {}));
+    return r;
+  });
+  const late = new Promise((done) => setTimeout(done, PATIENCE_MS)).then(kept);
+  try {
+    const r = await Promise.race([fetched, late]);
+    if (r && r.status < 500) return r;
+    return (await kept()) || (await fetched);
+  } catch (e) {
+    const k = await kept();
+    if (k) return k;
+    throw e;
+  }
+}
+
+self.addEventListener('fetch', (event) => {
+  if (event.request.method !== 'GET') return;
+  const key = appFile(event.request.url, event.request.mode === 'navigate');
+  if (key) event.respondWith(fromServerOrKept(event, key));
+});
+
+// The first visit loads the app before this worker runs: the page then says
+// what it loaded.
+self.addEventListener('message', (event) => {
+  const urls = event.data && event.data.type === 'loaded' ? event.data.urls : null;
+  if (!Array.isArray(urls)) return;
+  event.waitUntil(
+    (async () => {
+      const cache = await caches.open(APP_CACHE);
+      for (const url of urls) {
+        const key = appFile(url, false);
+        if (!key || (await cache.match(key))) continue;
+        try {
+          await keep(key, await fetch(url));
+        } catch (_) {
+          // Kept on the next visit.
+        }
+      }
+    })()
+  );
+});
 
 self.addEventListener('push', (event) => {
   let data = null;

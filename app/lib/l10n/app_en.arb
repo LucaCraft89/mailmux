@@ -2273,5 +2273,9 @@
   "unsentOpen": "Open Outbox",
   "sendErrorLate": "the server was off when it was due",
   "sendErrorInterrupted": "sending was interrupted. Check Sent before trying again",
-  "pushNotSent": "A message was not sent"
+  "pushNotSent": "A message was not sent",
+  "bannerOffline": "Server unreachable. Showing the mail saved on this device.",
+  "offlineSection": "Offline",
+  "offlineKeep": "Keep recent mail on this device",
+  "offlineKeepHint": "Read the newest conversations and anything you opened without a connection. Signing out removes them. Turn off on a shared device."
 }

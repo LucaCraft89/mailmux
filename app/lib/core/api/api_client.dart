@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import '../offline/offline_cache.dart';
 import 'api_error.dart';
 import 'json.dart';
 import 'models.dart';
@@ -35,6 +36,7 @@ class MailmuxApi {
     this.token,
     http.Client? client,
     this.timeout = const Duration(seconds: 30),
+    this.offline,
   }) : _client = client ?? http.Client();
 
   /// Server origin (scheme, host, port, optional path prefix).
@@ -43,11 +45,19 @@ class MailmuxApi {
   final Duration timeout;
   final http.Client _client;
 
+  /// Answers to fall back on when the server is away.
+  final OfflineCache? offline;
+
+  /// How long to wait for a server that did not answer last time, when there
+  /// is a saved answer to show instead.
+  static const _awayTimeout = Duration(seconds: 4);
+
   MailmuxApi withToken(String? token) => MailmuxApi(
     server: server,
     token: token,
     client: _client,
     timeout: timeout,
+    offline: offline,
   );
 
   Uri uri(String path, [Map<String, String?>? query]) {
@@ -76,6 +86,48 @@ class MailmuxApi {
     Uint8List? bytes,
     String? contentType,
   }) async {
+    final cache = offline;
+    final key = method == 'GET' && cache != null && cache.active
+        ? OfflineCache.keyFor(path, query)
+        : null;
+    if (key == null) {
+      return _sendNow(
+        method,
+        path,
+        query: query,
+        body: body,
+        bytes: bytes,
+        contentType: contentType,
+      );
+    }
+    final epoch = cache!.epoch;
+    final saved = cache.serverDown ? await cache.read(key) : null;
+    try {
+      final res = await _sendNow(
+        method,
+        path,
+        query: query,
+        within: saved == null ? null : _awayTimeout,
+      );
+      unawaited(cache.write(key, res.bodyBytes, epoch));
+      return res;
+    } on ApiException catch (e) {
+      if (e is! NetworkException) rethrow;
+      final kept = saved ?? await cache.read(key);
+      if (kept == null || epoch != cache.epoch) rethrow;
+      return http.Response.bytes(kept, 200);
+    }
+  }
+
+  Future<http.Response> _sendNow(
+    String method,
+    String path, {
+    Map<String, String?>? query,
+    Object? body,
+    Uint8List? bytes,
+    String? contentType,
+    Duration? within,
+  }) async {
     final req = http.Request(method, uri(path, query));
     req.headers.addAll(authHeaders);
     req.headers['Accept'] = 'application/json';
@@ -89,18 +141,28 @@ class MailmuxApi {
     http.Response res;
     try {
       res = await http.Response.fromStream(
-        await _client.send(req).timeout(timeout),
+        await _client.send(req).timeout(within ?? timeout),
       );
     } on TimeoutException {
+      offline?.serverDown = true;
       throw const NetworkException('timeout');
     } on http.ClientException catch (e) {
+      offline?.serverDown = true;
       throw NetworkException(e.message);
     } on ApiException {
       rethrow;
     } catch (e) {
       // SocketException / HandshakeException on native; generic on web.
+      offline?.serverDown = true;
       throw NetworkException(e.runtimeType.toString());
     }
+    // A reverse proxy's word that the server is not there; the server's own
+    // errors are JSON.
+    final away =
+        const {502, 503, 504}.contains(res.statusCode) &&
+        !(res.headers['content-type'] ?? '').contains('json');
+    offline?.serverDown = away;
+    if (away) throw NetworkException('gateway ${res.statusCode}');
     if (res.statusCode < 200 || res.statusCode >= 300) {
       var msg = '';
       try {
@@ -275,6 +337,14 @@ class MailmuxApi {
   );
 
   Future<void> logout() => _json('POST', '/auth/logout');
+
+  /// The user as last seen, when the server is away; null if not saved.
+  Future<Me?> savedMe() async {
+    final kept = await offline?.read('/auth/me');
+    return kept == null
+        ? null
+        : Me.fromJson(jsonDecode(utf8.decode(kept)) as Json);
+  }
 
   Future<Me> me() async => Me.fromJson(await _obj('GET', '/auth/me'));
 

@@ -23,6 +23,7 @@ import '../mail/approvals.dart';
 import '../mail/mail_actions.dart';
 import '../mail/mail_controllers.dart';
 import '../mail/mail_view.dart';
+import '../mail/offline_download.dart';
 import '../mail/smart_folders.dart';
 import '../mail/thread_list.dart';
 import '../mail/thread_view.dart';
@@ -78,6 +79,7 @@ class HomeShell extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final width = MediaQuery.sizeOf(context).width;
+    ref.watch(offlineDownloadProvider);
     final view = ref.watch(selectedViewProvider);
     final selectedThread = ref.watch(selectedThreadProvider);
     final twoPane = width >= kMediumWidth;

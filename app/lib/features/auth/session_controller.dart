@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
+import '../../core/offline/offline_cache.dart';
 import '../../core/passkeys/passkeys.dart';
 import '../../core/platform/platform_info.dart';
 import '../../core/providers.dart';
@@ -49,6 +50,7 @@ final apiProvider = Provider<MailmuxApi>((ref) {
     server: s.server ?? Uri.parse('http://localhost'),
     token: s.token,
     client: ref.watch(httpClientProvider),
+    offline: ref.watch(offlineCacheProvider),
   );
 });
 
@@ -60,16 +62,22 @@ class SessionController extends Notifier<SessionState> {
   static const _kServer = 'server_url';
   static const _kToken = 'session_token';
 
+  /// Wait for the server at start when there is saved mail to show.
+  static const _patience = Duration(seconds: 5);
+
   @override
   SessionState build() {
     Future.microtask(_restore);
     return const SessionState(phase: SessionPhase.loading);
   }
 
+  OfflineCache get _offline => ref.read(offlineCacheProvider);
+
   MailmuxApi _api(Uri server, [String? token]) => MailmuxApi(
     server: server,
     token: token,
     client: ref.read(httpClientProvider),
+    offline: _offline,
   );
 
   Future<void> _restore() async {
@@ -139,8 +147,15 @@ class SessionController extends Notifier<SessionState> {
 
   Future<void> _probe(Uri server, String? token) async {
     final api = _api(server, token);
+    final saved = token == null ? null : await api.savedMe();
     try {
-      if (await api.needsSetup()) {
+      final setup = api.needsSetup();
+      if (await (saved == null
+          ? setup
+          : setup.timeout(
+              _patience,
+              onTimeout: () => throw const NetworkException('timeout'),
+            ))) {
         state = SessionState(phase: SessionPhase.needsSetup, server: server);
         return;
       }
@@ -156,10 +171,23 @@ class SessionController extends Notifier<SessionState> {
           return;
         } on UnauthorizedException {
           await ref.read(credentialStoreProvider).delete(_kToken);
+          await _offline.clear();
         }
       }
       state = SessionState(phase: SessionPhase.loggedOut, server: server);
     } on ApiException {
+      if (saved != null) {
+        // Read what is on this device; the live connection keeps trying and
+        // logs out if the session has ended meanwhile.
+        _offline.serverDown = true;
+        state = SessionState(
+          phase: SessionPhase.loggedIn,
+          server: server,
+          token: token,
+          user: saved,
+        );
+        return;
+      }
       state = SessionState(
         phase: SessionPhase.unreachable,
         server: server,
@@ -183,6 +211,7 @@ class SessionController extends Notifier<SessionState> {
   /// Back to the server picker (native apps, or web pointing elsewhere).
   Future<void> changeServer() async {
     await ref.read(credentialStoreProvider).delete(_kToken);
+    await _offline.clear();
     state = SessionState(phase: SessionPhase.needsServer, server: state.server);
   }
 
@@ -273,6 +302,7 @@ class SessionController extends Notifier<SessionState> {
   /// Called when any request answers 401: the session was revoked or expired.
   Future<void> expire() async {
     await ref.read(credentialStoreProvider).delete(_kToken);
+    await _offline.clear();
     state = SessionState(phase: SessionPhase.loggedOut, server: state.server);
   }
 }
