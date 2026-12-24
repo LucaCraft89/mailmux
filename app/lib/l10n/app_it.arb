@@ -1195,5 +1195,12 @@
   "noAnswerMore": "{count, plural, =1{e un altro} other{e altri {count}}}",
   "noAnswerDone": "Fatto",
   "noAnswerOpen": "Apri",
-  "pushNoAnswer": "{count, plural, =1{Un messaggio non ha avuto risposta} other{{count} messaggi non hanno avuto risposta}}"
+  "pushNoAnswer": "{count, plural, =1{Un messaggio non ha avuto risposta} other{{count} messaggi non hanno avuto risposta}}",
+  "forgottenTitle": "Nessun allegato",
+  "forgottenBody": "Hai scritto “{word}”, ma non c’è nessun allegato.",
+  "forgottenSend": "Invia comunque",
+  "forgottenBack": "Torna indietro",
+  "viewSource": "Mostra sorgente",
+  "sourceCut": "È mostrato solo l’inizio. Salva il messaggio per vederlo tutto.",
+  "copied": "Copiato"
 }
