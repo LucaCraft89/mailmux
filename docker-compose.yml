@@ -25,7 +25,8 @@ services:
       context: .
       # `ocr` also finds text in scanned attachments (docs/DEPLOY.md).
       target: ${MAILMUX_VARIANT:-standard}
-    image: mailmux:local
+    # Set it to a ready-made image to not build one (docs/DEPLOY.md).
+    image: ${MAILMUX_IMAGE:-mailmux:local}
     restart: unless-stopped
     depends_on:
       db: { condition: service_healthy }

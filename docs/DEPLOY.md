@@ -26,6 +26,19 @@ It never overwrites an existing secret, so running it again is safe.
 
 Then open the public URL. The first visit asks you to create the admin account.
 
+### Without building
+
+This builds Mailmux on your machine, which takes a while and several GB of disk
+space. Releases come with ready-made images for x86-64 and ARM; to use one, run the setup as
+
+```bash
+MAILMUX_IMAGE=ghcr.io/lucacraft89/mailmux:latest deploy/setup.sh https://mail.example.org
+```
+
+`latest-ocr` also [reads scans](#search-in-scans-optional). A version number in
+place of `latest` stays at that version. Each release lists every
+library in it (`mailmux-….spdx.json`).
+
 ## Reverse proxy
 
 The server listens on `127.0.0.1:8080` by default: plain HTTP, not reachable
@@ -187,6 +200,8 @@ git pull
 docker compose build mailmux
 docker compose up -d
 ```
+
+With a ready-made image, `docker compose pull mailmux` takes the place of the build.
 
 Database migrations run automatically on start.
 

@@ -7,7 +7,8 @@ Flutter apps on Android, Windows and the web as one unified inbox.
 It is a client, not a mail server: it never receives mail from the internet,
 so you need no MX record, no PTR record and no open SMTP port.
 
-> **Status: early development (Phase 1, server foundation).** Not usable yet.
+> **Status: works in the browser, no release yet.** Expect changes. The Android and
+> Windows apps share the code but have not been tried on devices.
 > See [docs/ROADMAP.md](docs/ROADMAP.md) and the full plan in [docs/PLAN.md](docs/PLAN.md).
 
 ## Layout
@@ -20,9 +21,11 @@ so you need no MX record, no PTR record and no open SMTP port.
 | `mailmux-threading` | Cross-account conversation threading engine |
 | `mailmux-search` | Gmail-style query parser and parameterised SQL builder |
 | `mailmux-store` | PostgreSQL schema (row-level security), blob store |
-| `mailmux-imap` | Generic IMAP/SMTP provider |
+| `mailmux-imap` | Generic IMAP, POP3 and SMTP provider |
 | `mailmux-gmail` | Gmail API provider and Google OAuth helpers (setup: [docs/GMAIL.md](docs/GMAIL.md)) |
 | `mailmux-graph` | Microsoft Graph provider for Outlook.com and Microsoft 365, with Entra ID OAuth helpers (setup: [docs/OUTLOOK.md](docs/OUTLOOK.md)) |
+| `mailmux-jmap` | JMAP provider (Fastmail, Stalwart) |
+| `mailmux-signature` | Checks S/MIME and OpenPGP signatures |
 | `mailmux-server` | HTTP API, auth, sync engine (`mailmux` binary); serves the web app |
 | `app/` | Flutter client for Android, Windows and web ([app/README.md](app/README.md)) |
 
