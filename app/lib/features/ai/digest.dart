@@ -164,7 +164,9 @@ class _DigestScreenState extends ConsumerState<DigestScreen> {
   }
 
   Future<void> _write(AiStatus ai) async {
-    if (!await mayAskAi(context, ref, ai, digest: true) || !mounted) return;
+    if (!await mayAskAi(context, ref, ai, use: AiUse.digest) || !mounted) {
+      return;
+    }
     final lang = Localizations.localeOf(context).languageCode;
     await _run(
       () => ref
@@ -174,7 +176,9 @@ class _DigestScreenState extends ConsumerState<DigestScreen> {
   }
 
   Future<void> _daily(AiStatus ai, int minute) async {
-    if (!await mayAskAi(context, ref, ai, digest: true) || !mounted) return;
+    if (!await mayAskAi(context, ref, ai, use: AiUse.digest) || !mounted) {
+      return;
+    }
     final lang = Localizations.localeOf(context).languageCode;
     final prefs = ref.read(uiPrefsProvider.notifier);
     await _run(() async {
@@ -335,30 +339,11 @@ class _DigestScreenState extends ConsumerState<DigestScreen> {
       ),
       if (empty) Text(l.digestEmpty, key: const Key('digest.empty')),
       for (final (i, x) in digest.lines.indexed)
-        Card.filled(
+        NoteCard(
           key: Key('digest.line.$i'),
-          margin: const EdgeInsets.only(bottom: 8),
-          clipBehavior: Clip.antiAlias,
-          color: t.colorScheme.surfaceContainerHigh,
-          shape: RoundedRectangleBorder(borderRadius: Corners.of(context, 16)),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                child: SelectableText(x.text, style: t.textTheme.bodyLarge),
-              ),
-              if (bringsItsOwn(x.text, ''))
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-                  child: Text(
-                    l.aiRisky,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                ),
-              for (final s in x.about) _SourceTile(s),
-            ],
-          ),
+          text: x.text,
+          warn: bringsItsOwn(x.text, ''),
+          sources: [for (final s in x.about) MailSourceTile(s)],
         ),
       if (digest.rest.isNotEmpty) ...[
         heading(l.digestRest),
@@ -367,7 +352,7 @@ class _DigestScreenState extends ConsumerState<DigestScreen> {
           clipBehavior: Clip.antiAlias,
           margin: const EdgeInsets.only(bottom: 8),
           child: Column(
-            children: [for (final s in digest.rest) _SourceTile(s)],
+            children: [for (final s in digest.rest) MailSourceTile(s)],
           ),
         ),
       ],
@@ -396,10 +381,55 @@ class _DigestScreenState extends ConsumerState<DigestScreen> {
   }
 }
 
+/// What the model wrote about some mail, and that mail.
+class NoteCard extends StatelessWidget {
+  const NoteCard({
+    super.key,
+    required this.text,
+    required this.sources,
+    this.warn = false,
+  });
+  final String text;
+  final List<Widget> sources;
+
+  /// It has a link or an account number from the mail.
+  final bool warn;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    return Card.filled(
+      margin: const EdgeInsets.only(bottom: 8),
+      clipBehavior: Clip.antiAlias,
+      color: t.colorScheme.surfaceContainerHigh,
+      shape: RoundedRectangleBorder(borderRadius: Corners.of(context, 16)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            child: SelectableText(text, style: t.textTheme.bodyLarge),
+          ),
+          if (warn)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+              child: Text(
+                context.l10n.aiRisky,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ),
+          ...sources,
+        ],
+      ),
+    );
+  }
+}
+
 /// A conversation, to open.
-class _SourceTile extends StatelessWidget {
-  const _SourceTile(this.s);
+class MailSourceTile extends StatelessWidget {
+  const MailSourceTile(this.s, {super.key, this.date});
   final DigestSource s;
+  final String? date;
 
   @override
   Widget build(BuildContext context) {
@@ -421,6 +451,7 @@ class _SourceTile extends StatelessWidget {
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
       ),
+      trailing: date == null ? null : Text(date!),
       onTap: () => Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) =>

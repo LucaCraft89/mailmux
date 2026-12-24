@@ -1930,7 +1930,7 @@
     }
   },
   "aiConsentYes": "Agree",
-  "aiShow": "AI summaries, drafts and digest",
+  "aiShow": "AI: summaries, drafts, answers and digest",
   "aiShowHint": "Show the buttons in conversations and when writing. Mail goes to the model only when you ask, or for a daily digest you turned on.",
   "aiAdminIntro": "A language model can summarise conversations and draft messages when a user asks. It gets the text of that conversation. Use Ollama on your own machine, or a provider with OpenAI's chat API.",
   "aiAddress": "Address",
@@ -2042,5 +2042,29 @@
     }
   },
   "digestLater": "Not now",
-  "digestOpen": "Open"
+  "digestOpen": "Open",
+  "askTitle": "Ask your mail",
+  "askQuestion": "Your question",
+  "askHint": "When is my flight to Berlin?",
+  "askGo": "Ask",
+  "askSearching": "Looking for messages…",
+  "askReading": "{count, plural, =1{Reading 1 message… this can take a minute.} other{Reading {count} messages… this can take a minute.}}",
+  "@askReading": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "askNothing": "No message was found about this. Try other words, or a name.",
+  "askOthers": "Found, but not about this",
+  "askConsentBody": "The language model of this server runs at {host}. For an answer, your question and up to 10 messages found for it, from anywhere in your mail but Trash and Spam, are sent there, and the rules of that company apply to them. Mail that looks dangerous is left out.",
+  "@askConsentBody": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "askUnanswered": "None of these messages answers it."
 }

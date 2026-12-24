@@ -13,6 +13,7 @@ pub mod groups;
 mod labels;
 mod senders;
 pub mod sso;
+pub mod ask;
 pub mod digest;
 pub mod trash_requests;
 pub mod ai;
@@ -73,6 +74,7 @@ pub fn router(state: AppState) -> Router {
         .route("/ai", get(ai::status))
         .route("/ai/summary", post(ai::summary))
         .route("/ai/draft", post(ai::draft))
+        .route("/ai/ask", post(ask::answer))
         .route("/ai/digest", get(digest::get).post(digest::ask).delete(digest::clear))
         .route("/ai/digest/seen", post(digest::seen))
         .route("/ai/digest/daily", put(digest::daily).delete(digest::daily_off))
