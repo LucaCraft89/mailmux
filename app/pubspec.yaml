@@ -59,6 +59,7 @@ dependencies:
   file_picker: ^13.6.3
   desktop_drop: ^0.8.0
   pasteboard: ^0.6.2
+  pdfrx: ^3.8.2
 
 dev_dependencies:
   flutter_test:

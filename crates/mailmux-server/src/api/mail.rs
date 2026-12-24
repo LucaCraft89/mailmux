@@ -415,6 +415,37 @@ pub async fn scan_attachments(State(st): State<AppState>, user: AuthUser, Path(i
     Ok(Json(json!({ "files": out })))
 }
 
+/// An attachment and its content; a conflict when the scanner finds a virus
+/// in it, unless `infected` ones are wanted too.
+async fn file_of(st: &AppState, user: &AuthUser, id: Uuid, part: u32, infected: bool) -> ApiResult<(mailmux_mime::Attachment, Vec<u8>)> {
+    let (_, raw) = load_raw(st, user.id, MessageId(id)).await?;
+    let (att, bytes) = tokio::task::spawn_blocking(move || {
+        let att = mailmux_mime::parse(&raw).attachments.into_iter().find(|a| a.part_index == part)?;
+        Some((att, mailmux_mime::extract_part(&raw, part)?))
+    })
+    .await
+    .map_err(anyhow::Error::from)?
+    .ok_or(ApiError::NotFound)?;
+    if let Some(scanner) = st.virus_scanner.as_ref().filter(|_| !infected) {
+        if let crate::clamav::Verdict::Infected { virus } = scanner.scan(&bytes).await {
+            return Err(ApiError::Conflict(format!("virus found: {virus}")));
+        }
+    }
+    Ok((att, bytes))
+}
+
+/// The text of an Office, PDF or text attachment, to look at without the
+/// program for it; null when it has none.
+pub async fn attachment_text(State(st): State<AppState>, user: AuthUser, Path((id, part)): Path<(Uuid, u32)>) -> ApiResult<Json<serde_json::Value>> {
+    let (att, bytes) = file_of(&st, &user, id, part, false).await?;
+    let kind = crate::extract::Kind::of(att.filename.as_deref(), &att.content_type)
+        .ok_or_else(|| ApiError::BadRequest("no text can be read from this kind of file".into()))?;
+    let text = crate::extract::text(kind, &bytes).await;
+    // Cut inside the last character at most, and trimmed.
+    let cut = text.as_ref().is_some_and(|t| t.len() + 8 > crate::extract::MAX_TEXT);
+    Ok(Json(json!({ "text": text, "cut": cut })))
+}
+
 #[derive(Deserialize)]
 pub struct AttachmentParams {
     /// Hand it out even if the scanner finds a virus: it can be wrong.
@@ -428,15 +459,7 @@ pub async fn get_attachment(
     Path((id, part)): Path<(Uuid, u32)>,
     Query(p): Query<AttachmentParams>,
 ) -> ApiResult<impl IntoResponse> {
-    let (_, raw) = load_raw(&st, user.id, MessageId(id)).await?;
-    let parsed = mailmux_mime::parse(&raw);
-    let att = parsed.attachments.into_iter().find(|a| a.part_index == part).ok_or(ApiError::NotFound)?;
-    let bytes = mailmux_mime::extract_part(&raw, part).ok_or(ApiError::NotFound)?;
-    if let Some(scanner) = st.virus_scanner.as_ref().filter(|_| !p.infected) {
-        if let crate::clamav::Verdict::Infected { virus } = scanner.scan(&bytes).await {
-            return Err(ApiError::Conflict(format!("virus found: {virus}")));
-        }
-    }
+    let (att, bytes) = file_of(&st, &user, id, part, p.infected).await?;
     let filename = att.filename.unwrap_or_else(|| "attachment".into()).replace(['"', '\r', '\n', '\\'], "_");
     Ok((
         [

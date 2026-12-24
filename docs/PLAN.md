@@ -166,7 +166,7 @@ The feature set matches Gmail’s daily workflow, with the organisation layer ru
 **Attachments and safe viewing**
 
 - Remote images are blocked by default and loaded through a server proxy on request, which also strips tracking pixels. HTML mail renders in a sandboxed view with scripts removed.
-- Attachments are previewed in-app, searchable by name and content, and scanned by an optional ClamAV sidecar when a message is opened and when a file is taken out.
+- Attachments are previewed in-app (pictures, PDF, and the text of Office and text files), searchable by name and content, and scanned by an optional ClamAV sidecar when a message is opened and when a file is taken out.
 - One-click unsubscribe uses the List-Unsubscribe headers when a sender provides them.
 
 **Everyday polish**

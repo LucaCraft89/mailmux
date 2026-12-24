@@ -1250,6 +1250,19 @@ class MailmuxApi {
     query: {if (infected) 'infected': 'true'},
   )).bodyBytes;
 
+  /// The text of an Office or text attachment (null if it has none), and
+  /// whether it is only the start.
+  Future<({String? text, bool cut})> attachmentText(
+    String messageId,
+    int partIndex,
+  ) async {
+    final j = await _obj(
+      'GET',
+      '/messages/${Uri.encodeComponent(messageId)}/attachments/$partIndex/text',
+    );
+    return (text: jStringOrNull(j, 'text'), cut: jBool(j, 'cut'));
+  }
+
   /// What the server's virus scanner says about each attachment.
   Future<Map<int, FileCheck>> scanAttachments(String messageId) async {
     final j = await _obj(
