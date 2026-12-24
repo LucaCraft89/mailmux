@@ -20,6 +20,8 @@ class ComposeDraft {
     this.format,
     this.attachments = const [],
     this.letter,
+    this.sign = true,
+    this.quoted = false,
   });
 
   /// Reopens something the server does not have yet.
@@ -38,6 +40,7 @@ class ComposeDraft {
       format: BodyFormat.parse(d.format),
       attachments: d.attachments,
       letter: letter,
+      sign: false,
     );
   }
 
@@ -55,6 +58,7 @@ class ComposeDraft {
     // Drafts from before formats were plain text.
     format: BodyFormat.parse(d.format),
     attachments: d.attachments,
+    sign: false,
   );
 
   /// A queued message taken back from the outbox.
@@ -68,7 +72,15 @@ class ComposeDraft {
     inReplyToMessage: r.inReplyToMessage,
     format: BodyFormat.parse(r.format),
     attachments: r.attachments,
+    sign: false,
   );
+
+  /// The composer adds the account's signature: not to what was written
+  /// before, which has it already or had it taken out.
+  final bool sign;
+
+  /// [body] is the original message; the signature goes above it.
+  final bool quoted;
 
   /// Set when this is kept on the device only.
   final Letter? letter;
@@ -163,6 +175,7 @@ class ComposeDraft {
       },
       format: format,
       inReplyToMessage: msg.id,
+      quoted: true,
     );
   }
 
@@ -214,6 +227,7 @@ class ComposeDraft {
       format: format,
       inReplyToMessage: msg.id,
       attachments: attachments,
+      quoted: !asAttachment,
     );
   }
 }
