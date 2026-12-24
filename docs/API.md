@@ -79,6 +79,8 @@ wrong code with `400 wrong_code` (not 401, so clients do not treat it as a dead 
 | GET | `/accounts/{id}/config` | | stored `ImapConfig` without credentials (`auth` keeps only `method`) |
 | PUT | `/accounts/{id}/config` | `ImapConfig` (reconnect). An empty or missing password keeps the stored one while `host` and `smtp.host` are unchanged, else `400 password_required` | `{"ok":true}` |
 | POST | `/accounts/{id}/sync` | | `{"ok":true}` |
+| GET | `/follow-ups` | — | `[{"id","subject","recipients":[string],"sent_at","due","raised","message_id"|null,"thread_id"|null}]`: messages sent with `remind_days`, oldest first. `raised`: the time came and nobody had answered (automatic replies do not count); such a one is left out once its conversation has anything new |
+| DELETE | `/follow-ups/{id}` | — | ok: no reminder, or done with it |
 | GET | `/accounts/{id}/aliases` | — | `{"found":[address]}`: at most 20 that may belong to the account and are not listed yet: those Gmail ("Send mail as") or a JMAP server names, and those that mail in Sent came from and that got mail here too |
 | PUT | `/accounts/{id}/aliases` | `{"aliases":[address]}`: all of them, at most 50 | the `Account` with its `aliases`: further addresses that reach its mailbox. Mail from them is the user's own, and `from` can name one when sending; the provider has to allow it. 400 `alias_taken`: an address of another account |
 | POST | `/accounts/{id}/export` | `{"mailbox_id"?}`: one folder, or all mail of the account | `{"ticket","messages"}` |
@@ -233,7 +235,7 @@ The subject and other headers are not covered. Text that travels inside an S/MIM
 `html` is already sanitised server-side (no scripts, no remote images); still render it in a sandboxed view
 with JavaScript disabled. Inline images referenced as `cid:` are replaced by `data:` URIs (raster types only; at most 5 MB each, 15 MB per message).
 
-`SendRequest = {"account_id","from"?: one of the account's aliases,"to":[string],"cc":[string],"bcc":[string],"subject","text","html"?,"in_reply_to_message"?: uuid,"attachments"?:[AttachmentRef],"format"?,"source"?}` (each address `a@b.c` or `Name <a@b.c>`)
+`SendRequest = {"remind_days"?: 1–365 (comes up under /follow-ups if nobody has answered this many days after it was sent),"account_id","from"?: one of the account's aliases,"to":[string],"cc":[string],"bcc":[string],"subject","text","html"?,"in_reply_to_message"?: uuid,"attachments"?:[AttachmentRef],"format"?,"source"?}` (each address `a@b.c` or `Name <a@b.c>`)
 (`in_reply_to_message` sets In-Reply-To/References from that stored message.)
 
 `AttachmentRef = {"upload_id","filename","content_type","size","inline"}`. Files come from `POST /uploads`
@@ -261,7 +263,7 @@ Each `data:` line is JSON with a `type`:
 
 ## Drafts
 
-`Draft = {"id","account_id"|null,"from"?,"revision","created_at","updated_at","to":[],"cc":[],"bcc":[],"subject","text","html"|null,"in_reply_to_message"|null,"attachments":[AttachmentRef],"format"|null,"source"|null}`.
+`Draft = {"id","account_id"|null,"from"?,"remind_days"?,"revision","created_at","updated_at","to":[],"cc":[],"bcc":[],"subject","text","html"|null,"in_reply_to_message"|null,"attachments":[AttachmentRef],"format"|null,"source"|null}`.
 `DraftSave` is the same without `id` and timestamps (`revision` only on update). Content is
 encrypted with the user's key. Drafts are kept by Mailmux and synced across its clients;
 they are not yet copied to the provider's Drafts folder.
@@ -281,7 +283,7 @@ they are not yet copied to the provider's Drafts folder.
 Web Push (RFC 8030, RFC 8291 `aes128gcm`, RFC 8292 VAPID), for browsers and for
 UnifiedPush distributors on Android. Payloads are content-free wake-ups:
 `{"type":"new_mail","count"}` (coalesced over a few seconds; only for mail that arrives
-after an account's first import), `{"type":"snooze_ended","count"}` (snoozed
+after an account's first import), `{"type":"no_answer","count"}` (messages sent with `remind_days` had no answer), `{"type":"snooze_ended","count"}` (snoozed
 conversations came back), `{"type":"account_needs_reauth","account_id"}`,
 `{"type":"approval_needed"}` (an assistant asks to send a message or to delete mail),
 `{"type":"digest_ready"}` (the daily overview of new mail is there),

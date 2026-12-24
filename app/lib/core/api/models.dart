@@ -2042,6 +2042,7 @@ class SendRequest {
     required this.text,
     this.html,
     this.from,
+    this.remindDays,
     this.inReplyToMessage,
     this.attachments = const [],
     this.format,
@@ -2057,6 +2058,9 @@ class SendRequest {
 
   /// One of the account's other addresses to write from.
   final String? from;
+
+  /// Bring it up again if nobody has answered this many days after sending.
+  final int? remindDays;
   final String? inReplyToMessage;
   final List<Attachment> attachments;
 
@@ -2076,6 +2080,7 @@ class SendRequest {
     if (attachments.isNotEmpty)
       'attachments': [for (final a in attachments) a.toJson()],
     'from': ?from,
+    'remind_days': ?remindDays,
     'format': ?format,
     'source': ?source,
   };
@@ -2090,6 +2095,7 @@ class SendRequest {
     text: jString(j, 'text'),
     html: jStringOrNull(j, 'html'),
     from: jStringOrNull(j, 'from'),
+    remindDays: jInt(j, 'remind_days') > 0 ? jInt(j, 'remind_days') : null,
     inReplyToMessage: jStringOrNull(j, 'in_reply_to_message'),
     attachments: Attachment.listFrom(j),
     format: jStringOrNull(j, 'format'),
@@ -2296,6 +2302,7 @@ class Draft {
     this.text = '',
     this.html,
     this.from,
+    this.remindDays,
     this.inReplyToMessage,
     this.attachments = const [],
     this.format,
@@ -2320,6 +2327,9 @@ class Draft {
 
   /// One of the account's other addresses to write from.
   final String? from;
+
+  /// Bring it up again if nobody has answered this many days after sending.
+  final int? remindDays;
   final String? inReplyToMessage;
   final List<Attachment> attachments;
   final String? format;
@@ -2344,6 +2354,7 @@ class Draft {
     text: jString(j, 'text'),
     html: jStringOrNull(j, 'html'),
     from: jStringOrNull(j, 'from'),
+    remindDays: jInt(j, 'remind_days') > 0 ? jInt(j, 'remind_days') : null,
     inReplyToMessage: jStringOrNull(j, 'in_reply_to_message'),
     attachments: Attachment.listFrom(j),
     format: jStringOrNull(j, 'format'),
@@ -2366,6 +2377,7 @@ class Draft {
     'html': html,
     'in_reply_to_message': inReplyToMessage,
     'from': ?from,
+    'remind_days': ?remindDays,
     'attachments': [for (final a in attachments) a.toJson()],
     'format': ?format,
     'source': ?source,
@@ -2383,6 +2395,7 @@ class DraftSave {
     this.text = '',
     this.html,
     this.from,
+    this.remindDays,
     this.inReplyToMessage,
     this.attachments = const [],
     this.format,
@@ -2399,6 +2412,9 @@ class DraftSave {
 
   /// One of the account's other addresses to write from.
   final String? from;
+
+  /// Bring it up again if nobody has answered this many days after sending.
+  final int? remindDays;
   final String? inReplyToMessage;
   final List<Attachment> attachments;
   final String? format;
@@ -2416,6 +2432,7 @@ class DraftSave {
     'html': html,
     'in_reply_to_message': inReplyToMessage,
     'from': ?from,
+    'remind_days': ?remindDays,
     'attachments': [for (final a in attachments) a.toJson()],
     'format': ?format,
     'source': ?source,
@@ -2667,4 +2684,42 @@ class Arranged {
   );
   final String? threadId;
   final Map<String, dynamic> undo;
+}
+
+/// A sent message to come up again when nobody answers.
+class FollowUp {
+  const FollowUp({
+    required this.id,
+    required this.subject,
+    required this.recipients,
+    required this.due,
+    this.sentAt,
+    this.raised = false,
+    this.messageId,
+    this.threadId,
+  });
+
+  final String id;
+  final String subject;
+  final List<String> recipients;
+  final DateTime? sentAt;
+  final DateTime due;
+
+  /// Its time came and nobody had answered.
+  final bool raised;
+
+  /// Null until the sent copy has been synced.
+  final String? messageId;
+  final String? threadId;
+
+  factory FollowUp.fromJson(Map<String, dynamic> j) => FollowUp(
+    id: jString(j, 'id'),
+    subject: jString(j, 'subject'),
+    recipients: jStringList(j, 'recipients'),
+    sentAt: jDate(j, 'sent_at'),
+    due: jDate(j, 'due') ?? DateTime.now(),
+    raised: jBool(j, 'raised'),
+    messageId: jStringOrNull(j, 'message_id'),
+    threadId: jStringOrNull(j, 'thread_id'),
+  );
 }

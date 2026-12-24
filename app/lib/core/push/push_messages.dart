@@ -13,6 +13,7 @@ class PushStrings {
     required this.needsReauth,
     required this.test,
     required this.snoozeEnded,
+    required this.noAnswer,
     required this.approvalNeeded,
     required this.digestReady,
     required this.notSent,
@@ -25,6 +26,7 @@ class PushStrings {
   final String needsReauth;
   final String test;
   final String Function(int count) snoozeEnded;
+  final String Function(int count) noAnswer;
   final String approvalNeeded;
   final String digestReady;
   final String notSent;
@@ -40,6 +42,9 @@ class PushStrings {
     snoozeEnded: (n) => n == 1
         ? 'A snoozed conversation is back'
         : '$n snoozed conversations are back',
+    noAnswer: (n) => n == 1
+        ? 'A message has had no answer'
+        : '$n messages have had no answer',
     approvalNeeded: 'An assistant asks for your approval',
     digestReady: 'Your mail digest is ready',
     notSent: 'A message was not sent',
@@ -70,6 +75,7 @@ class PushNotice {
   static const reauthTag = 'mailmux-reauth';
   static const testTag = 'mailmux-test';
   static const snoozeTag = 'mailmux-snooze';
+  static const noAnswerTag = 'mailmux-no-answer';
   static const approvalTag = 'mailmux-approval';
   static const digestTag = 'mailmux-digest';
   static const notSentTag = 'mailmux-not-sent';
@@ -112,6 +118,15 @@ PushNotice? noticeForPayload(Object? payload, PushStrings s) {
         title: s.title,
         body: s.snoozeEnded(n),
         tag: PushNotice.snoozeTag,
+      );
+    case 'no_answer':
+      final c = payload['count'];
+      final n = c is num && c >= 1 ? c.toInt() : 1;
+      return PushNotice(
+        title: s.title,
+        body: s.noAnswer(n),
+        tag: PushNotice.noAnswerTag,
+        renotify: true,
       );
     case 'account_needs_reauth':
       return PushNotice(

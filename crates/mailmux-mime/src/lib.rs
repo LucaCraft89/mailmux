@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 pub use subject::normalize_subject;
-pub use auto_reply::may_auto_reply;
+pub use auto_reply::{is_automatic, may_auto_reply};
 pub use category::{classify, Category};
 pub use booking::{event_file, bookings, Booking};
 pub use parcel::{parcels, Parcel};

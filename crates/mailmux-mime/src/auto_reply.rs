@@ -11,6 +11,26 @@ const MACHINES: &[&str] = &[
     "autoresponder", "nobody",
 ];
 
+/// An out-of-office reply, a bounce or a read receipt: nobody answered.
+pub fn is_automatic(p: &ParsedMessage, raw: &[u8]) -> bool {
+    let from = p.from.as_ref().map(|f| f.address.trim().to_ascii_lowercase()).unwrap_or_default();
+    let bounce = matches!(from.split('@').next(), Some("mailer-daemon" | "postmaster"));
+    if bounce || automatic(p) || p.precedence.as_deref() == Some("auto_reply") {
+        return true;
+    }
+    let Some(msg) = MessageParser::default().parse_headers(raw) else { return false };
+    let marked = msg.headers_raw().any(|(n, _)| matches!(n.trim().to_ascii_lowercase().as_str(), "x-autoreply" | "x-autorespond" | "x-autoresponder"));
+    marked || is_report(&msg)
+}
+
+fn automatic(p: &ParsedMessage) -> bool {
+    p.auto_submitted.as_deref().is_some_and(|v| v.split(';').next().unwrap_or("").trim() != "no")
+}
+
+fn is_report(msg: &mail_parser::Message<'_>) -> bool {
+    raw_headers(msg, "Content-Type").iter().any(|v| v.to_ascii_lowercase().starts_with("multipart/report"))
+}
+
 pub fn may_auto_reply(p: &ParsedMessage, raw: &[u8]) -> bool {
     let from = p.from.as_ref().map(|f| f.address.trim().to_ascii_lowercase()).unwrap_or_default();
     let Some((local, domain)) = from.rsplit_once('@') else { return false };
@@ -21,16 +41,15 @@ pub fn may_auto_reply(p: &ParsedMessage, raw: &[u8]) -> bool {
         || ["bounce-", "bounce+", "bounces-", "bounces+", "owner-"].iter().any(|s| local.starts_with(s))
         || ["-owner", "-request", "-bounces"].iter().any(|s| local.ends_with(s));
     // Never to an answer of another machine; `no` is what a person's says.
-    let automatic = p.auto_submitted.as_deref().is_some_and(|v| v.split(';').next().unwrap_or("").trim() != "no");
     let bulk = matches!(p.precedence.as_deref(), Some("bulk" | "junk" | "list" | "auto_reply"));
-    if machine || automatic || bulk || classify(p) != Category::Primary {
+    if machine || automatic(p) || bulk || classify(p) != Category::Primary {
         return false;
     }
     let Some(msg) = MessageParser::default().parse_headers(raw) else { return false };
     let report = msg.headers_raw().any(|(n, _)| {
         let n = n.trim().to_ascii_lowercase();
         n.starts_with("list-") || matches!(n.as_str(), "x-autoreply" | "x-autorespond" | "x-autoresponder" | "x-mailing-list")
-    }) || raw_headers(&msg, "Content-Type").iter().any(|v| v.to_ascii_lowercase().starts_with("multipart/report"));
+    }) || is_report(&msg);
     let asked_not = raw_headers(&msg, "X-Auto-Response-Suppress").iter().any(|v| {
         v.split(',').any(|w| matches!(w.trim().to_ascii_lowercase().as_str(), "all" | "oof" | "autoreply"))
     });
@@ -46,6 +65,20 @@ mod tests {
     fn may(head: &str) -> bool {
         let raw = format!("{head}Subject: Hi\r\nTo: me@x.example\r\n\r\nHello");
         may_auto_reply(&crate::parse(raw.as_bytes()), raw.as_bytes())
+    }
+
+    #[test]
+    fn an_answer_is_what_a_person_wrote() {
+        let auto = |head: &str| {
+            let raw = format!("{head}Subject: Re: Hi\r\nTo: me@x.example\r\n\r\nHello");
+            is_automatic(&crate::parse(raw.as_bytes()), raw.as_bytes())
+        };
+        assert!(!auto("From: Anna <anna@y.example>\r\n"));
+        assert!(!auto("From: support@y.example\r\nAuto-Submitted: no\r\nPrecedence: list\r\n"));
+        assert!(auto("From: anna@y.example\r\nAuto-Submitted: auto-replied\r\n"));
+        assert!(auto("From: anna@y.example\r\nX-Autoreply: yes\r\n"));
+        assert!(auto("From: MAILER-DAEMON@y.example\r\n"));
+        assert!(auto("From: a@y.example\r\nContent-Type: multipart/report; boundary=b\r\n"));
     }
 
     #[test]

@@ -1184,5 +1184,16 @@
   "aliasesAlso": "Anche {addresses}",
   "aliasInvalid": "{address} non è un indirizzo email",
   "aliasTaken": "Uno di questi appartiene a un altro tuo account.",
-  "aliasesFound": "Trovati per questo account"
+  "aliasesFound": "Trovati per questo account",
+  "remindMe": "Ricordamelo",
+  "remindOff": "Nessun promemoria",
+  "remindIfNoAnswer": "{days, plural, =1{Se nessuno risponde entro 1 giorno} other{Se nessuno risponde entro {days} giorni}}",
+  "remindWaiting": "Promemoria {when} se nessuno risponde",
+  "remindCancel": "Annulla promemoria",
+  "noAnswerTo": "Nessuna risposta a “{subject}”",
+  "noAnswerSent": "A {people}, {date}",
+  "noAnswerMore": "{count, plural, =1{e un altro} other{e altri {count}}}",
+  "noAnswerDone": "Fatto",
+  "noAnswerOpen": "Apri",
+  "pushNoAnswer": "{count, plural, =1{Un messaggio non ha avuto risposta} other{{count} messaggi non hanno avuto risposta}}"
 }

@@ -643,6 +643,14 @@ class MailmuxApi {
   Future<SpamFilterStatus> spamFilter() async =>
       SpamFilterStatus.fromJson(await _obj('GET', '/spam-filter'));
 
+  /// Sent messages waiting for an answer, the oldest first.
+  Future<List<FollowUp>> followUps() async => [
+    for (final j in await _list('/follow-ups')) FollowUp.fromJson(j),
+  ];
+
+  Future<void> removeFollowUp(String id) =>
+      _json('DELETE', '/follow-ups/${Uri.encodeComponent(id)}');
+
   /// Addresses that may be further ones of the account.
   Future<List<String>> findAliases(String accountId) async => jStringList(
     await _obj('GET', '/accounts/${Uri.encodeComponent(accountId)}/aliases'),

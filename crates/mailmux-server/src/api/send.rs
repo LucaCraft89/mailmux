@@ -50,6 +50,10 @@ pub struct SendRequest {
     /// and `html` are what gets sent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) source: Option<String>,
+    /// Bring the message up again if nobody has answered this many days
+    /// after it was sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) remind_days: Option<u16>,
 }
 
 /// When to send: now (neither set), after `delay_secs` ("undo send"), or at
@@ -137,8 +141,15 @@ fn header_list(list: &[String]) -> Vec<Address<'static>> {
         .collect()
 }
 
+/// Without the angle brackets, as the store keeps it.
+fn new_message_id(from_addr: &str) -> String {
+    let domain = from_addr.rsplit_once('@').map_or("mailmux.local", |(_, d)| d);
+    format!("{}@{}", Uuid::now_v7().simple(), domain)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn build_message(
+    id: &str,
     from_name: &str,
     from_addr: &str,
     req_to: &[String],
@@ -151,11 +162,12 @@ fn build_message(
     files: &[OutFile],
 ) -> Vec<u8> {
     let body = mime_body(text, html, files);
-    build_with(from_name, from_addr, req_to, req_cc, req_bcc, subject, reply, body)
+    build_with(id, from_name, from_addr, req_to, req_cc, req_bcc, subject, reply, body)
 }
 
 #[allow(clippy::too_many_arguments)]
 fn build_with(
+    id: &str,
     from_name: &str,
     from_addr: &str,
     req_to: &[String],
@@ -165,11 +177,6 @@ fn build_with(
     reply: Option<(String, Vec<String>)>,
     body: MimePart<'_>,
 ) -> Vec<u8> {
-    let domain = from_addr
-        .rsplit_once('@')
-        .map(|(_, d)| d)
-        .unwrap_or("mailmux.local");
-    let mid = format!("{}@{}", Uuid::now_v7().simple(), domain);
     let to = header_list(req_to);
     let cc = header_list(req_cc);
     let from = if from_name.is_empty() {
@@ -181,7 +188,7 @@ fn build_with(
         .from(from)
         .to(Address::new_list(to))
         .subject(subject)
-        .message_id(mid)
+        .message_id(id.to_string())
         .header(
             "User-Agent",
             mail_builder::headers::raw::Raw::new("Mailmux"),
@@ -312,6 +319,9 @@ fn recipients(req: &SendRequest) -> ApiResult<Vec<String>> {
             rcpts.push(addr);
         }
     }
+    if req.remind_days.is_some_and(|d| !(1..=365).contains(&d)) {
+        return Err(ApiError::BadRequest("remind_days must be 1 to 365".into()));
+    }
     if rcpts.len() > 500 {
         return Err(ApiError::BadRequest("too many recipients".into()));
     }
@@ -355,8 +365,11 @@ pub(crate) async fn send_mail(
     } else {
         &[]
     };
+    // One id for all that is built: answers refer to it.
+    let id = new_message_id(&acc.email);
     let build = |files: &[OutFile]| {
         build_message(
+            &id,
             &acc.display_name,
             &acc.email,
             &req.to,
@@ -393,6 +406,12 @@ pub(crate) async fn send_mail(
         _ => provider.send(&envelope, &raw).await,
     };
     sent.map_err(|e| ApiError::Upstream(e.to_string()))?;
+    if let Some(days) = req.remind_days {
+        // It is sent: a failure here must not make it look unsent.
+        if let Err(e) = crate::follow_ups::add(st, user_id, acc.id, &id, req, days).await {
+            tracing::warn!(error = ?e, "the reminder for a sent message was not saved");
+        }
+    }
     let copy = (!provider.capabilities().saves_sent_copy).then(|| build(&files));
     sent_now(st, user_id, acc.id, copy, rcpts.len()).await
 }
@@ -413,7 +432,7 @@ pub(crate) async fn send_invite_reply(
         "multipart/alternative",
         vec![MimePart::new("text/plain", subject), MimePart::new(calendar, ics)],
     );
-    let raw = build_with(&acc.display_name, &acc.email, &to, &[], &[], subject, parent.map(|p| (p, vec![])), body);
+    let raw = build_with(&new_message_id(&acc.email), &acc.display_name, &acc.email, &to, &[], &[], subject, parent.map(|p| (p, vec![])), body);
     let provider = crate::sync::provider_for(st, acc).await?;
     let envelope = Envelope { from: acc.email.clone(), to: to.to_vec() };
     provider.send(&envelope, &raw).await.map_err(|e| ApiError::Upstream(e.to_string()))?;
@@ -442,7 +461,7 @@ pub(crate) async fn send_auto_reply(
 
 fn auto_reply(from_name: &str, from: &str, to: &[String], subject: &str, text: &str, reply: Option<(String, Vec<String>)>) -> Vec<u8> {
     let mut raw = b"Auto-Submitted: auto-replied\r\nX-Auto-Response-Suppress: All\r\n".to_vec();
-    raw.extend(build_message(from_name, from, to, &[], &[], subject, text, None, reply, &[]));
+    raw.extend(build_message(&new_message_id(from), from_name, from, to, &[], &[], subject, text, None, reply, &[]));
     raw
 }
 
@@ -489,6 +508,7 @@ mod tests {
     #[test]
     fn builds_reply_with_threading_headers_and_no_bcc() {
         let raw = build_message(
+            "1@example.com",
             "Luca",
             "luca@example.com",
             &["mario@vendor.it".into()],
@@ -511,6 +531,7 @@ mod tests {
     #[test]
     fn bcc_header_written_only_when_asked() {
         let raw = build_message(
+            "1@example.com",
             "",
             "me@example.com",
             &["a@b.it".into()],
@@ -546,6 +567,7 @@ mod tests {
             },
         ];
         let raw = build_message(
+            "1@example.com",
             "",
             "me@example.com",
             &["a@b.it".into()],
@@ -571,6 +593,7 @@ mod tests {
 
         // Without HTML the inline image becomes a plain attachment.
         let raw = build_message(
+            "1@example.com",
             "",
             "me@example.com",
             &["a@b.it".into()],
@@ -640,6 +663,7 @@ mod tests {
         assert_eq!(parse_recipient("Name <m@b>"), None);
 
         let raw = build_message(
+            "1@example.com",
             "",
             "me@example.com",
             &["Rossi, Mario <m@b.it>".into()],

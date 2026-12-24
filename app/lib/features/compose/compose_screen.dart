@@ -110,6 +110,9 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
   /// One of the account's other addresses, null for the main one.
   late String? _from = widget.draft.from;
 
+  /// Days to wait for an answer before the message comes up again.
+  late int? _remindDays = widget.draft.remindDays;
+
   /// The account, with the address that is written from.
   Account? get _account {
     final a = (ref.read(accountsProvider).value ?? const <Account>[])
@@ -330,6 +333,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
     return DraftSave(
       accountId: _accountId,
       from: _from,
+      remindDays: _remindDays,
       to: _recipients(_to),
       cc: _recipients(_cc),
       bcc: _recipients(_bcc),
@@ -531,6 +535,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
       _attachments = [...d.attachments];
       if (d.accountId != null) _accountId = d.accountId;
       _from = d.from;
+      _remindDays = d.remindDays;
       if (d.cc.isNotEmpty || d.bcc.isNotEmpty) _showCc = true;
       _revision = d.revision;
       _savedSnapshot = _snapshot(_content());
@@ -668,6 +673,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
           SendRequest(
             accountId: _accountId!,
             from: _from,
+            remindDays: _remindDays,
             to: _to.addresses,
             cc: _cc.addresses,
             bcc: _bcc.addresses,
@@ -816,6 +822,34 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
           label: Text(l.savedTexts),
           onPressed: _sending ? null : _insertSaved,
         ),
+      MenuAnchor(
+        menuChildren: [
+          for (final d in [null, 1, 2, 3, 7, 14])
+            MenuItemButton(
+              key: Key('compose.remind.${d ?? 'off'}'),
+              leadingIcon: Icon(d == _remindDays ? Icons.check : null),
+              onPressed: () {
+                setState(() => _remindDays = d);
+                _onEdit();
+              },
+              child: Text(d == null ? l.remindOff : l.remindIfNoAnswer(d)),
+            ),
+        ],
+        builder: (context, menu, _) => OutlinedButton.icon(
+          key: const Key('compose.remind'),
+          icon: Icon(
+            _remindDays == null
+                ? Icons.notification_add_outlined
+                : Icons.notifications_active_outlined,
+          ),
+          label: Text(
+            _remindDays == null ? l.remindMe : l.remindIfNoAnswer(_remindDays!),
+          ),
+          onPressed: _sending
+              ? null
+              : () => menu.isOpen ? menu.close() : menu.open(),
+        ),
+      ),
     ];
     ref.listen(liveEventsProvider.select((s) => s.connected), (_, up) {
       if (up && _status == _SaveStatus.kept && !_sending) unawaited(_save());

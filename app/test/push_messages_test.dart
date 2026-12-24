@@ -53,6 +53,7 @@ void main() {
       needsReauth: it.pushNeedsReauth,
       test: it.pushTestBody,
       snoozeEnded: it.pushSnoozeEnded,
+      noAnswer: it.pushNoAnswer,
       approvalNeeded: it.pushApprovalNeeded,
       digestReady: it.digestReady,
       notSent: it.pushNotSent,
@@ -76,6 +77,8 @@ void main() {
     expect(enL.pushApprovalNeeded, en.approvalNeeded);
     expect(enL.digestReady, en.digestReady);
     expect(enL.pushNotSent, en.notSent);
+    expect(enL.pushNoAnswer(1), en.noAnswer(1));
+    expect(enL.pushNoAnswer(3), en.noAnswer(3));
     expect(noticeForPayload({'type': 'not_sent'}, s)!.body, it.pushNotSent);
     expect(enL.pushDiskLow, en.diskLow);
     expect(enL.pushDiskFull, en.diskFull);

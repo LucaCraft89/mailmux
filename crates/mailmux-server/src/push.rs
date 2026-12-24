@@ -40,6 +40,8 @@ pub enum PushEvent {
     NewMail { count: u64 },
     /// Snoozed conversations came back to the inbox.
     SnoozeEnded { count: u64 },
+    /// Nobody answered messages the user wanted an answer to.
+    NoAnswer { count: u64 },
     AccountNeedsReauth { account_id: uuid::Uuid },
     /// An assistant asks to send a message or to delete mail.
     ApprovalNeeded,
@@ -135,7 +137,7 @@ impl Pusher {
         let contact = vapid_contact(st);
         let body = serde_json::to_vec(event)?;
         let urgency = match event {
-            PushEvent::NewMail { .. } | PushEvent::SnoozeEnded { .. } | PushEvent::DigestReady | PushEvent::Test => "normal",
+            PushEvent::NewMail { .. } | PushEvent::SnoozeEnded { .. } | PushEvent::NoAnswer { .. } | PushEvent::DigestReady | PushEvent::Test => "normal",
             PushEvent::AccountNeedsReauth { .. } | PushEvent::ApprovalNeeded | PushEvent::NotSent | PushEvent::DiskSpace { .. } => "high",
         };
         let (mut ok, mut failed) = (0, 0);
