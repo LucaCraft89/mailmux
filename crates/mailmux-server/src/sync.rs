@@ -862,11 +862,11 @@ impl StoreSink {
         Ok(())
     }
 
-    /// Delete for good, on the server too, what has been in the Trash that
-    /// Mailmux keeps for a POP3 account for `TRASH_DAYS`.
+    /// Delete for good, on the server too, what the user deleted for good in
+    /// a POP3 account and what has been in its Trash for `TRASH_DAYS`.
     async fn empty_trash(&mut self) -> anyhow::Result<usize> {
         let mut tx = self.st.store.user_tx(self.user).await?;
-        let old = messages::long_in_trash(&mut tx, self.account, TRASH_DAYS).await?;
+        let old = messages::local_to_destroy(&mut tx, self.account, TRASH_DAYS).await?;
         for remote_id in &old {
             let o = messages::remove_copy(&mut tx, self.user, self.account, remote_id, false).await?;
             if let Some(id) = o.deleted {
@@ -882,7 +882,7 @@ impl StoreSink {
         }
         tx.commit().await?;
         if !old.is_empty() {
-            tracing::info!(messages = old.len(), "emptied old mail from the trash");
+            tracing::info!(messages = old.len(), "deleted mail for good");
         }
         Ok(old.len())
     }

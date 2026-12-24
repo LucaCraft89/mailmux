@@ -202,6 +202,9 @@ impl GraphProvider {
                 to_mailbox,
             } => self.move_to(remote_id, to_mailbox).await,
             RemoteAction::Delete { remote_id } => self.delete(remote_id).await,
+            RemoteAction::Destroy { .. } => {
+                Err(GraphError::Sink(ProviderError::Unsupported("deleting for good")))
+            },
             RemoteAction::AddLabel { remote_id, mailbox } => {
                 self.set_category(remote_id, mailbox, true).await
             }

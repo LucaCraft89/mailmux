@@ -106,6 +106,8 @@ pub enum RemoteAction {
     RemoveLabel { remote_id: String, mailbox: String },
     /// Move to Trash where the provider has one, expunge otherwise.
     Delete { remote_id: String },
+    /// Delete for good, from Trash or Spam only. Providers check the folder.
+    Destroy { remote_id: String },
 }
 
 /// Envelope for submission; the raw message already carries headers.

@@ -10,6 +10,7 @@ import '../accounts/accounts_controller.dart';
 import '../auth/session_controller.dart';
 import 'mail_controllers.dart';
 import 'mail_view.dart';
+import 'destroy.dart';
 import 'labels.dart';
 import 'snooze.dart';
 import '../../core/toast/toast.dart';
@@ -64,6 +65,7 @@ IconData opIcon(ThreadOp op, MailView view) => switch (op) {
         : Icons.move_to_inbox,
   ThreadOp.move => Icons.drive_file_move_outlined,
   ThreadOp.unlabel => Icons.label_off_outlined,
+  ThreadOp.destroy => Icons.delete_forever_outlined,
 };
 
 String opLabel(AppLocalizations l, ThreadOp op, MailView view) => switch (op) {
@@ -74,6 +76,7 @@ String opLabel(AppLocalizations l, ThreadOp op, MailView view) => switch (op) {
     view.folder == Folder.spam ? l.actionNotSpam : l.actionRestore,
   ThreadOp.move => l.actionMoveTo,
   ThreadOp.unlabel => l.actionRemoveLabel,
+  ThreadOp.destroy => l.actionDestroy,
 };
 
 /// Icon buttons for every action of [view] plus "Move to…".
@@ -111,6 +114,15 @@ List<Widget> threadActionButtons(
           runThreadAction(context, ref, threadIds: threadIds, op: op);
         },
       ),
+    ...destroyButtons(
+      context,
+      ref,
+      view: view,
+      threadIds: threadIds,
+      accountIds: accountIds,
+      keyPrefix: keyPrefix,
+      onDone: onDone,
+    ),
     ...snoozeButtons(
       context,
       ref,
@@ -229,6 +241,7 @@ Future<void> runThreadAction(
     ThreadOp.move when labels => l.threadsLabeled(n, target?.name ?? ''),
     ThreadOp.move => l.threadsMoved(n, target?.name ?? ''),
     ThreadOp.unlabel => l.threadsUnlabeled(n, target?.name ?? ''),
+    ThreadOp.destroy => l.threadsDestroyed(n),
   };
   final accounts = container.read(accountByIdProvider);
   final notes = [
@@ -258,6 +271,7 @@ Future<void> runThreadAction(
       ThreadOp.move when labels => Icons.label_outline,
       ThreadOp.move => Icons.drive_file_move_outline,
       ThreadOp.unlabel => Icons.label_off_outlined,
+      ThreadOp.destroy => Icons.delete_forever_outlined,
     },
     action: undoable
         ? ToastAction(l.undo, key: const Key('thread.undo'), () async {

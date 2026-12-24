@@ -16,6 +16,7 @@ import '../../l10n/l10n.dart';
 import '../accounts/accounts_controller.dart';
 import '../auth/session_controller.dart';
 import 'compose_actions.dart';
+import 'destroy.dart';
 import 'html_view.dart';
 import 'mail_actions.dart';
 import 'labels.dart';
@@ -301,7 +302,18 @@ class ThreadToolbar extends ConsumerWidget {
     ];
     // Room for buttons: what is left of the window after the subject.
     final width = room ?? MediaQuery.sizeOf(context).width;
-    final fit = width < 600 ? 3 : (width < 1000 ? 4 : chosen.length);
+    final destroy = destroyButtons(
+      context,
+      ref,
+      view: view,
+      threadIds: [threadId],
+      accountIds: accountIds,
+      keyPrefix: 'action',
+      onDone: onDone,
+    );
+    final fit = width < 600
+        ? 3 - destroy.length
+        : (width < 1000 ? 4 : chosen.length);
     final shown = chosen.take(fit).toList();
     final menu = [...chosen.skip(fit), ...rest];
 
@@ -384,6 +396,7 @@ class ThreadToolbar extends ConsumerWidget {
               runSnooze(context, ref, threadIds: [threadId], until: null);
             },
           ),
+        ...destroy,
         for (final a in shown)
           if (a == MailAction.star)
             IconButton(

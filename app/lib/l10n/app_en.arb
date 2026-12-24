@@ -1665,5 +1665,29 @@
     }
   },
   "spamFiltered": "Your spam filter moved this here",
-  "notSpam": "Not spam"
+  "notSpam": "Not spam",
+  "actionDestroy": "Delete for good",
+  "destroyTitle": "{count, plural, =1{Delete this conversation for good?} other{Delete {count} conversations for good?}}",
+  "@destroyTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "destroyWarning": "This also deletes the mail from the server and cannot be undone.",
+  "threadsDestroyed": "{count, plural, =1{Conversation deleted for good} other{{count} conversations deleted for good}}",
+  "@threadsDestroyed": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "emptyTrash": "Empty Trash",
+  "emptySpam": "Empty Spam",
+  "emptyTrashAsk": "Delete everything in Trash for good?",
+  "emptySpamAsk": "Delete everything in Spam for good?",
+  "trashEmptied": "Trash emptied",
+  "spamEmptied": "Spam emptied"
 }

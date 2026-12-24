@@ -41,6 +41,8 @@ pub enum ThreadOp {
     Move,
     /// Take the label `mailbox_id` off (Gmail labels, Outlook categories).
     Unlabel,
+    /// Delete for good what is in Trash or Spam; other copies stay.
+    Destroy,
     /// Put the label `mailbox_id` on and leave the inbox alone (Gmail
     /// labels, Outlook categories). Folder accounts can only move, so for
     /// them this is `Move`.
@@ -64,6 +66,9 @@ pub struct Skipped {
 pub struct ThreadActionResponse {
     /// Messages changed (locally now, at the provider shortly).
     changed: usize,
+    /// Emptying a folder: there is more to delete, ask again.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    more: bool,
     /// Accounts where the action could not apply, once each.
     skipped: Vec<Skipped>,
 }
@@ -76,16 +81,53 @@ pub async fn thread_actions(
     if req.thread_ids.is_empty() || req.thread_ids.len() > MAX_THREADS {
         return Err(ApiError::BadRequest(format!("thread_ids must hold 1 to {MAX_THREADS} ids")));
     }
+    run(&st, &user, req.op, &Pick::Threads(&req)).await
+}
+
+/// Messages emptied at once; the caller asks again while `more`.
+const MAX_EMPTY: i64 = 2000;
+
+#[derive(Deserialize)]
+pub struct EmptyRequest {
+    /// `trash` or `spam`.
+    role: String,
+    /// One account, or the accounts of a group; all of them by default.
+    account: Option<Uuid>,
+    group: Option<Uuid>,
+}
+
+/// Delete for good everything in Trash or Spam.
+pub async fn empty_mailbox(
+    State(st): State<AppState>,
+    user: AuthUser,
+    Json(req): Json<EmptyRequest>,
+) -> ApiResult<Json<ThreadActionResponse>> {
+    if !matches!(req.role.as_str(), "trash" | "spam") {
+        return Err(ApiError::BadRequest("role must be trash or spam".into()));
+    }
+    run(&st, &user, ThreadOp::Destroy, &Pick::Folder(&req)).await
+}
+
+/// What an action applies to.
+enum Pick<'a> {
+    Threads(&'a ThreadActionRequest),
+    Folder(&'a EmptyRequest),
+}
+
+async fn run(st: &AppState, user: &AuthUser, op: ThreadOp, pick: &Pick<'_>) -> ApiResult<Json<ThreadActionResponse>> {
     // A copy whose stored IMAP reference predates an earlier, not yet synced
     // move cannot be addressed. Ask for a sync and plan again for a moment
     // (this is what makes "undo" right after "archive" work).
     let mut attempt = 0;
     loop {
         let mut tx = st.store.user_tx(user.id).await?;
-        let planned = plan_threads(&mut tx, &req).await?;
+        let planned = match pick {
+            Pick::Threads(req) => plan_threads(&mut tx, req).await?,
+            Pick::Folder(req) => plan_empty(&mut tx, req).await?,
+        };
         if planned.stale.is_empty() || attempt >= STALE_RETRIES {
             let changed = planned.apply(&mut tx, user.id).await?;
-            if req.op == ThreadOp::Spam {
+            if op == ThreadOp::Spam {
                 // The user's own word now, even where the filter had said it.
                 let ids: Vec<Uuid> = planned.local.iter().map(|l| l.0 .0).collect();
                 mailmux_store::spam::mark_filtered(&mut tx, &ids, false).await?;
@@ -103,10 +145,14 @@ pub async fn thread_actions(
             for account in touched {
                 st.sync.actions_queued(account);
             }
+            // POP3: its next sync deletes what is in no folder any more.
+            for account in &planned.sweep {
+                st.sync.sync_now(*account);
+            }
             if changed > 0 {
                 st.notify(user.id, crate::state::Event::Changed { seq_hint: None });
             }
-            return Ok(Json(ThreadActionResponse { changed, skipped: skipped.into_iter().collect() }));
+            return Ok(Json(ThreadActionResponse { changed, more: planned.more, skipped: skipped.into_iter().collect() }));
         }
         drop(tx);
         for account in &planned.stale {
@@ -125,6 +171,9 @@ pub(crate) struct Planned {
     pub(crate) queue: Vec<(AccountId, RemoteAction)>,
     skipped: BTreeSet<Skipped>,
     stale: BTreeSet<AccountId>,
+    /// POP3 accounts with mail to delete for good.
+    sweep: BTreeSet<AccountId>,
+    more: bool,
 }
 
 impl Planned {
@@ -158,6 +207,50 @@ async fn plan_threads(tx: &mut mailmux_store::Tx, req: &ThreadActionRequest) -> 
     plan_messages(tx, req.op, target.as_ref(), &kinds, all, &msgs).await
 }
 
+/// Plan deleting for good the mail in one kind of folder of some accounts.
+async fn plan_empty(tx: &mut mailmux_store::Tx, req: &EmptyRequest) -> ApiResult<Planned> {
+    let members = match req.group {
+        Some(g) => Some(mailmux_store::groups::get(tx, g).await?.ok_or(ApiError::NotFound)?.account_ids),
+        None => None,
+    };
+    let mut kinds: HashMap<AccountId, ProviderKind> =
+        accounts::list_accounts(tx).await?.into_iter().map(|a| (a.id, a.provider)).collect();
+    kinds.retain(|id, _| req.account.is_none_or(|a| a == id.0) && members.as_ref().is_none_or(|m| m.contains(&id.0)));
+    let mut boxes = accounts::list_mailboxes(tx, None).await?;
+    boxes.retain(|b| kinds.contains_key(&b.account_id));
+    // Emptying Trash leaves a copy in Spam alone, and the other way round.
+    for b in boxes.iter_mut().filter(|b| b.role != req.role) {
+        b.role = "custom".into();
+    }
+    let mut skipped = BTreeSet::new();
+    let mut able = Vec::new();
+    for (id, kind) in &kinds {
+        match cannot_destroy(*kind) {
+            None => able.push(*id),
+            Some(reason) => {
+                if !messages::in_role(tx, &[*id], &req.role, 1).await?.is_empty() {
+                    skipped.insert(Skipped { account_id: *id, reason });
+                }
+            }
+        }
+    }
+    kinds.retain(|id, _| able.contains(id));
+    let msgs = messages::in_role(tx, &able, &req.role, MAX_EMPTY).await?;
+    let mut out = plan_messages(tx, ThreadOp::Destroy, None, &kinds, boxes, &msgs).await?;
+    out.skipped.extend(skipped);
+    out.more = msgs.len() as i64 == MAX_EMPTY && !out.local.is_empty();
+    Ok(out)
+}
+
+/// Why mail of this provider cannot be deleted for good from here.
+fn cannot_destroy(kind: ProviderKind) -> Option<&'static str> {
+    match kind {
+        ProviderKind::Imap | ProviderKind::Pop3 => None,
+        ProviderKind::Gmail => Some("Gmail deletes mail in Trash and Spam by itself after 30 days"),
+        _ => Some("the provider empties this folder by itself"),
+    }
+}
+
 /// Plan `op` for each of `msgs`, copy by copy.
 pub(crate) async fn plan_messages(
     tx: &mut mailmux_store::Tx,
@@ -171,7 +264,7 @@ pub(crate) async fn plan_messages(
     for m in all {
         by_account.entry(m.account_id).or_default().push(m);
     }
-    let mut out = Planned { local: Vec::new(), queue: Vec::new(), skipped: BTreeSet::new(), stale: BTreeSet::new() };
+    let mut out = Planned { local: Vec::new(), queue: Vec::new(), skipped: BTreeSet::new(), stale: BTreeSet::new(), sweep: BTreeSet::new(), more: false };
     {
         for &msg_id in msgs {
             let members = messages::message_mailbox_ids(tx, msg_id).await?;
@@ -193,6 +286,9 @@ pub(crate) async fn plan_messages(
                 };
                 match plan_copy(op, *kind, &remote_id, boxes, members, target) {
                     Ok(p) => {
+                        if op == ThreadOp::Destroy && *kind == ProviderKind::Pop3 && !p.remove.is_empty() {
+                            out.sweep.insert(account);
+                        }
                         out.queue.extend(p.action.map(|a| (account, a)));
                         remove.extend(p.remove);
                         add.extend(p.add);
@@ -291,6 +387,24 @@ pub(crate) fn plan_copy(
         }
     }
 
+    if op == ThreadOp::Destroy {
+        if let Some(reason) = cannot_destroy(kind) {
+            return Err(reason);
+        }
+        let binned = |m: &&Mailbox| member(m) && matches!(m.role.as_str(), "trash" | "spam");
+        if kind == ProviderKind::Pop3 {
+            let remove = boxes.iter().filter(binned).map(|m| m.id).collect();
+            return Ok(CopyPlan { action: None, remove, add: None });
+        }
+        let folder = remote_id.split('\u{1F}').next().unwrap_or("");
+        if let Some(b) = boxes.iter().filter(binned).find(|m| m.remote_id == folder) {
+            return Ok(CopyPlan { action: Some(RemoteAction::Destroy { remote_id: rid }), remove: vec![b.id], add: None });
+        }
+        // In Trash here, but the reference still names the folder it left.
+        let moved = boxes.iter().any(|m| binned(&m)) && !boxes.iter().any(|m| m.remote_id == folder && member(m));
+        return if moved { Err(STALE) } else { Ok(CopyPlan::default()) };
+    }
+
     if kind == ProviderKind::Gmail {
         // Labels: membership is per message, the provider adds/removes labels.
         let inbox = role("inbox");
@@ -340,7 +454,7 @@ pub(crate) fn plan_copy(
                     add: Some(inbox.id),
                 }
             }
-            ThreadOp::Unlabel | ThreadOp::Label => unreachable!("handled above"),
+            ThreadOp::Unlabel | ThreadOp::Label | ThreadOp::Destroy => unreachable!("handled above"),
             ThreadOp::Move => {
                 let t = target.ok_or("no target")?;
                 if !boxes.iter().any(|b| b.id == t.id) {
@@ -371,7 +485,7 @@ pub(crate) fn plan_copy(
             }
             // Mail sent from here goes back where it came from.
             ThreadOp::Inbox => role(if sent { "sent" } else { "inbox" }).ok_or("no Inbox")?,
-            ThreadOp::Unlabel | ThreadOp::Label => unreachable!("handled above"),
+            ThreadOp::Unlabel | ThreadOp::Label | ThreadOp::Destroy => unreachable!("handled above"),
             ThreadOp::Move => {
                 let t = target.ok_or("no target")?;
                 boxes.iter().find(|b| b.id == t.id).ok_or("target mailbox is in another account")?
@@ -429,7 +543,7 @@ pub(crate) fn plan_copy(
             }
             move_to(role("inbox").ok_or("no Inbox")?)
         }
-        ThreadOp::Unlabel | ThreadOp::Label => unreachable!("handled above"),
+        ThreadOp::Unlabel | ThreadOp::Label | ThreadOp::Destroy => unreachable!("handled above"),
         ThreadOp::Move => {
             let t = target.ok_or("no target")?;
             if !boxes.iter().any(|b| b.id == t.id) {
@@ -571,6 +685,27 @@ mod tests {
         let a = Acc::new(&[("AAInbox", "inbox"), ("AAArchive", "archive"), ("AADeleted", "trash"), ("AAJunk", "spam")]);
         let p = plan_copy(ThreadOp::Archive, ProviderKind::Graph, "msg-1", &a.boxes, &[a.get("inbox").id], None).unwrap();
         assert_eq!(p.action, Some(RemoteAction::Move { remote_id: "msg-1".into(), to_mailbox: "AAArchive".into() }));
+    }
+
+    #[test]
+    fn destroy_only_touches_trash_and_spam() {
+        let a = Acc::new(&[("INBOX", "inbox"), ("Trash", "trash"), ("Junk", "spam")]);
+        let (inbox, trash) = (a.get("inbox").id, a.get("trash").id);
+        let plan = |kind, rid: &str, at: &[MailboxId]| plan_copy(ThreadOp::Destroy, kind, rid, &a.boxes, at, None);
+        let destroy = |rid: &str| CopyPlan {
+            action: Some(RemoteAction::Destroy { remote_id: rid.into() }),
+            remove: vec![trash],
+            add: None,
+        };
+        let (t, i) = ("Trash\u{1F}1\u{1F}7", "INBOX\u{1F}1\u{1F}7");
+        assert_eq!(plan(ProviderKind::Imap, t, &[trash]), Ok(destroy(t)));
+        assert_eq!(plan(ProviderKind::Imap, i, &[inbox]), Ok(CopyPlan::default()));
+        // A copy in each: only the one in Trash goes.
+        assert_eq!(plan(ProviderKind::Imap, i, &[inbox, trash]), Ok(CopyPlan::default()));
+        assert_eq!(plan(ProviderKind::Imap, i, &[trash]), Err(STALE), "moved a moment ago");
+        assert_eq!(plan(ProviderKind::Pop3, "u", &[trash]), Ok(CopyPlan { action: None, remove: vec![trash], add: None }));
+        assert_eq!(plan(ProviderKind::Pop3, "u", &[inbox]), Ok(CopyPlan::default()));
+        assert!(plan(ProviderKind::Gmail, "g", &[trash]).is_err());
     }
 
     #[test]

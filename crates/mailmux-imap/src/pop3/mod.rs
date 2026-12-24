@@ -289,10 +289,12 @@ impl MailProvider for Pop3Provider {
         match action {
             RemoteAction::SetFlags { .. } => Ok(()),
             // Mailmux's own Sent copies were never on the server.
-            RemoteAction::Delete { remote_id } if remote_id.starts_with(LOCAL_SENT_PREFIX) => {
+            RemoteAction::Delete { remote_id } | RemoteAction::Destroy { remote_id }
+                if remote_id.starts_with(LOCAL_SENT_PREFIX) =>
+            {
                 Ok(())
             }
-            RemoteAction::Delete { remote_id } => {
+            RemoteAction::Delete { remote_id } | RemoteAction::Destroy { remote_id } => {
                 let (mut s, n) = self.locate(remote_id).await?;
                 if let Some(n) = n {
                     s.dele(n).await?;

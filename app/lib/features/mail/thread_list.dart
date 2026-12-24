@@ -11,6 +11,7 @@ import '../../core/util/dates.dart';
 import '../../core/util/highlight.dart';
 import '../../l10n/l10n.dart';
 import '../accounts/accounts_controller.dart';
+import 'destroy.dart';
 import 'drafts_section.dart';
 import 'mail_controllers.dart';
 import 'mail_actions.dart';
@@ -145,6 +146,8 @@ class _ThreadListState extends ConsumerState<ThreadList> {
           ]
         : const <Draft>[];
     final header = <Widget>[
+      if (s.items.isNotEmpty && ref.watch(canEmptyProvider(v)))
+        EmptyFolderRow(view: v),
       if (drafts.isNotEmpty) ...[
         DraftsHeading(l.mailmuxDrafts),
         for (final d in drafts) MailmuxDraftTile(key: ValueKey(d.id), draft: d),
