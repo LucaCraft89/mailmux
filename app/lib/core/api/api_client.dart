@@ -762,12 +762,15 @@ class MailmuxApi {
 
   /// Brings the calendar in line with the message's event. `result` is
   /// `added`, `updated`, `removed`, `absent` or `outdated`.
-  Future<({String result, String calendar})> inviteToCalendar(
-    String messageId,
-  ) async {
+  /// With [booking], the message's booking with that index.
+  Future<({String result, String calendar})> eventToCalendar(
+    String messageId, {
+    int? booking,
+  }) async {
+    final what = booking == null ? 'invite' : 'bookings/$booking';
     final j = await _obj(
       'POST',
-      '/messages/${Uri.encodeComponent(messageId)}/invite/calendar',
+      '/messages/${Uri.encodeComponent(messageId)}/$what/calendar',
     );
     return (result: jString(j, 'result'), calendar: jString(j, 'calendar'));
   }

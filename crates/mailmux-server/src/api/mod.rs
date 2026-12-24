@@ -70,6 +70,7 @@ pub fn router(state: AppState) -> Router {
         .route("/messages/{id}", get(mail::get_message))
         .route("/messages/{id}/unsubscribe", post(mail::unsubscribe))
         .route("/messages/{id}/invite/answer", post(mail::answer_invite))
+        .route("/messages/{id}/bookings/{n}/calendar", post(calendar::add_booking))
         .route("/messages/{id}/invite/calendar", post(calendar::add_invite))
         .route("/messages/{id}/raw", get(mail::get_raw))
         .route("/messages/{id}/attachments/{part}", get(mail::get_attachment))

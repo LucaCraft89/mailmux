@@ -677,5 +677,14 @@
   "calendarOutdated": "{name} contiene già una versione più recente di questo evento",
   "calendarErrorNotFound": "Nessun calendario in cui aggiungere eventi. Prova l'indirizzo CalDAV completo indicato dal tuo provider.",
   "calendarErrorServer": "Il server del calendario ha dato una risposta che Mailmux non può usare. Nulla è stato modificato.",
-  "calendarErrorRefused": "Il server non ti permette di modificare questo calendario."
+  "calendarErrorRefused": "Il server non ti permette di modificare questo calendario.",
+  "bookingFlight": "Volo",
+  "bookingTrain": "Treno",
+  "bookingBus": "Autobus",
+  "bookingLodging": "Alloggio",
+  "bookingRestaurant": "Ristorante",
+  "bookingCar": "Noleggio auto",
+  "bookingEvent": "Evento",
+  "bookingCancelled": "{kind} · annullato",
+  "bookingReference": "Codice prenotazione: {code}"
 }

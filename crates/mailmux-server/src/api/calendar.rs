@@ -91,7 +91,28 @@ pub async fn disconnect(State(st): State<AppState>, user: AuthUser) -> ApiResult
 
 /// Adds, updates or removes the message's event in the calendar.
 pub async fn add_invite(State(st): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> ApiResult<Json<serde_json::Value>> {
-    let (raw, me) = super::mail::invite_for_calendar(&st, &user, MessageId(id)).await?;
+    let (ics, me) = super::mail::invite_for_calendar(&st, &user, MessageId(id)).await?;
+    to_calendar(&st, &user, ics, me).await
+}
+
+/// The same for the message's nth booking.
+pub async fn add_booking(
+    State(st): State<AppState>,
+    user: AuthUser,
+    Path((id, n)): Path<(Uuid, usize)>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let ics = super::mail::booking_for_calendar(&st, &user, MessageId(id), n).await?;
+    to_calendar(&st, &user, Some(ics), None).await
+}
+
+async fn to_calendar(
+    st: &AppState,
+    user: &AuthUser,
+    ics: Option<String>,
+    me: Option<(String, String)>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let nothing = || ApiError::BadRequest("this message has no event for a calendar".into());
+    let ics = ics.ok_or_else(nothing)?;
     let mut tx = st.store.user_tx(user.id).await?;
     let t = store::get(&mut tx, user.id).await?.ok_or_else(|| ApiError::BadRequest("no_calendar".into()))?;
     tx.commit().await?;
@@ -101,13 +122,13 @@ pub async fn add_invite(State(st): State<AppState>, user: AuthUser, Path(id): Pa
     let client = Client::new(parse_url(&t.url).map_err(bad)?, &t.username, &password).map_err(bad)?;
     let calendar = Url::parse(&t.calendar).map_err(anyhow::Error::from)?;
     let me = me.as_ref().map(|(a, b)| (a.as_str(), b.as_str()));
-    let result = match within(caldav::apply(&client, &calendar, &raw, me)).await? {
+    let result = match within(caldav::apply(&client, &calendar, &ics, me)).await? {
         Outcome::Added => "added",
         Outcome::Updated => "updated",
         Outcome::Removed => "removed",
         Outcome::Absent => "absent",
         Outcome::Outdated => "outdated",
-        Outcome::Nothing => return Err(ApiError::BadRequest("this message has no event for a calendar".into())),
+        Outcome::Nothing => return Err(nothing()),
     };
     let name = t.calendars.iter().find(|c| c.url == t.calendar).map(|c| c.name.as_str());
     Ok(Json(json!({ "result": result, "calendar": name })))
