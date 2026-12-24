@@ -750,7 +750,7 @@
   "smartFolderRemoved": "{name} rimossa. Nessun messaggio è stato eliminato.",
   "agentsTitle": "Assistenti IA",
   "agentsHint": "Permetti a Claude e ad altri di usare la tua posta",
-  "agentsIntro": "Gli assistenti che supportano MCP possono cercare e leggere la tua posta con una chiave creata qui e, se lo permetti, organizzarla e scrivere bozze. Non possono mai inviare né eliminare nulla e non vedono mai lo Spam. Se ne rimuovi uno, o cambi la password, il suo accesso finisce subito.",
+  "agentsIntro": "Gli assistenti che supportano MCP possono cercare e leggere la tua posta e, se lo permetti, organizzarla e scrivere bozze. Non possono mai inviare né eliminare nulla e non vedono mai lo Spam. Se ne rimuovi uno, o cambi la password, il suo accesso finisce subito.\n\nDai all'assistente l'indirizzo di questo server seguito da /mcp e ti chiederà l'accesso qui, oppure crea una chiave.",
   "agentAdd": "Collega assistente",
   "agentName": "Nome",
   "agentAllAccounts": "Tutti gli account",
@@ -768,9 +768,14 @@
   "agentRemoveBody": "La sua chiave smette subito di funzionare.",
   "agentCanChange": "Organizza la posta e scrive bozze",
   "agentCanChangeHint": "Archivia, segna, aggiunge stelle ed etichette. Le bozze le invii tu. Un messaggio scritto per ingannare l'assistente potrebbe far archiviare o segnare come letta altra posta.",
-  "agentClaudeAi": "In claude.ai aggiungi un connettore personalizzato con questo indirizzo e l'intestazione della richiesta Authorization, con valore Bearer seguito da uno spazio e dalla chiave. Il server deve essere raggiungibile da internet.",
+  "agentClaudeAi": "In claude.ai aggiungi un connettore personalizzato con il solo indirizzo e accedi, oppure con l'intestazione della richiesta Authorization, il cui valore è Bearer, uno spazio e la chiave. Il server deve essere raggiungibile da internet.",
   "agentLimit": "Solo posta con certe etichette",
   "agentLimitHint": "Vede una conversazione solo finché ha una di queste etichette.",
   "agentOnlyLabels": "Solo etichetta: {names}",
-  "agentNoLabels": "Le sue etichette sono state eliminate: non vede posta"
+  "agentNoLabels": "Le sue etichette sono state eliminate: non vede posta",
+  "agentRequestTitle": "Dare a {name} accesso alla tua posta?",
+  "agentRequestTo": "L'accesso va a {to}. Il nome è scelto dall'assistente: consenti solo se conosci quell'indirizzo e hai appena chiesto di collegarlo.",
+  "agentRequestLocal": "L'accesso va a un programma su questo computer. Il nome è scelto da lui: consenti solo se hai appena chiesto di collegarlo.",
+  "agentRequestAllow": "Consenti",
+  "agentRequestGone": "Questa richiesta non è più valida. Ricomincia dall'assistente."
 }

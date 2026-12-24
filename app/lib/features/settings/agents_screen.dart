@@ -2,8 +2,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/api/api_client.dart';
 import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
+import '../../core/assistants/assistant_link.dart';
 import '../../core/toast/toast.dart';
 import '../../core/util/dates.dart';
 import '../../l10n/l10n.dart';
@@ -20,11 +22,11 @@ class AgentsScreen extends ConsumerWidget {
   const AgentsScreen({super.key});
 
   Future<void> _add(BuildContext context, WidgetRef ref) async {
-    final made = await showDialog<NewAgent>(
+    final made = await showDialog<Object>(
       context: context,
       builder: (_) => const _AddAgentDialog(),
     );
-    if (made == null || !context.mounted) return;
+    if (made is! NewAgent || !context.mounted) return;
     ref.invalidate(agentsProvider);
     await showDialog<void>(
       context: context,
@@ -160,16 +162,69 @@ class AgentsScreen extends ConsumerWidget {
   }
 }
 
-/// Name and accounts; pops what the server made.
+/// Asks about an assistant that sent the browser here, once signed in.
+class AssistantRequestHost extends ConsumerStatefulWidget {
+  const AssistantRequestHost({super.key, required this.child});
+  final Widget child;
+
+  @override
+  ConsumerState<AssistantRequestHost> createState() =>
+      _AssistantRequestHostState();
+}
+
+class _AssistantRequestHostState extends ConsumerState<AssistantRequestHost> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _ask());
+  }
+
+  Future<void> _ask() async {
+    final link = ref.read(assistantLinkProvider);
+    final id = link.pending;
+    if (id == null || !mounted) return;
+    final l = context.l10n;
+    final toasts = context.toasts;
+    final AgentRequest request;
+    try {
+      request = await ref.read(apiProvider).agentRequest(id);
+    } on ApiException catch (e) {
+      if (e.statusCode == 404) link.done();
+      toasts.error(
+        e.statusCode == 404 ? l.agentRequestGone : describeError(l, e),
+      );
+      return;
+    }
+    if (!mounted) return;
+    final url = await showDialog<Object>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => PopScope(
+        canPop: false,
+        child: _AddAgentDialog(id: id, request: request),
+      ),
+    );
+    link.done();
+    if (url is String) link.leave(url);
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
+/// Name and limits. Pops the [NewAgent] the server made or, for a
+/// [request], the address to go back to.
 class _AddAgentDialog extends ConsumerStatefulWidget {
-  const _AddAgentDialog();
+  const _AddAgentDialog({this.id, this.request});
+  final String? id;
+  final AgentRequest? request;
 
   @override
   ConsumerState<_AddAgentDialog> createState() => _AddAgentDialogState();
 }
 
 class _AddAgentDialogState extends ConsumerState<_AddAgentDialog> {
-  final _name = TextEditingController();
+  late final _name = TextEditingController(text: widget.request?.name);
   bool _all = true;
   bool _limit = false;
   final _labels = <String>{};
@@ -184,55 +239,92 @@ class _AddAgentDialogState extends ConsumerState<_AddAgentDialog> {
     super.dispose();
   }
 
-  Future<void> _save() async {
+  bool _gone = false;
+
+  Future<void> _run(Future<Object> Function(MailmuxApi) act) async {
     final l = context.l10n;
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      final made = await ref
-          .read(apiProvider)
-          .createAgent(
-            _name.text.trim(),
-            _all ? null : _picked.toList(),
-            labelIds: _limit ? _labels.toList() : null,
-            canChange: _canChange,
-          );
-      if (mounted) Navigator.of(context).pop(made);
+      final done = await act(ref.read(apiProvider));
+      if (mounted) Navigator.of(context).pop(done);
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _error = describeError(l, e);
+        _error = widget.id != null && e.statusCode == 404
+            ? l.agentRequestGone
+            : describeError(l, e);
       });
+      // Nothing left to decide.
+      if (widget.id != null && e.statusCode == 404) _gone = true;
     }
+  }
+
+  Future<Object> _create(MailmuxApi api) {
+    final name = _name.text.trim();
+    final accounts = _all ? null : _picked.toList();
+    final labels = _limit ? _labels.toList() : null;
+    final id = widget.id;
+    return id == null
+        ? api.createAgent(
+            name,
+            accounts,
+            labelIds: labels,
+            canChange: _canChange,
+          )
+        : api.approveAgent(
+            id,
+            name,
+            accounts,
+            labelIds: labels,
+            canChange: _canChange,
+          );
+  }
+
+  void _cancel() {
+    final id = widget.id;
+    if (id == null || _gone) return Navigator.of(context).pop();
+    _run((api) => api.denyAgent(id));
   }
 
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
     final t = Theme.of(context);
+    final request = widget.request;
     final accounts = ref.watch(accountsProvider).value ?? const <Account>[];
     final labels = ref.watch(labelsProvider).value ?? const <MailLabel>[];
     final ready =
         !_busy &&
+        !_gone &&
         _name.text.trim().isNotEmpty &&
         (_all || _picked.isNotEmpty) &&
         (!_limit || _labels.isNotEmpty);
     return AlertDialog(
       scrollable: true,
-      title: Text(l.agentAdd),
+      title: Text(
+        request == null ? l.agentAdd : l.agentRequestTitle(request.name),
+      ),
       content: SizedBox(
         width: 420,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (request != null) ...[
+              Text(switch (request.to) {
+                final to? => l.agentRequestTo(to),
+                null => l.agentRequestLocal,
+              }, key: const Key('agents.request')),
+              const SizedBox(height: 16),
+            ],
             TextField(
               key: const Key('agents.name'),
               controller: _name,
-              autofocus: true,
+              autofocus: request == null,
               maxLength: 60,
               onChanged: (_) => setState(() {}),
               decoration: InputDecoration(
@@ -304,13 +396,14 @@ class _AddAgentDialogState extends ConsumerState<_AddAgentDialog> {
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.of(context).pop(),
+          key: const Key('agents.cancel'),
+          onPressed: _busy ? null : _cancel,
           child: Text(l.cancel),
         ),
         FilledButton(
           key: const Key('agents.save'),
-          onPressed: ready ? _save : null,
-          child: Text(l.agentCreate),
+          onPressed: ready ? () => _run(_create) : null,
+          child: Text(request == null ? l.agentCreate : l.agentRequestAllow),
         ),
       ],
     );

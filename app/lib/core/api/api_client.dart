@@ -914,6 +914,18 @@ class MailmuxApi {
   Future<List<Agent>> agents() async =>
       (await _list('/agents')).map(Agent.fromJson).toList();
 
+  Json _agentBody(
+    String name,
+    List<String>? accountIds,
+    List<String>? labelIds,
+    bool canChange,
+  ) => {
+    'name': name,
+    'account_ids': accountIds,
+    'label_ids': labelIds,
+    'can_change': canChange,
+  };
+
   /// [accountIds] null: every account; [labelIds] null: any mail in them.
   Future<NewAgent> createAgent(
     String name,
@@ -924,15 +936,37 @@ class MailmuxApi {
     final j = await _obj(
       'POST',
       '/agents',
-      body: {
-        'name': name,
-        'account_ids': accountIds,
-        'label_ids': labelIds,
-        'can_change': canChange,
-      },
+      body: _agentBody(name, accountIds, labelIds, canChange),
     );
     return (agent: Agent.fromJson(asJson(j['agent'])), key: jString(j, 'key'));
   }
+
+  String _agentRequest(String id) =>
+      '/agents/requests/${Uri.encodeComponent(id)}';
+
+  Future<AgentRequest> agentRequest(String id) async {
+    final j = await _obj('GET', _agentRequest(id));
+    return (name: jString(j, 'name'), to: jStringOrNull(j, 'to'));
+  }
+
+  /// Lets the assistant in; returns where to send the browser.
+  Future<String> approveAgent(
+    String id,
+    String name,
+    List<String>? accountIds, {
+    List<String>? labelIds,
+    bool canChange = false,
+  }) async => jString(
+    await _obj(
+      'POST',
+      _agentRequest(id),
+      body: _agentBody(name, accountIds, labelIds, canChange),
+    ),
+    'url',
+  );
+
+  Future<String> denyAgent(String id) async =>
+      jString(await _obj('DELETE', _agentRequest(id)), 'url');
 
   Future<void> setAgentCanChange(String id, bool canChange) => _obj(
     'PATCH',

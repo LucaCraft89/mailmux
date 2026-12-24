@@ -433,6 +433,7 @@ pub async fn change_password(
     }
     set_password(&st, user.id, &req.new_password).await?;
     let revoked = st.store.revoke_other_sessions(user.id, Some(user.session_id)).await?;
+    st.mcp_auth.forget(user.id);
     let agents = st.store.remove_agents(user.id).await?;
     st.store.audit(Some(user.id), "user", "password.changed", json!({ "sessions_revoked": revoked, "agents_removed": agents }), None).await?;
     Ok(Json(json!({ "ok": true })))
@@ -457,6 +458,7 @@ pub async fn admin_set_password(
     set_password(&st, target, &req.new_password).await?;
     let keep = (target == admin.id).then_some(admin.session_id);
     st.store.revoke_other_sessions(target, keep).await?;
+    st.mcp_auth.forget(target);
     st.store.remove_agents(target).await?;
     st.store.audit(Some(admin.id), "admin", "user.password_set", json!({ "user": id }), None).await?;
     st.store.audit(Some(target), "user", "password.set_by_admin", json!({ "admin": admin.id }), None).await?;

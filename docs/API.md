@@ -264,9 +264,16 @@ A rule is a search query (the same language as `/search`) plus actions. Enabled 
 
 `POST /mcp` (outside `/api/v1`) is an MCP server over Streamable HTTP. It takes
 `Authorization: Bearer <key>`, only keys made here; these keys open nothing else.
-Protocol versions 2026-07-28 (stateless), 2025-11-25 and 2025-06-18. claude.ai
-connects with a custom connector that sends the key as a request header. OAuth is not there
-yet, so clients that can only sign in that way cannot connect.
+Protocol versions 2026-07-28 (stateless), 2025-11-25 and 2025-06-18. The key
+is one made here or one the assistant got by signing in.
+
+Signing in is OAuth 2.1 with PKCE and needs `public_url`. Metadata is at
+`/.well-known/oauth-protected-resource[/mcp]` and `/.well-known/oauth-authorization-server`.
+With `public_url` below a path, the proxy must pass these two on.
+
+- `GET /oauth/authorize` checks the assistant and sends the browser to the app, which asks the user. Assistants are known by a client ID metadata document (`client_id` is its `https` address) or by `POST /oauth/register`, which stores nothing. The browser only returns to an address the assistant named: `https`, loopback (any port) or an app's own scheme.
+- `GET /agents/requests/{id}` → `{"name","to"}` (`to`: host or scheme the access goes to; null: this computer). `POST` with the same body as `POST /agents` allows it, `DELETE` refuses; both answer `{"url"}`, where to send the browser. A request is good for 15 minutes.
+- `POST /oauth/token` (`authorization_code`, `refresh_token`): keys last an hour, refresh tokens change with each use and end after 90 days unused. Using an old refresh token more than a minute after its successor was issued removes the assistant.
 
 - Tools: `list_accounts`, `list_labels`, `search_mail` (`query` as in the app's search, `account`, `limit`, `cursor`), `read_message`, `read_conversation`.
 - With `can_change` also `organise_mail` (`conversation_ids`, `action`: `archive`, `inbox`, `mark_read`, `mark_unread`, `star`, `unstar`, `add_label`, `remove_label`; `label`) and `create_draft` (`text`, `account` or `reply_to`, `to`, `cc`, `subject`). They touch only messages of its accounts and nothing in Trash or Spam. No tool sends or deletes.

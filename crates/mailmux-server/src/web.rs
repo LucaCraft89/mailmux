@@ -1,5 +1,6 @@
 //! Requests to addresses found in mail: remote images and one-click
-//! unsubscribe. Made by the server, so senders learn nothing about the
+//! unsubscribe; also the documents AI assistants publish about themselves.
+//! Made by the server, so senders learn nothing about the
 //! reader's device or network, and only ever to public addresses.
 
 use std::collections::HashMap;
@@ -16,6 +17,7 @@ const MAX_IMAGES: usize = 100;
 const MAX_IMAGE: usize = 5 << 20;
 const MAX_TOTAL: usize = 20 << 20;
 const PARALLEL: usize = 8;
+const MAX_JSON: usize = 64 << 10;
 /// For all of a message's images; those still missing are left out.
 const IMAGES_LIMIT: Duration = Duration::from_secs(15);
 
@@ -105,6 +107,23 @@ impl Web {
         Some((mime, body))
     }
 
+    /// The JSON document at exactly this address: no redirects.
+    pub async fn json(&self, url: Url) -> Option<serde_json::Value> {
+        let u = Some(url).filter(self.allowed)?;
+        let mut res = self.post.get(u).header("Accept", "application/json").send().await.ok()?;
+        if res.status() != StatusCode::OK {
+            return None;
+        }
+        let mut body = Vec::new();
+        while let Some(chunk) = res.chunk().await.ok()? {
+            if body.len() + chunk.len() > MAX_JSON {
+                return None;
+            }
+            body.extend_from_slice(&chunk);
+        }
+        serde_json::from_slice(&body).ok()
+    }
+
     /// One-click unsubscribe (RFC 8058). True when the sender accepted it.
     pub async fn unsubscribe(&self, url: &str) -> bool {
         let Some(u) = Url::parse(url).ok().filter(|u| one_click_url(u) || cfg!(test)).filter(self.allowed) else {
@@ -154,6 +173,9 @@ mod tests {
             .route("/moved", get(|| async { Redirect::temporary("/a.gif") }))
             .route("/x.svg", get(|| async { ([("content-type", "image/png")], "<svg xmlns='http://www.w3.org/2000/svg'/>") }))
             .route("/big", get(|| async { [GIF, &vec![0u8; MAX_IMAGE]].concat() }))
+            .route("/doc", get(|| async { "{\"a\":1}" }))
+            .route("/doc-moved", get(|| async { Redirect::temporary("/doc") }))
+            .route("/doc-big", get(|| async { format!("\"{}\"", "x".repeat(MAX_JSON)) }))
             .route("/unsub", post(|b: String| async move { if b == "List-Unsubscribe=One-Click" { StatusCode::OK } else { StatusCode::BAD_REQUEST } }))
             .route("/unsub-moved", post(|| async { Redirect::to("/a.gif").into_response() }));
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -171,6 +193,13 @@ mod tests {
         assert!(got[&0].starts_with("data:image/gif;base64,R0lGODlh"));
         assert!(web.unsubscribe(&format!("{base}/unsub")).await);
         assert!(!web.unsubscribe(&format!("{base}/unsub-moved")).await);
+
+        let doc = |p: &str| Url::parse(&format!("{base}{p}")).unwrap();
+        assert_eq!(web.json(doc("/doc")).await.unwrap()["a"], 1);
+        for bad in ["/doc-moved", "/doc-big", "/a.gif", "/gone"] {
+            assert!(web.json(doc(bad)).await.is_none(), "{bad}");
+        }
+        assert!(Web::new().unwrap().json(doc("/doc")).await.is_none());
 
         // The real client goes nowhere near this machine.
         assert!(Web::new().unwrap().images(&urls).await.is_empty());
