@@ -247,6 +247,7 @@ after an account's first import), `{"type":"snooze_ended","count"}` (snoozed
 conversations came back), `{"type":"account_needs_reauth","account_id"}`,
 `{"type":"approval_needed"}` (an assistant asks to send a message or to delete mail),
 `{"type":"digest_ready"}` (the daily overview of new mail is there),
+`{"type":"not_sent"}` (a queued message was marked `failed`),
 `{"type":"disk_space","full"}` (to admins: the server's disk is running out, or did),
 `{"type":"test"}`. Endpoints must be https (http only for localhost). A subscription the
 push service reports gone (404/410) is removed; one that fails 10 times in a row is dropped.
@@ -381,4 +382,5 @@ the stored message reference is stale until a sync, so a follow-up action (an un
 Queued messages are encrypted with the user's data key and sent by a background task when due.
 Provider errors are retried (30 s, 2 min, 10 min, 30 min) and then marked `failed`; anything else
 fails at once. A message caught mid-send by a restart is marked `failed` ("check Sent before
-retrying") instead of being sent again, since it may already have gone out.
+retrying") instead of being sent again, since it may already have gone out. So is a message more than
+an hour overdue, because the server was off or a backup was restored: the user decides.

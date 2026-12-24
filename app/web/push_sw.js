@@ -8,7 +8,8 @@
 // Payloads are content-free wake-ups (docs/API.md, "Push"):
 //   {"type":"new_mail","count":N}, {"type":"snooze_ended","count":N},
 //   {"type":"account_needs_reauth"}, {"type":"approval_needed"},
-//   {"type":"digest_ready"}, {"type":"disk_space","full":bool}, {"type":"test"}
+//   {"type":"digest_ready"}, {"type":"not_sent"},
+//   {"type":"disk_space","full":bool}, {"type":"test"}
 //
 // A service worker cannot use the app's Dart localisations, so these strings
 // are English only. Keep them in sync with PushStrings.english in
@@ -45,6 +46,8 @@ function noticeFor(data) {
       };
     case 'digest_ready':
       return { body: 'Your mail digest is ready', tag: 'mailmux-digest' };
+    case 'not_sent':
+      return { body: 'A message was not sent', tag: 'mailmux-not-sent', renotify: true };
     case 'disk_space':
       return {
         body: data.full === true

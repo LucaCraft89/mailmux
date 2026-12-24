@@ -29,6 +29,14 @@ String shortError(String? error) {
   return s;
 }
 
+/// [shortError] in the user's words where the server's are known.
+String sendError(AppLocalizations l, String? error) => switch (error) {
+  'the server was not running when it was due' => l.sendErrorLate,
+  final e? when e.startsWith('interrupted while sending') =>
+    l.sendErrorInterrupted,
+  _ => shortError(error),
+};
+
 final sendToastsProvider = Provider<SendToasts>((ref) {
   final s = SendToasts(ref);
   ref.onDispose(s._dispose);
@@ -201,7 +209,7 @@ class SendToasts {
       key: const Key('sent.retry'),
       () => _retry(e.outboxId, l, shown),
     );
-    final message = l.outboxFailed(shortError(e.error));
+    final message = l.outboxFailed(sendError(l, e.error));
     if (toast == null) {
       shown = _toasts.error(message, action: retry);
     } else {

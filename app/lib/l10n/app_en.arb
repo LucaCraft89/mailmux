@@ -2253,5 +2253,25 @@
     }
   },
   "pushDiskLow": "The server's disk is filling up",
-  "pushDiskFull": "The server's disk is full: no new mail"
+  "pushDiskFull": "The server's disk is full: no new mail",
+  "unsentOne": "A message was not sent: {subject}",
+  "@unsentOne": {
+    "placeholders": {
+      "subject": {
+        "type": "String"
+      }
+    }
+  },
+  "unsentMany": "{count} messages were not sent",
+  "@unsentMany": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "unsentOpen": "Open Outbox",
+  "sendErrorLate": "the server was off when it was due",
+  "sendErrorInterrupted": "sending was interrupted. Check Sent before trying again",
+  "pushNotSent": "A message was not sent"
 }
