@@ -72,7 +72,7 @@ wrong code with `400 wrong_code` (not 401, so clients do not treat it as a dead 
 | Method | Path | Body | Response |
 | --- | --- | --- | --- |
 | GET | `/accounts` | | `[Account]` |
-| POST | `/accounts` | `{"provider":"imap"\|"pop3","email","display_name","config": ImapConfig\|Pop3Config}` | `Account` |
+| POST | `/accounts` | `{"provider":"imap"\|"pop3"\|"jmap","email","display_name","config": ImapConfig\|Pop3Config\|JmapConfig}` | `Account` |
 | DELETE | `/accounts/{id}` | | `{"ok":true}` |
 | GET | `/accounts/{id}/config` | | stored `ImapConfig` without credentials (`auth` keeps only `method`) |
 | PUT | `/accounts/{id}/config` | `ImapConfig` (reconnect). An empty or missing password keeps the stored one while `host` and `smtp.host` are unchanged, else `400 password_required` | `{"ok":true}` |
@@ -97,6 +97,12 @@ Outlook.com or Microsoft 365). `tenant` is Microsoft only: `common` (default),
 Optional: `pinned_fingerprint`, `smtp.pinned_fingerprint`, `include_spam_trash`, `include_folders`, `exclude_folders`, `smtp_saves_sent`.
 Typical: IMAP 993 `tls`, SMTP 465 `tls` or 587 `starttls`.
 
+`JmapConfig`: `{"url","email","username","auth":{"method":"password","password"}}`. `url` is the
+server's name, address (`/.well-known/jmap` is asked) or session address; only `https`, or `http` on
+this machine. An empty `username` means that `password` is an API token (Fastmail), which needs access
+to Email and Email submission. A self-signed certificate cannot be accepted. A message can be in several
+mailboxes: archiving takes it out of the Inbox and leaves the others, moving takes it out of all.
+
 ## Mail
 
 | Method | Path | Query/Body | Response |
@@ -114,7 +120,7 @@ Typical: IMAP 993 `tls`, SMTP 465 `tls` or 587 `starttls`.
 | POST | `/labels` | `{"name","color"?}` | `Label` (409 if the name exists, ignoring case) |
 | PATCH | `/labels/{id}` | `{"name"?,"color"?}` (`"color": null` clears it) | `Label` |
 | DELETE | `/labels/{id}` | | `{"ok":true}` (comes off every conversation; the mail stays) |
-| POST | `/mailboxes/empty` | `{"role":"trash"\|"spam","account"?,"group"?}`: deletes for good all mail there, on the server too (IMAP and POP3; other accounts are skipped with a reason) | as `/threads/actions`, plus `"more":true` when the call must be repeated for the rest |
+| POST | `/mailboxes/empty` | `{"role":"trash"\|"spam","account"?,"group"?}`: deletes for good all mail there, on the server too (IMAP, POP3 and JMAP; other accounts are skipped with a reason) | as `/threads/actions`, plus `"more":true` when the call must be repeated for the rest |
 | POST | `/threads/actions` | `{"thread_ids":[...≤500],"op":"archive"\|"trash"\|"spam"\|"inbox"\|"move"\|"label"\|"unlabel"\|"destroy","mailbox_id"?}` | `{"changed":n,"skipped":[{"account_id","reason"}]}` |
 | GET | `/messages/{id}` | `images=true` fetches remote images through the server and inlines them (public addresses only, tracking pixels skipped, 100 images, 5 MiB each, 20 MiB and 15 s in all) | `MessageBody` |
 | POST | `/messages/{id}/unsubscribe` | | `{"ok":true}` once the sender accepted the one-click request (RFC 8058); 400 when `list_unsubscribe.one_click` is false or has no https address, 502 when the sender refused |
@@ -322,7 +328,7 @@ With `public_url` below a path, the proxy must pass these two on.
 | `inbox` | back to the inbox from Trash, Spam or archive (sent mail stays out) | moves Archive/Trash/Spam copies to the inbox |
 | `move` | adds the label and takes it out of the inbox | moves to `mailbox_id`; copies in other accounts are skipped |
 | `label` | adds the label and leaves the inbox (what rules do) | same as `move`: a folder account can only move. An Outlook category is added and the folder kept |
-| `destroy` | not possible (Gmail empties Trash and Spam itself) | IMAP and POP3: deletes for good the copies in Trash or Spam, on the server too; other copies stay. Not possible on Outlook |
+| `destroy` | not possible (Gmail empties Trash and Spam itself) | IMAP, POP3 and JMAP: deletes for good the copies in Trash or Spam, on the server too; other copies stay. Not possible on Outlook |
 
 `inbox` is also the undo for `archive`, `trash` and `spam`. The local state changes at once and the
 provider catches up in the background; the next sync is the final word. Right after an IMAP move

@@ -245,7 +245,7 @@ async fn plan_empty(tx: &mut mailmux_store::Tx, req: &EmptyRequest) -> ApiResult
 /// Why mail of this provider cannot be deleted for good from here.
 fn cannot_destroy(kind: ProviderKind) -> Option<&'static str> {
     match kind {
-        ProviderKind::Imap | ProviderKind::Pop3 => None,
+        ProviderKind::Imap | ProviderKind::Pop3 | ProviderKind::Jmap => None,
         ProviderKind::Gmail => Some("Gmail deletes mail in Trash and Spam by itself after 30 days"),
         _ => Some("the provider empties this folder by itself"),
     }
@@ -278,7 +278,7 @@ pub(crate) async fn plan_messages(
                 // so archiving the Inbox copy leaves the sent one alone.
                 let copy_members: Vec<MailboxId>;
                 let members = match (&copy_boxes, *kind) {
-                    (Some(cb), ProviderKind::Graph) => {
+                    (Some(cb), ProviderKind::Graph | ProviderKind::Jmap) => {
                         copy_members = boxes.iter().filter(|b| cb.contains(&b.remote_id)).map(|b| b.id).collect();
                         &copy_members
                     }
@@ -396,6 +396,14 @@ pub(crate) fn plan_copy(
             let remove = boxes.iter().filter(binned).map(|m| m.id).collect();
             return Ok(CopyPlan { action: None, remove, add: None });
         }
+        if kind == ProviderKind::Jmap {
+            let at: Vec<MailboxId> = boxes.iter().filter(|b| member(b)).map(|b| b.id).collect();
+            // Filed elsewhere too: it is not only in the bin.
+            if at.is_empty() || at.len() != boxes.iter().filter(binned).count() {
+                return Ok(CopyPlan::default());
+            }
+            return Ok(CopyPlan { action: Some(RemoteAction::Destroy { remote_id: rid }), remove: at, add: None });
+        }
         let folder = remote_id.split('\u{1F}').next().unwrap_or("");
         if let Some(b) = boxes.iter().filter(binned).find(|m| m.remote_id == folder) {
             return Ok(CopyPlan { action: Some(RemoteAction::Destroy { remote_id: rid }), remove: vec![b.id], add: None });
@@ -470,6 +478,45 @@ pub(crate) fn plan_copy(
                 }
             }
         });
+    }
+
+    if kind == ProviderKind::Jmap {
+        // A message can be in several mailboxes. Moving takes it out of all,
+        // as in a folder; archiving only out of the Inbox if it is filed
+        // elsewhere too.
+        let inbox = role("inbox");
+        let has = |r: &str| role(r).is_some_and(member);
+        let to = match op {
+            ThreadOp::Archive => {
+                let Some(inbox) = inbox.filter(|m| member(m)) else { return Ok(CopyPlan::default()) };
+                if boxes.iter().any(|b| member(b) && b.id != inbox.id) {
+                    return Ok(CopyPlan {
+                        action: Some(RemoteAction::RemoveLabel { remote_id: rid, mailbox: inbox.remote_id.clone() }),
+                        remove: vec![inbox.id],
+                        add: None,
+                    });
+                }
+                role("archive").ok_or("no Archive folder")?
+            }
+            ThreadOp::Trash => role("trash").ok_or("no Trash folder")?,
+            ThreadOp::Spam => role("spam").ok_or("no Spam folder")?,
+            ThreadOp::Inbox if !["archive", "trash", "spam"].iter().any(|r| has(r)) => return Ok(CopyPlan::default()),
+            ThreadOp::Inbox => inbox.ok_or("no Inbox")?,
+            ThreadOp::Unlabel | ThreadOp::Label | ThreadOp::Destroy => unreachable!("handled above"),
+            ThreadOp::Move => {
+                let t = target.ok_or("no target")?;
+                boxes.iter().find(|b| b.id == t.id).ok_or("target mailbox is in another account")?
+            }
+        };
+        let remove: Vec<MailboxId> = boxes.iter().filter(|b| member(b) && b.id != to.id).map(|b| b.id).collect();
+        if member(to) && remove.is_empty() {
+            return Ok(CopyPlan::default());
+        }
+        let action = match op {
+            ThreadOp::Trash => RemoteAction::Delete { remote_id: rid },
+            _ => RemoteAction::Move { remote_id: rid, to_mailbox: to.remote_id.clone() },
+        };
+        return Ok(CopyPlan { action: Some(action), remove, add: (!member(to)).then_some(to.id) });
     }
 
     if kind == ProviderKind::Pop3 {
@@ -706,6 +753,31 @@ mod tests {
         assert_eq!(plan(ProviderKind::Pop3, "u", &[trash]), Ok(CopyPlan { action: None, remove: vec![trash], add: None }));
         assert_eq!(plan(ProviderKind::Pop3, "u", &[inbox]), Ok(CopyPlan::default()));
         assert!(plan(ProviderKind::Gmail, "g", &[trash]).is_err());
+    }
+
+    #[test]
+    fn jmap_messages_can_be_in_several_mailboxes() {
+        let a = Acc::new(&[("i", "inbox"), ("t", "trash"), ("j", "spam"), ("a", "archive"), ("w", "custom")]);
+        let id = |r: &str| a.get(r).id;
+        let plan = |op, at: &[&str], to: Option<&str>| {
+            let at: Vec<_> = at.iter().map(|r| id(r)).collect();
+            plan_copy(op, ProviderKind::Jmap, "M", &a.boxes, &at, to.map(|r| a.get(r))).unwrap()
+        };
+        let moved = |to: &str| Some(RemoteAction::Move { remote_id: "M".into(), to_mailbox: to.into() });
+        assert_eq!(plan(ThreadOp::Archive, &["inbox"], None), CopyPlan { action: moved("a"), remove: vec![id("inbox")], add: Some(id("archive")) });
+        let off = RemoteAction::RemoveLabel { remote_id: "M".into(), mailbox: "i".into() };
+        assert_eq!(plan(ThreadOp::Archive, &["inbox", "custom"], None), CopyPlan { action: Some(off), remove: vec![id("inbox")], add: None });
+        assert_eq!(plan(ThreadOp::Archive, &["custom"], None), CopyPlan::default());
+        let bin = RemoteAction::Delete { remote_id: "M".into() };
+        assert_eq!(plan(ThreadOp::Trash, &["inbox", "custom"], None), CopyPlan { action: Some(bin), remove: vec![id("inbox"), id("custom")], add: Some(id("trash")) });
+        assert_eq!(plan(ThreadOp::Trash, &["trash"], None), CopyPlan::default());
+        assert_eq!(plan(ThreadOp::Inbox, &["spam"], None), CopyPlan { action: moved("i"), remove: vec![id("spam")], add: Some(id("inbox")) });
+        assert_eq!(plan(ThreadOp::Inbox, &["custom"], None), CopyPlan::default());
+        assert_eq!(plan(ThreadOp::Move, &["inbox", "custom"], Some("custom")), CopyPlan { action: moved("w"), remove: vec![id("inbox")], add: None });
+        let gone = RemoteAction::Destroy { remote_id: "M".into() };
+        assert_eq!(plan(ThreadOp::Destroy, &["trash"], None), CopyPlan { action: Some(gone), remove: vec![id("trash")], add: None });
+        assert_eq!(plan(ThreadOp::Destroy, &["trash", "custom"], None), CopyPlan::default());
+        assert_eq!(plan(ThreadOp::Destroy, &["inbox"], None), CopyPlan::default());
     }
 
     #[test]

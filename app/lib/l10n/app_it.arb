@@ -6,7 +6,7 @@
   "accountsEmpty": "Nessun account di posta. Aggiungine uno per iniziare.",
   "addAccount": "Aggiungi account",
   "addGmailAccount": "Aggiungi account Gmail",
-  "addImapAccount": "Aggiungi account IMAP o POP3",
+  "addImapAccount": "Aggiungi account IMAP, POP3 o JMAP",
   "admin": "Amministrazione",
   "appPasswordHint": "Questo provider richiede una password per le app se la verifica in due passaggi è attiva.",
   "appearance": "Aspetto",
@@ -884,5 +884,9 @@
   "approvalTrashDelete": "Sposta nel cestino",
   "approvalTrashDone": "Spostato nel cestino",
   "approvalTrashLeft": "{count, plural, =1{1 messaggio non è stato spostato} other{{count} messaggi non sono stati spostati}}: l'account non ha un cestino, o una modifica precedente è ancora in corso.",
-  "approvalTrashGone": "Questa richiesta è già stata decisa."
+  "approvalTrashGone": "Questa richiesta è già stata decisa.",
+  "jmapHint": "JMAP sostituisce IMAP e SMTP su Fastmail, sui server Stalwart e su alcuni altri. La nuova posta arriva subito.",
+  "jmapServer": "Indirizzo del server",
+  "jmapToken": "Token API",
+  "jmapTokenHint": "Crealo nelle impostazioni del provider, con accesso a Email ed Email submission."
 }

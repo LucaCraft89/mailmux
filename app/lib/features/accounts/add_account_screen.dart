@@ -10,6 +10,8 @@ import '../auth/session_controller.dart';
 import 'accounts_controller.dart';
 import '../../core/toast/toast.dart';
 
+enum _Protocol { imap, pop3, jmap }
+
 class ImapPreset {
   const ImapPreset(
     this.name,
@@ -21,6 +23,7 @@ class ImapPreset {
     this.smtpSecurity, {
     this.noteKey,
     this.pop3Host,
+    this.jmapUrl,
   });
   final String name;
   final String imapHost;
@@ -32,6 +35,9 @@ class ImapPreset {
 
   /// POP3 server (port 995, TLS); null when the provider offers none.
   final String? pop3Host;
+
+  /// JMAP session address; chosen over IMAP where there is one.
+  final String? jmapUrl;
 
   /// Shown under the form, e.g. "use an app password".
   final String? noteKey;
@@ -81,6 +87,18 @@ const imapPresets = <ImapPreset>[
     pop3Host: 'pop.mail.yahoo.com',
   ),
   ImapPreset(
+    'Fastmail',
+    'imap.fastmail.com',
+    993,
+    Security.tls,
+    'smtp.fastmail.com',
+    465,
+    Security.tls,
+    noteKey: 'appPassword',
+    pop3Host: 'pop.fastmail.com',
+    jmapUrl: 'https://api.fastmail.com/jmap/session',
+  ),
+  ImapPreset(
     'Libero',
     'imapmail.libero.it',
     993,
@@ -102,7 +120,7 @@ const imapPresets = <ImapPreset>[
   ),
 ];
 
-/// Add an IMAP or POP3 account, or (with [reauthFor]) send new credentials with
+/// Add an IMAP, POP3 or JMAP account, or (with [reauthFor]) send new credentials with
 /// `PUT /accounts/{id}/config`.
 class AddAccountScreen extends ConsumerStatefulWidget {
   const AddAccountScreen({super.key, this.reauthFor});
@@ -130,7 +148,13 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
   String? _pinnedImap;
   String? _pinnedSmtp;
   bool _usernameTouched = false;
-  bool _pop3 = false;
+  _Protocol _protocol = _Protocol.imap;
+  bool get _pop3 => _protocol == _Protocol.pop3;
+  bool get _jmap => _protocol == _Protocol.jmap;
+  final _jmapUrl = TextEditingController();
+
+  /// JMAP: an API token instead of a username and password.
+  bool _token = true;
   bool _leaveOnServer = true;
   final _deleteDays = TextEditingController(text: '14');
 
@@ -146,7 +170,7 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
       _name.text = a.displayName;
       _username.text = a.email;
       _usernameTouched = true;
-      _pop3 = a.provider == 'pop3';
+      _protocol = _Protocol.values.asNameMap()[a.provider] ?? _Protocol.imap;
       _loadStored(a.id);
     }
     _email.addListener(() {
@@ -158,6 +182,15 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
     try {
       final raw = await ref.read(apiProvider).accountConfig(id);
       if (!mounted) return;
+      if (_jmap) {
+        setState(() {
+          _stored = raw;
+          _jmapUrl.text = jString(raw, 'url');
+          _username.text = jString(raw, 'username');
+          _token = _username.text.isEmpty;
+        });
+        return;
+      }
       final c = ImapConfig.fromJson(raw);
       setState(() {
         _stored = raw;
@@ -182,9 +215,14 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
   /// stored ones: the server keeps the current password.
   bool get _passwordOptional =>
       _stored != null &&
-      _imapHost.text.trim() == _stored!['host'] &&
-      _smtpHost.text.trim() ==
-          (_stored!['smtp'] is Map ? (_stored!['smtp'] as Map)['host'] : null);
+      (_jmap
+          ? _jmapUrl.text.trim() == _stored!['url'] &&
+                _token == (_stored!['username'] == '')
+          : _imapHost.text.trim() == _stored!['host'] &&
+                _smtpHost.text.trim() ==
+                    (_stored!['smtp'] is Map
+                        ? (_stored!['smtp'] as Map)['host']
+                        : null));
 
   @override
   void dispose() {
@@ -198,16 +236,25 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
       _smtpHost,
       _smtpPort,
       _deleteDays,
+      _jmapUrl,
     ]) {
       c.dispose();
     }
     super.dispose();
   }
 
-  void _applyPreset(ImapPreset? p) {
+  void _applyPreset(ImapPreset? p, {_Protocol? protocol}) {
     setState(() {
       _preset = p;
       if (p == null) return;
+      if (protocol == null) {
+        if (p.jmapUrl != null) {
+          _protocol = _Protocol.jmap;
+        } else if (_jmap) {
+          _protocol = _Protocol.imap;
+        }
+      }
+      _jmapUrl.text = p.jmapUrl ?? '';
       if (_pop3) {
         _imapHost.text = p.pop3Host ?? '';
         _imapPort.text = '995';
@@ -242,15 +289,22 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
         : null,
   );
 
+  Json _jmapConfig() => {
+    'url': _jmapUrl.text.trim(),
+    'email': _email.text.trim(),
+    'username': _token ? '' : _username.text.trim(),
+    'auth': {'method': 'password', 'password': _password.text},
+  };
+
   /// Switch protocol, moving the incoming server to the other one's default.
-  void _setProtocol(bool pop3) {
-    if (pop3 == _pop3) return;
-    _pop3 = pop3;
+  void _setProtocol(_Protocol p) {
+    if (p == _protocol) return;
+    _protocol = p;
     _pinnedImap = null;
-    if (_preset != null) return _applyPreset(_preset);
+    if (_preset != null) return _applyPreset(_preset, protocol: p);
     setState(() {
       final port = int.tryParse(_imapPort.text.trim());
-      _imapPort.text = switch ((pop3, port, _imapSec)) {
+      _imapPort.text = switch ((_pop3, port, _imapSec)) {
         (true, 993 || null, _) => '995',
         (true, 143, _) => '110',
         (false, 995 || null, _) => '993',
@@ -269,7 +323,16 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
     });
     final api = ref.read(apiProvider);
     try {
-      if (widget.reauthFor != null) {
+      if (_jmap) {
+        final old = widget.reauthFor;
+        old != null
+            ? await api.updateJmapAccount(old.id, _jmapConfig())
+            : await api.addJmapAccount(
+                email: _email.text.trim(),
+                displayName: _name.text.trim(),
+                config: _jmapConfig(),
+              );
+      } else if (widget.reauthFor != null) {
         await api.updateAccountConfig(
           widget.reauthFor!.id,
           _config(),
@@ -396,9 +459,7 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
     final reauth = widget.reauthFor != null;
     final t = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(
-        title: Text(reauth ? l.updateCredentials : l.addImapAccount),
-      ),
+      appBar: AppBar(title: Text(reauth ? l.updateCredentials : l.addAccount)),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 640),
@@ -441,11 +502,26 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
                     ),
                   ],
                 ),
-                if (_preset?.noteKey == 'appPassword') ...[
+                if (!_jmap && _preset?.noteKey == 'appPassword') ...[
                   const SizedBox(height: 8),
                   Text(l.appPasswordHint, style: t.textTheme.bodySmall),
                 ],
                 const SizedBox(height: 16),
+                if (!reauth) ...[
+                  Text(l.protocolLabel, style: t.textTheme.titleSmall),
+                  const SizedBox(height: 8),
+                  SegmentedButton<_Protocol>(
+                    key: const Key('add.protocol'),
+                    segments: const [
+                      ButtonSegment(value: _Protocol.imap, label: Text('IMAP')),
+                      ButtonSegment(value: _Protocol.pop3, label: Text('POP3')),
+                      ButtonSegment(value: _Protocol.jmap, label: Text('JMAP')),
+                    ],
+                    selected: {_protocol},
+                    onSelectionChanged: (s) => _setProtocol(s.first),
+                  ),
+                  const SizedBox(height: 16),
+                ],
                 TextFormField(
                   key: const Key('add.email'),
                   controller: _email,
@@ -464,21 +540,57 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
                   ),
                   const SizedBox(height: 12),
                 ],
-                TextFormField(
-                  key: const Key('add.username'),
-                  controller: _username,
-                  onChanged: (_) => _usernameTouched = true,
-                  decoration: InputDecoration(labelText: l.usernameLabel),
-                  validator: _required,
-                ),
+                if (_jmap) ...[
+                  Text(l.jmapHint, style: t.textTheme.bodySmall),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    key: const Key('add.jmapUrl'),
+                    controller: _jmapUrl,
+                    keyboardType: TextInputType.url,
+                    decoration: InputDecoration(
+                      labelText: l.jmapServer,
+                      hintText: 'mail.example.com',
+                    ),
+                    validator: _required,
+                  ),
+                  const SizedBox(height: 12),
+                  SegmentedButton<bool>(
+                    key: const Key('add.jmapSignIn'),
+                    segments: [
+                      ButtonSegment(value: true, label: Text(l.jmapToken)),
+                      ButtonSegment(value: false, label: Text(l.passwordLabel)),
+                    ],
+                    selected: {_token},
+                    onSelectionChanged: (s) => setState(() {
+                      _token = s.first;
+                      if (_username.text.isEmpty) {
+                        _username.text = _email.text.trim();
+                      }
+                    }),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                if (!_jmap || !_token)
+                  TextFormField(
+                    key: const Key('add.username'),
+                    controller: _username,
+                    onChanged: (_) => _usernameTouched = true,
+                    decoration: InputDecoration(labelText: l.usernameLabel),
+                    validator: _required,
+                  ),
                 const SizedBox(height: 12),
                 TextFormField(
                   key: const Key('add.password'),
                   controller: _password,
                   obscureText: true,
                   decoration: InputDecoration(
-                    labelText: l.passwordLabel,
-                    helperText: _stored != null ? l.passwordKeepHint : null,
+                    labelText: _jmap && _token ? l.jmapToken : l.passwordLabel,
+                    helperText: _stored != null
+                        ? l.passwordKeepHint
+                        : _jmap && _token
+                        ? l.jmapTokenHint
+                        : null,
+                    helperMaxLines: 3,
                   ),
                   validator: (v) =>
                       (v == null || v.isEmpty) && !_passwordOptional
@@ -486,127 +598,115 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
                       : null,
                 ),
                 const SizedBox(height: 24),
-                if (!reauth) ...[
-                  Text(l.protocolLabel, style: t.textTheme.titleSmall),
-                  const SizedBox(height: 8),
-                  SegmentedButton<bool>(
-                    key: const Key('add.protocol'),
-                    segments: const [
-                      ButtonSegment(value: false, label: Text('IMAP')),
-                      ButtonSegment(value: true, label: Text('POP3')),
-                    ],
-                    selected: {_pop3},
-                    onSelectionChanged: (s) => _setProtocol(s.first),
+                if (!_jmap) ...[
+                  Text(
+                    _pop3 ? l.pop3Server : l.imapServer,
+                    style: t.textTheme.titleSmall,
                   ),
-                  const SizedBox(height: 24),
-                ],
-                Text(
-                  _pop3 ? l.pop3Server : l.imapServer,
-                  style: t.textTheme.titleSmall,
-                ),
-                if (_pop3) ...[
-                  const SizedBox(height: 4),
-                  Text(l.pop3Hint, style: t.textTheme.bodySmall),
-                  if (_preset != null && _preset!.pop3Host == null) ...[
+                  if (_pop3) ...[
                     const SizedBox(height: 4),
+                    Text(l.pop3Hint, style: t.textTheme.bodySmall),
+                    if (_preset != null && _preset!.pop3Host == null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        l.pop3NoPreset,
+                        key: const Key('add.pop3NoPreset'),
+                        style: TextStyle(color: t.colorScheme.error),
+                      ),
+                    ],
+                  ],
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 3,
+                        child: TextFormField(
+                          key: const Key('add.imapHost'),
+                          controller: _imapHost,
+                          decoration: InputDecoration(labelText: l.hostLabel),
+                          validator: _required,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: TextFormField(
+                          key: const Key('add.imapPort'),
+                          controller: _imapPort,
+                          keyboardType: TextInputType.number,
+                          decoration: InputDecoration(labelText: l.portLabel),
+                          validator: _port,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  _securityPicker(_imapSec, (s) => _imapSec = s),
+                  if (_pop3) ...[
+                    const SizedBox(height: 8),
+                    SwitchListTile(
+                      key: const Key('add.leaveOnServer'),
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(l.pop3LeaveOnServer),
+                      value: _leaveOnServer,
+                      onChanged: (v) => setState(() => _leaveOnServer = v),
+                    ),
+                    if (!_leaveOnServer)
+                      TextFormField(
+                        key: const Key('add.deleteDays'),
+                        controller: _deleteDays,
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(
+                          labelText: l.pop3DeleteAfterDays,
+                          helperText: l.pop3DeleteHint,
+                        ),
+                        validator: (v) {
+                          final n = int.tryParse(v?.trim() ?? '');
+                          return (n == null || n < 0 || n > 3650)
+                              ? l.fieldRequired
+                              : null;
+                        },
+                      ),
+                  ],
+                  const SizedBox(height: 24),
+                  Text(l.smtpServer, style: t.textTheme.titleSmall),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 3,
+                        child: TextFormField(
+                          key: const Key('add.smtpHost'),
+                          controller: _smtpHost,
+                          decoration: InputDecoration(labelText: l.hostLabel),
+                          validator: _required,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: TextFormField(
+                          key: const Key('add.smtpPort'),
+                          controller: _smtpPort,
+                          keyboardType: TextInputType.number,
+                          decoration: InputDecoration(labelText: l.portLabel),
+                          validator: _port,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  _securityPicker(_smtpSec, (s) => _smtpSec = s),
+                  if (_imapSec == Security.plain ||
+                      _smtpSec == Security.plain) ...[
+                    const SizedBox(height: 8),
                     Text(
-                      l.pop3NoPreset,
-                      key: const Key('add.pop3NoPreset'),
+                      l.plainWarning,
                       style: TextStyle(color: t.colorScheme.error),
                     ),
                   ],
-                ],
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      flex: 3,
-                      child: TextFormField(
-                        key: const Key('add.imapHost'),
-                        controller: _imapHost,
-                        decoration: InputDecoration(labelText: l.hostLabel),
-                        validator: _required,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: TextFormField(
-                        key: const Key('add.imapPort'),
-                        controller: _imapPort,
-                        keyboardType: TextInputType.number,
-                        decoration: InputDecoration(labelText: l.portLabel),
-                        validator: _port,
-                      ),
-                    ),
+                  if (_pinnedImap != null || _pinnedSmtp != null) ...[
+                    const SizedBox(height: 8),
+                    Text(l.certPinned, style: t.textTheme.bodySmall),
                   ],
-                ),
-                const SizedBox(height: 8),
-                _securityPicker(_imapSec, (s) => _imapSec = s),
-                if (_pop3) ...[
-                  const SizedBox(height: 8),
-                  SwitchListTile(
-                    key: const Key('add.leaveOnServer'),
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(l.pop3LeaveOnServer),
-                    value: _leaveOnServer,
-                    onChanged: (v) => setState(() => _leaveOnServer = v),
-                  ),
-                  if (!_leaveOnServer)
-                    TextFormField(
-                      key: const Key('add.deleteDays'),
-                      controller: _deleteDays,
-                      keyboardType: TextInputType.number,
-                      decoration: InputDecoration(
-                        labelText: l.pop3DeleteAfterDays,
-                        helperText: l.pop3DeleteHint,
-                      ),
-                      validator: (v) {
-                        final n = int.tryParse(v?.trim() ?? '');
-                        return (n == null || n < 0 || n > 3650)
-                            ? l.fieldRequired
-                            : null;
-                      },
-                    ),
-                ],
-                const SizedBox(height: 24),
-                Text(l.smtpServer, style: t.textTheme.titleSmall),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      flex: 3,
-                      child: TextFormField(
-                        key: const Key('add.smtpHost'),
-                        controller: _smtpHost,
-                        decoration: InputDecoration(labelText: l.hostLabel),
-                        validator: _required,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: TextFormField(
-                        key: const Key('add.smtpPort'),
-                        controller: _smtpPort,
-                        keyboardType: TextInputType.number,
-                        decoration: InputDecoration(labelText: l.portLabel),
-                        validator: _port,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                _securityPicker(_smtpSec, (s) => _smtpSec = s),
-                if (_imapSec == Security.plain ||
-                    _smtpSec == Security.plain) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    l.plainWarning,
-                    style: TextStyle(color: t.colorScheme.error),
-                  ),
-                ],
-                if (_pinnedImap != null || _pinnedSmtp != null) ...[
-                  const SizedBox(height: 8),
-                  Text(l.certPinned, style: t.textTheme.bodySmall),
                 ],
                 if (_error != null) ...[
                   const SizedBox(height: 12),

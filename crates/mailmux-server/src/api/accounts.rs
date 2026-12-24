@@ -105,7 +105,11 @@ fn keep_password(new: &mut serde_json::Value, old: &serde_json::Value) -> ApiRes
         return Ok(());
     }
     let same = |a: &serde_json::Value, b: &serde_json::Value| a.is_string() && a == b;
-    let servers_kept = same(&new["host"], &old["host"]) && same(&new["smtp"]["host"], &old["smtp"]["host"]);
+    let servers_kept = match new.get("url") {
+        // JMAP: one server.
+        Some(url) => same(url, &old["url"]),
+        None => same(&new["host"], &old["host"]) && same(&new["smtp"]["host"], &old["smtp"]["host"]),
+    };
     match (&old["auth"]["password"], servers_kept) {
         (serde_json::Value::String(p), true) if old["auth"]["method"] == "password" => {
             new["auth"]["password"] = p.clone().into();
@@ -226,6 +230,13 @@ mod tests {
         assert!(keep_password(&mut moved, &old).is_err());
         let mut moved_smtp = cfg("imap.example.com", "evil.example.net", Some(""));
         assert!(keep_password(&mut moved_smtp, &old).is_err());
+
+        let jmap = |url: &str, pw: &str| json!({ "url": url, "auth": { "method": "password", "password": pw } });
+        let mut same_url = jmap("https://x.example", "");
+        keep_password(&mut same_url, &jmap("https://x.example", "secret")).unwrap();
+        assert_eq!(same_url["auth"]["password"], "secret");
+        assert!(keep_password(&mut jmap("https://evil.example", ""), &jmap("https://x.example", "secret")).is_err());
+        assert!(keep_password(&mut jmap("https://x.example", ""), &old).is_err());
 
         // A new password is used as given.
         let mut fresh = cfg("evil.example.net", "x", Some("new"));

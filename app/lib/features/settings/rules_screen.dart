@@ -346,7 +346,7 @@ Future<void> importFilters(BuildContext context, WidgetRef ref) async {
                   format = v.first;
                   account = format == 'gmail'
                       ? firstOf({'gmail'})
-                      : firstOf({'imap', 'pop3'});
+                      : firstOf({'imap', 'pop3', 'jmap'});
                 }),
               ),
               const SizedBox(height: 16),

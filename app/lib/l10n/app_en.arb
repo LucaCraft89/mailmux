@@ -6,7 +6,7 @@
   "accountsEmpty": "No mail accounts yet. Add one to start.",
   "addAccount": "Add account",
   "addGmailAccount": "Add Gmail account",
-  "addImapAccount": "Add IMAP or POP3 account",
+  "addImapAccount": "Add IMAP, POP3 or JMAP account",
   "admin": "Administration",
   "appPasswordHint": "This provider requires an app password when two-step verification is on.",
   "appearance": "Appearance",
@@ -1991,5 +1991,9 @@
       }
     }
   },
-  "approvalTrashGone": "This request was already decided."
+  "approvalTrashGone": "This request was already decided.",
+  "jmapHint": "JMAP replaces IMAP and SMTP at Fastmail, on Stalwart servers and at some others. New mail shows up at once.",
+  "jmapServer": "Server address",
+  "jmapToken": "API token",
+  "jmapTokenHint": "Create it in the provider's settings, with access to Email and Email submission."
 }
