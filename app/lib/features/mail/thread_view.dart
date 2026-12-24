@@ -27,6 +27,7 @@ import 'mail_controllers.dart';
 import 'mail_view.dart';
 import '../settings/rules_screen.dart';
 import 'senders.dart';
+import 'source_screen.dart';
 import '../settings/contacts_screen.dart' show editContact;
 import 'arrange.dart';
 import 'mute.dart';
@@ -984,6 +985,19 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
                         leadingIcon: const Icon(Icons.download_outlined),
                         onPressed: _saveOriginal,
                         child: Text(l.saveOriginal),
+                      ),
+                      MenuItemButton(
+                        key: Key('source.${message.id}'),
+                        leadingIcon: const Icon(Icons.code),
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => SourceScreen(
+                              messageId: message.id,
+                              onSave: _saveOriginal,
+                            ),
+                          ),
+                        ),
+                        child: Text(l.viewSource),
                       ),
                       if (body.html != null &&
                           Theme.of(context).brightness == Brightness.dark)

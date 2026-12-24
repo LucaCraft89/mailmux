@@ -2848,5 +2848,19 @@
         "type": "int"
       }
     }
-  }
+  },
+  "forgottenTitle": "No attachment",
+  "forgottenBody": "You wrote “{word}”, but nothing is attached.",
+  "@forgottenBody": {
+    "placeholders": {
+      "word": {
+        "type": "String"
+      }
+    }
+  },
+  "forgottenSend": "Send anyway",
+  "forgottenBack": "Go back",
+  "viewSource": "View source",
+  "sourceCut": "Only the beginning is shown. Save the message to see all of it.",
+  "copied": "Copied"
 }

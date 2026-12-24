@@ -17,6 +17,7 @@ import '../accounts/accounts_controller.dart';
 import '../auth/session_controller.dart';
 import 'body_editor.dart';
 import 'compose_draft.dart';
+import 'forgotten_file.dart';
 import 'format_default.dart';
 import 'composer_windows.dart';
 import 'outbox.dart';
@@ -612,6 +613,46 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
       _to.addresses.isNotEmpty &&
       [_to, _cc, _bcc].every((c) => c.allValid && !c.hasPendingInvalid);
 
+  /// The user was asked about a missing attachment, and it is fine.
+  bool _noFileMeant = false;
+  bool _asking = false;
+
+  /// Asks when the text speaks of an attachment and there is none.
+  Future<bool> _nothingForgotten() async {
+    if (_noFileMeant || _attachments.any((a) => !a.inline)) return true;
+    final word = speaksOfAttachment(
+      _subject.text,
+      _body.text,
+      signature: _signature,
+    );
+    if (word == null) return true;
+    if (_asking) return false;
+    _asking = true;
+    final l = context.l10n;
+    final send = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        key: const Key('compose.forgotten'),
+        title: Text(l.forgottenTitle),
+        content: Text(l.forgottenBody(word)),
+        actions: [
+          TextButton(
+            key: const Key('compose.forgotten.send'),
+            onPressed: () => Navigator.pop(c, true),
+            child: Text(l.forgottenSend),
+          ),
+          FilledButton(
+            key: const Key('compose.forgotten.back'),
+            onPressed: () => Navigator.pop(c, false),
+            child: Text(l.forgottenBack),
+          ),
+        ],
+      ),
+    );
+    _asking = false;
+    return _noFileMeant = send ?? false;
+  }
+
   Future<void> _send({DateTime? at}) async {
     for (final c in [_to, _cc, _bcc]) {
       c.commitPending();
@@ -620,6 +661,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
       setState(() => _error = context.l10n.composeInvalid);
       return;
     }
+    if (!await _nothingForgotten() || !mounted) return;
     setState(() {
       _sending = true;
       _error = null;

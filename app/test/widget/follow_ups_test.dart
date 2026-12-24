@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:mailmux/features/compose/compose_draft.dart';
 import 'package:mailmux/features/compose/compose_screen.dart';
 import 'package:mailmux/features/mail/follow_ups.dart';
+import 'package:mailmux/features/mail/source_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../helpers/fakes.dart';
@@ -40,6 +41,12 @@ void main() {
         if (path == '/api/v1/send') {
           sent = jsonDecode(req.body) as Map<String, dynamic>;
           return jsonResponse({'ok': true});
+        }
+        if (path == '/api/v1/messages/m1/raw') {
+          return http.Response.bytes(
+            utf8.encode('Subject: Hé\r\nX-Test: 1\r\n\r\nHello\r\n'),
+            200,
+          );
         }
         return switch (path) {
           '/api/v1/setup' => jsonResponse({'needs_setup': false}),
@@ -79,6 +86,51 @@ void main() {
     await tester.tap(find.byKey(const Key('compose.send')));
     await settle(tester);
     expect(sent!['remind_days'], 3);
+  });
+
+  testWidgets('a forgotten attachment is asked about once', (tester) async {
+    stored = [];
+    await open(
+      tester,
+      const ComposeScreen(
+        draft: ComposeDraft(
+          accountId: accountId,
+          to: ['a@y.example'],
+          subject: 'Hi',
+          body: 'The plans are attached.',
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('compose.send')));
+    await settle(tester);
+    expect(find.textContaining('You wrote “attached”'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('compose.forgotten.back')));
+    await settle(tester);
+    expect(sent, isNull);
+    await tester.tap(find.byKey(const Key('compose.send')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('compose.forgotten.send')));
+    await settle(tester);
+    expect(sent!['subject'], 'Hi');
+  });
+
+  testWidgets('a message is shown as it came', (tester) async {
+    stored = [];
+    var saved = false;
+    await open(
+      tester,
+      SourceScreen(messageId: 'm1', onSave: () => saved = true),
+    );
+    expect(
+      find.textContaining('Subject: Hé', findRichText: true),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('Only the beginning', skipOffstage: false),
+      findsNothing,
+    );
+    await tester.tap(find.byKey(const Key('source.save')));
+    expect(saved, isTrue);
   });
 
   testWidgets('unanswered messages come up one by one', (tester) async {
