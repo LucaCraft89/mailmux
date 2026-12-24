@@ -33,6 +33,7 @@ String describeError(AppLocalizations l, Object error) {
       cardDavError(l, message) ??
           (message.isEmpty ? l.errorUnexpected : message),
     ConflictException(:final message) => message,
+    TooLargeException() => l.errorTooLarge,
     ServerException() => l.errorServer,
   };
 }

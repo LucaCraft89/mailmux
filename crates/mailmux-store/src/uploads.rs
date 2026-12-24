@@ -57,6 +57,12 @@ pub async fn get_many(tx: &mut Tx, ids: &[Uuid]) -> Result<Vec<UploadRow>> {
     Ok(rows.iter().map(row).collect())
 }
 
+/// Has the next cleanup take the uploads among `ids` that nothing refers to.
+pub async fn expire(tx: &mut Tx, ids: &[Uuid]) -> Result<()> {
+    sqlx::query("UPDATE uploads SET created_at = 'epoch' WHERE id = ANY($1)").bind(ids).execute(&mut **tx).await?;
+    Ok(())
+}
+
 /// Advisory lock key that keeps blob writes and the upload cleanup apart.
 /// Files are content-addressed per user, so a write of bytes that already
 /// exist reuses the file the cleanup may be about to delete.

@@ -2378,5 +2378,6 @@
         "type": "int"
       }
     }
-  }
+  },
+  "errorTooLarge": "A proxy in front of the server refuses requests of 1 MB. Raise its limit."
 }

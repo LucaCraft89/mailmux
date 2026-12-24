@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
@@ -53,6 +54,9 @@ class MailmuxApi {
   /// How long to wait for a server that did not answer last time, when there
   /// is a saved answer to show instead.
   static const _awayTimeout = Duration(seconds: 4);
+
+  /// Below nginx's usual limit of 1 MB for a request.
+  static const _pieceBytes = 960 * 1000;
 
   MailmuxApi withToken(String? token) => MailmuxApi(
     server: server,
@@ -134,15 +138,22 @@ class MailmuxApi {
     String? contentType,
     Duration? within,
   }) async {
+    final sent = body == null ? bytes : utf8.encode(jsonEncode(body));
+    final parts = sent == null || sent.length <= _pieceBytes
+        ? null
+        : await _sendPieces(sent);
     final req = http.Request(method, uri(path, query));
     req.headers.addAll(authHeaders);
     req.headers['Accept'] = 'application/json';
-    if (body != null) {
-      req.headers['Content-Type'] = 'application/json';
-      req.body = jsonEncode(body);
-    } else if (bytes != null) {
-      req.headers['Content-Type'] = contentType ?? 'application/octet-stream';
-      req.bodyBytes = bytes;
+    if (sent != null) {
+      req.headers['Content-Type'] = body != null
+          ? 'application/json'
+          : contentType ?? 'application/octet-stream';
+      if (parts == null) {
+        req.bodyBytes = sent;
+      } else {
+        req.headers['X-Body-Parts'] = parts.join(',');
+      }
     }
     http.Response res;
     try {
@@ -180,6 +191,36 @@ class MailmuxApi {
       throw ApiException.fromResponse(res.statusCode, msg);
     }
     return res;
+  }
+
+  /// Uploads a large request in pieces, for the server to put together. A
+  /// piece that does not get through is tried again, not the whole.
+  Future<List<String>> _sendPieces(Uint8List all) async {
+    final ids = <String>[];
+    final tries = offline?.serverDown ?? false ? 1 : 4;
+    for (var i = 0; i < all.length; i += _pieceBytes) {
+      final piece = Uint8List.sublistView(
+        all,
+        i,
+        min(i + _pieceBytes, all.length),
+      );
+      for (var again = 0; ; again++) {
+        try {
+          final res = await _sendNow(
+            'POST',
+            '/uploads',
+            query: {'filename': 'part'},
+            bytes: piece,
+          );
+          ids.add(jString(asJson(_decode(res)), 'id'));
+          break;
+        } on NetworkException {
+          if (again + 1 >= tries) rethrow;
+          await Future<void>.delayed(Duration(seconds: 1 << again));
+        }
+      }
+    }
+    return ids;
   }
 
   Future<Object?> _json(

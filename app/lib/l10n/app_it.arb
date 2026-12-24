@@ -996,5 +996,6 @@
   "clockSeconds": "{count, plural, =1{1 secondo} other{{count} secondi}}",
   "clockMinutes": "{count, plural, =1{1 minuto} other{{count} minuti}}",
   "clockHours": "{count, plural, =1{1 ora} other{{count} ore}}",
-  "clockDays": "{count, plural, =1{1 giorno} other{{count} giorni}}"
+  "clockDays": "{count, plural, =1{1 giorno} other{{count} giorni}}",
+  "errorTooLarge": "Un proxy davanti al server rifiuta le richieste da 1 MB. Aumenta il suo limite."
 }

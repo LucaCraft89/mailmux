@@ -225,7 +225,7 @@ pub async fn get(State(st): State<AppState>, user: AuthUser, Path(id): Path<Uuid
     ))
 }
 
-async fn read(st: &AppState, user: mailmux_core::UserId, row: &UploadRow) -> ApiResult<Vec<u8>> {
+pub(super) async fn read(st: &AppState, user: mailmux_core::UserId, row: &UploadRow) -> ApiResult<Vec<u8>> {
     let hash = mailmux_core::BlobHash(row.blob_hash.clone());
     let ct = st.blobs.get(user, &hash).await?;
     let dek = st.keys.dek(&st.store, user).await?;
