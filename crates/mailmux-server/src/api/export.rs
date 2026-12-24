@@ -272,7 +272,7 @@ mod tests {
         let start = b.iter().position(|c| *c == b'\n').unwrap() + 1;
         assert!(b.starts_with(b"From MAILER-DAEMON "));
         let p = mailmux_mime::parse(&b[start..]);
-        assert_eq!(p.subject, "2 messages are missing from this export");
+        assert_eq!(p.subject.as_deref(), Some("2 messages are missing from this export"));
         assert!(p.text_body.contains("Città  x") && p.text_body.contains("two"), "{}", p.text_body);
     }
 
