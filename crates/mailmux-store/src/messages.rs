@@ -929,6 +929,12 @@ pub async fn message_copies_with_mailboxes(
     Ok(rows.iter().map(|r| (AccountId(r.get("account_id")), r.get("remote_id"), r.get("mailboxes"))).collect())
 }
 
+pub async fn message_account(tx: &mut Tx, id: MessageId) -> Result<Option<AccountId>> {
+    let a: Option<Uuid> =
+        sqlx::query_scalar("SELECT account_id FROM messages WHERE id = $1").bind(id.0).fetch_optional(&mut **tx).await?;
+    Ok(a.map(AccountId))
+}
+
 /// Mailboxes the message is currently a member of (all accounts).
 pub async fn message_mailbox_ids(tx: &mut Tx, id: MessageId) -> Result<Vec<MailboxId>> {
     let ids: Vec<Uuid> = sqlx::query_scalar("SELECT mailbox_id FROM message_mailboxes WHERE message_id = $1")

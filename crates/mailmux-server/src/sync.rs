@@ -555,6 +555,8 @@ impl Drop for AbortOnDrop {
 /// Days mail stays in the Trash of a POP3 account, as at the big providers.
 const TRASH_DAYS: i32 = 30;
 const MAX_ACTION_ATTEMPTS: i32 = 12;
+/// Most actions in one request (an IMAP command line stays under 8 KB).
+const ACTION_BATCH: i64 = 200;
 
 /// Apply queued actions (`pending_actions`) at the provider, oldest first,
 /// concurrently with sync. Drains on start and whenever woken.
@@ -571,36 +573,60 @@ async fn action_loop(
     // stored reference stale until the next sync: run one as soon as the
     // queue drains, so follow-up actions (undo, a second move) can resolve.
     let mut refs_moved = false;
+    // After a refused batch: how many of its actions still go one by one.
+    let mut alone = 0usize;
     loop {
         loop {
             let next = async {
                 let mut tx = st.store.user_tx(acc.user_id).await?;
-                let n = actions::next(&mut tx, acc.id).await?;
+                let mut batch = Vec::new();
+                if let Some(p) = actions::next(&mut tx, acc.id).await? {
+                    let key = if alone == 0 { provider.batch_key(&p.action) } else { None };
+                    let (id, more) = (p.id, key.is_some());
+                    batch.push(p);
+                    if more {
+                        let rest = actions::following(&mut tx, acc.id, id, ACTION_BATCH - 1).await?;
+                        batch.extend(rest.into_iter().take_while(|p| provider.batch_key(&p.action) == key));
+                    }
+                }
                 tx.commit().await?;
-                anyhow::Ok(n)
+                anyhow::Ok(batch)
             }
             .await;
-            let p = match next {
-                Ok(Some(p)) => p,
-                Ok(None) => break,
+            let batch = match next {
+                Ok(b) if b.is_empty() => break,
+                Ok(b) => b,
                 Err(e) => {
                     tracing::warn!(error = ?e, "cannot read pending actions");
                     tokio::time::sleep(backoff(2)).await;
                     continue;
                 }
             };
-            let outcome = provider.apply(&p.action).await;
+            let p = &batch[0];
+            let outcome = if batch.len() > 1 {
+                let list: Vec<RemoteAction> = batch.iter().map(|p| p.action.clone()).collect();
+                provider.apply_batch(&list).await
+            } else {
+                provider.apply(&p.action).await
+            };
+            if let Err(e) = &outcome {
+                if batch.len() > 1 && !e.is_retryable() {
+                    tracing::debug!(error = %e, n = batch.len(), "batch refused, trying one by one");
+                    alone = batch.len();
+                    continue;
+                }
+            }
             let res = async {
                 let mut tx = st.store.user_tx(acc.user_id).await?;
                 let retry = match &outcome {
                     Ok(()) => {
-                        tracing::debug!(action = ?p.action, "provider action applied");
+                        tracing::debug!(action = ?p.action, n = batch.len(), "provider action applied");
                         if acc.provider == ProviderKind::Imap
                             && !matches!(p.action, RemoteAction::SetFlags { .. })
                         {
                             refs_moved = true;
                         }
-                        actions::done(&mut tx, p.id).await?;
+                        actions::all_done(&mut tx, &batch.iter().map(|p| p.id).collect::<Vec<_>>()).await?;
                         None
                     }
                     Err(e) if e.is_retryable() => {
@@ -621,6 +647,9 @@ async fn action_loop(
                 anyhow::Ok(retry)
             }
             .await;
+            if !matches!(res, Ok(Some(Ok(_))) | Err(_)) {
+                alone = alone.saturating_sub(1);
+            }
             match res {
                 Ok(None) => {}
                 Ok(Some(Ok(n))) => tokio::time::sleep(backoff(n as u32)).await,

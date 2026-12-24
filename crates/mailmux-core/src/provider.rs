@@ -110,6 +110,33 @@ pub enum RemoteAction {
     Destroy { remote_id: String },
 }
 
+impl RemoteAction {
+    pub fn remote_id(&self) -> &str {
+        match self {
+            RemoteAction::SetFlags { remote_id, .. }
+            | RemoteAction::Move { remote_id, .. }
+            | RemoteAction::AddLabel { remote_id, .. }
+            | RemoteAction::RemoveLabel { remote_id, .. }
+            | RemoteAction::Delete { remote_id }
+            | RemoteAction::Destroy { remote_id } => remote_id,
+        }
+    }
+
+    /// The same action on another message.
+    pub fn on(&self, id: impl Into<String>) -> RemoteAction {
+        let mut a = self.clone();
+        match &mut a {
+            RemoteAction::SetFlags { remote_id, .. }
+            | RemoteAction::Move { remote_id, .. }
+            | RemoteAction::AddLabel { remote_id, .. }
+            | RemoteAction::RemoveLabel { remote_id, .. }
+            | RemoteAction::Delete { remote_id }
+            | RemoteAction::Destroy { remote_id } => *remote_id = id.into(),
+        }
+        a
+    }
+}
+
 /// Envelope for submission; the raw message already carries headers.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Envelope {
@@ -171,6 +198,22 @@ pub trait MailProvider: Send + Sync {
     async fn fetch_raw(&self, remote_id: &str) -> Result<Bytes, ProviderError>;
 
     async fn apply(&self, action: &RemoteAction) -> Result<(), ProviderError>;
+
+    /// Actions with equal keys can go to [`MailProvider::apply_batch`]
+    /// together; `None` goes alone.
+    fn batch_key(&self, action: &RemoteAction) -> Option<RemoteAction> {
+        let _ = action;
+        None
+    }
+
+    /// Apply actions of one [`MailProvider::batch_key`] in one request. After
+    /// an error some may have been applied; doing them again must be harmless.
+    async fn apply_batch(&self, actions: &[RemoteAction]) -> Result<(), ProviderError> {
+        for a in actions {
+            self.apply(a).await?;
+        }
+        Ok(())
+    }
 
     /// Submit a message through this account so the provider keeps its Sent copy.
     async fn send(&self, envelope: &Envelope, raw: &[u8]) -> Result<(), ProviderError>;

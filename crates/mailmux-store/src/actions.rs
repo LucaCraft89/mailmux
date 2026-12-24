@@ -46,6 +46,29 @@ pub async fn next(tx: &mut Tx, account: AccountId) -> Result<Option<PendingActio
     }
 }
 
+/// Up to `limit` actions queued right behind `id`, in order.
+pub async fn following(tx: &mut Tx, account: AccountId, id: i64, limit: i64) -> Result<Vec<PendingAction>> {
+    let rows = sqlx::query("SELECT id, action, attempts FROM pending_actions WHERE account_id = $1 AND id > $2 ORDER BY id LIMIT $3")
+        .bind(account.0)
+        .bind(id)
+        .bind(limit)
+        .fetch_all(&mut **tx)
+        .await?;
+    // Stops at one that cannot be read: `next` deals with it.
+    Ok(rows
+        .iter()
+        .map_while(|r| {
+            let action = serde_json::from_value(r.get("action")).ok()?;
+            Some(PendingAction { id: r.get("id"), action, attempts: r.get("attempts") })
+        })
+        .collect())
+}
+
+pub async fn all_done(tx: &mut Tx, ids: &[i64]) -> Result<()> {
+    sqlx::query("DELETE FROM pending_actions WHERE id = ANY($1)").bind(ids).execute(&mut **tx).await?;
+    Ok(())
+}
+
 pub async fn done(tx: &mut Tx, id: i64) -> Result<()> {
     sqlx::query("DELETE FROM pending_actions WHERE id = $1").bind(id).execute(&mut **tx).await?;
     Ok(())
@@ -102,5 +125,14 @@ mod tests {
         done(&mut tx, first.id).await.unwrap();
         assert_eq!(next(&mut tx, acc.id).await.unwrap().unwrap().action, a2);
         assert_eq!(count(&mut tx, acc.id).await.unwrap(), 1);
+
+        let head = next(&mut tx, acc.id).await.unwrap().unwrap().id;
+        enqueue(&mut tx, u.id, acc.id, &a1).await.unwrap();
+        enqueue(&mut tx, u.id, acc.id, &a2).await.unwrap();
+        let rest = following(&mut tx, acc.id, head, 10).await.unwrap();
+        assert_eq!(rest.iter().map(|p| p.action.clone()).collect::<Vec<_>>(), [a1, a2]);
+        assert_eq!(following(&mut tx, acc.id, head, 1).await.unwrap().len(), 1);
+        all_done(&mut tx, &[head, rest[0].id]).await.unwrap();
+        assert_eq!(next(&mut tx, acc.id).await.unwrap().unwrap().id, rest[1].id);
     }
 }
