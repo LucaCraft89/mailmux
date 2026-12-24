@@ -306,7 +306,7 @@ fn edit_distance_is_one(a: &str, b: &str) -> bool {
 
 /// `(href, visible text)` of each `<a>` in the HTML. A forgiving scan, not
 /// a parser: enough to compare what a link shows with where it goes.
-fn links(html: &str) -> Vec<(String, String)> {
+pub(crate) fn links(html: &str) -> Vec<(String, String)> {
     let lower = html.to_ascii_lowercase();
     let mut out = Vec::new();
     let mut at = 0;
@@ -406,7 +406,7 @@ fn decode_entities(s: &str) -> String {
 }
 
 /// Host of an http(s) URL, lowercase, without credentials or port.
-fn url_host(url: &str) -> Option<String> {
+pub(crate) fn url_host(url: &str) -> Option<String> {
     let u = url.trim();
     let rest = u.get(..8).map(str::to_ascii_lowercase).and_then(|p| {
         if p.starts_with("https://") {
@@ -430,7 +430,7 @@ fn url_host(url: &str) -> Option<String> {
 
 /// The real target of a link a mail provider rewrote for scanning
 /// (Microsoft Safe Links, Google's `/url?q=` redirect).
-fn unwrap_redirect(url: &str) -> String {
+pub(crate) fn unwrap_redirect(url: &str) -> String {
     let Some(host) = url_host(url) else { return url.to_string() };
     let param = if host.ends_with(".safelinks.protection.outlook.com") {
         "url"

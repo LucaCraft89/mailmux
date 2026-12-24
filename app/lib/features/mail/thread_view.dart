@@ -35,6 +35,7 @@ import 'thread_actions.dart';
 import 'signed_mail.dart';
 import 'trust_badge.dart';
 import 'booking_card.dart';
+import 'parcel_card.dart';
 import 'plan_card.dart';
 import 'invite_card.dart';
 import 'unsubscribe.dart';
@@ -796,6 +797,10 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
                       ? null
                       : message.id,
                 ),
+              if (!inSpam &&
+                  body.trust?.level != 'suspicious' &&
+                  body.parcels.isNotEmpty)
+                ParcelCard(parcels: body.parcels),
               if (!inSpam && body.trust?.level != 'suspicious')
                 for (final (n, plan) in body.plans.indexed)
                   if (!PlanCard.isPast(plan))
