@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../compose/saved_texts.dart';
 import '../compose/format_default.dart';
 import '../compose/outbox.dart';
 
@@ -251,6 +252,18 @@ class SettingsScreen extends ConsumerWidget {
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
                           builder: (_) => const SignaturesScreen(),
+                        ),
+                      ),
+                    ),
+                    ListTile(
+                      key: const Key('settings.texts'),
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(l.savedTexts),
+                      subtitle: Text(l.savedTextsHint),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const SavedTextsScreen(),
                         ),
                       ),
                     ),
