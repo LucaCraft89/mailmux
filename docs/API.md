@@ -79,6 +79,7 @@ wrong code with `400 wrong_code` (not 401, so clients do not treat it as a dead 
 | GET | `/accounts/{id}/config` | | stored `ImapConfig` without credentials (`auth` keeps only `method`) |
 | PUT | `/accounts/{id}/config` | `ImapConfig` (reconnect). An empty or missing password keeps the stored one while `host` and `smtp.host` are unchanged, else `400 password_required` | `{"ok":true}` |
 | POST | `/accounts/{id}/sync` | | `{"ok":true}` |
+| GET | `/accounts/{id}/aliases` | — | `{"found":[address]}`: at most 20 that may belong to the account and are not listed yet: those Gmail ("Send mail as") or a JMAP server names, and those that mail in Sent came from and that got mail here too |
 | PUT | `/accounts/{id}/aliases` | `{"aliases":[address]}`: all of them, at most 50 | the `Account` with its `aliases`: further addresses that reach its mailbox. Mail from them is the user's own, and `from` can name one when sending; the provider has to allow it. 400 `alias_taken`: an address of another account |
 | POST | `/accounts/{id}/export` | `{"mailbox_id"?}`: one folder, or all mail of the account | `{"ticket","messages"}` |
 | GET | `/export/{ticket}` | without a session, for 5 minutes | the mail as an mbox file (mboxrd). Read and starred are in `Status` and `X-Status`, the folders in `X-Gmail-Labels`. Messages whose file is lost are listed in a last message. 429 while three exports are being written |

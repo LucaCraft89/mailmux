@@ -190,6 +190,26 @@ async fn a_message_deleted_during_the_import_skips_no_other() {
 }
 
 #[tokio::test]
+async fn names_the_addresses_it_may_send_from() {
+    let server = MockServer::start().await;
+    let (mail, submission) = ("urn:ietf:params:jmap:mail", "urn:ietf:params:jmap:submission");
+    let session = json!({
+        "capabilities": { "urn:ietf:params:jmap:core": {}, mail: {}, submission: {} },
+        "accounts": { "a": { "accountCapabilities": { mail: {}, submission: {} } } }, "primaryAccounts": { mail: "a", submission: "a" },
+        "state": "x", "apiUrl": "/api", "downloadUrl": "/raw/{accountId}/{blobId}/{name}?t={type}", "uploadUrl": "/up/{accountId}",
+    });
+    Mock::given(path("/.well-known/jmap")).respond_with(ResponseTemplate::new(200).set_body_json(session)).mount(&server).await;
+    let list = json!([{ "id": "1", "email": "me@demo.example" }, { "id": "2", "email": "shop@demo.example" }, { "id": "3", "email": "*@demo.example" }]);
+    let answer = move |r: &Request| {
+        let id = r.body_json::<Value>().unwrap()["methodCalls"][0][2].clone();
+        ResponseTemplate::new(200).set_body_json(json!({ "methodResponses": [["Identity/get", { "list": list }, id]], "sessionState": "x" }))
+    };
+    Mock::given(path("/api")).respond_with(answer).mount(&server).await;
+    let p = JmapProvider::new(config(&server.uri(), "", "tok")).unwrap();
+    assert_eq!(p.addresses().await.unwrap(), ["me@demo.example", "shop@demo.example"]);
+}
+
+#[tokio::test]
 async fn refuses_wrong_sign_ins_and_strange_servers() {
     let (server, _) = fake(vec![]).await;
     let check = |url: String, pw: &'static str| async move { JmapProvider::new(config(&url, "", pw)).unwrap().check().await.unwrap_err() };

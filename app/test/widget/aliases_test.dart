@@ -24,6 +24,11 @@ void main() {
         final account = {...accountJson(), 'aliases': aliases};
         final path = req.url.path;
         if (path.endsWith('/aliases')) {
+          if (req.method == 'GET') {
+            return jsonResponse({
+              'found': ['info@x.example', 'shop@x.example'],
+            });
+          }
           sent = jsonDecode(req.body) as Map<String, dynamic>;
           if ((sent!['aliases'] as List).contains('taken@x.example')) {
             return jsonResponse({'error': 'alias_taken'}, 400);
@@ -124,10 +129,15 @@ void main() {
     await tester.tap(save);
     await settle(tester);
     expect(find.textContaining('another of your accounts'), findsOneWidget);
-    await tester.enterText(field, 'shop@x.example\nluca@x.example\n');
+    await tester.enterText(field, 'Shop@x.example\n');
+    await settle(tester);
+    expect(find.byType(ActionChip), findsOneWidget);
+    await tester.tap(find.text('info@x.example'));
+    await settle(tester);
+    expect(find.byType(ActionChip), findsNothing);
     await tester.tap(save);
     await settle(tester);
-    expect(sent!['aliases'], ['shop@x.example', 'luca@x.example']);
-    expect(find.text('Also shop@x.example, luca@x.example'), findsOneWidget);
+    expect(sent!['aliases'], ['Shop@x.example', 'info@x.example']);
+    expect(find.text('Also Shop@x.example, info@x.example'), findsOneWidget);
   });
 }

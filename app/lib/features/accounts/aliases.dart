@@ -24,8 +24,27 @@ class _AliasDialogState extends ConsumerState<_AliasDialog> {
   late final _text = TextEditingController(
     text: widget.account.aliases.join('\n'),
   );
+  List<String> _found = const [];
   bool _busy = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _find();
+  }
+
+  Future<void> _find() async {
+    try {
+      final found = await ref.read(apiProvider).findAliases(widget.account.id);
+      if (mounted) setState(() => _found = found);
+    } on ApiException {
+      // Only suggestions: they can be typed.
+    }
+  }
+
+  List<String> get _typed =>
+      _text.text.split(RegExp(r'[\s,;]+')).where((a) => a.isNotEmpty).toList();
 
   @override
   void dispose() {
@@ -35,10 +54,7 @@ class _AliasDialogState extends ConsumerState<_AliasDialog> {
 
   Future<void> _save() async {
     final l = context.l10n;
-    final list = _text.text
-        .split(RegExp(r'[\s,;]+'))
-        .where((a) => a.isNotEmpty)
-        .toList();
+    final list = _typed;
     final bad = list.where((a) => !isValidEmail(a)).firstOrNull;
     if (bad != null) {
       setState(() => _error = l.aliasInvalid(bad));
@@ -66,6 +82,8 @@ class _AliasDialogState extends ConsumerState<_AliasDialog> {
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
+    final typed = _typed.map((a) => a.toLowerCase()).toSet();
+    final found = _found.where((a) => !typed.contains(a)).toList();
     return AlertDialog(
       title: Text(l.aliases),
       scrollable: true,
@@ -91,7 +109,30 @@ class _AliasDialogState extends ConsumerState<_AliasDialog> {
                 errorText: _error,
                 errorMaxLines: 3,
               ),
+              onChanged: (_) => setState(() {}),
             ),
+            if (found.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              Text(
+                l.aliasesFound,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final a in found)
+                    ActionChip(
+                      avatar: const Icon(Icons.add),
+                      label: Text(a),
+                      onPressed: () => setState(
+                        () => _text.text = [..._typed, a].join('\n'),
+                      ),
+                    ),
+                ],
+              ),
+            ],
           ],
         ),
       ),

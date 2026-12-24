@@ -218,6 +218,11 @@ pub trait MailProvider: Send + Sync {
     /// Submit a message through this account so the provider keeps its Sent copy.
     async fn send(&self, envelope: &Envelope, raw: &[u8]) -> Result<(), ProviderError>;
 
+    /// Addresses the provider lets this sign-in send from, where it says so.
+    async fn addresses(&self) -> Result<Vec<String>, ProviderError> {
+        Ok(Vec::new())
+    }
+
     /// The provider takes recipients from the message headers rather than
     /// the envelope (Gmail and Graph APIs), so Bcc must be written as a
     /// header; the provider strips it before delivery.

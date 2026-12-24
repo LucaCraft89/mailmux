@@ -323,6 +323,22 @@ async fn labels_map_to_mailboxes() {
     );
 }
 
+#[tokio::test]
+async fn names_the_addresses_it_may_send_from() {
+    let server = MockServer::start().await;
+    mount_token(&server).await;
+    Mock::given(method("GET"))
+        .and(path(format!("{B}/settings/sendAs")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"sendAs": [
+            {"sendAsEmail": "me@gmail.com", "isPrimary": true},
+            {"sendAsEmail": "shop@x.example", "verificationStatus": "accepted"},
+            {"sendAsEmail": "new@x.example", "verificationStatus": "pending"}
+        ]})))
+        .mount(&server)
+        .await;
+    assert_eq!(provider(&server).await.addresses().await.unwrap(), ["me@gmail.com", "shop@x.example"]);
+}
+
 // ------------------------------------------------------------------ import
 
 #[tokio::test]

@@ -97,6 +97,29 @@ pub async fn set_aliases(tx: &mut Tx, id: AccountId, aliases: &[String]) -> Resu
     Ok(())
 }
 
+/// Addresses that mail in the account's Sent folder came from and that mail
+/// was sent to as well, lower case, the most used first, the user's known
+/// ones left out. The second condition is for mail of others filed in Sent.
+pub async fn sent_from(tx: &mut Tx, id: AccountId) -> Result<Vec<String>> {
+    Ok(sqlx::query_scalar(
+        "WITH sent AS MATERIALIZED (
+             SELECT m.id, lower(m.from_addr) AS a FROM messages m
+             JOIN message_mailboxes mm ON mm.message_id = m.id
+             JOIN mailboxes mb ON mb.id = mm.mailbox_id AND mb.role = 'sent'
+             WHERE mb.account_id = $1
+         ), got AS MATERIALIZED (
+             SELECT DISTINCT lower(substring(t FROM '([^<>[:space:]]+@[^<>[:space:]]+)')) AS a
+             FROM messages m, unnest(m.to_addrs || m.cc_addrs) t
+             WHERE m.account_id = $1 AND m.id NOT IN (SELECT id FROM sent)
+         )
+         SELECT a FROM sent JOIN got USING (a) WHERE a NOT IN (SELECT email FROM own_addresses)
+         GROUP BY a ORDER BY count(*) DESC, a LIMIT 10",
+    )
+    .bind(id.0)
+    .fetch_all(&mut **tx)
+    .await?)
+}
+
 /// Every address of the user, lower case.
 pub async fn own_addresses(tx: &mut Tx) -> Result<Vec<String>> {
     Ok(sqlx::query_scalar("SELECT email FROM own_addresses").fetch_all(&mut **tx).await?)
@@ -294,6 +317,14 @@ mod alias_tests {
         ingest(&mut tx, u, acc.id, "INBOX/1", &["INBOX".into()], &Flags::default(), &m).await.unwrap();
         assert!(crate::contacts::is_known(&mut tx, "friend@x.example").await.unwrap());
         assert!(crate::contacts::sender_facts(&mut tx, &alias, "").await.unwrap().own);
+        let sent = RemoteMailbox { remote_id: "Sent".into(), name: "Sent".into(), role: MailboxRole::Sent, delimiter: None, selectable: true };
+        let inbox = RemoteMailbox { remote_id: "INBOX".into(), name: "INBOX".into(), role: MailboxRole::Inbox, delimiter: None, selectable: true };
+        sync_mailboxes(&mut tx, u, acc.id, &[inbox, sent]).await.unwrap();
+        for (i, (from, folder)) in [(alias.as_str(), "Sent"), ("Other@example.com", "Sent"), ("misfiled@example.com", "Sent"), ("stranger@example.com", "INBOX")].iter().enumerate() {
+            let m = NewMessage { blob_hash: format!("{n}{i}"), from_addr: from.to_string(), to_addrs: vec![if *folder == "Sent" { "misfiled@example.com" } else { "Me <other@Example.com>" }.into()], ..Default::default() };
+            ingest(&mut tx, u, acc.id, &format!("{folder}/{i}9"), &[folder.to_string()], &Flags::default(), &m).await.unwrap();
+        }
+        assert_eq!(sent_from(&mut tx, acc.id).await.unwrap(), ["other@example.com"]);
         assert_eq!(acc.clone().writing_as("nobody@x.example").email, acc.email);
         assert_eq!(acc.writing_as(&alias).email, alias);
         tx.commit().await.unwrap();
