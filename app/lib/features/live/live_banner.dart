@@ -22,6 +22,28 @@ class _LowDiskClosed extends Notifier<bool> {
   void close() => state = true;
 }
 
+/// The admin closed the warning about the clock.
+final _clockClosedProvider = NotifierProvider<_ClockClosed, bool>(
+  _ClockClosed.new,
+);
+
+class _ClockClosed extends Notifier<bool> {
+  @override
+  bool build() {
+    ref.watch(liveEventsProvider.select((s) => s.clockAhead == 0));
+    return false;
+  }
+
+  void close() => state = true;
+}
+
+String _off(AppLocalizations l, int secs) => switch (secs.abs()) {
+  < 120 => l.clockSeconds(secs.abs()),
+  < 7200 => l.clockMinutes(secs.abs() ~/ 60),
+  < 172800 => l.clockHours(secs.abs() ~/ 3600),
+  _ => l.clockDays(secs.abs() ~/ 86400),
+};
+
 String _offline(AppLocalizations l, OfflineCache c) => [
   l.bannerOffline,
   if (c.letters.waiting > 0) l.lettersWaiting(c.letters.waiting),
@@ -31,7 +53,8 @@ String _offline(AppLocalizations l, OfflineCache c) => [
 String _space(int mb) =>
     mb < 1000 ? '$mb MB' : '${(mb / 1024).toStringAsFixed(1)} GB';
 
-/// "Server going down" / "server unreachable" / "disk full" banner above the
+/// "Server going down" / "server unreachable" / "disk full" / "wrong clock"
+/// banner above the
 /// panes.
 class LiveBanner extends ConsumerWidget {
   const LiveBanner({super.key});
@@ -104,6 +127,23 @@ class LiveBanner extends ConsumerWidget {
         actions: [
           TextButton(
             onPressed: () => ref.read(_lowDiskClosedProvider.notifier).close(),
+            child: Text(l.close),
+          ),
+        ],
+      );
+    } else if (s.clockAhead != 0 && !ref.watch(_clockClosedProvider)) {
+      final off = _off(l, s.clockAhead);
+      banner = MaterialBanner(
+        key: const Key('banner.clock'),
+        backgroundColor: cs.tertiaryContainer,
+        leading: Icon(Icons.schedule, color: cs.onTertiaryContainer),
+        content: Text(
+          s.clockAhead > 0 ? l.clockAhead(off) : l.clockBehind(off),
+          style: TextStyle(color: cs.onTertiaryContainer),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => ref.read(_clockClosedProvider.notifier).close(),
             child: Text(l.close),
           ),
         ],

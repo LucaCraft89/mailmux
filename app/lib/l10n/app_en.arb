@@ -2330,5 +2330,53 @@
       }
     }
   },
-  "errorMailFile": "The server's copy of this message is lost, and it could not be fetched from your mail provider again."
+  "errorMailFile": "The server's copy of this message is lost, and it could not be fetched from your mail provider again.",
+  "clockAhead": "The server's clock is {off} fast, so two-factor codes may fail. Turn on its time synchronisation.",
+  "@clockAhead": {
+    "placeholders": {
+      "off": {
+        "type": "String"
+      }
+    }
+  },
+  "clockBehind": "The server's clock is {off} slow, so two-factor codes may fail. Turn on its time synchronisation.",
+  "@clockBehind": {
+    "placeholders": {
+      "off": {
+        "type": "String"
+      }
+    }
+  },
+  "clockSeconds": "{count, plural, =1{1 second} other{{count} seconds}}",
+  "@clockSeconds": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "clockMinutes": "{count, plural, =1{1 minute} other{{count} minutes}}",
+  "@clockMinutes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "clockHours": "{count, plural, =1{1 hour} other{{count} hours}}",
+  "@clockHours": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "clockDays": "{count, plural, =1{1 day} other{{count} days}}",
+  "@clockDays": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

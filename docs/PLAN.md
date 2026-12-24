@@ -310,7 +310,7 @@ Every fault below has a defined behaviour before any code is written; the design
 | Database or blob loss | Restore from backup; a mail file that is missing or damaged is fetched again when the message is opened; mail re-syncs from providers; overlay labels, rules, contacts and settings come only from the backup |
 | Master key lost | Stored tokens are unrecoverable; every account needs re-authentication and a re-sync, so the key backup is part of setup |
 | Failed upgrade or migration | Automatic backup before each migration; versioned migrations; documented rollback |
-| Clock skew | Health page checks time against NTP, since OAuth, TOTP and DKIM validity depend on it |
+| Clock skew | Done: the clock is compared with a time server and admins are warned, since OAuth, TOTP and DKIM validity depend on it |
 | Reverse proxy misconfiguration | Trusted-proxy list decides which headers to believe; startup warns when none is set |
 | Large attachment through a proxy with a body-size limit | Resumable chunked uploads and a warning that names the limiting proxy |
 

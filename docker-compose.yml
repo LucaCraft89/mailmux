@@ -42,6 +42,8 @@ services:
       MAILMUX_EMBED_MODEL: ${MAILMUX_EMBED_MODEL:-}
       # Free disk space to leave, in MB (docs/DEPLOY.md).
       MAILMUX_DISK_RESERVE_MB: ${MAILMUX_DISK_RESERVE_MB:-}
+      # Where to check the clock, or "off" (docs/DEPLOY.md).
+      MAILMUX_TIME_SERVER: ${MAILMUX_TIME_SERVER:-}
     secrets: [mailmux_db_password, mailmux_master_key]
     volumes:
       - data:/var/lib/mailmux
