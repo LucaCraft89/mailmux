@@ -11,6 +11,7 @@ import '../../core/util/dates.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import '../theme/theme_controller.dart';
+import 'agents_screen.dart';
 import 'calendar_screen.dart';
 import 'push_settings.dart';
 import 'password_settings.dart';
@@ -164,6 +165,24 @@ class SettingsScreen extends ConsumerWidget {
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute<void>(
                         builder: (_) => const LabelsScreen(),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Card.outlined(
+                  clipBehavior: Clip.antiAlias,
+                  child: ListTile(
+                    key: const Key('settings.agents'),
+                    leading: const Icon(Icons.smart_toy_outlined),
+                    title: Text(l.agentsTitle),
+                    subtitle: Text(l.agentsHint),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const AgentsScreen(),
                       ),
                     ),
                   ),

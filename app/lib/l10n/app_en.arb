@@ -1711,5 +1711,44 @@
         "type": "String"
       }
     }
-  }
+  },
+  "agentsTitle": "AI assistants",
+  "agentsHint": "Let Claude and others search and read your mail",
+  "agentsIntro": "Assistants that support MCP can search and read your mail with a key you make here. They cannot send, change or delete anything, and never see Spam. Removing one, or changing your password, ends its access at once.",
+  "agentAdd": "Connect assistant",
+  "agentName": "Name",
+  "agentAllAccounts": "All accounts",
+  "agentNoAccounts": "Its accounts were removed",
+  "agentWarning": "What it reads goes to the company that runs the assistant. That includes sign-in codes and password reset mail in these accounts.",
+  "agentCreate": "Create key",
+  "agentNeverUsed": "Never used",
+  "agentLastUsed": "Last used {date}",
+  "@agentLastUsed": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "agentKeyTitle": "Key for {name}",
+  "@agentKeyTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "agentKeyBody": "Copy the key now: it is not shown again.",
+  "agentAddress": "Address",
+  "agentKey": "Key",
+  "agentKeySaved": "I copied it",
+  "agentRemoveTitle": "Remove {name}?",
+  "@agentRemoveTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "agentRemoveBody": "Its key stops working at once."
 }

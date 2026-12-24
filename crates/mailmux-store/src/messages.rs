@@ -806,13 +806,13 @@ pub struct MessageRow {
     pub mailboxes: Vec<String>,
 }
 
-const MESSAGE_COLS: &str = "m.id, m.account_id, m.thread_id, m.blob_hash, m.message_id_hdr, m.subject, m.from_addr,
+pub(crate) const MESSAGE_COLS: &str = "m.id, m.account_id, m.thread_id, m.blob_hash, m.message_id_hdr, m.subject, m.from_addr,
     m.from_name, m.to_addrs, m.cc_addrs, m.date, m.snippet, m.has_attachments, m.attachment_names, m.is_seen,
     m.is_flagged, m.is_answered, m.is_draft,
     coalesce((SELECT array_agg(mb.role || ':' || mb.name) FROM message_mailboxes mm JOIN mailboxes mb ON mb.id = mm.mailbox_id
               WHERE mm.message_id = m.id), '{}') AS mailboxes";
 
-fn row_to_message(r: &sqlx::postgres::PgRow) -> MessageRow {
+pub(crate) fn row_to_message(r: &sqlx::postgres::PgRow) -> MessageRow {
     MessageRow {
         id: MessageId(r.get("id")),
         account_id: AccountId(r.get("account_id")),

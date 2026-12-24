@@ -42,6 +42,8 @@ pub struct Inner {
     pub keys: Keys,
     pub events: broadcast::Sender<UserEvent>,
     pub login_limiter: RateLimiter,
+    /// Requests of AI assistants.
+    pub agent_limiter: RateLimiter,
     pub passkeys: crate::api::passkeys::Passkeys,
     pub sso: crate::api::sso::Sso,
     pub sync: SyncHandle,

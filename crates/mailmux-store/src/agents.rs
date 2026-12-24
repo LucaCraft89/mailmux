@@ -1,0 +1,188 @@
+//! AI assistants connected over MCP: their keys and what they may read.
+
+use chrono::{DateTime, Utc};
+use mailmux_core::UserId;
+use serde::Serialize;
+use sqlx::Row;
+use uuid::Uuid;
+
+use crate::messages::{row_to_message, MessageRow, MESSAGE_COLS};
+use crate::{Result, Store, Tx};
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Agent {
+    pub id: Uuid,
+    #[serde(skip)]
+    pub user_id: UserId,
+    pub name: String,
+    /// Accounts it may read; null: all of them.
+    pub account_ids: Option<Vec<Uuid>>,
+    pub created_at: DateTime<Utc>,
+    pub last_used: Option<DateTime<Utc>>,
+}
+
+impl Agent {
+    pub fn may_read(&self, account: Uuid) -> bool {
+        self.account_ids.as_ref().is_none_or(|ids| ids.contains(&account))
+    }
+
+    /// Its accounts, and never what is in Spam: nobody writes to assistants
+    /// like people who send spam.
+    pub fn sees(&self, m: &MessageRow) -> bool {
+        self.may_read(m.account_id.0) && !m.mailboxes.iter().any(|b| b.starts_with("spam:"))
+    }
+}
+
+fn row_to_agent(r: &sqlx::postgres::PgRow) -> Agent {
+    Agent {
+        id: r.get("id"),
+        user_id: UserId(r.get("user_id")),
+        name: r.get("name"),
+        account_ids: r.get("account_ids"),
+        created_at: r.get("created_at"),
+        last_used: r.get("last_used"),
+    }
+}
+
+pub async fn list(tx: &mut Tx) -> Result<Vec<Agent>> {
+    let rows = sqlx::query("SELECT * FROM agents ORDER BY created_at").fetch_all(&mut **tx).await?;
+    Ok(rows.iter().map(row_to_agent).collect())
+}
+
+pub async fn create(tx: &mut Tx, user: UserId, name: &str, token_hash: &[u8], accounts: Option<&[Uuid]>) -> Result<Agent> {
+    let row = sqlx::query("INSERT INTO agents (id, user_id, name, token_hash, account_ids) VALUES ($1,$2,$3,$4,$5) RETURNING *")
+        .bind(Uuid::now_v7())
+        .bind(user.0)
+        .bind(name)
+        .bind(token_hash)
+        .bind(accounts)
+        .fetch_one(&mut **tx)
+        .await?;
+    Ok(row_to_agent(&row))
+}
+
+pub async fn remove(tx: &mut Tx, id: Uuid) -> Result<bool> {
+    Ok(sqlx::query("DELETE FROM agents WHERE id = $1").bind(id).execute(&mut **tx).await?.rows_affected() > 0)
+}
+
+/// Where a page of [`search`] starts: the last message of the one before.
+pub type Cursor = (DateTime<Utc>, Uuid);
+
+/// Messages (not conversations: those can span accounts the assistant may
+/// not read) matching a mailmux-search filter whose placeholders start at
+/// `$5`, newest first.
+pub async fn search(
+    tx: &mut Tx,
+    agent: &Agent,
+    where_sql: &str,
+    bind: impl FnOnce(
+        sqlx::query::Query<'_, sqlx::Postgres, sqlx::postgres::PgArguments>,
+    ) -> sqlx::query::Query<'_, sqlx::Postgres, sqlx::postgres::PgArguments>,
+    account: Option<Uuid>,
+    before: Option<Cursor>,
+    limit: i64,
+) -> Result<Vec<MessageRow>> {
+    let accounts = match (account, &agent.account_ids) {
+        (Some(a), _) if agent.may_read(a) => Some(vec![a]),
+        (Some(_), _) => return Ok(Vec::new()),
+        (None, ids) => ids.clone(),
+    };
+    let sql = format!(
+        "SELECT {MESSAGE_COLS} FROM messages m
+         WHERE ({where_sql})
+           AND ($2::uuid[] IS NULL OR m.account_id = ANY($2))
+           AND ($3::timestamptz IS NULL OR m.date IS NULL OR (m.date, m.id) < ($3, $4::uuid))
+           AND NOT EXISTS (SELECT 1 FROM message_mailboxes mmx JOIN mailboxes mbx ON mbx.id = mmx.mailbox_id
+                           WHERE mmx.message_id = m.id AND mbx.role = 'spam')
+         ORDER BY m.date DESC NULLS LAST, m.id DESC LIMIT $1"
+    );
+    let q = sqlx::query(&sql).bind(limit).bind(accounts).bind(before.map(|b| b.0)).bind(before.map(|b| b.1));
+    let rows = bind(q).fetch_all(&mut **tx).await?;
+    Ok(rows.iter().map(row_to_message).collect())
+}
+
+impl Store {
+    /// The assistant a key belongs to; notes that it was used.
+    pub async fn agent_by_token_hash(&self, token_hash: &[u8]) -> Result<Option<Agent>> {
+        let mut tx = self.system_tx().await?;
+        let row = sqlx::query(
+            "UPDATE agents a SET last_used = now() FROM users u
+             WHERE a.token_hash = $1 AND u.id = a.user_id AND NOT u.disabled RETURNING a.*",
+        )
+        .bind(token_hash)
+        .fetch_optional(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(row.as_ref().map(row_to_agent))
+    }
+
+    /// Ends every key of a user (their password changed).
+    pub async fn remove_agents(&self, user: UserId) -> Result<u64> {
+        let mut tx = self.user_tx(user).await?;
+        let n = sqlx::query("DELETE FROM agents WHERE user_id = $1").bind(user.0).execute(&mut *tx).await?.rows_affected();
+        tx.commit().await?;
+        Ok(n)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::messages::{ingest, NewMessage};
+    use crate::users::{NewUser, Role};
+    use crate::{accounts, testutil};
+    use mailmux_core::{Flags, MailboxRole, ProviderKind, RemoteMailbox};
+
+    #[tokio::test]
+    #[ignore = "needs postgres"]
+    async fn an_assistant_reads_only_its_accounts_and_no_spam() {
+        let store = testutil::store().await;
+        let email = format!("g{}@example.com", Uuid::new_v4());
+        let u = store
+            .create_user(NewUser { id: UserId::new(), email: &email, display_name: "G", password_hash: None, role: Role::User, wrapped_dek: b"k" })
+            .await
+            .unwrap();
+        let mut tx = store.user_tx(u.id).await.unwrap();
+        let mb = |r: &str, role| RemoteMailbox { remote_id: r.into(), name: r.into(), role, delimiter: None, selectable: true };
+        let mut ids = Vec::new();
+        for (a, addr) in ["work@x.example", "home@x.example"].iter().enumerate() {
+            let acc = accounts::create_account(&mut tx, u.id, ProviderKind::Imap, addr, "", b"c").await.unwrap();
+            accounts::sync_mailboxes(&mut tx, u.id, acc.id, &[mb("INBOX", MailboxRole::Inbox), mb("Junk", MailboxRole::Spam)]).await.unwrap();
+            for (n, folder) in ["INBOX", "INBOX", "Junk"].iter().enumerate() {
+                let m = NewMessage {
+                    blob_hash: format!("g{a}{n}"),
+                    message_id_hdr: Some(format!("<g{a}{n}@x>")),
+                    subject: format!("s{a}{n}"),
+                    date: Some("2026-12-01T10:00:00Z".parse().unwrap()),
+                    ..Default::default()
+                };
+                ingest(&mut tx, u.id, acc.id, &format!("{folder}\u{1F}1\u{1F}{n}"), &[folder.to_string()], &Flags::default(), &m).await.unwrap();
+            }
+            ids.push(acc.id.0);
+        }
+        let hash = Uuid::new_v4().as_bytes().to_vec();
+        create(&mut tx, u.id, "Claude", &hash, Some(&ids[..1])).await.unwrap();
+        tx.commit().await.unwrap();
+
+        assert!(store.agent_by_token_hash(b"nope").await.unwrap().is_none());
+        let a = store.agent_by_token_hash(&hash).await.unwrap().unwrap();
+        assert!(a.user_id == u.id && a.last_used.is_some());
+        let mut tx = store.user_tx(u.id).await.unwrap();
+        let subjects = |l: &[MessageRow]| l.iter().map(|m| m.subject.clone()).collect::<Vec<_>>();
+        let first = search(&mut tx, &a, "TRUE", |q| q, None, None, 1).await.unwrap();
+        let next = (first[0].date.unwrap(), first[0].id.0);
+        let rest = search(&mut tx, &a, "TRUE", |q| q, None, Some(next), 10).await.unwrap();
+        let mut got = subjects(&[first, rest].concat());
+        got.sort();
+        assert_eq!(got, ["s00", "s01"]);
+        assert!(search(&mut tx, &a, "TRUE", |q| q, Some(ids[1]), None, 10).await.unwrap().is_empty());
+        let all = Agent { account_ids: None, ..a.clone() };
+        let seen = search(&mut tx, &all, "m.subject = $5", |q| q.bind("s11".to_string()), None, None, 10).await.unwrap();
+        assert_eq!(subjects(&seen), ["s11"]);
+        assert!(all.sees(&seen[0]) && !a.sees(&seen[0]));
+        tx.commit().await.unwrap();
+
+        assert_eq!(store.remove_agents(u.id).await.unwrap(), 1);
+        assert!(store.agent_by_token_hash(&hash).await.unwrap().is_none());
+    }
+}

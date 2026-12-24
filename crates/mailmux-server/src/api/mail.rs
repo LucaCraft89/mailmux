@@ -97,13 +97,13 @@ pub async fn get_thread(
     Ok(Json(msgs))
 }
 
-pub(crate) async fn load_raw(st: &AppState, user: &AuthUser, id: MessageId) -> ApiResult<(messages::MessageRow, Vec<u8>)> {
-    let mut tx = st.store.user_tx(user.id).await?;
+pub(crate) async fn load_raw(st: &AppState, user: mailmux_core::UserId, id: MessageId) -> ApiResult<(messages::MessageRow, Vec<u8>)> {
+    let mut tx = st.store.user_tx(user).await?;
     let row = messages::get_message(&mut tx, id).await?;
     tx.commit().await?;
-    let ct = st.blobs.get(user.id, &row.blob_hash).await?;
-    let dek = st.keys.dek(&st.store, user.id).await?;
-    let raw = dek.decrypt(&ct, &blob_aad(user.id, &row.blob_hash)).map_err(anyhow::Error::from)?;
+    let ct = st.blobs.get(user, &row.blob_hash).await?;
+    let dek = st.keys.dek(&st.store, user).await?;
+    let raw = dek.decrypt(&ct, &blob_aad(user, &row.blob_hash)).map_err(anyhow::Error::from)?;
     Ok((row, raw))
 }
 
@@ -190,7 +190,7 @@ pub async fn answer_invite(
         _ => return Err(ApiError::BadRequest("answer is accepted, tentative or declined".into())),
     };
     let id = MessageId(id);
-    let (row, raw) = load_raw(&st, &user, id).await?;
+    let (row, raw) = load_raw(&st, user.id, id).await?;
     let nothing = || ApiError::BadRequest("this message has no invitation to answer".into());
     let invite = mailmux_mime::invite(&raw).ok_or_else(nothing)?;
     let mut tx = st.store.user_tx(user.id).await?;
@@ -213,7 +213,7 @@ pub(super) async fn invite_for_calendar(
     user: &AuthUser,
     id: MessageId,
 ) -> ApiResult<(Option<String>, Option<(String, String)>)> {
-    let (row, raw) = load_raw(st, user, id).await?;
+    let (row, raw) = load_raw(st, user.id, id).await?;
     let mut me = None;
     if let Some(invite) = mailmux_mime::invite(&raw) {
         let mut tx = st.store.user_tx(user.id).await?;
@@ -227,7 +227,7 @@ pub(super) async fn invite_for_calendar(
 
 /// The message's nth booking as a calendar file.
 pub(super) async fn booking_for_calendar(st: &AppState, user: &AuthUser, id: MessageId, n: usize) -> ApiResult<String> {
-    let (_, raw) = load_raw(st, user, id).await?;
+    let (_, raw) = load_raw(st, user.id, id).await?;
     let find = move || {
         let parsed = mailmux_mime::parse(&raw);
         let b = mailmux_mime::bookings(parsed.html_body.as_deref()?).into_iter().nth(n)?;
@@ -249,7 +249,7 @@ pub async fn get_message(
     Path(id): Path<Uuid>,
     Query(p): Query<MessageParams>,
 ) -> ApiResult<Json<MessageBody>> {
-    let (row, raw) = load_raw(&st, &user, MessageId(id)).await?;
+    let (row, raw) = load_raw(&st, user.id, MessageId(id)).await?;
     let (parsed, invite, bookings, plans, mut html, blocked, remote) = tokio::task::spawn_blocking(move || {
         let mut parsed = mailmux_mime::parse(&raw);
         // Built to stall the server: the text will do.
@@ -322,7 +322,7 @@ const BLANK: &str = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAAL
 /// One-click unsubscribe (RFC 8058): the server tells the sender. Mail
 /// that only offers a web page or an address is left to the client.
 pub async fn unsubscribe(State(st): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> ApiResult<Json<serde_json::Value>> {
-    let (_, raw) = load_raw(&st, &user, MessageId(id)).await?;
+    let (_, raw) = load_raw(&st, user.id, MessageId(id)).await?;
     let parsed = tokio::task::spawn_blocking(move || mailmux_mime::parse(&raw)).await.map_err(anyhow::Error::from)?;
     let url = parsed
         .list_unsubscribe
@@ -360,7 +360,7 @@ fn inline_images(html: &str, atts: &[mailmux_mime::Attachment], raw: &[u8]) -> S
 }
 
 pub async fn get_raw(State(st): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> ApiResult<impl IntoResponse> {
-    let (_, raw) = load_raw(&st, &user, MessageId(id)).await?;
+    let (_, raw) = load_raw(&st, user.id, MessageId(id)).await?;
     Ok(([(header::CONTENT_TYPE, "message/rfc822")], raw))
 }
 
@@ -369,7 +369,7 @@ pub async fn get_attachment(
     user: AuthUser,
     Path((id, part)): Path<(Uuid, u32)>,
 ) -> ApiResult<impl IntoResponse> {
-    let (_, raw) = load_raw(&st, &user, MessageId(id)).await?;
+    let (_, raw) = load_raw(&st, user.id, MessageId(id)).await?;
     let parsed = mailmux_mime::parse(&raw);
     let att = parsed.attachments.into_iter().find(|a| a.part_index == part).ok_or(ApiError::NotFound)?;
     let bytes = mailmux_mime::extract_part(&raw, part).ok_or(ApiError::NotFound)?;
