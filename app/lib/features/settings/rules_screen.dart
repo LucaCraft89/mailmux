@@ -37,6 +37,9 @@ String describeActions(
         'spam' => l.ruleActionSpam,
         'notify' => l.ruleActionNotify,
         'silent' => l.ruleActionSilent,
+        'webhook' => l.ruleActionWebhookNamed(
+          Uri.tryParse(a.url ?? '')?.host ?? '?',
+        ),
         'label' => l.ruleActionLabelNamed(boxes[a.mailboxId]?.name ?? '?'),
         'add_label' => l.ruleActionMailmuxLabelNamed(
           labels[a.labelId]?.name ?? '?',
@@ -45,6 +48,13 @@ String describeActions(
       },
     )
     .join(' · ');
+
+String webhookError(AppLocalizations l, String error) => switch (error) {
+  'blocked' => l.webhookBlocked,
+  'unreachable' => l.webhookUnreachable,
+  'full' => l.webhookFull,
+  _ => l.webhookStatus(error),
+};
 
 /// Settings › Rules: what happens to new mail as it arrives.
 class RulesScreen extends ConsumerWidget {
@@ -139,13 +149,25 @@ class RulesScreen extends ConsumerWidget {
                     ],
                   ),
                   title: Text(r.name),
-                  subtitle: Text(
-                    [
-                      r.query,
-                      describeActions(l, r.actions, boxes, labels),
-                      if (r.accountId case final id?) accounts[id]?.label ?? '',
-                      if (r.hits > 0) l.ruleHits(r.hits),
-                    ].join('\n'),
+                  subtitle: Text.rich(
+                    TextSpan(
+                      text: [
+                        r.query,
+                        describeActions(l, r.actions, boxes, labels),
+                        if (r.accountId case final id?)
+                          accounts[id]?.label ?? '',
+                        if (r.hits > 0) l.ruleHits(r.hits),
+                      ].join('\n'),
+                      children: [
+                        if (r.webhookError case final e?)
+                          TextSpan(
+                            text: '\n${webhookError(l, e)}',
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.error,
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                   isThreeLine: true,
                   trailing: PopupMenuButton<String>(
@@ -505,6 +527,13 @@ class _RuleEditorState extends ConsumerState<RuleEditor> {
       .where((a) => a.type == 'label')
       .firstOrNull
       ?.mailboxId;
+  late final _hook = TextEditingController(
+    text: widget.rule?.actions
+        .where((a) => a.type == 'webhook')
+        .firstOrNull
+        ?.url,
+  );
+  bool _testing = false;
   bool _applyExisting = false;
   bool _busy = false;
   String? _error;
@@ -526,6 +555,7 @@ class _RuleEditorState extends ConsumerState<RuleEditor> {
     _debounce?.cancel();
     _name.dispose();
     _query.dispose();
+    _hook.dispose();
     super.dispose();
   }
 
@@ -568,7 +598,23 @@ class _RuleEditorState extends ConsumerState<RuleEditor> {
       'silent',
     ])
       if (_flags.contains(t)) RuleAction(t),
+    if (_flags.contains('webhook')) RuleAction.webhook(_hook.text.trim()),
   ];
+
+  Future<void> _testHook() async {
+    final l = context.l10n;
+    final toasts = context.toasts;
+    setState(() => _testing = true);
+    try {
+      final e = await ref.read(apiProvider).testWebhook(_hook.text.trim());
+      e == null
+          ? toasts.show(l.webhookTestOk)
+          : toasts.error(webhookError(l, e));
+    } on ApiException catch (e) {
+      toasts.error(describeError(l, e));
+    }
+    if (mounted) setState(() => _testing = false);
+  }
 
   Future<void> _save() async {
     final l = context.l10n;
@@ -799,6 +845,40 @@ class _RuleEditorState extends ConsumerState<RuleEditor> {
                   l.ruleActionSilent,
                   Icons.notifications_off_outlined,
                 ),
+                check('webhook', l.ruleActionWebhook, Icons.webhook),
+                if (_flags.contains('webhook'))
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(start: 40),
+                    child: TextFormField(
+                      key: const Key('rule.webhook'),
+                      controller: _hook,
+                      keyboardType: TextInputType.url,
+                      autocorrect: false,
+                      decoration: InputDecoration(
+                        labelText: l.webhookAddress,
+                        hintText: 'https://',
+                        helperText: l.webhookHint,
+                        helperMaxLines: 4,
+                        suffixIcon: _testing
+                            ? const Padding(
+                                padding: EdgeInsets.all(12),
+                                child: SizedBox.square(
+                                  dimension: 24,
+                                  child: LoadingIndicator(),
+                                ),
+                              )
+                            : TextButton(
+                                key: const Key('rule.webhook.test'),
+                                onPressed: _testHook,
+                                child: Text(l.webhookTest),
+                              ),
+                      ),
+                      validator: (v) =>
+                          (Uri.tryParse(v?.trim() ?? '')?.host ?? '').isEmpty
+                          ? l.webhookNeedsAddress
+                          : null,
+                    ),
+                  ),
                 const Divider(height: 32),
                 TextFormField(
                   key: const Key('rule.name'),

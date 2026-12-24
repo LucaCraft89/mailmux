@@ -2472,5 +2472,30 @@
     }
   },
   "splitThread": "Split into a new conversation",
-  "threadSplit": "Now a conversation of its own"
+  "threadSplit": "Now a conversation of its own",
+  "ruleActionWebhook": "Call a webhook",
+  "ruleActionWebhookNamed": "Webhook: {host}",
+  "@ruleActionWebhookNamed": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "webhookAddress": "Address to call",
+  "webhookHint": "Gets the sender, subject and first words of each new message, not the whole text. Use it with Home Assistant, n8n and the like.",
+  "webhookTest": "Test",
+  "webhookTestOk": "The webhook works",
+  "webhookNeedsAddress": "Enter a full web address",
+  "webhookStatus": "The webhook answered with error {status}",
+  "@webhookStatus": {
+    "placeholders": {
+      "status": {
+        "type": "String"
+      }
+    }
+  },
+  "webhookUnreachable": "The webhook could not be reached",
+  "webhookBlocked": "This address is not allowed: use https on the internet, or ask the admin to allow the host",
+  "webhookFull": "Too many webhook calls are waiting: some were dropped"
 }

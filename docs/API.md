@@ -273,13 +273,22 @@ A rule is a search query (the same language as `/search`) plus actions. Enabled 
 | DELETE | `/rules/{id}` | | `{"ok":true}` |
 | PUT | `/rules/order` | `{"ids":[...]}` | `[Rule]` |
 | POST | `/rules/{id}/apply` | | `{"matched":n}`: runs the rule over the newest 2000 messages already there (trash and spam left alone) |
+| POST | `/rules/webhook/test` | `{"url"}`: calls it with an example (`"event":"test"`) | `{"error"}`: null, the status it answered with, `blocked` or `unreachable` |
 | POST | `/rules/import` | `{"format":"gmail"\|"thunderbird","text":"…","account_id":"…"?}` (`xml` is accepted for `text`) | `{"created":[Rule],"skipped":[{"query","reason"}],"notes":[{"rule_id","dropped":[…]}]}`: turns a Gmail filters export (Settings › Filters › Export) or a Thunderbird `msgFilterRules.dat` into rules. Disabled Thunderbird filters are left out; "move to folder" becomes a label (looked up by the folder's name) plus archive, and is dropped when there is no such folder; "is", "begins with" and "ends with" match as "contains". Criteria become a search; archive, mark read, star, delete and a label (looked up by name in `account_id`) carry over; forwarding, categories and importance do not and are listed in `notes` |
 
 - `RuleInput = {"name","enabled"?: bool (default true),"query","account_id"?: uuid|null,"actions":[RuleAction] (1 to 10)}`
-- `Rule = RuleInput + {"id","hits","last_hit_at"}`
+- `Rule = RuleInput + {"id","hits","last_hit_at","webhook_error"}`
 - `SenderEntry = {"pattern","kind","created_at"}`: `pattern` is a lowercase address or `@domain` (which covers its subdomains); `kind` is `block` or `allow`.
 - `Label = {"id","name","color","created_at"}`: a Mailmux label, kept on the server and usable on mail of any account (IMAP and POP3 included). Membership follows the message's Message-ID, so it survives a re-sync, a folder move and a restore from backup. `color` is a palette name (`red`, `orange`, `amber`, `green`, `teal`, `blue`, `indigo`, `purple`, `pink`, `brown`) or `#rrggbb`. Search with `label:name`.
-- `RuleAction = {"type":"archive"|"mark_read"|"star"|"trash"|"spam"|"notify"|"silent"} | {"type":"label","mailbox_id"} | {"type":"add_label","label_id"}`. `silent`: no notification; `notify`: a notification even if the message skips the inbox or another rule is `silent`. `add_label` puts a Mailmux label on. Importing a Gmail or Thunderbird filter whose label or folder the chosen account lacks makes it a Mailmux label of that name. `label` adds a Gmail label or Outlook category, or moves to an IMAP folder; with `account_id` set, the mailbox must belong to that account.
+- `RuleAction = {"type":"archive"|"mark_read"|"star"|"trash"|"spam"|"notify"|"silent"} | {"type":"label","mailbox_id"} | {"type":"add_label","label_id"} | {"type":"webhook","url"}`. `silent`: no notification; `notify`: a notification even if the message skips the inbox or another rule is `silent`. `add_label` puts a Mailmux label on. Importing a Gmail or Thunderbird filter whose label or folder the chosen account lacks makes it a Mailmux label of that name. `label` adds a Gmail label or Outlook category, or moves to an IMAP folder; with `account_id` set, the mailbox must belong to that account.
+
+`webhook` sends a `POST` to `url` for each message that arrives (not on `/apply`):
+
+```json
+{"event":"mail","rule":{"id","name"},"message":{"id","thread_id","account_id","subject","from_name","from_addr","to":[],"cc":[],"date","snippet","has_attachments"}}
+```
+
+`url` must be https on the internet, or on a host in `MAILMUX_WEBHOOK_HOSTS`. Redirects are not followed. Any 2xx within 10 seconds counts as taken. Otherwise it is tried again after 1, 5 and 30 minutes, 2 and 12 hours, then dropped. The header `X-Mailmux-Delivery` stays the same across tries. At most 1000 calls wait per user. `webhook_error` on the rule says why the last call failed: a status, `blocked`, `unreachable`, or `full`.
 
 ## Summaries and drafts
 

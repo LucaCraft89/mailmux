@@ -1042,5 +1042,16 @@
   "mergeThreads": "Unisci in una conversazione",
   "threadsMerged": "{count} conversazioni unite",
   "splitThread": "Separa in una nuova conversazione",
-  "threadSplit": "Ora è una conversazione a sé"
+  "threadSplit": "Ora è una conversazione a sé",
+  "ruleActionWebhook": "Chiama un webhook",
+  "ruleActionWebhookNamed": "Webhook: {host}",
+  "webhookAddress": "Indirizzo da chiamare",
+  "webhookHint": "Riceve mittente, oggetto e prime parole di ogni nuovo messaggio, non tutto il testo. Serve per Home Assistant, n8n e simili.",
+  "webhookTest": "Prova",
+  "webhookTestOk": "Il webhook funziona",
+  "webhookNeedsAddress": "Inserisci un indirizzo web completo",
+  "webhookStatus": "Il webhook ha risposto con l’errore {status}",
+  "webhookUnreachable": "Il webhook non è raggiungibile",
+  "webhookBlocked": "Indirizzo non consentito: usa https su internet, o chiedi all’amministratore di consentire l’host",
+  "webhookFull": "Troppe chiamate al webhook in attesa: alcune sono state scartate"
 }

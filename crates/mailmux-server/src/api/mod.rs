@@ -178,6 +178,7 @@ pub fn router(state: AppState) -> Router {
         .route("/rules", get(rules::list).post(rules::create))
         .route("/rules/order", axum::routing::put(rules::reorder))
         .route("/rules/import", post(rules::import))
+        .route("/rules/webhook/test", post(rules::test_webhook))
         .route("/rules/{id}", axum::routing::put(rules::update).delete(rules::delete))
         .route("/rules/{id}/apply", post(rules::apply_now))
         .route("/changes", get(mail::changes))

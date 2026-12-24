@@ -52,6 +52,10 @@ pub struct Config {
     pub disk_reserve_mb: u64,
     /// Where to ask for the time, to notice a wrong clock; None: nowhere.
     pub time_server: Option<String>,
+    /// Hosts (`host` or `host:port`) in the own network that rules may
+    /// call. Any user can make one call them. Other calls go to public
+    /// https addresses only.
+    pub webhook_hosts: Vec<String>,
 }
 
 impl Default for Config {
@@ -77,6 +81,7 @@ impl Default for Config {
             backup_keep: 14,
             disk_reserve_mb: 1024,
             time_server: Some("time.cloudflare.com".into()),
+            webhook_hosts: Vec::new(),
         }
     }
 }
@@ -154,6 +159,9 @@ impl Config {
                 "off" => cfg.time_server = None,
                 v => cfg.time_server = Some(v.into()),
             }
+        }
+        if let Ok(v) = std::env::var("MAILMUX_WEBHOOK_HOSTS") {
+            cfg.webhook_hosts = v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
         }
         if let Ok(v) = std::env::var("MAILMUX_POLL_INTERVAL_SECS") {
             cfg.poll_interval_secs = v.parse()?;

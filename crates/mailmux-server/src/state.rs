@@ -71,6 +71,8 @@ pub struct Inner {
     pub embedder: Option<crate::meaning::Embedder>,
     /// Fetches addresses found in mail.
     pub web: crate::web::Web,
+    /// Calls that rules make.
+    pub webhooks: crate::webhooks::Webhooks,
 }
 
 impl std::ops::Deref for AppState {

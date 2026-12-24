@@ -214,8 +214,7 @@ Restore needs the same master key and an empty database.
    that first download. A send that was going out at backup time waits in
    Scheduled as failed, so it is never sent twice without you choosing to.
 
-Snoozed conversations and manual thread splits belong to the mail copy, so
-they are not restored.
+Snoozed conversations belong to the mail copy, so they are not restored.
 
 Whole-machine snapshots (Proxmox Backup Server, vzdump) are a good second
 layer; for those, also keep `secrets/mailmux_master_key` somewhere else.
@@ -242,6 +241,20 @@ warning if the clock is off. It cannot set the clock: containers use the
 host's, so turn on time synchronisation there (`timedatectl set-ntp true`).
 `MAILMUX_TIME_SERVER` in `.env` names another server, or `off` for none. If
 the port is blocked there is no warning.
+
+## Webhooks
+
+A rule can call another server when mail arrives. By default only `https`
+addresses on the internet can be called, so that nobody uses Mailmux to poke
+around your network. To reach your own services, such as Home Assistant or
+n8n, list them in `.env`:
+
+```bash
+MAILMUX_WEBHOOK_HOSTS=homeassistant.lan:8123,192.168.1.20
+```
+
+Without a port every port of that host is allowed, and plain `http` is too.
+Every user of this Mailmux can then make rules that call them.
 
 ## Health
 

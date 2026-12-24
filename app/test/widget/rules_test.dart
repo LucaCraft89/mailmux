@@ -120,6 +120,9 @@ void main() {
             },
           ],
         });
+      case '/api/v1/rules/webhook/test':
+        final url = (jsonDecode(req.body) as Map)['url'] as String;
+        return jsonResponse({'error': url.contains('bad') ? '404' : null});
       case '/api/v1/rules':
         if (req.method == 'POST') {
           final body = jsonDecode(req.body) as Map<String, dynamic>;
@@ -358,5 +361,52 @@ void main() {
     expect(imports.single['text'], startsWith('version='));
     // The account is the first IMAP or POP3 one.
     expect(imports.single['account_id'], accountId);
+  });
+
+  testWidgets('a rule calls a webhook, tested before saving', (tester) async {
+    rules = [
+      {
+        ...rules.single,
+        'actions': [
+          {'type': 'webhook', 'url': 'https://old.example/x'},
+        ],
+        'webhook_error': 'unreachable',
+      },
+    ];
+    await openRules(tester);
+    expect(
+      find.textContaining('Webhook: old.example', findRichText: true),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('could not be reached', findRichText: true),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('rule.r1')));
+    await settle(tester);
+    final field = find.byKey(const Key('rule.webhook'));
+    await tester.scrollUntilVisible(
+      field,
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byType(RuleEditor),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.enterText(field, 'https://bad.example/x');
+    await tester.tap(find.byKey(const Key('rule.webhook.test')));
+    await settle(tester);
+    expect(find.textContaining('error 404'), findsWidgets);
+    await tester.enterText(field, 'https://new.example/x');
+    await tester.tap(find.byKey(const Key('rule.webhook.test')));
+    await settle(tester);
+    expect(find.text('The webhook works'), findsWidgets);
+    await tester.tap(find.byKey(const Key('rule.save')));
+    await settle(tester);
+    expect(rules.single['actions'], [
+      {'type': 'webhook', 'url': 'https://new.example/x'},
+    ]);
   });
 }

@@ -392,7 +392,7 @@ class Mailbox {
 /// What a rule does to matching mail (`RuleAction` in docs/API.md).
 @immutable
 class RuleAction {
-  const RuleAction(this.type, {this.mailboxId, this.labelId});
+  const RuleAction(this.type, {this.mailboxId, this.labelId, this.url});
   static const archive = RuleAction('archive');
   static const markRead = RuleAction('mark_read');
   static const star = RuleAction('star');
@@ -400,10 +400,16 @@ class RuleAction {
   static const spam = RuleAction('spam');
   const RuleAction.label(String this.mailboxId)
     : type = 'label',
-      labelId = null;
+      labelId = null,
+      url = null;
   const RuleAction.addLabel(String this.labelId)
     : type = 'add_label',
-      mailboxId = null;
+      mailboxId = null,
+      url = null;
+  const RuleAction.webhook(String this.url)
+    : type = 'webhook',
+      mailboxId = null,
+      labelId = null;
 
   final String type;
 
@@ -413,16 +419,21 @@ class RuleAction {
   /// For `add_label`: the Mailmux label to put on.
   final String? labelId;
 
+  /// For `webhook`: the address to call.
+  final String? url;
+
   Json toJson() => {
     'type': type,
     'mailbox_id': ?mailboxId,
     'label_id': ?labelId,
+    'url': ?url,
   };
 
   factory RuleAction.fromJson(Json j) => RuleAction(
     jString(j, 'type'),
     mailboxId: jStringOrNull(j, 'mailbox_id'),
     labelId: jStringOrNull(j, 'label_id'),
+    url: jStringOrNull(j, 'url'),
   );
 
   @override
@@ -430,10 +441,11 @@ class RuleAction {
       other is RuleAction &&
       other.type == type &&
       other.mailboxId == mailboxId &&
-      other.labelId == labelId;
+      other.labelId == labelId &&
+      other.url == url;
 
   @override
-  int get hashCode => Object.hash(type, mailboxId, labelId);
+  int get hashCode => Object.hash(type, mailboxId, labelId, url);
 }
 
 /// A mail rule: a search query and what to do with new mail matching it.
@@ -448,6 +460,7 @@ class MailRule {
     this.accountId,
     this.hits = 0,
     this.lastHitAt,
+    this.webhookError,
   });
   final String id;
   final String name;
@@ -459,6 +472,10 @@ class MailRule {
   final List<RuleAction> actions;
   final int hits;
   final DateTime? lastHitAt;
+
+  /// Why its last webhook call failed: a status, `blocked`, `unreachable`
+  /// or `full`.
+  final String? webhookError;
 
   /// The body of `POST /rules` and `PUT /rules/{id}`.
   static Json input({
@@ -496,6 +513,7 @@ class MailRule {
     ],
     hits: jInt(j, 'hits'),
     lastHitAt: jDate(j, 'last_hit_at'),
+    webhookError: jStringOrNull(j, 'webhook_error'),
   );
 }
 
