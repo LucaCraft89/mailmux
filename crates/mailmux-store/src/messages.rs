@@ -929,6 +929,18 @@ pub async fn newer_than(tx: &mut Tx, threads: &[Uuid], as_of: DateTime<Utc>) -> 
         .await?)
 }
 
+/// The message's file was fetched again and is not the same byte for byte.
+pub async fn set_blob_hash(tx: &mut Tx, id: MessageId, hash: &BlobHash, size: i64) -> Result<()> {
+    sqlx::query("INSERT INTO blobs (user_id, hash, size) SELECT user_id, $2, $3 FROM messages WHERE id = $1 ON CONFLICT DO NOTHING")
+        .bind(id.0)
+        .bind(&hash.0)
+        .bind(size)
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query("UPDATE messages SET blob_hash = $2 WHERE id = $1").bind(id.0).bind(&hash.0).execute(&mut **tx).await?;
+    Ok(())
+}
+
 /// Provider copies of a message, for pushing actions back.
 pub async fn message_copies(tx: &mut Tx, id: MessageId) -> Result<Vec<(AccountId, String)>> {
     let rows = sqlx::query("SELECT account_id, remote_id FROM message_copies WHERE message_id = $1")
@@ -1612,6 +1624,10 @@ mod tests {
         assert_eq!(stored_by(&mut tx, &[t.0], None).await.unwrap(), ids);
         assert_eq!(newer_than(&mut tx, &[t.0], then).await.unwrap(), vec![t.0]);
         assert!(newer_than(&mut tx, &[t.0], Utc::now() + chrono::Duration::hours(1)).await.unwrap().is_empty());
+
+        // Its file was fetched again and is written differently.
+        set_blob_hash(&mut tx, ids[0], &BlobHash("other".into()), 5).await.unwrap();
+        assert_eq!(get_message(&mut tx, ids[0]).await.unwrap().blob_hash, BlobHash("other".into()));
         tx.rollback().await.unwrap();
     }
 

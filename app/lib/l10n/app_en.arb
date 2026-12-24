@@ -2329,5 +2329,6 @@
         "type": "int"
       }
     }
-  }
+  },
+  "errorMailFile": "The server's copy of this message is lost, and it could not be fetched from your mail provider again."
 }

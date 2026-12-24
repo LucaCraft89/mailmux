@@ -19,6 +19,9 @@ String describeError(AppLocalizations l, Object error) {
     ForbiddenException() => l.errorForbidden,
     NotFoundException() => l.errorNotFound,
     RateLimitedException() => l.errorRateLimited,
+    UpstreamException(:final message)
+        when message.contains('mail_file_missing') =>
+      l.errorMailFile,
     UpstreamException(:final message) => l.errorUpstream(message),
     TotpRequiredException() => l.loginTotpPrompt,
     UntrustedCertificateException() => l.certUntrustedTitle,

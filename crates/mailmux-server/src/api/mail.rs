@@ -23,7 +23,6 @@ use uuid::Uuid;
 
 use crate::api::auth::AuthUser;
 use crate::error::{ApiError, ApiResult};
-use crate::keys::blob_aad;
 use crate::state::AppState;
 
 pub async fn list_mailboxes(State(st): State<AppState>, user: AuthUser) -> ApiResult<Json<Vec<accounts::Mailbox>>> {
@@ -101,11 +100,9 @@ pub async fn get_thread(
 
 pub(crate) async fn load_raw(st: &AppState, user: mailmux_core::UserId, id: MessageId) -> ApiResult<(messages::MessageRow, Vec<u8>)> {
     let mut tx = st.store.user_tx(user).await?;
-    let row = messages::get_message(&mut tx, id).await?;
+    let mut row = messages::get_message(&mut tx, id).await?;
     tx.commit().await?;
-    let ct = st.blobs.get(user, &row.blob_hash).await?;
-    let dek = st.keys.dek(&st.store, user).await?;
-    let raw = dek.decrypt(&ct, &blob_aad(user, &row.blob_hash)).map_err(anyhow::Error::from)?;
+    let raw = crate::refetch::raw(st, user, &mut row).await?;
     Ok((row, raw))
 }
 

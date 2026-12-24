@@ -989,5 +989,6 @@
   "lettersWaiting": "{count, plural, =1{1 messaggio in attesa di invio.} other{{count} messaggi in attesa di invio.}}",
   "lettersSending": "{count, plural, =1{Invio del messaggio in attesa} other{Invio di {count} messaggi in attesa}}",
   "lettersNotSent": "{count, plural, =1{Un messaggio in attesa non è stato inviato. È nelle Bozze.} other{{count} messaggi in attesa non sono stati inviati. Sono nelle Bozze.}}",
-  "logoutDropsLetters": "{count, plural, =1{Un messaggio o una bozza è solo su questo dispositivo e andrà perso.} other{{count} messaggi o bozze sono solo su questo dispositivo e andranno persi.}}"
+  "logoutDropsLetters": "{count, plural, =1{Un messaggio o una bozza è solo su questo dispositivo e andrà perso.} other{{count} messaggi o bozze sono solo su questo dispositivo e andranno persi.}}",
+  "errorMailFile": "La copia di questo messaggio sul server è andata persa e non è stato possibile scaricarla di nuovo dal tuo provider."
 }

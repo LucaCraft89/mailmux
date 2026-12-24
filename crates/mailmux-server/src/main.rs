@@ -25,6 +25,7 @@ mod categories;
 mod trust;
 mod push;
 mod ratelimit;
+mod refetch;
 mod sanitize;
 mod state;
 mod spam;
