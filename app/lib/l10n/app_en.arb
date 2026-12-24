@@ -697,7 +697,7 @@
   "hapticFeedbackHint": "Subtle vibrations for swipes and taps",
   "protocolLabel": "Incoming mail protocol",
   "pop3Server": "Incoming mail (POP3)",
-  "pop3Hint": "POP3 downloads the inbox only. Folders and read state live in Mailmux; mail you send is kept here. Prefer IMAP when the provider offers it.",
+  "pop3Hint": "POP3 downloads the inbox only. Folders and read state live in Mailmux; mail you send is kept here. Mail in Trash is deleted after 30 days, on the server too. Prefer IMAP when the provider offers it.",
   "pop3NoPreset": "This provider does not offer POP3.",
   "pop3LeaveOnServer": "Leave messages on the server",
   "pop3DeleteAfterDays": "Delete from the server after (days)",

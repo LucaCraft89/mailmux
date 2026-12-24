@@ -36,10 +36,13 @@ use client::Pop3Session;
 
 /// Remote id of the Inbox mailbox.
 pub const POP3_INBOX: &str = "INBOX";
-/// Remote id of the Sent mailbox Mailmux keeps for POP3 accounts.
 /// Remote-id prefix of the Sent copies Mailmux keeps for a POP3 account.
 pub const LOCAL_SENT_PREFIX: &str = "local-sent:";
+/// Remote ids of the folders Mailmux keeps itself, since the server has none.
 pub const POP3_SENT: &str = "Sent";
+pub const POP3_ARCHIVE: &str = "Archive";
+pub const POP3_SPAM: &str = "Spam";
+pub const POP3_TRASH: &str = "Trash";
 /// Messages downloaded between checkpoints.
 const BATCH: usize = 20;
 
@@ -81,6 +84,9 @@ fn mailboxes() -> Vec<RemoteMailbox> {
     vec![
         mb(POP3_INBOX, MailboxRole::Inbox),
         mb(POP3_SENT, MailboxRole::Sent),
+        mb(POP3_ARCHIVE, MailboxRole::Archive),
+        mb(POP3_SPAM, MailboxRole::Spam),
+        mb(POP3_TRASH, MailboxRole::Trash),
     ]
 }
 
@@ -278,8 +284,7 @@ impl MailProvider for Pop3Provider {
         Ok(Bytes::from(raw))
     }
 
-    /// Flags are kept in Mailmux; `Delete` deletes from the server; there is
-    /// nothing to move between.
+    /// Flags and folders are kept in Mailmux; `Delete` deletes from the server.
     async fn apply(&self, action: &RemoteAction) -> Result<(), ProviderError> {
         match action {
             RemoteAction::SetFlags { .. } => Ok(()),

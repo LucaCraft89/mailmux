@@ -11,6 +11,7 @@ use axum::extract::State;
 use axum::Json;
 use mailmux_core::{AccountId, MailboxId, ProviderKind, RemoteAction, ThreadId};
 use mailmux_graph::folders::category_name;
+use mailmux_imap::pop3::LOCAL_SENT_PREFIX;
 use mailmux_store::accounts::{self, Mailbox};
 use mailmux_store::messages;
 use serde::{Deserialize, Serialize};
@@ -357,6 +358,32 @@ pub(crate) fn plan_copy(
         });
     }
 
+    if kind == ProviderKind::Pop3 {
+        // The server has no folders: they are Mailmux's own, nothing to queue.
+        let sent = remote_id.starts_with(LOCAL_SENT_PREFIX);
+        let to = match op {
+            ThreadOp::Archive if !role("inbox").is_some_and(member) => return Ok(CopyPlan::default()),
+            ThreadOp::Archive => role("archive").ok_or("no Archive folder")?,
+            ThreadOp::Trash => role("trash").ok_or("no Trash folder")?,
+            ThreadOp::Spam => role("spam").ok_or("no Spam folder")?,
+            ThreadOp::Inbox if !["archive", "trash", "spam"].iter().any(|r| role(r).is_some_and(member)) => {
+                return Ok(CopyPlan::default())
+            }
+            // Mail sent from here goes back where it came from.
+            ThreadOp::Inbox => role(if sent { "sent" } else { "inbox" }).ok_or("no Inbox")?,
+            ThreadOp::Unlabel | ThreadOp::Label => unreachable!("handled above"),
+            ThreadOp::Move => {
+                let t = target.ok_or("no target")?;
+                boxes.iter().find(|b| b.id == t.id).ok_or("target mailbox is in another account")?
+            }
+        };
+        if member(to) {
+            return Ok(CopyPlan::default());
+        }
+        let remove = boxes.iter().filter(|b| member(b) && b.id != to.id).map(|b| b.id).collect();
+        return Ok(CopyPlan { action: None, remove, add: Some(to.id) });
+    }
+
     // Folders: each copy sits in exactly one mailbox.
     let current = if kind == ProviderKind::Imap {
         let folder = remote_id.split('\u{1F}').next().unwrap_or("");
@@ -544,6 +571,25 @@ mod tests {
         let a = Acc::new(&[("AAInbox", "inbox"), ("AAArchive", "archive"), ("AADeleted", "trash"), ("AAJunk", "spam")]);
         let p = plan_copy(ThreadOp::Archive, ProviderKind::Graph, "msg-1", &a.boxes, &[a.get("inbox").id], None).unwrap();
         assert_eq!(p.action, Some(RemoteAction::Move { remote_id: "msg-1".into(), to_mailbox: "AAArchive".into() }));
+    }
+
+    #[test]
+    fn pop3_folders_are_local() {
+        let a = Acc::new(&[("INBOX", "inbox"), ("Sent", "sent"), ("Archive", "archive"), ("Spam", "spam"), ("Trash", "trash")]);
+        let id = |r: &str| a.boxes.iter().find(|b| b.remote_id == r).unwrap().id;
+        let plan = |op, rid: &str, at: &str| plan_copy(op, ProviderKind::Pop3, rid, &a.boxes, &[id(at)], None).unwrap();
+        for (op, to) in [(ThreadOp::Archive, "Archive"), (ThreadOp::Trash, "Trash"), (ThreadOp::Spam, "Spam")] {
+            let p = plan(op, "uid1", "INBOX");
+            assert_eq!(p, CopyPlan { action: None, remove: vec![id("INBOX")], add: Some(id(to)) });
+            assert_eq!(plan(op, "uid1", to), CopyPlan::default());
+            assert_eq!(plan(ThreadOp::Inbox, "uid1", to).add, Some(id("INBOX")));
+        }
+        assert_eq!(plan(ThreadOp::Archive, "local-sent:1", "Sent"), CopyPlan::default());
+        assert_eq!(plan(ThreadOp::Inbox, "local-sent:1", "Sent"), CopyPlan::default());
+        assert_eq!(plan(ThreadOp::Inbox, "local-sent:1", "Trash").add, Some(id("Sent")));
+        // Before the first sync after an upgrade nothing is deleted for want of a Trash.
+        let old = Acc::new(&[("INBOX", "inbox")]);
+        assert!(plan_copy(ThreadOp::Trash, ProviderKind::Pop3, "u", &old.boxes, &[old.boxes[0].id], None).is_err());
     }
 
     #[test]

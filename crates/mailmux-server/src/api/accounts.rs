@@ -178,8 +178,8 @@ pub async fn set_spam_filter(
     let mut tx = st.store.user_tx(user.id).await?;
     let acc = accounts::get_account(&mut tx, id).await?;
     if req.enabled {
-        if acc.provider != ProviderKind::Imap {
-            return Err(ApiError::BadRequest("only IMAP accounts have this filter".into()));
+        if !matches!(acc.provider, ProviderKind::Imap | ProviderKind::Pop3) {
+            return Err(ApiError::BadRequest("only IMAP and POP3 accounts have this filter".into()));
         }
         if !accounts::list_mailboxes(&mut tx, Some(id)).await?.iter().any(|m| m.role == "spam") {
             return Err(ApiError::BadRequest("no_spam_folder".into()));

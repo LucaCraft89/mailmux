@@ -418,6 +418,13 @@ async fn worker(
                         tracing::error!(error = ?e, "orphan cleanup failed");
                     }
                 }
+                if acc.provider == ProviderKind::Pop3 {
+                    match sink.empty_trash().await {
+                        Ok(0) => {}
+                        Ok(_) => st.sync.actions_queued(acc.id),
+                        Err(e) => tracing::error!(error = ?e, "could not empty the trash"),
+                    }
+                }
                 cursor = Some(c);
                 if sink.recover.is_some() {
                     set_status(&st, &acc, AccountStatus::Active, None).await;
@@ -545,6 +552,8 @@ impl Drop for AbortOnDrop {
 
 /// Give up on an action after this many transient failures (with backoff,
 /// several hours): the provider never took it, and the next sync shows that.
+/// Days mail stays in the Trash of a POP3 account, as at the big providers.
+const TRASH_DAYS: i32 = 30;
 const MAX_ACTION_ATTEMPTS: i32 = 12;
 
 /// Apply queued actions (`pending_actions`) at the provider, oldest first,
@@ -851,6 +860,31 @@ impl StoreSink {
         }
         tx.commit().await?;
         Ok(())
+    }
+
+    /// Delete for good, on the server too, what has been in the Trash that
+    /// Mailmux keeps for a POP3 account for `TRASH_DAYS`.
+    async fn empty_trash(&mut self) -> anyhow::Result<usize> {
+        let mut tx = self.st.store.user_tx(self.user).await?;
+        let old = messages::long_in_trash(&mut tx, self.account, TRASH_DAYS).await?;
+        for remote_id in &old {
+            let o = messages::remove_copy(&mut tx, self.user, self.account, remote_id, false).await?;
+            if let Some(id) = o.deleted {
+                threads::unthread_message(&mut tx, &self.engine, self.user, id).await?;
+            }
+            if let Some(t) = o.thread {
+                messages::refresh_thread(&mut tx, self.user, t).await?;
+            }
+            let action = RemoteAction::Delete {
+                remote_id: remote_id.clone(),
+            };
+            actions::enqueue(&mut tx, self.user, self.account, &action).await?;
+        }
+        tx.commit().await?;
+        if !old.is_empty() {
+            tracing::info!(messages = old.len(), "emptied old mail from the trash");
+        }
+        Ok(old.len())
     }
 
     async fn gc(&mut self) -> anyhow::Result<()> {

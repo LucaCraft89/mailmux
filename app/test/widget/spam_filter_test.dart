@@ -12,6 +12,7 @@ void main() {
   late bool on;
   late String role;
   late int spam;
+  late String provider;
   Object? sent;
 
   Map<String, dynamic> status() => {
@@ -26,7 +27,7 @@ void main() {
     '/api/v1/setup' => jsonResponse({'needs_setup': false}),
     '/api/v1/auth/me' => jsonResponse(meJson()),
     '/api/v1/accounts' => jsonResponse([
-      {...accountJson(), 'spam_filter': on},
+      {...accountJson(), 'provider': provider, 'spam_filter': on},
     ]),
     '/api/v1/mailboxes' => jsonResponse([
       {
@@ -52,6 +53,7 @@ void main() {
     on = false;
     role = 'spam';
     spam = 12;
+    provider = 'imap';
     sent = null;
   });
 
@@ -74,6 +76,12 @@ void main() {
     await settle(tester);
     expect(sent, {'enabled': true});
     expect(find.textContaining('12 of 20 spam messages'), findsOneWidget);
+  });
+
+  testWidgets('POP3 accounts have it too', (tester) async {
+    provider = 'pop3';
+    await open(tester);
+    expect(tile, findsOneWidget);
   });
 
   testWidgets('it says when it is working', (tester) async {
