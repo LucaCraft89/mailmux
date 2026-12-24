@@ -10,7 +10,7 @@ use std::convert::Infallible;
 use axum::extract::State;
 use axum::http::HeaderName;
 use axum::response::sse::{Event, KeepAlive, Sse};
-use axum::response::IntoResponse;
+use axum::response::{IntoResponse, Response};
 use axum::Json;
 use chrono::Utc;
 use futures::StreamExt;
@@ -22,7 +22,7 @@ use serde_json::{json, Value};
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
-use super::ai::{self, Call, Failed, Model};
+use super::ai::{self, Call, Failed, Job, Model};
 use super::auth::AuthUser;
 use super::drafts::DraftContent;
 use super::mcp::{self, cut, visible};
@@ -46,6 +46,8 @@ pub struct ChatReq {
     /// As the last answer gave it.
     #[serde(default)]
     history: Vec<Value>,
+    /// The model's host the user agreed to.
+    host: Option<String>,
 }
 
 /// The user's own assistant sees what the user sees, but for Spam and, when
@@ -71,12 +73,15 @@ async fn log(st: &AppState, user: UserId, what: &str, details: Value) -> bool {
 
 /// Streams `{"text"}`, `{"used"}` and `{"proposal"}` as they come, then
 /// `{"history"}` for the next question and `{"done":true}`, or `{"error"}`.
-pub async fn chat(State(st): State<AppState>, user: AuthUser, Json(req): Json<ChatReq>) -> ApiResult<impl IntoResponse> {
+pub async fn chat(State(st): State<AppState>, user: AuthUser, Json(req): Json<ChatReq>) -> ApiResult<Response> {
     let text = visible(req.message.trim());
     if text.is_empty() || text.chars().count() > MAX_MESSAGE {
         return Err(ApiError::BadRequest(format!("write 1 to {MAX_MESSAGE} characters")));
     }
-    let m = ai::ready(&st, &user).await?;
+    let m = ai::ready(&st, &user, Job::Writing).await?;
+    if !m.agreed(req.host.as_deref()) {
+        return Ok(ai::refused(st, m, Failed::Changed));
+    }
     // What was read for another model, or before the user kept it back, must
     // not go to this one.
     let mut tx = st.store.user_tx(user.id).await?;
@@ -109,7 +114,7 @@ pub async fn chat(State(st): State<AppState>, user: AuthUser, Json(req): Json<Ch
         }
     });
     let s = tokio_stream::wrappers::ReceiverStream::new(rx).map(|v| Ok::<_, Infallible>(Event::default().data(v.to_string())));
-    Ok(([(HeaderName::from_static("x-accel-buffering"), "no")], Sse::new(s).keep_alive(KeepAlive::default())))
+    Ok(([(HeaderName::from_static("x-accel-buffering"), "no")], Sse::new(s).keep_alive(KeepAlive::default())).into_response())
 }
 
 /// The newest turns that fit, from a question on: an answer from a tool

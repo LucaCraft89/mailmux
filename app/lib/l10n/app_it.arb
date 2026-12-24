@@ -958,5 +958,10 @@
   "aiPrivateAccounts": "In questi account",
   "aiPrivateRefused": "Tieni questa conversazione lontana dalle IA esterne al tuo server. Puoi cambiarlo in Impostazioni, Tieni la posta lontana dall'IA.",
   "aiPrivateLabelUsed": "Questa etichetta tiene la posta lontana dall'IA. Prima toglila da quell'elenco, in Impostazioni, Tieni la posta lontana dall'IA.",
-  "aiPrivateAdd": "Aggiungi"
+  "aiPrivateAdd": "Aggiungi",
+  "aiChanged": "Il server ora usa un altro modello linguistico. Riprova per vedere dove andrebbe la tua posta.",
+  "aiWritingTitle": "Un altro modello per scrivere (facoltativo)",
+  "aiWritingIntro": "Lo usano le bozze e l'assistente: spesso un modello più capace. Riassunti, domande e riepilogo restano al modello qui sopra. Se si trova altrove, agli utenti viene chiesto prima che la loro posta vi sia inviata.",
+  "aiWritingKeyHelp": "Vuoto per Ollama, o per usare la chiave qui sopra allo stesso indirizzo.",
+  "aiWritingOffDone": "Il modello qui sopra torna a occuparsi della scrittura"
 }

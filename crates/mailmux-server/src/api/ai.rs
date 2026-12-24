@@ -35,6 +35,8 @@ use crate::keys::setting_aad;
 use crate::state::AppState;
 
 const KEY: &str = "ai";
+/// The other model, if the admin wants one for writing.
+const WRITING_KEY: &str = "ai_writing";
 /// Answers a user may ask for in an hour.
 pub const PER_HOUR: usize = 60;
 /// Answers written at the same time; the others wait.
@@ -57,9 +59,26 @@ pub(super) struct Model {
     pub(super) url: Url,
     model: String,
     key: Option<String>,
+    /// It is the one for writing, next to the other.
+    second: bool,
+}
+
+/// What a model is needed for.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Job {
+    /// Summaries, answers, the digest.
+    Reading,
+    /// Drafts and the assistant.
+    Writing,
 }
 
 impl Model {
+    /// May the user's mail go there? `told` is the host they agreed to, by
+    /// the app; one that does not say knows only of the first model.
+    pub(super) fn agreed(&self, told: Option<&str>) -> bool {
+        self.own() || told.map_or(!self.second, |h| h == self.host())
+    }
+
     /// It runs in the admin's own network.
     pub(super) fn own(&self) -> bool {
         own(&self.url)
@@ -124,6 +143,8 @@ pub(super) enum Failed {
     Nothing,
     /// The user keeps this conversation from models outside.
     Private,
+    /// The model is another than the user agreed to.
+    Changed,
 }
 
 impl Failed {
@@ -139,6 +160,7 @@ impl Failed {
             Failed::BrokeOff => "ai_broke_off",
             Failed::Nothing => "ai_nothing",
             Failed::Private => "ai_private",
+            Failed::Changed => "ai_changed",
         }
     }
 }
@@ -175,19 +197,29 @@ fn address(s: &str) -> Option<Url> {
     (u.scheme() == "https" || (u.scheme() == "http" && own(&u))).then_some(u)
 }
 
-pub(super) async fn model(st: &AppState) -> ApiResult<Option<Model>> {
-    let Some(s) = st.store.get_setting(KEY).await? else { return Ok(None) };
+pub(super) async fn model(st: &AppState, job: Job) -> ApiResult<Option<Model>> {
+    let first = stored(st, KEY).await?;
+    if first.is_some() && job == Job::Writing {
+        if let Some(m) = stored(st, WRITING_KEY).await? {
+            return Ok(Some(m));
+        }
+    }
+    Ok(first)
+}
+
+async fn stored(st: &AppState, at: &'static str) -> ApiResult<Option<Model>> {
+    let Some(s) = st.store.get_setting(at).await? else { return Ok(None) };
     let text = |k: &str| s.value[k].as_str().unwrap_or_default().to_string();
     let Ok(url) = Url::parse(&text("url")) else { return Ok(None) };
     let key = match &s.secret_enc {
         None => None,
         Some(enc) => {
             let dek = st.keys.system_dek(&st.store).await?;
-            let k = dek.decrypt(enc, &setting_aad(KEY)).map_err(anyhow::Error::from)?;
+            let k = dek.decrypt(enc, &setting_aad(at)).map_err(anyhow::Error::from)?;
             Some(String::from_utf8(k).map_err(anyhow::Error::from)?)
         }
     };
-    Ok(Some(Model { url, model: text("model"), key }))
+    Ok(Some(Model { url, model: text("model"), key, second: at == WRITING_KEY }))
 }
 
 #[derive(Serialize)]
@@ -196,16 +228,27 @@ pub struct AdminView {
     url: Option<String>,
     model: Option<String>,
     has_key: bool,
+    /// The same for the one for writing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    writing: Option<Box<AdminView>>,
+}
+
+impl AdminView {
+    fn of(m: Option<Model>) -> Self {
+        AdminView {
+            configured: m.is_some(),
+            has_key: m.as_ref().is_some_and(|m| m.key.is_some()),
+            url: m.as_ref().map(|m| m.url.to_string()),
+            model: m.map(|m| m.model),
+            writing: None,
+        }
+    }
 }
 
 pub async fn admin_get(State(st): State<AppState>, _a: AdminUser) -> ApiResult<Json<AdminView>> {
-    let m = model(&st).await?;
-    Ok(Json(AdminView {
-        configured: m.is_some(),
-        has_key: m.as_ref().is_some_and(|m| m.key.is_some()),
-        url: m.as_ref().map(|m| m.url.to_string()),
-        model: m.map(|m| m.model),
-    }))
+    let mut v = AdminView::of(stored(&st, KEY).await?);
+    v.writing = Some(Box::new(AdminView::of(stored(&st, WRITING_KEY).await?)));
+    Ok(Json(v))
 }
 
 #[derive(Deserialize)]
@@ -218,6 +261,17 @@ pub struct AdminPut {
 }
 
 pub async fn admin_put(State(st): State<AppState>, AdminUser(admin): AdminUser, Json(req): Json<AdminPut>) -> ApiResult<Json<Value>> {
+    put(&st, admin.id, KEY, req).await
+}
+
+pub async fn admin_put_writing(State(st): State<AppState>, AdminUser(admin): AdminUser, Json(req): Json<AdminPut>) -> ApiResult<Json<Value>> {
+    if stored(&st, KEY).await?.is_none() {
+        return Err(ApiError::NotFound);
+    }
+    put(&st, admin.id, WRITING_KEY, req).await
+}
+
+async fn put(st: &AppState, admin: UserId, at: &'static str, req: AdminPut) -> ApiResult<Json<Value>> {
     let bad = |s: &str| ApiError::BadRequest(s.into());
     let url = address(&req.url).ok_or_else(|| bad("ai_address"))?;
     let name = req.model.trim();
@@ -225,13 +279,17 @@ pub async fn admin_put(State(st): State<AppState>, AdminUser(admin): AdminUser, 
         return Err(bad("ai_model"));
     }
     let key = match req.key.trim() {
-        "" => model(&st).await?.filter(|m| m.url == url).and_then(|m| m.key),
+        // Often both are at the same provider.
+        "" => {
+            let known = [stored(st, at).await?, stored(st, KEY).await?];
+            known.into_iter().flatten().find(|m| m.url == url).and_then(|m| m.key)
+        }
         k => Some(k.to_string()),
     };
     if key.as_deref().is_some_and(|k| reqwest::header::HeaderValue::from_str(k).is_err()) {
         return Err(bad("ai_key"));
     }
-    let m = Model { url, model: name.into(), key };
+    let m = Model { url, model: name.into(), key, second: at == WRITING_KEY };
     // Loading a model can take longer than a browser waits; that is no fault.
     match m.ask(&json!([{ "role": "user", "content": "Answer with OK." }]), false, Duration::from_secs(40)).await {
         Ok(_) | Err(Failed::Slow | Failed::Busy) => {}
@@ -241,18 +299,28 @@ pub async fn admin_put(State(st): State<AppState>, AdminUser(admin): AdminUser, 
         None => None,
         Some(k) => {
             let dek = st.keys.system_dek(&st.store).await?;
-            Some(dek.encrypt(k.as_bytes(), &setting_aad(KEY)).map_err(anyhow::Error::from)?)
+            Some(dek.encrypt(k.as_bytes(), &setting_aad(at)).map_err(anyhow::Error::from)?)
         }
     };
     let value = json!({ "url": m.url.as_str(), "model": m.model });
-    st.store.put_setting(KEY, &value, enc.as_deref()).await?;
-    st.store.audit(Some(admin.id), "admin", "ai.configured", value, None).await?;
+    st.store.put_setting(at, &value, enc.as_deref()).await?;
+    st.store.audit(Some(admin), "admin", &format!("{at}.configured"), value, None).await?;
     Ok(Json(json!({ "ok": true })))
 }
 
+/// Without the first there is no second either.
 pub async fn admin_delete(State(st): State<AppState>, AdminUser(admin): AdminUser) -> ApiResult<Json<Value>> {
-    st.store.put_setting(KEY, &json!({}), None).await?;
-    st.store.audit(Some(admin.id), "admin", "ai.removed", json!({}), None).await?;
+    st.store.put_setting(WRITING_KEY, &json!({}), None).await?;
+    remove(&st, admin.id, KEY).await
+}
+
+pub async fn admin_delete_writing(State(st): State<AppState>, AdminUser(admin): AdminUser) -> ApiResult<Json<Value>> {
+    remove(&st, admin.id, WRITING_KEY).await
+}
+
+async fn remove(st: &AppState, admin: UserId, at: &'static str) -> ApiResult<Json<Value>> {
+    st.store.put_setting(at, &json!({}), None).await?;
+    st.store.audit(Some(admin), "admin", &format!("{at}.removed"), json!({}), None).await?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -264,15 +332,27 @@ pub struct Status {
     host: Option<String>,
     /// The mail stays in the admin's own network.
     own: bool,
+    /// The one for drafts and the assistant, when it is another.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    writing: Option<Box<Status>>,
+}
+
+impl Status {
+    fn of(m: Option<Model>) -> Self {
+        Status {
+            own: m.as_ref().is_some_and(Model::own),
+            host: m.as_ref().map(|m| m.host().to_string()),
+            model: m.map(|m| m.model),
+            writing: None,
+        }
+    }
 }
 
 pub async fn status(State(st): State<AppState>, _u: AuthUser) -> ApiResult<Json<Status>> {
-    let m = model(&st).await?;
-    Ok(Json(Status {
-        own: m.as_ref().is_some_and(|m| own(&m.url)),
-        host: m.as_ref().map(|m| m.host().to_string()),
-        model: m.map(|m| m.model),
-    }))
+    let second = model(&st, Job::Writing).await?.filter(|m| m.second);
+    let mut s = Status::of(model(&st, Job::Reading).await?);
+    s.writing = second.map(|m| Box::new(Status::of(Some(m))));
+    Ok(Json(s))
 }
 
 /// The user, as the model is told.
@@ -334,8 +414,8 @@ async fn kept(st: &AppState, m: &Model, user: UserId, all: &[MessageRow]) -> Api
     Ok(!kept.is_empty())
 }
 
-fn refused(st: AppState, m: Model) -> Response {
-    answer_after(st, m, async { Err(Failed::Private) }.boxed()).into_response()
+pub(super) fn refused(st: AppState, m: Model, why: Failed) -> Response {
+    answer_after(st, m, async { Err(why) }.boxed()).into_response()
 }
 
 /// The conversation as text, the newest messages when it is long.
@@ -390,10 +470,15 @@ pub struct SummaryReq {
     /// The app's language.
     #[serde(default)]
     lang: String,
+    /// The model's host the user agreed to.
+    host: Option<String>,
 }
 
 pub async fn summary(State(st): State<AppState>, user: AuthUser, Json(req): Json<SummaryReq>) -> ApiResult<Response> {
-    let m = ready(&st, &user).await?;
+    let m = ready(&st, &user, Job::Reading).await?;
+    if !m.agreed(req.host.as_deref()) {
+        return Ok(refused(st, m, Failed::Changed));
+    }
     let mut tx = st.store.user_tx(user.id).await?;
     let mut all = messages::thread_messages(&mut tx, ThreadId(req.thread_id)).await?;
     tx.commit().await?;
@@ -402,7 +487,7 @@ pub async fn summary(State(st): State<AppState>, user: AuthUser, Json(req): Json
         return Err(ApiError::NotFound);
     }
     if kept(&st, &m, user.id, &all).await? {
-        return Ok(refused(st, m));
+        return Ok(refused(st, m, Failed::Private));
     }
     let owner = owner(&st, user.id).await?;
     let lang = language(&req.lang);
@@ -432,10 +517,15 @@ pub struct DraftReq {
     /// The app's language.
     #[serde(default)]
     lang: String,
+    /// The model's host the user agreed to.
+    host: Option<String>,
 }
 
 pub async fn draft(State(st): State<AppState>, user: AuthUser, Json(req): Json<DraftReq>) -> ApiResult<Response> {
-    let m = ready(&st, &user).await?;
+    let m = ready(&st, &user, Job::Writing).await?;
+    if !m.agreed(req.host.as_deref()) {
+        return Ok(refused(st, m, Failed::Changed));
+    }
     let (ask, long) = cut(req.ask.trim(), MAX_ASK);
     // Without notes a small model says yes or no as it likes.
     if long || ask.is_empty() {
@@ -474,7 +564,7 @@ pub async fn draft(State(st): State<AppState>, user: AuthUser, Json(req): Json<D
         };
         tx.commit().await?;
         if kept(&st, &m, user.id, &all).await? {
-            return Ok(refused(st, m));
+            return Ok(refused(st, m, Failed::Private));
         }
         // Nothing that came after the message being answered.
         if let Some(i) = all.iter().position(|m| m.id == to.id) {
@@ -506,8 +596,8 @@ pub async fn draft(State(st): State<AppState>, user: AuthUser, Json(req): Json<D
     Ok(answer(st, m, json!([{ "role": "system", "content": system }, { "role": "user", "content": text }])).into_response())
 }
 
-pub(super) async fn ready(st: &AppState, user: &AuthUser) -> ApiResult<Model> {
-    let m = model(st).await?.ok_or(ApiError::NotFound)?;
+pub(super) async fn ready(st: &AppState, user: &AuthUser, job: Job) -> ApiResult<Model> {
+    let m = model(st, job).await?.ok_or(ApiError::NotFound)?;
     if !st.ai_limiter.check(&user.id.0.to_string()) {
         return Err(ApiError::TooManyRequests);
     }
@@ -810,6 +900,16 @@ mod tests {
         for bad in ["http://ai.example.com/v1", "http://8.8.8.8", "http://[2001:db8::1]", "ftp://ollama", "ollama:11434", "https://me:pw@x.example/", ""] {
             assert_eq!(a(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn goes_only_where_the_user_agreed() {
+        let m = |url: &str, second| Model { url: Url::parse(url).unwrap(), model: "m".into(), key: None, second };
+        let (own, one, two) = (m("http://ollama:11434/v1", true), m("https://a.example/v1", false), m("https://b.example/v1", true));
+        assert!(own.agreed(None) && own.agreed(Some("a.example")));
+        // An app that does not say where was told of the first only.
+        assert!(one.agreed(None) && one.agreed(Some("a.example")) && !one.agreed(Some("b.example")));
+        assert!(!two.agreed(None) && two.agreed(Some("b.example")) && !two.agreed(Some("a.example")));
     }
 
     #[test]

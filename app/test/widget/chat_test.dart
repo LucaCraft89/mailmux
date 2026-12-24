@@ -18,7 +18,9 @@ void main() {
     'date': '2026-12-0${n}T10:00:00Z',
   };
 
+  late bool own;
   setUp(() {
+    own = true;
     posts = [];
     events = [
       {
@@ -63,7 +65,11 @@ void main() {
       '/setup' => jsonResponse({'needs_setup': false}),
       '/auth/me' => jsonResponse(meJson()),
       '/accounts' => jsonResponse([accountJson()]),
-      '/ai' => jsonResponse({'model': 'qwen', 'host': 'ollama', 'own': true}),
+      '/ai' => jsonResponse({
+        'model': 'qwen',
+        'host': own ? 'ollama' : 'other.example.com',
+        'own': own,
+      }),
       '/ai/digest' => jsonResponse({'making': false, 'seen': true}),
       '/prefs' => jsonResponse({'revision': 1, 'doc': <String, dynamic>{}}),
       _ => jsonResponse(<Object>[]),
@@ -111,6 +117,7 @@ void main() {
     expect(posts.single.$2, {
       'message': 'Archive the news',
       'history': <Object>[],
+      'host': 'ollama',
     });
     expect(text('Seven are ready.'), findsOneWidget);
     expect(find.text('Searched: from:news'), findsOneWidget);
@@ -145,6 +152,28 @@ void main() {
     await tester.tap(find.byKey(const Key('chat.new')));
     await settle(tester);
     expect(text('Thanks'), findsNothing);
+  });
+
+  testWidgets('trying again after the model changed asks first', (
+    tester,
+  ) async {
+    events = [
+      {'error': 'ai_changed'},
+    ];
+    await start(tester);
+    own = false;
+    await say(tester, 'Hello');
+    final sent = posts.length;
+    await tester.tap(find.text('Retry'));
+    await settle(tester);
+    expect(find.text('Send mail to other.example.com?'), findsOneWidget);
+    expect(posts, hasLength(sent));
+    events = [
+      {'done': true},
+    ];
+    await tester.tap(find.byKey(const Key('ai.agree')));
+    await written(tester);
+    expect(posts.last.$2['host'], 'other.example.com');
   });
 
   testWidgets('a draft opens in the composer', (tester) async {

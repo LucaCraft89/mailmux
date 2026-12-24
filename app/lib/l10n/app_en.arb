@@ -2228,5 +2228,10 @@
   "aiPrivateAccounts": "In these accounts",
   "aiPrivateRefused": "You keep this conversation from AI outside your server. You can change that in Settings, Keep mail from AI.",
   "aiPrivateLabelUsed": "This label keeps mail from AI. Take it off that list first, in Settings, Keep mail from AI.",
-  "aiPrivateAdd": "Add"
+  "aiPrivateAdd": "Add",
+  "aiChanged": "The server uses another language model now. Try again to see where your mail would go.",
+  "aiWritingTitle": "Another model for writing (optional)",
+  "aiWritingIntro": "Drafts and the assistant use this one: often a stronger model. Summaries, questions and the digest stay with the model above. If it runs elsewhere, users are asked before their mail goes there.",
+  "aiWritingKeyHelp": "Empty for Ollama, or to use the key above at the same address.",
+  "aiWritingOffDone": "The model above does the writing again"
 }

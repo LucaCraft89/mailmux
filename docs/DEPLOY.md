@@ -143,6 +143,11 @@ app says so. In tests `qwen2.5:7b` (4.7 GB) worked but often gave up too early
 and took up to a minute and a half per question on four cores: for the assistant
 a larger model, on a graphics card or at a provider, is worth it.
 
+Under **Another model for writing** you can name a second model for drafts and the
+assistant, on your server or at a provider; summaries, questions and the digest
+stay with the first. A second model on the same machine needs its own memory.
+Users agree to each company by itself.
+
 Each user can ask 60 times an hour, and can hide
 the buttons in Settings.
 

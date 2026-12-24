@@ -273,7 +273,7 @@ A rule is a search query (the same language as `/search`) plus actions. Enabled 
 
 | Method | Path | Body | Response |
 |---|---|---|---|
-| GET | `/ai` | | `{"model","host","own"}`; `model` is null when there is none, `own` says it runs in the server's own network |
+| GET | `/ai` | | `{"model","host","own"}`; `model` is null when there is none, `own` says it runs in the server's own network. `writing`, the same for the model of drafts and the assistant, is there when that is another |
 | POST | `/ai/summary` | `{"thread_id","lang"}` (`lang`: the app's language, `en`, `it`…) | a stream, see below |
 | POST | `/ai/draft` | `{"message_id"?,"ask","lang"}`: an answer to a message, or a new one saying what `ask` says (at most 2,000 characters) | a stream |
 | POST | `/ai/ask` | `{"question","lang"}` (at most 500 characters) | a stream, see below |
@@ -286,13 +286,18 @@ A rule is a search query (the same language as `/search`) plus actions. Enabled 
 | POST | `/ai/digest/seen` | | `{"ok":true}` |
 | PUT | `/ai/digest/daily` | `{"next_at","lang","host"}`: one at `next_at` (within 25 hours) and then every 24 hours, with a `digest_ready` push. The app sends it again when the clocks change | `{"ok":true}` |
 | DELETE | `/ai/digest/daily` | | `{"ok":true}` |
-| GET | `/admin/ai` | | `{"configured","url","model","has_key"}` (admin) |
+| GET | `/admin/ai` | | `{"configured","url","model","has_key","writing"}` (admin); `writing` has the same fields |
 | PUT | `/admin/ai` | `{"url","model","key"?}`; an empty key keeps the stored one for the same address. The model is tried first; 400 with `ai_address`, `ai_unreachable`, `ai_key`, `ai_model` or `ai_refused` | `{"ok":true}` |
-| DELETE | `/admin/ai` | | `{"ok":true}` |
+| DELETE | `/admin/ai` | | `{"ok":true}`; removes the one for writing too |
+| PUT, DELETE | `/admin/ai/writing` | as for `/admin/ai` | the model for drafts and the assistant; 404 without the first one. Without a key, the first one's is used at the same address |
 
 The streams are `text/event-stream`: `data: {"text":"…"}` parts, then `data: {"done":true}` or
 `data: {"error":"ai_…"}` (also `ai_slow`, `ai_busy`, `ai_nothing`, `ai_broke_off`). One that ends with neither is
 incomplete. 404 when there is no model, 429 after 60 requests in an hour.
+
+`/ai/summary`, `/ai/draft`, `/ai/ask` and `/ai/chat` take `host`: the model's host the user agreed to send mail to. If the
+model is elsewhere by now, nothing is sent and the answer is `ai_changed`. Without `host`, only a model in the server's own
+network or the first model answers.
 
 `/ai/private` is the mail the user keeps from AI outside the server: whole conversations with a message in one of these
 accounts, with one of these labels, or from or to one of these people (an address or `@domain`). Models that do not run in

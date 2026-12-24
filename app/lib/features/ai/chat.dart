@@ -62,7 +62,8 @@ class ChatController extends ChangeNotifier {
       .map((t) => t.text)
       .join('\n');
 
-  void send(String text) {
+  /// [host]: where the user agreed to send mail to.
+  void send(String text, String host) {
     if (busy) return;
     error = null;
     _last = text;
@@ -73,6 +74,7 @@ class ChatController extends ChangeNotifier {
         .aiChat(
           message: text,
           history: _history,
+          host: host,
           onHistory: (h) => _history = h,
           onUsed: (u) => _add(ChatUsed(u)),
           onProposal: (p) => _add(ChatProposal(p)),
@@ -89,6 +91,7 @@ class ChatController extends ChangeNotifier {
           },
           onError: (Object e) {
             error = e;
+            onAiError(e, () => _ref.invalidate(aiStatusProvider));
             _sub = null;
             notifyListeners();
           },
@@ -106,7 +109,7 @@ class ChatController extends ChangeNotifier {
   }
 
   /// Asks the last question again. Confirmed proposals stay in sight.
-  void retry() {
+  void retry(String host) {
     final kept = [
       for (final i in items.skip(_from))
         if (i is ChatProposal && i.state != ProposalState.open) i,
@@ -114,7 +117,7 @@ class ChatController extends ChangeNotifier {
     items
       ..removeRange(_from, items.length)
       ..addAll(kept);
-    send(_last);
+    send(_last, host);
   }
 
   void stop() {
@@ -165,18 +168,26 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   }
 
   Future<void> _send(String text) async {
-    final ai = ref.read(aiProvider);
+    final ai = ref.read(aiWriterProvider);
     final chat = ref.read(chatProvider);
     if (ai == null || text.trim().isEmpty || chat.busy) return;
     if (!await mayAskAi(context, ref, ai, use: AiUse.chat) || !mounted) return;
     _text.clear();
-    chat.send(text.trim());
+    chat.send(text.trim(), ai.host);
+  }
+
+  Future<void> _retry() async {
+    final ai = ref.read(aiWriterProvider);
+    final chat = ref.read(chatProvider);
+    if (ai == null || chat.busy) return;
+    if (!await mayAskAi(context, ref, ai, use: AiUse.chat) || !mounted) return;
+    chat.retry(ai.host);
   }
 
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
-    final ai = ref.watch(aiProvider);
+    final ai = ref.watch(aiWriterProvider);
     final chat = ref.watch(chatProvider);
     return ListenableBuilder(
       listenable: chat,
@@ -262,7 +273,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 style: TextStyle(color: t.colorScheme.error),
               ),
             ),
-            TextButton(onPressed: chat.retry, child: Text(l.retry)),
+            TextButton(onPressed: _retry, child: Text(l.retry)),
           ],
         ),
     ];
