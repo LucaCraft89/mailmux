@@ -740,5 +740,12 @@
   "emptySpamAsk": "Eliminare definitivamente tutto lo spam?",
   "trashEmptied": "Cestino svuotato",
   "spamEmptied": "Spam svuotato",
-  "contactsWritten": "Destinatari"
+  "contactsWritten": "Destinatari",
+  "smartFolders": "Cartelle smart",
+  "smartFolderSave": "Salva ricerca",
+  "smartFolderEdit": "Modifica cartella smart",
+  "smartFolderName": "Nome",
+  "smartFolderRemove": "Rimuovi",
+  "smartFolderSaved": "{name} è ora nel menu",
+  "smartFolderRemoved": "{name} rimossa. Nessun messaggio è stato eliminato."
 }

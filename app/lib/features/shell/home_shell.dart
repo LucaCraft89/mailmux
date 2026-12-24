@@ -18,6 +18,7 @@ import '../live/live_banner.dart';
 import '../mail/mail_actions.dart';
 import '../mail/mail_controllers.dart';
 import '../mail/mail_view.dart';
+import '../mail/smart_folders.dart';
 import '../mail/thread_list.dart';
 import '../mail/thread_view.dart';
 import '../settings/settings_screen.dart';
@@ -418,9 +419,16 @@ class _ListPaneState extends ConsumerState<_ListPane> {
     final hasDrawerButton =
         (Scaffold.maybeOf(context)?.hasDrawer ?? false) &&
         MediaQuery.sizeOf(context).width < kMediumWidth;
-    ref.listen(selectedViewProvider, (_, v) {
+    ref.listen(selectedViewProvider, (prev, v) {
       if (!v.isSearch && _search.text.isNotEmpty) _search.clear();
+      // A smart folder: show its search, and let ✕ go back from it.
+      if (v.isSearch && _search.text.trim() != v.query) _search.text = v.query!;
+      if (v.isSearch && prev != null && !prev.isSearch) _beforeSearch = prev;
     });
+    final smart = smartFolderFor(
+      ref.watch(smartFoldersProvider),
+      widget.view.query,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -457,17 +465,41 @@ class _ListPaneState extends ConsumerState<_ListPane> {
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
-          child: Text(
-            viewTitle(
-              l,
-              widget.view,
-              accounts,
-              ref.watch(accountGroupByIdProvider),
-            ),
-            key: const Key('list.title'),
-            style: Theme.of(context).textTheme.titleMedium,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  smart?.name ??
+                      viewTitle(
+                        l,
+                        widget.view,
+                        accounts,
+                        ref.watch(accountGroupByIdProvider),
+                      ),
+                  key: const Key('list.title'),
+                  style: Theme.of(context).textTheme.titleMedium,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (widget.view.query case final query?)
+                TextButton.icon(
+                  key: const Key('search.save'),
+                  icon: Icon(
+                    smart == null
+                        ? Icons.bookmark_add_outlined
+                        : Icons.edit_outlined,
+                    size: 18,
+                  ),
+                  label: Text(smart == null ? l.smartFolderSave : l.edit),
+                  onPressed: () => editSmartFolder(
+                    context,
+                    ref,
+                    query: query,
+                    folder: smart,
+                  ),
+                ),
+            ],
           ),
         ),
         AnimatedSize(
@@ -667,6 +699,7 @@ class MailDrawer extends ConsumerWidget {
       accountId: scope.accountId,
       groupId: scope.groupId,
     );
+    final smart = ref.watch(smartFoldersProvider);
     final views = <MailView>[
       ...shownFolders.map(folderView),
       ...shownLabels.map(labelView),
@@ -675,6 +708,12 @@ class MailDrawer extends ConsumerWidget {
         ...hiddenLabels.map(labelView),
       ],
       ...ownLabels.map(ownLabelView),
+      for (final f in smart)
+        MailView.search(
+          f.query,
+          accountId: scope.accountId,
+          groupId: scope.groupId,
+        ),
     ];
     final selectedIndex = views.indexOf(at);
     final extraBase = views.length;
@@ -865,6 +904,27 @@ class MailDrawer extends ConsumerWidget {
           ),
         ),
         ...ownLabels.map(ownLabelDest),
+        if (smart.isNotEmpty) ...[
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 28, vertical: 4),
+            child: Divider(),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(28, 8, 16, 8),
+            child: Text(
+              l.smartFolders,
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+          ),
+          for (final f in smart)
+            NavigationDrawerDestination(
+              key: Key('drawer.smart.${f.id}'),
+              icon: const Icon(Icons.saved_search),
+              label: Flexible(
+                child: Text(f.name, overflow: TextOverflow.ellipsis),
+              ),
+            ),
+        ],
         const Padding(
           padding: EdgeInsets.symmetric(horizontal: 28, vertical: 4),
           child: Divider(),

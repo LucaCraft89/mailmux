@@ -1690,5 +1690,26 @@
   "emptySpamAsk": "Delete everything in Spam for good?",
   "trashEmptied": "Trash emptied",
   "spamEmptied": "Spam emptied",
-  "contactsWritten": "Written to"
+  "contactsWritten": "Written to",
+  "smartFolders": "Smart folders",
+  "smartFolderSave": "Save search",
+  "smartFolderEdit": "Edit smart folder",
+  "smartFolderName": "Name",
+  "smartFolderRemove": "Remove",
+  "smartFolderSaved": "{name} is now in the menu",
+  "@smartFolderSaved": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "smartFolderRemoved": "{name} removed. No mail was deleted.",
+  "@smartFolderRemoved": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  }
 }
