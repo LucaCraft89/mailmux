@@ -165,6 +165,27 @@ pub async fn add_to_messages(tx: &mut Tx, user: UserId, label: Uuid, messages: &
     Ok(threads.len() as u64)
 }
 
+/// Takes `label` off these messages. Returns how many conversations changed.
+pub async fn remove_from_messages(tx: &mut Tx, user: UserId, label: Uuid, messages: &[Uuid]) -> Result<u64> {
+    let threads: Vec<Uuid> = sqlx::query_scalar(
+        "WITH del AS (
+             DELETE FROM label_members lm USING messages m
+             WHERE lm.label_id = $1 AND m.id = ANY($2)
+               AND lm.msg_key = mm_msg_key(m.message_id_hdr, m.blob_hash)
+             RETURNING lm.msg_key)
+         SELECT DISTINCT m.thread_id FROM messages m JOIN del ON del.msg_key = mm_msg_key(m.message_id_hdr, m.blob_hash)
+         WHERE m.id = ANY($2) AND m.thread_id IS NOT NULL",
+    )
+    .bind(label)
+    .bind(messages)
+    .fetch_all(&mut **tx)
+    .await?;
+    for id in &threads {
+        crate::messages::record_change(tx, user, "thread", *id, "update").await?;
+    }
+    Ok(threads.len() as u64)
+}
+
 /// Unread conversations per label (any mailbox, snoozed ones left out).
 pub async fn unread_counts(tx: &mut Tx) -> Result<Vec<(Uuid, i64)>> {
     Ok(sqlx::query_as(

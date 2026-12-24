@@ -14,7 +14,7 @@ final agentsProvider = FutureProvider.autoDispose<List<Agent>>(
   (ref) => ref.watch(apiProvider).agents(),
 );
 
-/// Settings › AI assistants: who may read the mail over MCP.
+/// Settings › AI assistants: who may use the mail over MCP.
 class AgentsScreen extends ConsumerWidget {
   const AgentsScreen({super.key});
 
@@ -64,6 +64,22 @@ class AgentsScreen extends ConsumerWidget {
     if (context.mounted) ref.invalidate(agentsProvider);
   }
 
+  Future<void> _allow(
+    BuildContext context,
+    WidgetRef ref,
+    Agent a,
+    bool canChange,
+  ) async {
+    final l = context.l10n;
+    final toasts = context.toasts;
+    try {
+      await ref.read(apiProvider).setAgentCanChange(a.id, canChange);
+    } on ApiException catch (e) {
+      toasts.error(describeError(l, e));
+    }
+    if (context.mounted) ref.invalidate(agentsProvider);
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
@@ -99,7 +115,7 @@ class AgentsScreen extends ConsumerWidget {
                       padding: const EdgeInsets.all(16),
                       child: Text(l.agentsIntro),
                     ),
-                    for (final a in list)
+                    for (final a in list) ...[
                       ListTile(
                         key: Key('agents.row.${a.id}'),
                         leading: const Icon(Icons.smart_toy_outlined),
@@ -115,6 +131,17 @@ class AgentsScreen extends ConsumerWidget {
                           onPressed: () => _remove(context, ref, a),
                         ),
                       ),
+                      SwitchListTile(
+                        key: Key('agents.change.${a.id}'),
+                        contentPadding: const EdgeInsets.only(
+                          left: 56,
+                          right: 16,
+                        ),
+                        title: Text(l.agentCanChange),
+                        value: a.canChange,
+                        onChanged: (v) => _allow(context, ref, a, v),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -135,6 +162,7 @@ class _AddAgentDialog extends ConsumerStatefulWidget {
 class _AddAgentDialogState extends ConsumerState<_AddAgentDialog> {
   final _name = TextEditingController();
   bool _all = true;
+  bool _canChange = false;
   final _picked = <String>{};
   bool _busy = false;
   String? _error;
@@ -154,7 +182,11 @@ class _AddAgentDialogState extends ConsumerState<_AddAgentDialog> {
     try {
       final made = await ref
           .read(apiProvider)
-          .createAgent(_name.text.trim(), _all ? null : _picked.toList());
+          .createAgent(
+            _name.text.trim(),
+            _all ? null : _picked.toList(),
+            canChange: _canChange,
+          );
       if (mounted) Navigator.of(context).pop(made);
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -213,6 +245,14 @@ class _AddAgentDialogState extends ConsumerState<_AddAgentDialog> {
                     () => v == true ? _picked.add(a.id) : _picked.remove(a.id),
                   ),
                 ),
+            SwitchListTile(
+              key: const Key('agents.canChange'),
+              contentPadding: EdgeInsets.zero,
+              title: Text(l.agentCanChange),
+              subtitle: Text(l.agentCanChangeHint),
+              value: _canChange,
+              onChanged: (v) => setState(() => _canChange = v),
+            ),
             const SizedBox(height: 8),
             Text(l.agentWarning, style: t.textTheme.bodySmall),
             if (_error != null)
@@ -278,6 +318,7 @@ class _KeyDialog extends StatelessWidget {
             const SizedBox(height: 8),
             value('address', l.agentAddress, address),
             value('key', l.agentKey, made.key),
+            Text(l.agentClaudeAi, style: Theme.of(context).textTheme.bodySmall),
             value(
               'command',
               'Claude Code',

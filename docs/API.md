@@ -256,20 +256,23 @@ A rule is a search query (the same language as `/search`) plus actions. Enabled 
 | Method | Path | Body | Response |
 | --- | --- | --- | --- |
 | GET | `/agents` | | `[Agent]` |
-| POST | `/agents` | `{"name","account_ids"?}` (`account_ids`: the accounts it may read; null: all, also ones added later) | `{"agent": Agent, "key"}`; the key is not shown again |
+| POST | `/agents` | `{"name","account_ids"?,"can_change"?}` (`account_ids`: the accounts it may use; null: all, also ones added later. `can_change`: it may also organise mail and write drafts; false by default) | `{"agent": Agent, "key"}`; the key is not shown again |
+| PATCH | `/agents/{id}` | `{"can_change"}` | `Agent`; applies from its next request |
 | DELETE | `/agents/{id}` | | `{"ok":true}`; its key stops working at once |
 
-- `Agent = {"id","name","account_ids","created_at","last_used"}`. At most 20. Changing the password removes them all.
+- `Agent = {"id","name","account_ids","can_change","created_at","last_used"}`. At most 20. Changing the password removes them all.
 
 `POST /mcp` (outside `/api/v1`) is an MCP server over Streamable HTTP. It takes
 `Authorization: Bearer <key>`, only keys made here; these keys open nothing else.
-Protocol versions 2026-07-28 (stateless), 2025-11-25 and 2025-06-18. OAuth is not
-there yet, so clients that can only sign in that way cannot connect.
+Protocol versions 2026-07-28 (stateless), 2025-11-25 and 2025-06-18. claude.ai
+connects with a custom connector that sends the key as a request header. OAuth is not there
+yet, so clients that can only sign in that way cannot connect.
 
-- Tools, all read-only: `list_accounts`, `search_mail` (`query` as in the app's search, `account`, `limit`, `cursor`), `read_message`, `read_conversation`.
+- Tools: `list_accounts`, `list_labels`, `search_mail` (`query` as in the app's search, `account`, `limit`, `cursor`), `read_message`, `read_conversation`.
+- With `can_change` also `organise_mail` (`conversation_ids`, `action`: `archive`, `inbox`, `mark_read`, `mark_unread`, `star`, `unstar`, `add_label`, `remove_label`; `label`) and `create_draft` (`text`, `account` or `reply_to`, `to`, `cc`, `subject`). They touch only messages of its accounts and nothing in Trash or Spam. No tool sends or deletes.
 - Mail comes between marks with a random number, without invisible characters, and is labelled as data. That makes it harder for a message to instruct the assistant, not impossible.
 - Spam cannot be read; Trash only when asked for. 120 requests a minute per key.
-- Each tool call is in the audit log as `agent:<id>`, with the message or conversation id but not the search words.
+- Each tool call is in the audit log as `agent:<id>`, with the message or conversation id but not the search words or a draft's text. A change is logged before it is made.
 
 ## Conversation actions
 

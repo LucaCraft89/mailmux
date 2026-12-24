@@ -28,6 +28,14 @@ pub struct NewAgent {
     name: String,
     /// Accounts it may read; null: all, also ones added later.
     account_ids: Option<Vec<Uuid>>,
+    /// May also organise mail and write drafts.
+    #[serde(default)]
+    can_change: bool,
+}
+
+#[derive(Deserialize)]
+pub struct UpdateAgent {
+    can_change: bool,
 }
 
 /// The key is in this answer only.
@@ -47,10 +55,24 @@ pub async fn create(State(st): State<AppState>, user: AuthUser, Json(req): Json<
         return Err(ApiError::BadRequest(format!("at most {MAX_AGENTS} assistants")));
     }
     let key = format!("{KEY_PREFIX}{}", new_token());
-    let agent = agents::create(&mut tx, user.id, name, &token_hash(&key), req.account_ids.as_deref()).await?;
+    let agent = agents::create(&mut tx, user.id, name, &token_hash(&key), req.account_ids.as_deref(), req.can_change).await?;
     tx.commit().await?;
-    st.store.audit(Some(user.id), "user", "agent.created", json!({ "agent": agent.id, "name": name }), None).await?;
+    st.store.audit(Some(user.id), "user", "agent.created", json!({ "agent": agent.id, "name": name, "can_change": req.can_change }), None).await?;
     Ok(Json(json!({ "agent": agent, "key": key })))
+}
+
+/// What it may do, from its next request on.
+pub async fn update(
+    State(st): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+    Json(req): Json<UpdateAgent>,
+) -> ApiResult<Json<agents::Agent>> {
+    let mut tx = st.store.user_tx(user.id).await?;
+    let agent = agents::set_can_change(&mut tx, id, req.can_change).await?.ok_or(ApiError::NotFound)?;
+    tx.commit().await?;
+    st.store.audit(Some(user.id), "user", "agent.updated", json!({ "agent": id, "can_change": req.can_change }), None).await?;
+    Ok(Json(agent))
 }
 
 pub async fn remove(State(st): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> ApiResult<Json<serde_json::Value>> {

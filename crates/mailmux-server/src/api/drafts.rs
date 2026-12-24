@@ -6,7 +6,7 @@
 use axum::extract::{Path, Query, State};
 use axum::Json;
 use chrono::{DateTime, Utc};
-use mailmux_core::AccountId;
+use mailmux_core::{AccountId, UserId};
 use mailmux_store::{accounts, drafts};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -73,9 +73,9 @@ pub struct SaveRequest {
 
 const MAX_DRAFT_BYTES: usize = 5 << 20;
 
-async fn open(st: &AppState, user: &AuthUser, row: drafts::DraftRow) -> ApiResult<Draft> {
-    let dek = st.keys.dek(&st.store, user.id).await?;
-    let plain = dek.decrypt(&row.content_enc, &draft_aad(user.id, row.id)).map_err(anyhow::Error::from)?;
+async fn open(st: &AppState, user: UserId, row: drafts::DraftRow) -> ApiResult<Draft> {
+    let dek = st.keys.dek(&st.store, user).await?;
+    let plain = dek.decrypt(&row.content_enc, &draft_aad(user, row.id)).map_err(anyhow::Error::from)?;
     let content: DraftContent = serde_json::from_slice(&plain).map_err(anyhow::Error::from)?;
     Ok(Draft {
         id: row.id,
@@ -87,13 +87,13 @@ async fn open(st: &AppState, user: &AuthUser, row: drafts::DraftRow) -> ApiResul
     })
 }
 
-async fn seal(st: &AppState, user: &AuthUser, id: Uuid, c: &DraftContent) -> ApiResult<Vec<u8>> {
+async fn seal(st: &AppState, user: UserId, id: Uuid, c: &DraftContent) -> ApiResult<Vec<u8>> {
     let plain = serde_json::to_vec(c).map_err(anyhow::Error::from)?;
     if plain.len() > MAX_DRAFT_BYTES {
         return Err(ApiError::BadRequest("draft is too large".into()));
     }
-    let dek = st.keys.dek(&st.store, user.id).await?;
-    Ok(dek.encrypt(&plain, &draft_aad(user.id, id)).map_err(anyhow::Error::from)?)
+    let dek = st.keys.dek(&st.store, user).await?;
+    Ok(dek.encrypt(&plain, &draft_aad(user, id)).map_err(anyhow::Error::from)?)
 }
 
 #[derive(Deserialize)]
@@ -107,7 +107,7 @@ pub async fn list(State(st): State<AppState>, user: AuthUser, Query(p): Query<Li
     tx.commit().await?;
     let mut out = Vec::with_capacity(rows.len());
     for r in rows {
-        out.push(open(&st, &user, r).await?);
+        out.push(open(&st, user.id, r).await?);
     }
     Ok(Json(out))
 }
@@ -116,20 +116,26 @@ pub async fn get(State(st): State<AppState>, user: AuthUser, Path(id): Path<Uuid
     let mut tx = st.store.user_tx(user.id).await?;
     let row = drafts::get(&mut tx, id).await?;
     tx.commit().await?;
-    Ok(Json(open(&st, &user, row).await?))
+    Ok(Json(open(&st, user.id, row).await?))
 }
 
 pub async fn create(State(st): State<AppState>, user: AuthUser, Json(req): Json<SaveRequest>) -> ApiResult<Json<Draft>> {
+    let row = add(&st, user.id, req.account_id, &req.content).await?;
+    Ok(Json(open(&st, user.id, row).await?))
+}
+
+/// Stores a new draft and tells the user's clients.
+pub(crate) async fn add(st: &AppState, user: UserId, account: Option<Uuid>, content: &DraftContent) -> ApiResult<drafts::DraftRow> {
     let id = Uuid::now_v7();
-    let enc = seal(&st, &user, id, &req.content).await?;
-    let mut tx = st.store.user_tx(user.id).await?;
-    if let Some(a) = req.account_id {
+    let enc = seal(st, user, id, content).await?;
+    let mut tx = st.store.user_tx(user).await?;
+    if let Some(a) = account {
         accounts::get_account(&mut tx, AccountId(a)).await?; // must be the caller's
     }
-    let row = drafts::create(&mut tx, user.id, id, req.account_id.map(AccountId), &enc, &req.content.upload_ids()).await?;
+    let row = drafts::create(&mut tx, user, id, account.map(AccountId), &enc, &content.upload_ids()).await?;
     tx.commit().await?;
-    st.notify(user.id, Event::Changed { seq_hint: None });
-    Ok(Json(open(&st, &user, row).await?))
+    st.notify(user, Event::Changed { seq_hint: None });
+    Ok(row)
 }
 
 pub async fn update(
@@ -139,7 +145,7 @@ pub async fn update(
     Json(req): Json<SaveRequest>,
 ) -> ApiResult<Json<Draft>> {
     let revision = req.revision.ok_or_else(|| ApiError::BadRequest("revision is required".into()))?;
-    let enc = seal(&st, &user, id, &req.content).await?;
+    let enc = seal(&st, user.id, id, &req.content).await?;
     let mut tx = st.store.user_tx(user.id).await?;
     if let Some(a) = req.account_id {
         accounts::get_account(&mut tx, AccountId(a)).await?;
@@ -147,7 +153,7 @@ pub async fn update(
     let row = drafts::update(&mut tx, user.id, id, revision, req.account_id.map(AccountId), &enc, &req.content.upload_ids()).await?;
     tx.commit().await?;
     st.notify(user.id, Event::Changed { seq_hint: None });
-    Ok(Json(open(&st, &user, row).await?))
+    Ok(Json(open(&st, user.id, row).await?))
 }
 
 pub async fn delete(State(st): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> ApiResult<Json<serde_json::Value>> {
@@ -172,7 +178,7 @@ pub async fn send(
     let mut tx = st.store.user_tx(user.id).await?;
     let row = drafts::get(&mut tx, id).await?;
     tx.commit().await?;
-    let d = open(&st, &user, row).await?;
+    let d = open(&st, user.id, row).await?;
     let account_id = d.account_id.ok_or_else(|| ApiError::BadRequest("choose the account to send from".into()))?;
     let c = d.content;
     let req = SendRequest {
