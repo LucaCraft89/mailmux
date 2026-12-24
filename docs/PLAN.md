@@ -161,7 +161,7 @@ The feature set matches Gmail’s daily workflow, with the organisation layer ru
 
 - An editable address book fed by sent and received mail, with ranked autocomplete, duplicate merging, groups and distribution lists.
 - Import from Google, Microsoft and CardDAV; write-back comes in a later phase.
-- Avatars: opt-in Gravatar and Libravatar through a server-side proxy and cache, BIMI logos for DMARC-verified senders, provider photos, domain favicons, initials as the fallback.
+- Avatars: opt-in Gravatar through a server-side proxy and cache, BIMI logos for DMARC-verified senders, provider photos, domain favicons, initials as the fallback.
 
 **Attachments and safe viewing**
 

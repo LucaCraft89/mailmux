@@ -1,0 +1,94 @@
+# The container image: built and started when a change touches how it is
+# made, and published with a release for every tag `v*`.
+name: Image
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths: [Dockerfile, .dockerignore, docker-compose.yml, "deploy/**", .github/workflows/image.yml]
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag is the version in Cargo.toml
+        if: github.ref_type == 'tag'
+        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+      - run: docker buildx create --use
+      - name: Build
+        run: |
+          docker buildx build --load -t mailmux:standard --target standard .
+          docker buildx build --load -t mailmux:ocr --target ocr .
+      - name: Set up and start as in docs/DEPLOY.md
+        run: |
+          for variant in standard ocr; do
+            rm -rf .env secrets
+            MAILMUX_IMAGE=mailmux:$variant deploy/setup.sh http://localhost:8080
+            docker compose up -d --wait --wait-timeout 180 || { docker compose logs; exit 1; }
+            curl -fsS localhost:8080/api/v1/setup | grep '"needs_setup":true'
+            curl -fsS localhost:8080/ | grep -q flutter_bootstrap.js
+            docker compose down -v
+          done
+      - name: Publish this architecture
+        if: github.ref_type == 'tag'
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          image=ghcr.io/${GITHUB_REPOSITORY,,}
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          mkdir -p digests/standard digests/ocr
+          for variant in standard ocr; do
+            docker buildx build --target "$variant" --sbom=true --provenance=mode=max \
+              --output "type=image,name=$image,push-by-digest=true,name-canonical=true,push=true" \
+              --metadata-file meta.json .
+            touch "digests/$variant/$(jq -r '."containerimage.digest"' meta.json | cut -d: -f2)"
+          done
+      - uses: actions/upload-artifact@v4
+        if: github.ref_type == 'tag'
+        with:
+          name: digests-${{ matrix.runner }}
+          path: digests
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: digests-*
+          path: digests
+          merge-multiple: true
+      - name: One image for both architectures
+        run: |
+          image=ghcr.io/${GITHUB_REPOSITORY,,}
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for variant in standard ocr; do
+            suffix=$([ "$variant" = ocr ] && echo -ocr || true)
+            tags=(-t "$image:${GITHUB_REF_NAME#v}$suffix")
+            # v1.2.0-beta.1 is not what `latest` should give.
+            [[ "$GITHUB_REF_NAME" == *-* ]] || tags+=(-t "$image:latest$suffix")
+            (cd "digests/$variant" && docker buildx imagetools create "${tags[@]}" $(printf "$image@sha256:%s " *))
+          done
+      - name: Software bill of materials
+        run: |
+          docker run --rm -v "$PWD:/src:ro" ghcr.io/anchore/syft:v1.58.0 dir:/src \
+            --source-name mailmux --source-version "${GITHUB_REF_NAME#v}" -o spdx-json > "$RUNNER_TEMP/sbom.spdx.json"
+      - name: Release
+        run: |
+          pre=$([[ "$GITHUB_REF_NAME" == *-* ]] && echo --prerelease || true)
+          mv "$RUNNER_TEMP/sbom.spdx.json" "$RUNNER_TEMP/mailmux-${GITHUB_REF_NAME#v}.spdx.json"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes $pre "$RUNNER_TEMP/mailmux-${GITHUB_REF_NAME#v}.spdx.json"
