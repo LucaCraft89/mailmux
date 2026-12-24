@@ -115,7 +115,7 @@ void main() {
         stored: loggedIn(),
         requests: reqs,
         handler: handler,
-        size: const Size(1400, 2000),
+        size: const Size(1400, 2800),
         overrides: [devicePushProvider.overrideWithValue(push)],
       );
       await tester.tap(find.text('Settings'));

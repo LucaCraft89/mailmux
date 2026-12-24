@@ -2209,5 +2209,24 @@
       }
     }
   },
-  "aiNoTools": "This language model cannot look things up in the mail. The administrator can choose one that supports tools."
+  "aiNoTools": "This language model cannot look things up in the mail. The administrator can choose one that supports tools.",
+  "aiPrivateTitle": "Keep mail from AI",
+  "aiPrivateHint": "People, labels and accounts no AI outside your server may read",
+  "aiPrivateIntro": "This mail is never sent to a language model outside your server, and assistants you connect do not see it. If one message matches, the whole conversation is left out. Text someone copied into another conversation is not recognised.",
+  "aiPrivateOwn": "The model set up now ({model}) runs on your own server, so it may still read this mail when you use it.",
+  "@aiPrivateOwn": {
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
+  "aiPrivatePeople": "From or to these people",
+  "aiPrivatePersonHint": "name@example.com or @example.com",
+  "aiPrivateBadPerson": "That is no address and no @domain.",
+  "aiPrivateLabels": "With these labels",
+  "aiPrivateAccounts": "In these accounts",
+  "aiPrivateRefused": "You keep this conversation from AI outside your server. You can change that in Settings, Keep mail from AI.",
+  "aiPrivateLabelUsed": "This label keeps mail from AI. Take it off that list first, in Settings, Keep mail from AI.",
+  "aiPrivateAdd": "Add"
 }

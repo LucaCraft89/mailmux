@@ -22,6 +22,9 @@ pub struct Agent {
     /// May also organise mail, write drafts and ask the user to send one;
     /// never send or delete by itself.
     pub can_change: bool,
+    /// Does not see what the user keeps from AI outside this server.
+    #[serde(skip)]
+    pub outside: bool,
     pub created_at: DateTime<Utc>,
     pub last_used: Option<DateTime<Utc>>,
 }
@@ -46,6 +49,7 @@ fn row_to_agent(r: &sqlx::postgres::PgRow) -> Agent {
         account_ids: r.get("account_ids"),
         label_ids: r.get("label_ids"),
         can_change: r.get("can_change"),
+        outside: true,
         created_at: r.get("created_at"),
         last_used: r.get("last_used"),
     }
@@ -59,6 +63,11 @@ pub async fn list(tx: &mut Tx) -> Result<Vec<Agent>> {
 /// Those of `all` the assistant may see.
 pub async fn visible(tx: &mut Tx, agent: &Agent, mut all: Vec<MessageRow>) -> Result<Vec<MessageRow>> {
     all.retain(|m| agent.in_reach(m));
+    if agent.outside {
+        let threads: Vec<Uuid> = all.iter().filter_map(|m| m.thread_id).map(|t| t.0).collect();
+        let kept = crate::ai_private::among(tx, &threads).await?;
+        all.retain(|m| m.thread_id.is_some_and(|t| !kept.contains(&t.0)));
+    }
     if let Some(labels) = &agent.label_ids {
         let threads: Vec<Uuid> = all.iter().filter_map(|m| m.thread_id).map(|t| t.0).collect();
         let labelled: Vec<Uuid> = sqlx::query_scalar(
@@ -142,6 +151,10 @@ pub fn access_sql(agent: &Agent, account: Option<Uuid>) -> Option<String> {
     let mut sql = "NOT EXISTS (SELECT 1 FROM message_mailboxes mmx JOIN mailboxes mbx ON mbx.id = mmx.mailbox_id
                            WHERE mmx.message_id = m.id AND mbx.role = 'spam')"
         .to_string();
+    if agent.outside {
+        sql += " AND ";
+        sql += crate::ai_private::OPEN;
+    }
     let accounts = match (account, &agent.account_ids) {
         (Some(a), _) if agent.may_read(a) => Some(vec![a]),
         (Some(_), _) => return None,
@@ -335,7 +348,8 @@ mod tests {
                     date: Some("2026-12-01T10:00:00Z".parse().unwrap()),
                     ..Default::default()
                 };
-                ingest(&mut tx, u.id, acc.id, &format!("{folder}\u{1F}1\u{1F}{n}"), &[folder.to_string()], &Flags::default(), &m).await.unwrap();
+                let id = ingest(&mut tx, u.id, acc.id, &format!("{folder}\u{1F}1\u{1F}{n}"), &[folder.to_string()], &Flags::default(), &m).await.unwrap().message_id;
+                crate::messages::assign_thread(&mut tx, u.id, id, mailmux_core::ThreadId(id.0)).await.unwrap();
             }
             ids.push(acc.id.0);
         }

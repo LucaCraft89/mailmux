@@ -410,7 +410,12 @@ class _LabelEditorState extends ConsumerState<_LabelEditor> {
     if (ok != true || !mounted) return;
     setState(() => _busy = true);
     try {
-      await ref.read(apiProvider).deleteLabel(old.id);
+      try {
+        await ref.read(apiProvider).deleteLabel(old.id);
+      } on ConflictException {
+        if (mounted) setState(() => _error = context.l10n.aiPrivateLabelUsed);
+        return;
+      }
       ref.invalidate(labelsProvider);
       final views = ref.read(selectedViewProvider.notifier);
       if (ref.read(selectedViewProvider).labelId == old.id) {

@@ -13,6 +13,7 @@ use axum::Json;
 use chrono::{DateTime, Utc};
 use futures::StreamExt;
 use mailmux_core::{ThreadId, UserId};
+use mailmux_store::ai_private;
 use mailmux_store::digests::{self, Due};
 use mailmux_store::messages::{self, ThreadQuery, ThreadSummary};
 use serde::{Deserialize, Serialize};
@@ -259,12 +260,13 @@ fn source(t: &ThreadSummary) -> Source {
 }
 
 /// `all`: the new conversations of the inbox, newest first.
-fn pick(all: Vec<ThreadSummary>) -> Picked {
+/// Those in `kept` are not for this model.
+fn pick(all: Vec<ThreadSummary>, kept: &[Uuid]) -> Picked {
     let mut p = Picked { read: vec![], listed: vec![], more: 0, other: BTreeMap::new() };
     // Mail from people first, then notices, which can matter too.
     for category in ["primary", "updates"] {
         for t in all.iter().filter(|t| t.category == category) {
-            if t.trust != "suspicious" && p.read.len() < MAX_THREADS {
+            if t.trust != "suspicious" && !kept.contains(&t.id.0) && p.read.len() < MAX_THREADS {
                 p.read.push(t.clone());
             } else if p.listed.len() < MAX_LISTED {
                 p.listed.push(source(t));
@@ -319,10 +321,11 @@ async fn make(st: &AppState, d: &Due) -> anyhow::Result<Result<Body, &'static st
     let mut tx = st.store.user_tx(d.user).await?;
     let q = ThreadQuery { role: Some("inbox"), limit: 200, ..Default::default() };
     let mut all = messages::list_threads(&mut tx, &q).await?;
-    tx.commit().await?;
     all.retain(|t| t.last_date.is_some_and(|at| at >= since));
+    let kept = if own { vec![] } else { ai_private::among(&mut tx, &all.iter().map(|t| t.id.0).collect::<Vec<_>>()).await? };
+    tx.commit().await?;
     let owner = ai::owner(st, d.user).await.map_err(api)?;
-    let p = pick(all);
+    let p = pick(all, &kept);
     let each = MAX_MESSAGE.min(MAX_TEXT / p.read.len().max(1));
     let mut sources = Vec::new();
     let mut parts = Vec::new();

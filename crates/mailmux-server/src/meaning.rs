@@ -30,6 +30,8 @@ pub struct Embedder {
     http: reqwest::Client,
     url: String,
     model: String,
+    /// Not in the admin's own network: gets no mail that a user keeps back.
+    pub outside: bool,
 }
 
 #[derive(Debug)]
@@ -55,7 +57,8 @@ impl Embedder {
     pub fn new(url: &str, model: &str) -> anyhow::Result<Self> {
         // Mail goes to the configured address and nowhere else.
         let http = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).no_proxy().timeout(TIMEOUT).build()?;
-        Ok(Self { http, url: url.trim_end_matches('/').into(), model: model.into() })
+        let outside = !reqwest::Url::parse(url).is_ok_and(|u| crate::api::ai::own(&u));
+        Ok(Self { http, outside, url: url.trim_end_matches('/').into(), model: model.into() })
     }
 
     pub fn model(&self) -> &str {
@@ -186,7 +189,7 @@ pub async fn run(st: AppState, mut shutdown: watch::Receiver<bool>) {
 
 async fn batch(st: &AppState, e: &Embedder) -> anyhow::Result<usize> {
     let mut tx = st.store.system_tx().await?;
-    let todo = vectors::todo(&mut tx, e.model(), BATCH).await?;
+    let todo = vectors::todo(&mut tx, e.model(), BATCH, e.outside).await?;
     tx.commit().await?;
     let mut texts = Vec::new();
     for t in &todo {
@@ -269,6 +272,13 @@ mod tests {
         assert_eq!(own_words("Hi  Anna,\n\nsee https://a.example/x?y here\n> old text\n >> older\nBye"), "Hi Anna, see here Bye");
         assert!(own_words(&"parola ".repeat(1000)).len() < MAX_CHARS);
         assert_eq!(own_words(&"x".repeat(5000)), "");
+    }
+
+    #[test]
+    fn knows_a_model_outside() {
+        for (url, outside) in [("http://ollama:11434", false), ("http://192.168.1.5:11434/", false), ("https://api.example.com", true), ("nonsense", true)] {
+            assert_eq!(Embedder::new(url, "m").unwrap().outside, outside, "{url}");
+        }
     }
 
     #[test]
