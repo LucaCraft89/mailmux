@@ -221,6 +221,16 @@ Each `data:` line is JSON with a `type`:
 encrypted with the user's key. Drafts are kept by Mailmux and synced across its clients;
 they are not yet copied to the provider's Drafts folder.
 
+## Preferences and theme
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/prefs` | | `{"revision","doc"}`: settings of the interface, shared by the user's clients (at most 64 kB) |
+| PATCH | `/prefs` | a JSON merge patch: `null` removes a key | the same after the change; other clients get a `prefs_changed` event |
+| PUT | `/theme/{kind}` | the file itself. `background`: JPEG, PNG, GIF or WebP, at most 25 MB, kept as a JPEG of at most 2560 px without camera details. `font`: TrueType or OpenType, at most 8 MB | `{"hash"}`, which the theme in `/prefs` (`appearance.background`, `appearance.font`) then names. The newest 4 of each kind are kept |
+| GET | `/theme/{kind}/{hash}` | | the file; 404 if it is not kept any more |
+| DELETE | `/theme/{kind}/{hash}` | | `{"ok":true}` |
+
 ## Push
 
 Web Push (RFC 8030, RFC 8291 `aes128gcm`, RFC 8292 VAPID), for browsers and for
