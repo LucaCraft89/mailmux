@@ -23,6 +23,7 @@ String describeError(AppLocalizations l, Object error) {
     TotpRequiredException() => l.loginTotpPrompt,
     UntrustedCertificateException() => l.certUntrustedTitle,
     BadRequestException(message: 'password_required') => l.passwordRequired,
+    BadRequestException(message: 'sso_unreachable') => l.ssoUnreachable,
     BadRequestException(:final message) =>
       cardDavError(l, message) ??
           (message.isEmpty ? l.errorUnexpected : message),

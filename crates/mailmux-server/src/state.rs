@@ -43,6 +43,7 @@ pub struct Inner {
     pub events: broadcast::Sender<UserEvent>,
     pub login_limiter: RateLimiter,
     pub passkeys: crate::api::passkeys::Passkeys,
+    pub sso: crate::api::sso::Sso,
     pub sync: SyncHandle,
     pub push: crate::push::Pusher,
     /// None when `config.avatars` is off.

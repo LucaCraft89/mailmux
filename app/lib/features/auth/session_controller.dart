@@ -6,6 +6,7 @@ import '../../core/api/models.dart';
 import '../../core/passkeys/passkeys.dart';
 import '../../core/platform/platform_info.dart';
 import '../../core/providers.dart';
+import '../../core/sso/sso.dart';
 
 enum SessionPhase {
   loading,
@@ -87,6 +88,45 @@ class SessionController extends Notifier<SessionState> {
       return;
     }
     await _probe(server, await store.read(_kToken));
+    final back = ref.read(ssoBrowserProvider).takeReturn();
+    if (back != null) await _finishSso(server, back);
+  }
+
+  /// Leaves for the identity provider; the app starts anew on return.
+  Future<void> loginWithSso() async {
+    final start = await _api(state.server!).beginSsoLogin();
+    ref.read(ssoBrowserProvider).leave(start, link: false);
+  }
+
+  Future<void> _finishSso(Uri server, SsoReturn back) async {
+    final loggedIn = state.phase == SessionPhase.loggedIn;
+    final outcome = ref.read(ssoOutcomeProvider.notifier);
+    try {
+      if (back.link) {
+        if (!loggedIn) return;
+        await _api(
+          server,
+          state.token,
+        ).finishSsoLink(state: back.state, code: back.code, key: back.key);
+        outcome.set(SsoOutcome.linked);
+      } else if (state.phase == SessionPhase.loggedOut) {
+        await _loggedIn(
+          server,
+          await _api(server).finishSsoLogin(
+            state: back.state,
+            code: back.code,
+            key: back.key,
+            deviceName: deviceName(),
+          ),
+        );
+      }
+    } on ApiException catch (e) {
+      outcome.set(switch (e) {
+        BadRequestException(message: 'sso_unlinked') => SsoOutcome.unlinked,
+        ConflictException() => SsoOutcome.taken,
+        _ => SsoOutcome.failed,
+      });
+    }
   }
 
   /// Retry after "server unreachable" on the start screen.

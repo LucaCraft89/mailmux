@@ -1,5 +1,5 @@
 //! First-run setup, login (password + optional TOTP), sessions.
-//! Passkeys are in `passkeys.rs`; OIDC comes later.
+//! Passkeys are in `passkeys.rs`, single sign-on in `sso.rs`.
 
 use std::net::SocketAddr;
 
@@ -122,10 +122,12 @@ pub struct SetupStatus {
     needs_setup: bool,
     /// Whether this server can take passkeys (`public_url` is set).
     passkeys: bool,
+    /// The provider users can sign in through.
+    sso: Option<String>,
 }
 
 pub async fn setup_status(State(st): State<AppState>) -> ApiResult<Json<SetupStatus>> {
-    Ok(Json(SetupStatus { needs_setup: st.store.user_count().await? == 0, passkeys: st.passkeys.available() }))
+    Ok(Json(SetupStatus { needs_setup: st.store.user_count().await? == 0, passkeys: st.passkeys.available(), sso: super::sso::name(&st).await? }))
 }
 
 #[derive(Deserialize)]

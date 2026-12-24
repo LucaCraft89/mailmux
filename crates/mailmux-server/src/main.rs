@@ -176,6 +176,7 @@ async fn serve() -> anyhow::Result<()> {
         keys,
         events,
         passkeys: api::passkeys::Passkeys::new(cfg.public_url.as_deref()),
+        sso: Default::default(),
         login_limiter: RateLimiter::new(10, Duration::from_secs(15 * 60)),
         sync: sync_handle,
         push: pusher,
