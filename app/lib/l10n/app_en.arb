@@ -2379,5 +2379,43 @@
       }
     }
   },
-  "errorTooLarge": "A proxy in front of the server refuses requests of 1 MB. Raise its limit."
+  "errorTooLarge": "A proxy in front of the server refuses requests of 1 MB. Raise its limit.",
+  "backupCopyOff": "Backups stay on this server only",
+  "backupCopyIntro": "If its disk dies, they die with it. Mailmux can copy each one to a WebDAV folder (Nextcloud, a NAS) or an S3 bucket.",
+  "backupCopyOn": "Copied to another place",
+  "backupCopyNone": "Nothing copied yet",
+  "backupCopyLast": "Last copy: {when}",
+  "@backupCopyLast": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "backupCopySetUp": "Set up",
+  "backupCopyChange": "Change",
+  "backupCopyTitle": "Copy backups to",
+  "backupCopyFolder": "Folder address",
+  "backupCopyFolderHelp": "For Nextcloud, use an app password. The folder is made if it is missing.",
+  "backupCopyBucket": "Bucket address",
+  "backupCopyKeyId": "Access key ID",
+  "backupCopySecretKey": "Secret access key",
+  "backupCopyRegion": "Region",
+  "backupCopyKeep": "Leave empty to keep the saved one",
+  "backupCopyStop": "Stop copying",
+  "backupCopyStopped": "Backups are no longer copied",
+  "backupCopyBadUrl": "This address can't be used. WebDAV needs https.",
+  "backupCopyAuth": "The other server refused the sign-in, or you may not write there.",
+  "backupCopyUnreachable": "The other server can't be reached.",
+  "backupCopyNotFound": "There is no such folder or bucket.",
+  "backupCopyRefused": "The other server refused the copy ({code}).",
+  "@backupCopyRefused": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "backupsFailing": "The server can't write backups. See the server's log.",
+  "backupCopiesFailing": "Backups haven't been copied for a day. See Administration, Backups."
 }

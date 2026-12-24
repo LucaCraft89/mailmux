@@ -112,7 +112,7 @@ The server keeps a full encrypted mirror of every mailbox, but the mirror is reb
 **Backup**
 
 - The server writes a scheduled, encrypted backup of the data that cannot be rebuilt: overlay labels, rules, contacts, drafts and pending scheduled sends, settings, themes and tokens. The mail mirror rebuilds from the providers, so this backup stays small; an option adds the full mirror.
-- Targets: a local folder, an S3-compatible bucket, SFTP or WebDAV, with retention rules and a verify-and-restore test in the admin UI.
+- Targets: a local folder, an S3-compatible bucket or WebDAV (done; SFTP is not), with retention rules and a verify-and-restore test in the admin UI.
 - The master key is backed up separately: shown once at setup as a recovery key and never stored beside the backup.
 - Whole-container snapshots (Proxmox Backup Server or vzdump) are a second layer, not a replacement.
 

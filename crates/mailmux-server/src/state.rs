@@ -29,6 +29,8 @@ pub enum Event {
     Disk { level: crate::disk::Level, free_mb: u64 },
     /// To admins: how far ahead the server's clock is; 0 when it is right.
     Clock { ahead_secs: i64 },
+    /// To admins: backups fail, or copying them elsewhere does.
+    Backup { failing: bool, copy_failing: bool },
 }
 
 #[derive(Debug, Clone)]
@@ -62,6 +64,7 @@ pub struct Inner {
     pub dkim: crate::dkim::DkimChecker,
     pub disk: crate::disk::Disk,
     pub clock: crate::clock::Clock,
+    pub backups: crate::backup_copy::Health,
     /// None when `config.ai_url` is unset.
     pub embedder: Option<crate::meaning::Embedder>,
     /// Fetches addresses found in mail.

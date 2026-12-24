@@ -37,6 +37,25 @@ class _ClockClosed extends Notifier<bool> {
   void close() => state = true;
 }
 
+/// The admin closed the warning about backups.
+final _backupClosedProvider = NotifierProvider<_BackupClosed, bool>(
+  _BackupClosed.new,
+);
+
+class _BackupClosed extends Notifier<bool> {
+  @override
+  bool build() {
+    ref.watch(
+      liveEventsProvider.select(
+        (s) => (s.backup.failing, s.backup.copyFailing),
+      ),
+    );
+    return false;
+  }
+
+  void close() => state = true;
+}
+
 String _off(AppLocalizations l, int secs) => switch (secs.abs()) {
   < 120 => l.clockSeconds(secs.abs()),
   < 7200 => l.clockMinutes(secs.abs() ~/ 60),
@@ -53,9 +72,7 @@ String _offline(AppLocalizations l, OfflineCache c) => [
 String _space(int mb) =>
     mb < 1000 ? '$mb MB' : '${(mb / 1024).toStringAsFixed(1)} GB';
 
-/// "Server going down" / "server unreachable" / "disk full" / "wrong clock"
-/// banner above the
-/// panes.
+/// What everyone or the admins should know about the server, above the panes.
 class LiveBanner extends ConsumerWidget {
   const LiveBanner({super.key});
 
@@ -144,6 +161,23 @@ class LiveBanner extends ConsumerWidget {
         actions: [
           TextButton(
             onPressed: () => ref.read(_clockClosedProvider.notifier).close(),
+            child: Text(l.close),
+          ),
+        ],
+      );
+    } else if ((s.backup.failing || s.backup.copyFailing) &&
+        !ref.watch(_backupClosedProvider)) {
+      banner = MaterialBanner(
+        key: const Key('banner.backup'),
+        backgroundColor: cs.tertiaryContainer,
+        leading: Icon(Icons.backup_outlined, color: cs.onTertiaryContainer),
+        content: Text(
+          s.backup.failing ? l.backupsFailing : l.backupCopiesFailing,
+          style: TextStyle(color: cs.onTertiaryContainer),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => ref.read(_backupClosedProvider.notifier).close(),
             child: Text(l.close),
           ),
         ],

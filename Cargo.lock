@@ -2989,6 +2989,7 @@ dependencies = [
  "futures",
  "hex",
  "hickory-resolver",
+ "hmac 0.12.1",
  "http",
  "image",
  "mail-auth",

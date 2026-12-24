@@ -1936,6 +1936,10 @@ sealed class ServerEvent {
       DiskLevel.values.asNameMap()[jString(j, 'level')] ?? DiskLevel.ok,
       jInt(j, 'free_mb'),
     ),
+    'backup' => BackupEvent(
+      failing: j['failing'] == true,
+      copyFailing: j['copy_failing'] == true,
+    ),
     'clock' => ClockEvent(jInt(j, 'ahead_secs')),
     'prefs_changed' => PrefsChangedEvent(jInt(j, 'revision')),
     'outbox_status' => OutboxStatusEvent(
@@ -1973,6 +1977,13 @@ class DiskEvent extends ServerEvent {
 
   /// For admins only; 0 otherwise.
   final int freeMb;
+}
+
+/// Backups fail, or copying them elsewhere does. Admins only.
+class BackupEvent extends ServerEvent {
+  const BackupEvent({this.failing = false, this.copyFailing = false});
+  final bool failing;
+  final bool copyFailing;
 }
 
 /// How far the server's clock is ahead; 0 when it is right. Admins only.
@@ -2317,6 +2328,8 @@ class BackupStatus {
     required this.keep,
     required this.dir,
     required this.backups,
+    this.canCopy = false,
+    this.copy,
   });
 
   /// 0 means scheduled backups are off.
@@ -2324,6 +2337,12 @@ class BackupStatus {
   final int keep;
   final String dir;
   final List<BackupInfo> backups;
+
+  /// False on an older server.
+  final bool canCopy;
+
+  /// Where each backup is copied to; null: nowhere.
+  final BackupCopy? copy;
 
   factory BackupStatus.fromJson(Json j) => BackupStatus(
     intervalHours: jInt(j, 'interval_hours'),
@@ -2333,5 +2352,40 @@ class BackupStatus {
       for (final b in (j['backups'] as List? ?? const []))
         BackupInfo.fromJson(b as Json),
     ],
+    canCopy: j.containsKey('copy'),
+    copy: switch (j['copy']) {
+      final Json c => BackupCopy.fromJson(c),
+      _ => null,
+    },
+  );
+}
+
+/// The WebDAV folder or S3 bucket backups are copied to.
+class BackupCopy {
+  const BackupCopy({
+    required this.s3,
+    required this.url,
+    required this.username,
+    required this.region,
+    required this.lastOk,
+    required this.error,
+  });
+
+  final bool s3;
+  final String url;
+  final String username;
+  final String region;
+  final DateTime? lastOk;
+
+  /// A code for why the last copy failed.
+  final String? error;
+
+  factory BackupCopy.fromJson(Json j) => BackupCopy(
+    s3: jString(j, 'kind') == 's3',
+    url: jString(j, 'url'),
+    username: jString(j, 'username'),
+    region: jString(j, 'region'),
+    lastOk: jDate(j, 'last_ok'),
+    error: jStringOrNull(j, 'error'),
   );
 }

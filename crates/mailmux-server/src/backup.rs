@@ -238,6 +238,7 @@ pub async fn run(st: AppState, mut shutdown: watch::Receiver<bool>) {
             match create(&st.store, st.blobs.as_ref(), &st.keys, &dir, "").await {
                 Ok(b) => {
                     tracing::info!(name = %b.name, bytes = b.size, "backup written");
+                    st.backups.backup(true);
                     if let Err(e) = prune(&dir, st.config.backup_keep).await {
                         tracing::warn!(error = ?e, "deleting old backups failed");
                     }
@@ -245,6 +246,7 @@ pub async fn run(st: AppState, mut shutdown: watch::Receiver<bool>) {
                 }
                 Err(e) => {
                     tracing::error!(error = ?e, dir = %dir.display(), "backup failed; trying again in an hour");
+                    st.backups.backup(false);
                     Duration::from_secs(3600)
                 }
             }

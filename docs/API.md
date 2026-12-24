@@ -50,8 +50,10 @@ Times are RFC 3339 UTC strings. Ids are UUID strings.
 | POST | `/admin/users/{id}/password` | `{"new_password"}` | `{"ok":true}` (admin; temporary password, signs the user out everywhere) |
 | POST | `/admin/users/{id}/totp/reset` | | `{"ok":true}` (admin; signs the user out everywhere) |
 | GET | `/admin/users` | (admin) | `[Me]` |
-| GET | `/admin/backups` | (admin) | `{"interval_hours","keep","dir","backups":[{"name","size","created_at"}]}` (newest first; `interval_hours` 0 means scheduled backups are off) |
+| GET | `/admin/backups` | (admin) | `{"interval_hours","keep","dir","backups":[{"name","size","created_at"}],"copy":null\|{"kind","url","username","region","last_ok","error"}}` (newest first; `interval_hours` 0 means scheduled backups are off) |
 | POST | `/admin/backups` | (admin) | `{"name","size","created_at"}` (takes a backup now) |
+| PUT | `/admin/backups/copy` | (admin) `{"kind":"webdav"\|"s3","url","username","secret","region"}`: copy each backup there. Tried first: 400 `copy_url`, `copy_auth`, `copy_unreachable`, `copy_not_found` or `copy_refused: <status>`. An empty `secret` keeps the stored one for the same place | `{"ok":true}` |
+| DELETE | `/admin/backups/copy` | (admin) stops copying; the copies stay | `{"ok":true}` |
 | GET | `/admin/backups/{name}` | (admin) | the encrypted backup file |
 | POST | `/admin/users` | (admin) `{"email","password","display_name","admin":bool}` | `Me` |
 
@@ -217,6 +219,7 @@ Each `data:` line is JSON with a `type`:
 - `{"type":"account_status","account_id","status"}`
 - `{"type":"import_progress","account_id","done","total"}`
 - `{"type":"disk","level","free_mb"}`: space on the server's disk, sent on connecting and when it changes. `full`: no new mail is fetched until there is room; `low`: a warning, which only admins get (others see `ok`, and never `free_mb`)
+- `{"type":"backup","failing","copy_failing"}`: admins only, sent on connecting and when it changes: backups cannot be written; copies have failed for a day
 - `{"type":"clock","ahead_secs"}`: admins only, sent on connecting and when it changes: how far the server's clock is ahead (behind: negative), 0 when it is right
 - `{"type":"server_going_down"}`: show a banner; queue actions until `/readyz` answers again
 

@@ -687,6 +687,28 @@ class MailmuxApi {
   Future<BackupInfo> adminBackupNow() async =>
       BackupInfo.fromJson(await _obj('POST', '/admin/backups'));
 
+  /// Where to copy each backup; the server tries it first. An empty [secret]
+  /// keeps the stored one.
+  Future<void> adminSetBackupCopy({
+    required bool s3,
+    required String url,
+    required String username,
+    required String secret,
+    required String region,
+  }) => _json(
+    'PUT',
+    '/admin/backups/copy',
+    body: {
+      'kind': s3 ? 's3' : 'webdav',
+      'url': url,
+      'username': username,
+      'secret': secret,
+      'region': region,
+    },
+  );
+
+  Future<void> adminStopBackupCopy() => _json('DELETE', '/admin/backups/copy');
+
   Future<Uint8List> adminBackupBytes(String name) async => (await _send(
     'GET',
     '/admin/backups/${Uri.encodeComponent(name)}',
