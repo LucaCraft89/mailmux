@@ -1642,6 +1642,7 @@ class MessageBody {
     required this.hasCalendar,
     required this.remoteContentBlocked,
     this.trust,
+    this.signature,
     this.invite,
     this.bookings = const [],
     this.autoCalendar,
@@ -1661,6 +1662,9 @@ class MessageBody {
 
   /// Null from a server without trust scores.
   final Trust? trust;
+
+  /// Null for mail that is not signed or encrypted.
+  final MessageSignature? signature;
   final Invite? invite;
   final List<Booking> bookings;
   final List<Plan> plans;
@@ -1689,6 +1693,9 @@ class MessageBody {
       trust: j['trust'] is Map<String, dynamic>
           ? Trust.fromJson(j['trust'] as Json)
           : null,
+      signature: j['signature'] is Map<String, dynamic>
+          ? MessageSignature.fromJson(j['signature'] as Json)
+          : null,
       autoCalendar: jStringOrNull(j, 'auto_calendar'),
       spamFiltered: jBool(j, 'spam_filtered'),
       plans: asJsonList(j['plans']).map(Plan.fromJson).toList(),
@@ -1698,6 +1705,51 @@ class MessageBody {
           : null,
     );
   }
+}
+
+/// An S/MIME or OpenPGP signature (`Signature` in docs/API.md).
+@immutable
+class MessageSignature {
+  const MessageSignature({
+    required this.openPgp,
+    required this.status,
+    this.addresses = const [],
+    this.name,
+    this.issuer,
+    this.key,
+    this.keySource,
+    this.signedAt,
+  });
+
+  /// Else S/MIME.
+  final bool openPgp;
+
+  /// `valid`, `other_address`, `unknown_signer`, `expired`, `revoked`,
+  /// `no_key`, `changed`, `unsupported` or `encrypted`.
+  final String status;
+  final List<String> addresses;
+  final String? name;
+  final String? issuer;
+  final String? key;
+
+  /// `domain` or `keyserver`.
+  final String? keySource;
+  final DateTime? signedAt;
+
+  /// The message may not be what its sender wrote.
+  bool get warns =>
+      const {'other_address', 'revoked', 'changed'}.contains(status);
+
+  factory MessageSignature.fromJson(Json j) => MessageSignature(
+    openPgp: jString(j, 'kind') == 'openpgp',
+    status: jString(j, 'status', 'unsupported'),
+    addresses: jStringList(j, 'addresses'),
+    name: jStringOrNull(j, 'name'),
+    issuer: jStringOrNull(j, 'issuer'),
+    key: jStringOrNull(j, 'key'),
+    keySource: jStringOrNull(j, 'key_source'),
+    signedAt: DateTime.tryParse(jString(j, 'signed_at')),
+  );
 }
 
 /// Trust badge of a message (`Trust` in docs/API.md).

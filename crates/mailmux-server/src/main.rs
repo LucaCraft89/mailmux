@@ -20,6 +20,7 @@ mod old_office;
 mod meaning;
 mod outbox;
 mod providers;
+mod signatures;
 mod snooze;
 mod caldav;
 mod carddav;
@@ -203,6 +204,7 @@ async fn serve() -> anyhow::Result<()> {
         embedder: cfg.ai_url.as_deref().map(|u| meaning::Embedder::new(u, &cfg.embed_model)).transpose()?,
         web: web::Web::new()?,
         webhooks: webhooks::Webhooks::new(&cfg.webhook_hosts)?,
+        smime_roots: signatures::roots(cfg.smime_ca_file.as_deref())?,
     }));
 
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
@@ -213,6 +215,7 @@ async fn serve() -> anyhow::Result<()> {
     tokio::spawn(clock::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(outbox::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(webhooks::run(state.clone(), shutdown_rx.clone()));
+    tokio::spawn(signatures::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(snooze::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(api::digest::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(categories::run(state.clone(), shutdown_rx.clone()));

@@ -18,6 +18,7 @@ const MAX_IMAGE: usize = 5 << 20;
 const MAX_TOTAL: usize = 20 << 20;
 const PARALLEL: usize = 8;
 const MAX_JSON: usize = 64 << 10;
+const MAX_KEY: usize = 1 << 20;
 /// For all of a message's images; those still missing are left out.
 const IMAGES_LIMIT: Duration = Duration::from_secs(15);
 
@@ -109,19 +110,30 @@ impl Web {
 
     /// The JSON document at exactly this address: no redirects.
     pub async fn json(&self, url: Url) -> Option<serde_json::Value> {
+        let body = self.file(url, "application/json", MAX_JSON).await?;
+        serde_json::from_slice(&body).ok()
+    }
+
+    /// The OpenPGP key file at exactly this https address: no redirects.
+    pub async fn key(&self, url: Url) -> Option<Vec<u8>> {
+        let url = Some(url).filter(|u| u.scheme() == "https" || cfg!(test))?;
+        self.file(url, "application/octet-stream, application/pgp-keys;q=0.9, */*;q=0.1", MAX_KEY).await
+    }
+
+    async fn file(&self, url: Url, accept: &str, max: usize) -> Option<Vec<u8>> {
         let u = Some(url).filter(self.allowed)?;
-        let mut res = self.post.get(u).header("Accept", "application/json").send().await.ok()?;
+        let mut res = self.post.get(u).header("Accept", accept).send().await.ok()?;
         if res.status() != StatusCode::OK {
             return None;
         }
         let mut body = Vec::new();
         while let Some(chunk) = res.chunk().await.ok()? {
-            if body.len() + chunk.len() > MAX_JSON {
+            if body.len() + chunk.len() > max {
                 return None;
             }
             body.extend_from_slice(&chunk);
         }
-        serde_json::from_slice(&body).ok()
+        Some(body)
     }
 
     /// One-click unsubscribe (RFC 8058). True when the sender accepted it.

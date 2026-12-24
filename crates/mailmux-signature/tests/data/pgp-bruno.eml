@@ -1,0 +1,30 @@
+From: Anna <bruno@example.com>
+To: me@example.com
+Subject: Bonifico
+Date: Thu, 24 Dec 2026 10:00:00 +0000
+Message-ID: <bruno@test>
+MIME-Version: 1.0
+Content-Type: multipart/signed; micalg=pgp-sha512; protocol="application/pgp-signature"; boundary="b1"
+
+--b1
+Content-Type: text/plain; charset=utf-8
+
+Ciao, il bonifico di 100 euro è partito.
+Anna
+
+--b1
+Content-Type: application/pgp-signature; name="signature.asc"
+
+-----BEGIN PGP SIGNATURE-----
+
+iQFGBAABCgAwFiEEv60HK7jpn0vKWVIYdXP0UGZbz+wFAmstNUASHGJydW5vQGV4
+YW1wbGUuY29tAAoJEHVz9FBmW8/s+zcH/3otirjc0lBFq89lu6c6mq3/qiVbK6gK
+WjvfrcXu5EK/ARYcHKCEVEt48ntVxX57enSVmiX9D8Hyd8R2tux8/792t8/79Mzn
+IhP7tBYxPtS/8feNaugE5h7pUFgx9tR3xlzLA7exl6HLbkKq8LKBG/u89STXIXLZ
+1c/IyB00tDcFg5Uzd1f3Bzdashzqona1/NAWyDABGkO63cK/HwXl/0s9nn0DBCpl
+7uGcAyV84dXHCOZ+XR1xiWDqzZryN1i2iprE0bBcn6V23N3gbksWB982wFV6AvUu
+pq4iGE8CMg1SuDiZ2FaMOVz9pWO7HIzqttTp3JNA1uiXRY9rMZMmZ4k=
+=xvh5
+-----END PGP SIGNATURE-----
+
+--b1--

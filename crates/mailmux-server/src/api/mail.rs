@@ -140,6 +140,8 @@ pub struct MessageBody {
     remote_content_blocked: bool,
     /// Trust badge and its reasons (docs/API.md, `Trust`).
     trust: mailmux_mime::Trust,
+    /// Its S/MIME or OpenPGP signature (docs/API.md, `Signature`).
+    signature: Option<crate::signatures::SignatureView>,
 }
 
 #[derive(Serialize)]
@@ -257,6 +259,8 @@ pub async fn get_message(
     Query(p): Query<MessageParams>,
 ) -> ApiResult<Json<MessageBody>> {
     let (row, raw) = load_raw(&st, user.id, MessageId(id)).await?;
+    let raw = std::sync::Arc::new(raw);
+    let signature = crate::signatures::check(&st, user.id, &row, &raw).await?;
     let (parsed, invite, bookings, plans, mut html, blocked, remote) = tokio::task::spawn_blocking(move || {
         let mut parsed = mailmux_mime::parse(&raw);
         // Built to stall the server: the text will do.
@@ -320,11 +324,26 @@ pub async fn get_message(
         spam_filtered,
         remote_content_blocked: blocked,
         trust,
+        signature,
     }))
 }
 
 /// A transparent 1x1 GIF.
 const BLANK: &str = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+
+/// Looks up the OpenPGP key of a message's sender, and checks again. Only
+/// when asked: the lookup tells the sender's domain that someone reads it.
+pub async fn find_signing_key(State(st): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> ApiResult<Json<serde_json::Value>> {
+    let (row, raw) = load_raw(&st, user.id, MessageId(id)).await?;
+    let raw = std::sync::Arc::new(raw);
+    let signature = crate::signatures::check(&st, user.id, &row, &raw).await?;
+    if signature.is_none_or(|s| s.check.kind != mailmux_signature::Kind::Openpgp) {
+        return Err(ApiError::BadRequest("this message has no OpenPGP signature".into()));
+    }
+    let found = crate::signatures::look_up(&st, user.id, &row.from_addr).await?;
+    let signature = crate::signatures::check(&st, user.id, &row, &raw).await?;
+    Ok(Json(json!({ "found": found, "signature": signature })))
+}
 
 /// One-click unsubscribe (RFC 8058): the server tells the sender. Mail
 /// that only offers a web page or an address is left to the client.

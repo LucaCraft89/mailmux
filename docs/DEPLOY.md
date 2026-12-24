@@ -256,6 +256,20 @@ MAILMUX_WEBHOOK_HOSTS=homeassistant.lan:8123,192.168.1.20
 Without a port every port of that host is allowed, and plain `http` is too.
 Every user of this Mailmux can then make rules that call them.
 
+## Signed mail
+
+S/MIME signatures count when an authority in Mozilla's list for email issued
+the certificate. That list is built in and updated with Mailmux. If your
+company or certified mail provider has its own authority, put its certificates
+(PEM, several in one file are fine) in the data volume and name the file in
+`.env`:
+
+```bash
+MAILMUX_SMIME_CA_FILE=/var/lib/mailmux/smime-ca.pem
+```
+
+The server does not start if it cannot read the file.
+
 ## Health
 
 `docker compose ps` shows each container's health. The server answers

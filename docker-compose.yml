@@ -46,6 +46,7 @@ services:
       MAILMUX_TIME_SERVER: ${MAILMUX_TIME_SERVER:-}
       # Own servers that rules may call (docs/DEPLOY.md).
       MAILMUX_WEBHOOK_HOSTS: ${MAILMUX_WEBHOOK_HOSTS:-}
+      MAILMUX_SMIME_CA_FILE: ${MAILMUX_SMIME_CA_FILE:-}
     secrets: [mailmux_db_password, mailmux_master_key]
     volumes:
       - data:/var/lib/mailmux

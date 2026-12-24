@@ -14,6 +14,7 @@ mailmux-core = { path = "crates/mailmux-core" }
 mailmux-crypto = { path = "crates/mailmux-crypto" }
 mailmux-mime = { path = "crates/mailmux-mime" }
 mailmux-threading = { path = "crates/mailmux-threading" }
+mailmux-signature = { path = "crates/mailmux-signature" }
 mailmux-search = { path = "crates/mailmux-search" }
 mailmux-store = { path = "crates/mailmux-store" }
 mailmux-imap = { path = "crates/mailmux-imap" }

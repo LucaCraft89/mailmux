@@ -30,6 +30,7 @@ import 'arrange.dart';
 import 'mute.dart';
 import 'snooze.dart';
 import 'thread_actions.dart';
+import 'signed_mail.dart';
 import 'trust_badge.dart';
 import 'booking_card.dart';
 import 'plan_card.dart';
@@ -758,6 +759,12 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
                 ),
               if (body.trust case final trust?)
                 TrustBanner(trust: trust, messageId: message.id),
+              if (body.signature case final signature?)
+                SignatureLine(
+                  signature: signature,
+                  messageId: message.id,
+                  from: message.fromAddr,
+                ),
               if (body.invite case final invite?)
                 InviteCard(
                   invite: invite,

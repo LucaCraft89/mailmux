@@ -1,0 +1,16 @@
+[package]
+name = "mailmux-signature"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Checks S/MIME and OpenPGP signatures on received mail"
+
+[dependencies]
+mailmux-mime.workspace = true
+chrono.workspace = true
+hex.workspace = true
+serde.workspace = true
+sha2.workspace = true
+pgp = { version = "0.23.1", default-features = false }
+rustls-pki-types = "1"
+webpki = { package = "rustls-webpki", version = "0.103", default-features = false, features = ["alloc", "std", "aws-lc-rs"] }

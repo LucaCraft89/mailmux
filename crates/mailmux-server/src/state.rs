@@ -73,6 +73,8 @@ pub struct Inner {
     pub web: crate::web::Web,
     /// Calls that rules make.
     pub webhooks: crate::webhooks::Webhooks,
+    /// Who may vouch for S/MIME signatures.
+    pub smime_roots: mailmux_signature::smime::Roots,
 }
 
 impl std::ops::Deref for AppState {

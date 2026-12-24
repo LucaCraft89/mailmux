@@ -1139,6 +1139,22 @@ class MailmuxApi {
   Future<void> unsubscribe(String messageId) =>
       _obj('POST', '/messages/${Uri.encodeComponent(messageId)}/unsubscribe');
 
+  /// Looks up the OpenPGP key of a signed message's sender: whether one is
+  /// published, and what the signature is worth now.
+  Future<({bool found, String status})> findSigningKey(String messageId) async {
+    final j = await _obj(
+      'POST',
+      '/messages/${Uri.encodeComponent(messageId)}/signature/key',
+    );
+    final signature = j['signature'];
+    return (
+      found: j['found'] == true,
+      status: signature is Map<String, dynamic>
+          ? jString(signature, 'status')
+          : '',
+    );
+  }
+
   /// Answers the invitation in a message: mails its organizer.
   Future<void> answerInvite(
     String messageId,
