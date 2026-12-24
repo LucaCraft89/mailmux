@@ -5,12 +5,13 @@
 use std::time::{Duration, Instant};
 
 use anyhow::Context;
-use mailmux_core::{BlobHash, ThreadId};
+use mailmux_core::{BlobHash, MessageId, ThreadId};
 use mailmux_store::vectors::{self, Todo};
 use serde::Deserialize;
 use serde_json::json;
 use tokio::sync::watch;
 
+use crate::error::{ApiError, ApiResult};
 use crate::keys::blob_aad;
 use crate::state::AppState;
 
@@ -85,12 +86,12 @@ impl Embedder {
 
     /// What is close enough to `best first` to be an answer. Something is
     /// always closest, also when no mail is about the question.
-    pub fn good(&self, found: Vec<(ThreadId, f64)>) -> Vec<ThreadId> {
+    pub fn good(&self, found: Vec<(ThreadId, MessageId, f64)>) -> Vec<(ThreadId, MessageId)> {
         // Measured: unrelated texts stay below 0.2 with this model.
         let floor = if self.family() == "embeddinggemma" { 0.2 } else { 0.0 };
-        let best = found.first().map_or(0.0, |f| f.1);
+        let best = found.first().map_or(0.0, |f| f.2);
         let least = (best * 0.6).max(floor);
-        found.into_iter().take_while(|f| f.1 >= least).map(|f| f.0).collect()
+        found.into_iter().take_while(|f| f.2 >= least).map(|f| (f.0, f.1)).collect()
     }
 
     async fn embed(&self, texts: &[String], timeout: Duration) -> Result<Vec<Option<Vec<f32>>>, Failed> {
@@ -131,7 +132,15 @@ impl Embedder {
         Ok(())
     }
 
-    pub async fn query(&self, q: &str) -> anyhow::Result<Vec<f32>> {
+    /// What to look for, for a request.
+    pub async fn search_vector(&self, words: &str) -> ApiResult<Vec<f32>> {
+        self.query(words).await.map_err(|err| {
+            tracing::warn!(error = ?err, "the model for search by meaning did not answer");
+            ApiError::Upstream("the model for search by meaning did not answer".into())
+        })
+    }
+
+    async fn query(&self, q: &str) -> anyhow::Result<Vec<f32>> {
         let q = self.question(&q.chars().take(MAX_QUERY).collect::<String>());
         match self.embed(&[q], QUERY_TIMEOUT).await {
             Ok(mut v) => v.pop().flatten().context("empty vector"),
@@ -265,8 +274,8 @@ mod tests {
     #[test]
     fn far_ones_are_no_answer() {
         let e = Embedder::new("http://x/", "embeddinggemma:300m").unwrap();
-        let ids: Vec<ThreadId> = (0..4).map(|_| ThreadId(uuid::Uuid::new_v4())).collect();
-        let found = |s: &[f64]| s.iter().zip(&ids).map(|(s, i)| (*i, *s)).collect::<Vec<_>>();
+        let ids: Vec<_> = (0..4).map(|_| (ThreadId(uuid::Uuid::new_v4()), MessageId(uuid::Uuid::new_v4()))).collect();
+        let found = |s: &[f64]| s.iter().zip(&ids).map(|(s, i)| (i.0, i.1, *s)).collect::<Vec<_>>();
         assert_eq!(e.good(found(&[0.5, 0.31, 0.29])), ids[..2]);
         assert_eq!(e.good(found(&[0.25, 0.21, 0.19])), ids[..2]);
         assert!(e.good(found(&[0.13, 0.12])).is_empty());

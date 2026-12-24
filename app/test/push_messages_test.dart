@@ -53,6 +53,7 @@ void main() {
       needsReauth: it.pushNeedsReauth,
       test: it.pushTestBody,
       snoozeEnded: it.pushSnoozeEnded,
+      approvalNeeded: it.pushApprovalNeeded,
     );
     expect(
       noticeForPayload({'type': 'new_mail', 'count': 2}, s)!.body,
@@ -68,6 +69,11 @@ void main() {
     }
     expect(enL.pushNeedsReauth, en.needsReauth);
     expect(enL.pushTestBody, en.test);
+    expect(enL.pushApprovalNeeded, en.approvalNeeded);
+    expect(
+      noticeForPayload({'type': 'approval_needed'}, s)!.body,
+      it.pushApprovalNeeded,
+    );
   });
 
   test('describeUserAgent', () {

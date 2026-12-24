@@ -1684,6 +1684,8 @@ class Draft {
     this.attachments = const [],
     this.format,
     this.source,
+    this.askedBy,
+    this.newRecipients = const [],
   });
 
   final String id;
@@ -1704,6 +1706,12 @@ class Draft {
   final String? format;
   final String? source;
 
+  /// The assistant that asks to send this, if one does.
+  final String? askedBy;
+
+  /// With [askedBy]: addresses the user has never written to.
+  final List<String> newRecipients;
+
   factory Draft.fromJson(Json j) => Draft(
     id: jString(j, 'id'),
     accountId: jStringOrNull(j, 'account_id'),
@@ -1720,6 +1728,8 @@ class Draft {
     attachments: Attachment.listFrom(j),
     format: jStringOrNull(j, 'format'),
     source: jStringOrNull(j, 'source'),
+    askedBy: jStringOrNull(j, 'asked_by'),
+    newRecipients: jStringList(j, 'new_recipients'),
   );
 
   Json toJson() => {

@@ -41,6 +41,8 @@ pub enum PushEvent {
     /// Snoozed conversations came back to the inbox.
     SnoozeEnded { count: u64 },
     AccountNeedsReauth { account_id: uuid::Uuid },
+    /// An assistant asks to send a message.
+    ApprovalNeeded,
     Test,
 }
 
@@ -127,7 +129,7 @@ impl Pusher {
         let body = serde_json::to_vec(event)?;
         let urgency = match event {
             PushEvent::NewMail { .. } | PushEvent::SnoozeEnded { .. } | PushEvent::Test => "normal",
-            PushEvent::AccountNeedsReauth { .. } => "high",
+            PushEvent::AccountNeedsReauth { .. } | PushEvent::ApprovalNeeded => "high",
         };
         let (mut ok, mut failed) = (0, 0);
         for sub in subs {

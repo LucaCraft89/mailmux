@@ -1714,7 +1714,7 @@
   },
   "agentsTitle": "AI assistants",
   "agentsHint": "Let Claude and others use your mail",
-  "agentsIntro": "Assistants that support MCP can search and read your mail and, if you allow it, organise it and write drafts. They can never send or delete anything, and never see Spam. Removing one, or changing your password, ends its access at once.\n\nGive the assistant this server's address followed by /mcp and it asks you for access here, or make it a key.",
+  "agentsIntro": "Assistants that support MCP can search and read your mail and, if you allow it, organise it, write drafts and ask to send a message. Nothing is sent before you approve it, and they can never delete anything or see Spam. Removing one, or changing your password, ends its access at once.\n\nGive the assistant this server's address followed by /mcp and it asks you for access here, or make it a key.",
   "agentAdd": "Connect assistant",
   "agentName": "Name",
   "agentAllAccounts": "All accounts",
@@ -1751,8 +1751,8 @@
     }
   },
   "agentRemoveBody": "Its key stops working at once.",
-  "agentCanChange": "Organise mail and write drafts",
-  "agentCanChangeHint": "Archive, mark, star and label. You send the drafts yourself. A message written to trick the assistant could get other mail archived or marked read.",
+  "agentCanChange": "Organise mail, write drafts and ask to send",
+  "agentCanChangeHint": "Archive, mark, star and label. A message is sent only after you see and approve it. A message written to trick the assistant could get other mail archived or marked read.",
   "agentClaudeAi": "In claude.ai, add a custom connector with the address alone and sign in, or with the request header Authorization, whose value is Bearer, a space and the key. Your server must be reachable from the internet.",
   "agentLimit": "Only mail with certain labels",
   "agentLimitHint": "It sees a conversation only while one of these labels is on it.",
@@ -1826,6 +1826,45 @@
       "count": {
         "type": "int",
         "format": "decimalPattern"
+      }
+    }
+  },
+  "pushApprovalNeeded": "An assistant asks to send a message",
+  "approvalOne": "{name} asks to send a message to {to}",
+  "approvalMany": "{count, plural, =1{1 message waits} other{{count} messages wait}} for your approval",
+  "approvalReview": "Review",
+  "approvalTitle": "Send this message?",
+  "approvalFrom": "Written by {name}",
+  "approvalNewRecipients": "You have never written to {addresses}. Send only if you know who that is.",
+  "approvalGone": "This message has been changed, sent or discarded since.",
+  "@approvalOne": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "to": {
+        "type": "String"
+      }
+    }
+  },
+  "@approvalFrom": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "@approvalNewRecipients": {
+    "placeholders": {
+      "addresses": {
+        "type": "String"
+      }
+    }
+  },
+  "@approvalMany": {
+    "placeholders": {
+      "count": {
+        "type": "int"
       }
     }
   }

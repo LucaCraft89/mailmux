@@ -7,13 +7,13 @@ use axum::extract::{Path, Query, State};
 use axum::Json;
 use chrono::{DateTime, Utc};
 use mailmux_core::{AccountId, UserId};
-use mailmux_store::{accounts, drafts};
+use mailmux_store::{accounts, contacts, drafts, StoreError};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::api::auth::AuthUser;
-use crate::api::send::{send_or_queue, SendRequest, SendTiming};
+use crate::api::send::{parse_recipient, send_or_queue, SendRequest, SendTiming};
 use crate::error::{ApiError, ApiResult};
 use crate::keys::draft_aad;
 use crate::state::{AppState, Event};
@@ -43,6 +43,10 @@ pub struct DraftContent {
     /// and `html` are what gets sent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
+    /// The assistant that asks to send this. Gone once a client saves over
+    /// it: then it is the user's own draft.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked_by: Option<String>,
 }
 
 impl DraftContent {
@@ -60,6 +64,9 @@ pub struct Draft {
     updated_at: DateTime<Utc>,
     #[serde(flatten)]
     content: DraftContent,
+    /// With `asked_by`: recipients the user has never written to.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    new_recipients: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -84,6 +91,7 @@ async fn open(st: &AppState, user: UserId, row: drafts::DraftRow) -> ApiResult<D
         created_at: row.created_at,
         updated_at: row.updated_at,
         content,
+        new_recipients: None,
     })
 }
 
@@ -99,27 +107,44 @@ async fn seal(st: &AppState, user: UserId, id: Uuid, c: &DraftContent) -> ApiRes
 #[derive(Deserialize)]
 pub struct ListParams {
     limit: Option<i64>,
+    /// Only what an assistant asks to send.
+    #[serde(default)]
+    asked: bool,
 }
 
 pub async fn list(State(st): State<AppState>, user: AuthUser, Query(p): Query<ListParams>) -> ApiResult<Json<Vec<Draft>>> {
     let mut tx = st.store.user_tx(user.id).await?;
-    let rows = drafts::list(&mut tx, p.limit.unwrap_or(100)).await?;
+    let rows = drafts::list(&mut tx, p.asked, p.limit.unwrap_or(100)).await?;
     tx.commit().await?;
     let mut out = Vec::with_capacity(rows.len());
     for r in rows {
-        out.push(open(&st, user.id, r).await?);
+        out.push(reviewed(&st, user.id, open(&st, user.id, r).await?).await?);
     }
     Ok(Json(out))
+}
+
+/// Adds what the user should know before approving a message.
+async fn reviewed(st: &AppState, user: UserId, mut d: Draft) -> ApiResult<Draft> {
+    if d.content.asked_by.is_some() {
+        let c = &d.content;
+        let to: Vec<String> = [&c.to, &c.cc, &c.bcc].into_iter().flatten().filter_map(|a| Some(parse_recipient(a)?.1.to_lowercase())).collect();
+        let mut tx = st.store.user_tx(user).await?;
+        let known = contacts::written_to(&mut tx, &to).await?;
+        tx.commit().await?;
+        d.new_recipients = Some(to.into_iter().filter(|a| !known.contains(a)).collect());
+    }
+    Ok(d)
 }
 
 pub async fn get(State(st): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> ApiResult<Json<Draft>> {
     let mut tx = st.store.user_tx(user.id).await?;
     let row = drafts::get(&mut tx, id).await?;
     tx.commit().await?;
-    Ok(Json(open(&st, user.id, row).await?))
+    Ok(Json(reviewed(&st, user.id, open(&st, user.id, row).await?).await?))
 }
 
-pub async fn create(State(st): State<AppState>, user: AuthUser, Json(req): Json<SaveRequest>) -> ApiResult<Json<Draft>> {
+pub async fn create(State(st): State<AppState>, user: AuthUser, Json(mut req): Json<SaveRequest>) -> ApiResult<Json<Draft>> {
+    req.content.asked_by = None;
     let row = add(&st, user.id, req.account_id, &req.content).await?;
     Ok(Json(open(&st, user.id, row).await?))
 }
@@ -132,7 +157,7 @@ pub(crate) async fn add(st: &AppState, user: UserId, account: Option<Uuid>, cont
     if let Some(a) = account {
         accounts::get_account(&mut tx, AccountId(a)).await?; // must be the caller's
     }
-    let row = drafts::create(&mut tx, user, id, account.map(AccountId), &enc, &content.upload_ids()).await?;
+    let row = drafts::create(&mut tx, user, id, account.map(AccountId), &enc, &content.upload_ids(), content.asked_by.is_some()).await?;
     tx.commit().await?;
     st.notify(user, Event::Changed { seq_hint: None });
     Ok(row)
@@ -142,9 +167,10 @@ pub async fn update(
     State(st): State<AppState>,
     user: AuthUser,
     Path(id): Path<Uuid>,
-    Json(req): Json<SaveRequest>,
+    Json(mut req): Json<SaveRequest>,
 ) -> ApiResult<Json<Draft>> {
     let revision = req.revision.ok_or_else(|| ApiError::BadRequest("revision is required".into()))?;
+    req.content.asked_by = None;
     let enc = seal(&st, user.id, id, &req.content).await?;
     let mut tx = st.store.user_tx(user.id).await?;
     if let Some(a) = req.account_id {
@@ -167,17 +193,28 @@ pub async fn delete(State(st): State<AppState>, user: AuthUser, Path(id): Path<U
     Ok(Json(json!({ "ok": true })))
 }
 
+#[derive(Deserialize)]
+pub struct SendDraft {
+    /// Only if the draft is still at this revision, the one the user saw.
+    revision: Option<i64>,
+    #[serde(flatten)]
+    timing: SendTiming,
+}
+
 /// Send a draft as saved, then delete it. The draft stays if sending fails.
 pub async fn send(
     State(st): State<AppState>,
     user: AuthUser,
     Path(id): Path<Uuid>,
-    timing: Option<Json<SendTiming>>,
+    body: Option<Json<SendDraft>>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    let timing = timing.map(|Json(t)| t).unwrap_or_default();
+    let (revision, timing) = body.map(|Json(b)| (b.revision, b.timing)).unwrap_or_default();
     let mut tx = st.store.user_tx(user.id).await?;
     let row = drafts::get(&mut tx, id).await?;
     tx.commit().await?;
+    if revision.is_some_and(|r| r != row.revision) {
+        return Err(StoreError::Conflict(format!("draft is at revision {}", row.revision)).into());
+    }
     let d = open(&st, user.id, row).await?;
     let account_id = d.account_id.ok_or_else(|| ApiError::BadRequest("choose the account to send from".into()))?;
     let c = d.content;

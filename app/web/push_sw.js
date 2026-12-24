@@ -7,7 +7,8 @@
 //
 // Payloads are content-free wake-ups (docs/API.md, "Push"):
 //   {"type":"new_mail","count":N}, {"type":"snooze_ended","count":N},
-//   {"type":"account_needs_reauth"}, {"type":"test"}
+//   {"type":"account_needs_reauth"}, {"type":"approval_needed"},
+//   {"type":"test"}
 //
 // A service worker cannot use the app's Dart localisations, so these strings
 // are English only. Keep them in sync with PushStrings.english in
@@ -36,6 +37,12 @@ function noticeFor(data) {
     }
     case 'account_needs_reauth':
       return { body: 'An account needs to be reconnected', tag: 'mailmux-reauth' };
+    case 'approval_needed':
+      return {
+        body: 'An assistant asks to send a message',
+        tag: 'mailmux-approval',
+        renotify: true,
+      };
     case 'test':
       return { body: 'Notifications are working', tag: 'mailmux-test' };
     default:
