@@ -86,6 +86,10 @@ It reads English and Italian. For others, build with
 `docker compose build --build-arg OCR_LANGUAGES=eng+ita+deu`, using [Tesseract's codes](https://tesseract-ocr.github.io/tessdoc/Data-Files-in-different-versions.html). Outside Docker, install `tesseract` and `pdftoppm` and
 set `MAILMUX_OCR=eng+ita`.
 
+## Proton Mail (optional)
+
+See [PROTON.md](PROTON.md).
+
 ## Search by meaning (optional)
 
 Search can also find mail that says the same thing in other words or in

@@ -24,6 +24,8 @@ class ImapPreset {
     this.noteKey,
     this.pop3Host,
     this.jmapUrl,
+    this.excludeFolders = const [],
+    this.smtpSavesSent = false,
   });
   final String name;
   final String imapHost;
@@ -38,6 +40,10 @@ class ImapPreset {
 
   /// JMAP session address; chosen over IMAP where there is one.
   final String? jmapUrl;
+
+  /// Folders that only repeat mail from others.
+  final List<String> excludeFolders;
+  final bool smtpSavesSent;
 
   /// Shown under the form, e.g. "use an app password".
   final String? noteKey;
@@ -117,6 +123,19 @@ const imapPresets = <ImapPreset>[
     587,
     Security.starttls,
     pop3Host: 'pop.gmx.net',
+  ),
+  // The container of docs/PROTON.md.
+  ImapPreset(
+    'Proton Mail (Bridge)',
+    'bridge',
+    2143,
+    Security.starttls,
+    'bridge',
+    2025,
+    Security.starttls,
+    noteKey: 'protonBridge',
+    excludeFolders: ['All Mail', 'Starred'],
+    smtpSavesSent: true,
   ),
 ];
 
@@ -287,6 +306,8 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
     deleteAfterDays: _pop3 && !_leaveOnServer
         ? int.parse(_deleteDays.text.trim())
         : null,
+    excludeFolders: _pop3 ? const [] : _preset?.excludeFolders ?? const [],
+    smtpSavesSent: !_pop3 && (_preset?.smtpSavesSent ?? false),
   );
 
   Json _jmapConfig() => {
@@ -358,6 +379,10 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
       if (trust == true && mounted) {
         if (e.service == 'imap') {
           _pinnedImap = e.fingerprint;
+          // One server, one certificate: do not ask again for sending.
+          if (_imapHost.text.trim() == _smtpHost.text.trim()) {
+            _pinnedSmtp ??= e.fingerprint;
+          }
           return _submit();
         }
         if (e.service == 'smtp') {
@@ -440,6 +465,7 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
   Widget _securityPicker(Security value, ValueChanged<Security> onChanged) {
     final l = context.l10n;
     return SegmentedButton<Security>(
+      showSelectedIcon: false,
       segments: [
         ButtonSegment(value: Security.tls, label: Text(l.securityTls)),
         ButtonSegment(
@@ -505,6 +531,14 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
                 if (!_jmap && _preset?.noteKey == 'appPassword') ...[
                   const SizedBox(height: 8),
                   Text(l.appPasswordHint, style: t.textTheme.bodySmall),
+                ],
+                if (_preset?.noteKey == 'protonBridge') ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    l.protonBridgeHint,
+                    key: const Key('add.proton'),
+                    style: t.textTheme.bodySmall,
+                  ),
                 ],
                 const SizedBox(height: 16),
                 if (!reauth) ...[

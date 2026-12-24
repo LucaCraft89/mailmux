@@ -963,5 +963,6 @@
   "aiWritingTitle": "Un altro modello per scrivere (facoltativo)",
   "aiWritingIntro": "Lo usano le bozze e l'assistente: spesso un modello più capace. Riassunti, domande e riepilogo restano al modello qui sopra. Se si trova altrove, agli utenti viene chiesto prima che la loro posta vi sia inviata.",
   "aiWritingKeyHelp": "Vuoto per Ollama, o per usare la chiave qui sopra allo stesso indirizzo.",
-  "aiWritingOffDone": "Il modello qui sopra torna a occuparsi della scrittura"
+  "aiWritingOffDone": "Il modello qui sopra torna a occuparsi della scrittura",
+  "protonBridgeHint": "Serve Proton Mail Bridge, configurato accanto a Mailmux (docs/PROTON.md) o su un'altra macchina: in quel caso cambia i nomi dei server. Usa il nome utente e la password mostrati da Bridge, non la password di Proton. Mailmux ti chiederà di fidarti del certificato di Bridge."
 }

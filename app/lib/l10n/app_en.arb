@@ -2233,5 +2233,6 @@
   "aiWritingTitle": "Another model for writing (optional)",
   "aiWritingIntro": "Drafts and the assistant use this one: often a stronger model. Summaries, questions and the digest stay with the model above. If it runs elsewhere, users are asked before their mail goes there.",
   "aiWritingKeyHelp": "Empty for Ollama, or to use the key above at the same address.",
-  "aiWritingOffDone": "The model above does the writing again"
+  "aiWritingOffDone": "The model above does the writing again",
+  "protonBridgeHint": "Needs Proton Mail Bridge, set up next to Mailmux (docs/PROTON.md) or on another machine: then change the server names. Use the username and password that Bridge shows, not your Proton password. Mailmux asks you to trust Bridge's own certificate."
 }

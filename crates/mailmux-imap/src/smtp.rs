@@ -1,15 +1,18 @@
 //! SMTP submission through `lettre`'s connection API. TLS (including STARTTLS)
 //! is negotiated by us so the same pinning/TOFU logic applies as for IMAP.
 
+use std::io;
+use std::pin::Pin;
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 use lettre::address::Envelope as LettreEnvelope;
 use lettre::transport::smtp::authentication::{Credentials, Mechanism};
-use lettre::transport::smtp::client::AsyncSmtpConnection;
+use lettre::transport::smtp::client::{AsyncSmtpConnection, AsyncTokioStream};
 use lettre::transport::smtp::extension::ClientId;
 use lettre::Address;
 use mailmux_core::Envelope;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::net::TcpStream;
 use tokio::time::timeout;
 
@@ -71,6 +74,50 @@ async fn manual_starttls(tcp: &mut TcpStream, io: Duration) -> Result<(), ImapEr
     Ok(())
 }
 
+/// `lettre` starts every connection by reading a greeting, but a server greets
+/// once, before STARTTLS. This says it again, ahead of the real stream.
+#[derive(Debug)]
+struct Greeted {
+    left: &'static [u8],
+    stream: MaybeTls,
+}
+
+impl Greeted {
+    fn new(stream: MaybeTls) -> Self {
+        Greeted { left: b"220 ready\r\n", stream }
+    }
+}
+
+impl AsyncRead for Greeted {
+    fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
+        if self.left.is_empty() {
+            return Pin::new(&mut self.stream).poll_read(cx, buf);
+        }
+        let n = self.left.len().min(buf.remaining());
+        buf.put_slice(&self.left[..n]);
+        self.left = &self.left[n..];
+        Poll::Ready(Ok(()))
+    }
+}
+
+impl AsyncWrite for Greeted {
+    fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
+        Pin::new(&mut self.stream).poll_write(cx, buf)
+    }
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.stream).poll_flush(cx)
+    }
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.stream).poll_shutdown(cx)
+    }
+}
+
+impl AsyncTokioStream for Greeted {
+    fn peer_addr(&self) -> io::Result<std::net::SocketAddr> {
+        self.stream.peer_addr()
+    }
+}
+
 fn map_err(e: lettre::transport::smtp::Error, during_auth: bool) -> ImapError {
     let text = e.to_string();
     let lower = text.to_lowercase();
@@ -119,11 +166,11 @@ async fn connect(cfg: &SmtpParams<'_>) -> Result<AsyncSmtpConnection, ImapError>
     let ct = cfg.connect;
     let mut tcp = connect_tcp(&s.host, s.port, ct).await?;
     let pin = s.pinned_fingerprint.as_deref();
-    let stream = match s.security {
-        Security::Tls => tls_wrap(tcp, &s.host, pin, ct, "smtp").await?,
+    let stream: Box<dyn AsyncTokioStream> = match s.security {
+        Security::Tls => Box::new(tls_wrap(tcp, &s.host, pin, ct, "smtp").await?),
         Security::Starttls => {
             manual_starttls(&mut tcp, io).await?;
-            tls_wrap(tcp, &s.host, pin, ct, "smtp").await?
+            Box::new(Greeted::new(tls_wrap(tcp, &s.host, pin, ct, "smtp").await?))
         }
         Security::Plain => {
             if !is_loopback(&s.host) && !cfg.allow_insecure_plaintext {
@@ -132,13 +179,13 @@ async fn connect(cfg: &SmtpParams<'_>) -> Result<AsyncSmtpConnection, ImapError>
                     s.host
                 )));
             }
-            MaybeTls::Plain(tcp)
+            Box::new(MaybeTls::Plain(tcp))
         }
     };
     let hello = ClientId::default();
     let mut conn = timeout(
         io,
-        AsyncSmtpConnection::connect_with_transport(Box::new(stream), &hello),
+        AsyncSmtpConnection::connect_with_transport(stream, &hello),
     )
     .await
     .map_err(|_| ImapError::Timeout("SMTP greeting".into()))?
@@ -194,4 +241,35 @@ pub(crate) async fn send(
         .map_err(|e| map_err(e, false))?;
     let _ = timeout(cfg.io, conn.quit()).await;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncBufReadExt, BufReader};
+
+    /// After STARTTLS a server says nothing until it is spoken to.
+    #[tokio::test]
+    async fn no_second_greeting_after_starttls() {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let mut s = BufReader::new(l.accept().await.unwrap().0);
+            let mut line = String::new();
+            s.read_line(&mut line).await.unwrap();
+            s.write_all(b"250-mail\r\n250 AUTH PLAIN\r\n").await.unwrap();
+            line
+        });
+        let tcp = MaybeTls::Plain(TcpStream::connect(addr).await.unwrap());
+        let hello = ClientId::default();
+        let conn = timeout(
+            Duration::from_secs(5),
+            AsyncSmtpConnection::connect_with_transport(Box::new(Greeted::new(tcp)), &hello),
+        )
+        .await
+        .expect("waited for a greeting")
+        .unwrap();
+        assert!(conn.server_info().supports_auth_mechanism(Mechanism::Plain));
+        assert!(server.await.unwrap().starts_with("EHLO"));
+    }
 }
