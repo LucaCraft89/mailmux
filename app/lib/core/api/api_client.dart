@@ -1213,8 +1213,8 @@ class MailmuxApi {
 
   /// Copies [messageId]'s files (or, [asAttachment], the whole message as
   /// an `.eml`) into new uploads for a forward. Also returns the names of
-  /// files left out for size.
-  Future<({List<Attachment> attachments, List<String> skipped})> forwardFiles(
+  /// files left out for size and for a virus.
+  Future<ForwardFiles> forwardFiles(
     String messageId, {
     bool asAttachment = false,
   }) async {
@@ -1229,6 +1229,7 @@ class MailmuxApi {
           Attachment.fromJson(a as Json),
       ],
       skipped: [for (final s in (j['skipped'] as List? ?? const [])) '$s'],
+      infected: [for (final s in (j['infected'] as List? ?? const [])) '$s'],
     );
   }
 
@@ -1237,11 +1238,29 @@ class MailmuxApi {
     '/uploads/${Uri.encodeComponent(uploadId)}',
   )).bodyBytes;
 
-  Future<Uint8List> attachment(String messageId, int partIndex) async =>
-      (await _send(
-        'GET',
-        '/messages/${Uri.encodeComponent(messageId)}/attachments/$partIndex',
-      )).bodyBytes;
+  /// A [ConflictException] if the server finds a virus in it, unless
+  /// [infected] files are wanted too.
+  Future<Uint8List> attachment(
+    String messageId,
+    int partIndex, {
+    bool infected = false,
+  }) async => (await _send(
+    'GET',
+    '/messages/${Uri.encodeComponent(messageId)}/attachments/$partIndex',
+    query: {if (infected) 'infected': 'true'},
+  )).bodyBytes;
+
+  /// What the server's virus scanner says about each attachment.
+  Future<Map<int, FileCheck>> scanAttachments(String messageId) async {
+    final j = await _obj(
+      'GET',
+      '/messages/${Uri.encodeComponent(messageId)}/viruses',
+    );
+    return {
+      for (final f in asJsonList(j['files']))
+        jInt(f, 'part_index'): FileCheck.fromJson(f),
+    };
+  }
 
   Future<void> setFlags(
     String messageId, {
@@ -1873,3 +1892,11 @@ class MailmuxApi {
     }
   }
 }
+
+/// Copies of a message's files for a forward, and the names of those left
+/// out for size and for a virus.
+typedef ForwardFiles = ({
+  List<Attachment> attachments,
+  List<String> skipped,
+  List<String> infected,
+});

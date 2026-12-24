@@ -1088,5 +1088,14 @@
   "themeFileHint": "Un file porta con sé anche la tua immagine e il tuo font. Condividi solo quelli che puoi condividere.",
   "themeSave": "Salva come file",
   "themeOpen": "Apri file",
-  "themeOpened": "Tema in uso"
+  "themeOpened": "Tema in uso",
+  "virusFound": "Virus trovato",
+  "virusFoundHint": "È meglio eliminare questo messaggio. Se conosci il mittente, avvisalo: qualcuno potrebbe usare il suo account.",
+  "virusDownloadAsk": "Secondo l'antivirus {name} è pericoloso. Sbaglia di rado. Scaricalo solo se sai esattamente che cos'è.",
+  "virusDownloadAnyway": "Scarica comunque",
+  "virusChecking": "Controllo antivirus in corso…",
+  "virusNone": "Nessun virus noto trovato",
+  "virusNoneOthers": "Nessun virus noto trovato negli altri",
+  "virusUnchecked": "Controllo antivirus non riuscito",
+  "forwardInfected": "Non inoltrati, virus trovato: {names}"
 }

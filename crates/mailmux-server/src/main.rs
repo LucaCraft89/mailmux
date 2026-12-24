@@ -6,6 +6,7 @@ mod auto_calendar;
 mod avatars;
 mod backup;
 mod backup_copy;
+mod clamav;
 mod clock;
 mod config;
 mod disk;
@@ -205,6 +206,7 @@ async fn serve() -> anyhow::Result<()> {
         web: web::Web::new()?,
         webhooks: webhooks::Webhooks::new(&cfg.webhook_hosts)?,
         smime_roots: signatures::roots(cfg.smime_ca_file.as_deref())?,
+        virus_scanner: cfg.clamav.as_deref().map(clamav::Scanner::new),
     }));
 
     let (shutdown_tx, shutdown_rx) = watch::channel(false);

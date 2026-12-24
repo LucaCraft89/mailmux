@@ -120,6 +120,8 @@ pub struct ForwardFiles {
     attachments: Vec<AttachmentRef>,
     /// Files left out because the total would pass [`MAX_UPLOAD_BYTES`].
     skipped: Vec<String>,
+    /// Files left out because the scanner found a virus in them.
+    infected: Vec<String>,
 }
 
 /// A file of the original to forward: (part, filename, content type, size).
@@ -188,6 +190,7 @@ pub async fn forward_files(
     .map_err(anyhow::Error::from)?;
     let (parts, skipped) = forward_parts(&parsed, raw.len(), req.as_attachment);
     let mut attachments = Vec::with_capacity(parts.len());
+    let mut infected = Vec::new();
     for (part, filename, content_type, _) in parts {
         let data = match part {
             None => raw.clone(),
@@ -196,6 +199,12 @@ pub async fn forward_files(
                 None => continue,
             },
         };
+        if let Some(scanner) = &st.virus_scanner {
+            if matches!(scanner.scan(&data).await, crate::clamav::Verdict::Infected { .. }) {
+                infected.push(filename);
+                continue;
+            }
+        }
         let row = store(&st, user.id, &filename, &content_type, &data).await?;
         attachments.push(AttachmentRef {
             upload_id: row.id,
@@ -205,7 +214,7 @@ pub async fn forward_files(
             size: row.size,
         });
     }
-    Ok(Json(ForwardFiles { attachments, skipped }))
+    Ok(Json(ForwardFiles { attachments, skipped, infected }))
 }
 
 /// `GET /uploads/{id}`: the bytes, always as a download.

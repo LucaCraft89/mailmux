@@ -114,6 +114,7 @@ pub fn router(state: AppState) -> Router {
         .route("/messages/{id}/invite/calendar", post(calendar::add_invite))
         .route("/messages/{id}/raw", get(mail::get_raw))
         .route("/messages/{id}/attachments/{part}", get(mail::get_attachment))
+        .route("/messages/{id}/viruses", get(mail::scan_attachments))
         .route("/messages/{id}/flags", post(mail::update_flags))
         .route("/messages/{id}/forward-files", post(uploads::forward_files))
         .route("/search", get(mail::search))
