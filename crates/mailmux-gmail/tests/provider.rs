@@ -340,6 +340,37 @@ async fn names_the_addresses_it_may_send_from() {
 }
 
 #[tokio::test]
+async fn labels_are_made_renamed_and_deleted() {
+    use mailmux_core::{FolderChange as F, FOLDER_EXISTS};
+    let server = MockServer::start().await;
+    mount_token(&server).await;
+    let label = |id: &str, name: &str| json!({"id": id, "name": name, "type": if id == "INBOX" { "system" } else { "user" }});
+    Mock::given(method("GET"))
+        .and(path(format!("{B}/labels")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"labels": [label("INBOX", "INBOX"), label("Label_1", "Work"), label("Label_2", "Work/A"), label("Label_3", "Workshop")]})))
+        .mount(&server)
+        .await;
+    let sent = |verb: &str, at: &str, name: &str, id: &str| {
+        Mock::given(method(verb))
+            .and(path(format!("{B}/labels{at}")))
+            .and(wiremock::matchers::body_json(json!({"name": name})))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id": id})))
+            .expect(1)
+    };
+    sent("POST", "", "Work/B", "Label_4").mount(&server).await;
+    sent("PATCH", "/Label_1", "Job", "Label_1").mount(&server).await;
+    sent("PATCH", "/Label_2", "Job/A", "Label_2").mount(&server).await;
+    Mock::given(method("DELETE")).and(path(format!("{B}/labels/Label_3"))).respond_with(ResponseTemplate::new(204)).expect(1).mount(&server).await;
+    let p = provider(&server).await;
+    let new = |name: &str, parent: Option<&str>| F::Create { name: name.into(), parent: parent.map(Into::into) };
+    assert_eq!(p.change_folder(&new("B", Some("Label_1"))).await.unwrap().as_deref(), Some("Label_4"));
+    assert!(p.change_folder(&new("a", Some("Label_1"))).await.unwrap_err().to_string().contains(FOLDER_EXISTS));
+    p.change_folder(&F::Rename { remote_id: "Label_1".into(), name: "Job".into() }).await.unwrap();
+    assert_eq!(p.change_folder(&F::Delete { remote_id: "Label_3".into() }).await.unwrap(), None);
+    assert!(p.change_folder(&F::Delete { remote_id: "INBOX".into() }).await.is_err());
+}
+
+#[tokio::test]
 async fn files_a_message_from_elsewhere() {
     let server = MockServer::start().await;
     mount_token(&server).await;

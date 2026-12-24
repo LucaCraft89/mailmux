@@ -572,6 +572,14 @@ impl ImapSession {
         }
     }
 
+    /// Makes sure that `mailbox` is not the selected one.
+    pub(crate) async fn leave(&mut self, mailbox: &str) {
+        if self.selected.as_ref().is_some_and(|(m, _, _)| m == mailbox || m.starts_with(mailbox)) {
+            self.selected = None;
+            let _ = self.exec("CLOSE").await;
+        }
+    }
+
     pub async fn create_mailbox(&mut self, mailbox: &str) -> Result<(), ImapError> {
         self.exec(&format!("CREATE {}", quote(mailbox)?)).await.map(|_| ())
     }

@@ -304,6 +304,22 @@ async fn real_server() {
     assert_eq!(l.len(), 1);
     assert!(l[0].flags.flagged && !l[0].flags.seen && !l[0].flags.draft);
 
+    // Folders.
+    use mailmux_core::{FolderChange as F, FOLDER_EXISTS, FOLDER_NOT_EMPTY};
+    let why = |r: Result<Option<String>, ProviderError>| r.unwrap_err().to_string();
+    let top = p.change_folder(&F::Create { name: tag.clone(), parent: None }).await.unwrap().unwrap();
+    let sub = p.change_folder(&F::Create { name: "Città".into(), parent: Some(top.clone()) }).await.unwrap().unwrap();
+    assert!(why(p.change_folder(&F::Create { name: "Città".into(), parent: Some(top.clone()) }).await).contains(FOLDER_EXISTS));
+    assert_eq!(p.change_folder(&F::Rename { remote_id: sub.clone(), name: "B".into() }).await.unwrap(), Some(sub.clone()));
+    let l = p.list_mailboxes().await.unwrap();
+    assert_eq!(l.iter().find(|b| b.remote_id == sub).unwrap().name, format!("{tag}/B"));
+    assert!(why(p.change_folder(&F::Delete { remote_id: top.clone() }).await).contains(FOLDER_NOT_EMPTY));
+    p.import(&sub, &mail(&format!("{tag}-in"), "in"), &Flags::default(), None).await.unwrap();
+    assert!(why(p.change_folder(&F::Delete { remote_id: sub.clone() }).await).contains(FOLDER_NOT_EMPTY));
+    let empty = p.change_folder(&F::Create { name: "C".into(), parent: Some(top) }).await.unwrap().unwrap();
+    assert_eq!(p.change_folder(&F::Delete { remote_id: empty }).await.unwrap(), None);
+    cur = p.sync(Some(cur), &mut m).await.unwrap();
+
     // Quiet: waits for the whole time.
     let t = Instant::now();
     p.wait_for_change(&cur, Duration::from_secs(3)).await.unwrap();

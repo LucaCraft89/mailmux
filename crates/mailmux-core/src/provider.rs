@@ -87,6 +87,22 @@ pub enum SyncEvent {
     RescanEnd,
 }
 
+/// A change to the folders (or labels) at the provider.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FolderChange {
+    /// `name` is one name, not a path.
+    Create { name: String, parent: Option<String> },
+    /// It stays where it is, with what is in it.
+    Rename { remote_id: String, name: String },
+    /// Only an empty folder. A label goes from its mail, which stays.
+    Delete { remote_id: String },
+}
+
+/// Why a [`FolderChange`] cannot be, as [`ProviderError::Permanent`].
+pub const FOLDER_EXISTS: &str = "folder_exists";
+pub const FOLDER_NOT_EMPTY: &str = "folder_not_empty";
+pub const FOLDER_BAD_NAME: &str = "folder_bad_name";
+
 /// Receives sync events. The sync engine persists the cursor returned by
 /// `checkpoint`-carrying events, so implementations must be transactional per call.
 #[async_trait]
@@ -221,6 +237,12 @@ pub trait MailProvider: Send + Sync {
     /// Addresses the provider lets this sign-in send from, where it says so.
     async fn addresses(&self) -> Result<Vec<String>, ProviderError> {
         Ok(Vec::new())
+    }
+
+    /// Returns the folder's id now; None when it was deleted.
+    async fn change_folder(&self, change: &FolderChange) -> Result<Option<String>, ProviderError> {
+        let _ = change;
+        Err(ProviderError::Unsupported("changing folders"))
     }
 
     /// Files a message from elsewhere in a mailbox, without sending it.

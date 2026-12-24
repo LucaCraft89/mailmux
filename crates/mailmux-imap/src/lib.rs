@@ -12,6 +12,7 @@
 mod client;
 pub mod config;
 pub mod error;
+mod folders;
 pub mod pop3;
 mod roles;
 mod smtp;
@@ -24,7 +25,7 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 use bytes::Bytes;
 use mailmux_core::{
-    Capabilities, Envelope, MailProvider, MailboxRole, ProviderError, ProviderKind, RemoteAction,
+    Capabilities, Envelope, FolderChange, MailProvider, MailboxRole, ProviderError, ProviderKind, RemoteAction,
     RemoteMailbox, SyncCursor, SyncSink,
 };
 use tokio::sync::{Mutex, MutexGuard};
@@ -352,6 +353,13 @@ impl MailProvider for ImapProvider {
         let mut g = self.ready(&self.conn).await?;
         let conn = g.as_mut().expect("connected");
         let r = Self::apply_inner(conn, actions).await;
+        settle(&mut g, r)
+    }
+
+    async fn change_folder(&self, change: &FolderChange) -> Result<Option<String>, ProviderError> {
+        let mut g = self.ready(&self.conn).await?;
+        let conn = g.as_mut().expect("connected");
+        let r = folders::change(conn, change).await;
         settle(&mut g, r)
     }
 

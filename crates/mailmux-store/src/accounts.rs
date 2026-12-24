@@ -263,6 +263,24 @@ pub async fn sync_mailboxes(tx: &mut Tx, user: UserId, account: AccountId, list:
     Ok(())
 }
 
+/// A folder has another path at the provider now, and so have those inside
+/// it: they stay the same here, with the rules and settings that name them.
+pub async fn move_mailbox(tx: &mut Tx, account: AccountId, from: &str, to: &str) -> Result<()> {
+    if from == to {
+        return Ok(());
+    }
+    sqlx::query(
+        "UPDATE mailboxes SET remote_id = $3 || substr(remote_id, length($2) + 1)
+         WHERE account_id = $1 AND (remote_id = $2 OR (delimiter <> '' AND starts_with(remote_id, $2 || delimiter)))",
+    )
+    .bind(account.0)
+    .bind(from)
+    .bind(to)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 pub async fn list_mailboxes(tx: &mut Tx, account: Option<AccountId>) -> Result<Vec<Mailbox>> {
     let rows = sqlx::query(
         "SELECT * FROM mailboxes WHERE ($1::uuid IS NULL OR account_id = $1) ORDER BY account_id, role <> 'inbox', name",
@@ -289,6 +307,29 @@ mod alias_tests {
     use crate::messages::{ingest, NewMessage};
     use crate::users::{NewUser, Role};
     use mailmux_core::{Flags, MailboxRole, RemoteMailbox};
+
+    #[tokio::test]
+    #[ignore = "needs postgres"]
+    async fn a_renamed_folder_stays_the_same() {
+        let store = crate::testutil::store().await;
+        let email = format!("mv{}@example.com", uuid::Uuid::new_v4().simple());
+        let new = NewUser { id: UserId::new(), email: &email, display_name: "", password_hash: None, role: Role::User, wrapped_dek: b"k" };
+        let u = store.create_user(new).await.unwrap().id;
+        let mut tx = store.user_tx(u).await.unwrap();
+        let acc = create_account(&mut tx, u, ProviderKind::Imap, &email, "", b"c").await.unwrap().id;
+        let boxes = |names: &[&str]| -> Vec<RemoteMailbox> {
+            let mk = |n: &&str| RemoteMailbox { remote_id: n.to_string(), name: n.to_string(), role: MailboxRole::Custom, delimiter: Some("/".into()), selectable: true };
+            names.iter().map(mk).collect()
+        };
+        sync_mailboxes(&mut tx, u, acc, &boxes(&["Work", "Work/A_%", "Workshop"])).await.unwrap();
+        let ids = |l: Vec<Mailbox>| { let mut l: Vec<_> = l.into_iter().map(|b| (b.id.0, b.remote_id)).collect(); l.sort(); l };
+        let old = ids(list_mailboxes(&mut tx, Some(acc)).await.unwrap());
+        move_mailbox(&mut tx, acc, "Work", "Job/x").await.unwrap();
+        sync_mailboxes(&mut tx, u, acc, &boxes(&["Job/x", "Job/x/A_%", "Workshop"])).await.unwrap();
+        let new = ids(list_mailboxes(&mut tx, Some(acc)).await.unwrap());
+        let want: Vec<_> = old.into_iter().map(|(i, n)| (i, if n == "Workshop" { n } else { n.replacen("Work", "Job/x", 1) })).collect();
+        assert_eq!(new, want);
+    }
 
     #[tokio::test]
     #[ignore = "needs postgres"]
