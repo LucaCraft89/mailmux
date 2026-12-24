@@ -55,6 +55,7 @@ void main() {
           return jsonResponse([accountJson()]);
         case '/prefs':
           return jsonResponse({'revision': 0, 'doc': <String, Object>{}});
+        case '/messages/m1/attachments/2/thumbnail':
         case '/messages/m1/attachments/2':
           return http.Response.bytes(_png, 200);
         case '/messages/m1/attachments/3/text':
@@ -93,9 +94,13 @@ void main() {
           ),
         );
     await settle(tester);
-    expect(calls, isEmpty);
+    expect(calls, ['/messages/m1/attachments/2/thumbnail']);
+    calls.clear();
+    // A picture is a tile, the rest are chips.
+    expect(find.byKey(const Key('picture.2')), findsOneWidget);
+    expect(find.byType(ActionChip), findsNWidgets(4));
 
-    await tester.tap(find.textContaining('foto.png'));
+    await tester.tap(find.byKey(const Key('picture.2')));
     await settle(tester);
     expect(calls, ['/messages/m1/attachments/2']);
     // The archive is not among them.
