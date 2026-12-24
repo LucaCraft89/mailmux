@@ -1107,5 +1107,7 @@
   "attachmentNoText": "Nessun testo trovato in questo file. Scaricalo per aprirlo.",
   "attachmentUnreadable": "Questo file non può essere mostrato qui. Scaricalo per aprirlo.",
   "attachmentPassword": "Questo file ha una password",
-  "attachmentLinkAsk": "Il file vuole aprire questo indirizzo. Aprilo solo se ti fidi del mittente."
+  "attachmentLinkAsk": "Il file vuole aprire questo indirizzo. Aprilo solo se ti fidi del mittente.",
+  "quotedShow": "Mostra testo citato",
+  "quotedHide": "Nascondi testo citato"
 }

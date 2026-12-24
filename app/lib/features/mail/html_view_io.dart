@@ -12,7 +12,12 @@ bool htmlViewSupported() =>
     Platform.isIOS ||
     Platform.isMacOS;
 
-Widget buildHtmlView(String document) {
+/// The view gets no touches that scroll: the page around it takes them.
+Widget buildHtmlView(
+  String document, {
+  required void Function(double height) onHeight,
+  required ScrollPosition? Function() scroll,
+}) {
   return InAppWebView(
     key: ValueKey(document.hashCode),
     initialData: InAppWebViewInitialData(
@@ -35,6 +40,10 @@ Widget buildHtmlView(String document) {
       cacheEnabled: false,
       thirdPartyCookiesEnabled: false,
     ),
+    onLoadStop: (controller, _) async {
+      final height = await controller.getContentHeight();
+      if (height != null && height > 0) onHeight(height.toDouble());
+    },
     shouldOverrideUrlLoading: (controller, action) async {
       final url = action.request.url;
       if (url == null) return NavigationActionPolicy.CANCEL;

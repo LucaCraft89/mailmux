@@ -19,8 +19,7 @@ String buildSandboxedDocument(String html) {
       '</head><body>$html</body></html>';
 }
 
-/// Scripts are off, so the frame cannot report its content height. Estimate
-/// one from the text length; the frame scrolls internally beyond it.
+/// A guess from the length of the text, until the view was measured.
 double estimateHtmlHeight(String html, String text, double width) {
   final charsPerLine = max(20, (width / 7.5).floor());
   final lines = text
