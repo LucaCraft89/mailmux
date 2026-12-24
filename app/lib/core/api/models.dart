@@ -1045,6 +1045,107 @@ class AiStatus {
   );
 }
 
+/// The overview of new mail: the last one, and what is under way.
+class DigestState {
+  const DigestState({
+    this.nextAt,
+    this.making = false,
+    this.error = '',
+    this.madeAt,
+    this.seen = true,
+    this.digest,
+  });
+
+  /// The next daily one; null when only made on request.
+  final DateTime? nextAt;
+  final bool making;
+  final String error;
+  final DateTime? madeAt;
+  final bool seen;
+  final Digest? digest;
+
+  factory DigestState.fromJson(Json j) => DigestState(
+    nextAt: DateTime.tryParse(jString(j, 'next_at')),
+    making: jBool(j, 'making'),
+    error: jString(j, 'error'),
+    madeAt: DateTime.tryParse(jString(j, 'made_at')),
+    seen: jBool(j, 'seen'),
+    digest: j['digest'] is Json ? Digest.fromJson(j['digest'] as Json) : null,
+  );
+}
+
+class Digest {
+  const Digest({
+    required this.days,
+    required this.lines,
+    required this.rest,
+    required this.more,
+    required this.other,
+    required this.model,
+    required this.host,
+    required this.own,
+  });
+  final int days;
+  final List<({String text, List<DigestSource> about})> lines;
+
+  /// New conversations no line is about.
+  final List<DigestSource> rest;
+  final int more;
+
+  /// How many are in the other tabs of the inbox.
+  final Map<String, int> other;
+
+  /// Empty when there was nothing to write.
+  final String model;
+  final String host;
+  final bool own;
+
+  factory Digest.fromJson(Json j) {
+    List<Json> list(Object? l) => (l as List? ?? const []).cast<Json>();
+    List<DigestSource> sources(Object? l) => [
+      for (final s in list(l)) DigestSource.fromJson(s),
+    ];
+    return Digest(
+      days: jInt(j, 'days'),
+      lines: [
+        for (final x in list(j['lines']))
+          (text: jString(x, 'text'), about: sources(x['about'])),
+      ],
+      rest: sources(j['rest']),
+      more: jInt(j, 'more'),
+      other: {
+        for (final e in (j['other'] as Json? ?? const {}).entries)
+          e.key: e.value as int,
+      },
+      model: jString(j, 'model'),
+      host: jString(j, 'host'),
+      own: jBool(j, 'own'),
+    );
+  }
+}
+
+class DigestSource {
+  const DigestSource({
+    required this.threadId,
+    required this.subject,
+    required this.from,
+    this.suspicious = false,
+  });
+  final String threadId;
+  final String subject;
+  final String from;
+
+  /// It looks dangerous, so the model did not get it.
+  final bool suspicious;
+
+  factory DigestSource.fromJson(Json j) => DigestSource(
+    threadId: jString(j, 'thread_id'),
+    subject: jString(j, 'subject'),
+    from: jString(j, 'from'),
+    suspicious: jBool(j, 'suspicious'),
+  );
+}
+
 /// Mail an assistant asks to move to Trash.
 class TrashRequest {
   const TrashRequest({

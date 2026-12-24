@@ -200,6 +200,7 @@ async fn serve() -> anyhow::Result<()> {
     tokio::spawn(push_worker.run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(outbox::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(snooze::run(state.clone(), shutdown_rx.clone()));
+    tokio::spawn(api::digest::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(categories::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(trust::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(carddav::run(state.clone(), shutdown_rx.clone()));

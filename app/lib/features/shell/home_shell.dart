@@ -14,6 +14,8 @@ import '../accounts/accounts_screen.dart';
 import '../admin/admin_screen.dart';
 import '../auth/session_controller.dart';
 import '../compose/compose_screen.dart';
+import '../ai/ai.dart';
+import '../ai/digest.dart';
 import '../live/live_banner.dart';
 import '../mail/approvals.dart';
 import '../mail/mail_actions.dart';
@@ -120,6 +122,7 @@ class HomeShell extends ConsumerWidget {
                   const LiveBanner(),
                   const ReauthBanner(),
                   const ApprovalBanner(),
+                  const DigestBanner(),
                   Expanded(child: listPane),
                 ],
               ),
@@ -262,6 +265,7 @@ class HomeShell extends ConsumerWidget {
                         const LiveBanner(),
                         const ReauthBanner(),
                         const ApprovalBanner(),
+                        const DigestBanner(),
                         Expanded(
                           child: Padding(
                             padding: const EdgeInsets.fromLTRB(0, 8, 8, 8),
@@ -834,6 +838,7 @@ class MailDrawer extends ConsumerWidget {
       );
     }
 
+    final hasAi = ref.watch(aiProvider) != null;
     void push(Widget page) {
       if (modal) Navigator.of(context).pop();
       Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
@@ -849,6 +854,7 @@ class MailDrawer extends ConsumerWidget {
           return;
         }
         final extras = [
+          if (hasAi) const DigestScreen(),
           if (outboxCount > 0) const OutboxScreen(),
           const AccountsScreen(),
           const SettingsScreen(),
@@ -995,6 +1001,12 @@ class MailDrawer extends ConsumerWidget {
           padding: EdgeInsets.symmetric(horizontal: 28, vertical: 4),
           child: Divider(),
         ),
+        if (hasAi)
+          NavigationDrawerDestination(
+            key: const Key('drawer.digest'),
+            icon: const Icon(Icons.auto_awesome_outlined),
+            label: Text(l.digestTitle),
+          ),
         if (outboxCount > 0)
           NavigationDrawerDestination(
             key: const Key('drawer.outbox'),

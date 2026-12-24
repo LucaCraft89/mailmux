@@ -245,6 +245,7 @@ UnifiedPush distributors on Android. Payloads are content-free wake-ups:
 after an account's first import), `{"type":"snooze_ended","count"}` (snoozed
 conversations came back), `{"type":"account_needs_reauth","account_id"}`,
 `{"type":"approval_needed"}` (an assistant asks to send a message or to delete mail),
+`{"type":"digest_ready"}` (the daily overview of new mail is there),
 `{"type":"test"}`. Endpoints must be https (http only for localhost). A subscription the
 push service reports gone (404/410) is removed; one that fails 10 times in a row is dropped.
 
@@ -275,6 +276,12 @@ A rule is a search query (the same language as `/search`) plus actions. Enabled 
 | GET | `/ai` | | `{"model","host","own"}`; `model` is null when there is none, `own` says it runs in the server's own network |
 | POST | `/ai/summary` | `{"thread_id","lang"}` (`lang`: the app's language, `en`, `it`…) | a stream, see below |
 | POST | `/ai/draft` | `{"message_id"?,"ask","lang"}`: an answer to a message, or a new one saying what `ask` says (at most 2,000 characters) | a stream |
+| GET | `/ai/digest` | | `{"next_at","making","error","made_at","seen","digest": Digest\|null}`: the last overview of new mail. `next_at` is the next daily one, or null |
+| POST | `/ai/digest` | `{"days","lang","host"}`: write one about the inbox of the last 1 to 7 days, in the background; the `changed` event says when it is there | `{"ok":true}` |
+| DELETE | `/ai/digest` | | `{"ok":true}`; forgets the last one |
+| POST | `/ai/digest/seen` | | `{"ok":true}` |
+| PUT | `/ai/digest/daily` | `{"next_at","lang","host"}`: one at `next_at` (within 25 hours) and then every 24 hours, with a `digest_ready` push. The app sends it again when the clocks change | `{"ok":true}` |
+| DELETE | `/ai/digest/daily` | | `{"ok":true}` |
 | GET | `/admin/ai` | | `{"configured","url","model","has_key"}` (admin) |
 | PUT | `/admin/ai` | `{"url","model","key"?}`; an empty key keeps the stored one for the same address. The model is tried first; 400 with `ai_address`, `ai_unreachable`, `ai_key`, `ai_model` or `ai_refused` | `{"ok":true}` |
 | DELETE | `/admin/ai` | | `{"ok":true}` |
@@ -282,6 +289,12 @@ A rule is a search query (the same language as `/search`) plus actions. Enabled 
 The streams are `text/event-stream`: `data: {"text":"…"}` parts, then `data: {"done":true}` or
 `data: {"error":"ai_…"}` (also `ai_slow`, `ai_busy`, `ai_nothing`, `ai_broke_off`). One that ends with neither is
 incomplete. 404 when there is no model, 429 after 60 requests in an hour.
+
+`Digest = {"days","lines":[{"text","about":[Source]}],"rest":[Source],"more","other":{category: n},"model","host","own"}`,
+`Source = {"thread_id","subject","from","suspicious"}`. The model gets the newest message of up to 30 conversations of the
+Primary and Updates tabs that the user has not answered. `rest` lists the new conversations no line is about, so nothing is
+left out silently; suspicious ones are only listed there. `host` in the requests is where the user agreed to send mail to:
+after a change to a model elsewhere the digest fails with `ai_changed` until they agree again. Digests are stored encrypted.
 
 ## AI assistants
 

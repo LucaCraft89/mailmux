@@ -54,6 +54,7 @@ void main() {
       test: it.pushTestBody,
       snoozeEnded: it.pushSnoozeEnded,
       approvalNeeded: it.pushApprovalNeeded,
+      digestReady: it.digestReady,
     );
     expect(
       noticeForPayload({'type': 'new_mail', 'count': 2}, s)!.body,
@@ -70,6 +71,8 @@ void main() {
     expect(enL.pushNeedsReauth, en.needsReauth);
     expect(enL.pushTestBody, en.test);
     expect(enL.pushApprovalNeeded, en.approvalNeeded);
+    expect(enL.digestReady, en.digestReady);
+    expect(noticeForPayload({'type': 'digest_ready'}, s)!.body, it.digestReady);
     expect(
       noticeForPayload({'type': 'approval_needed'}, s)!.body,
       it.pushApprovalNeeded,
