@@ -728,6 +728,21 @@ class MailmuxApi {
     return Attachment.fromJson(jsonDecode(utf8.decode(res.bodyBytes)) as Json);
   }
 
+  /// Keeps a picture (`background`) or `font` for the user's theme and
+  /// returns the hash it is known by.
+  Future<String> putThemeFile(String kind, Uint8List bytes) async {
+    final res = await _send('PUT', '/theme/$kind', bytes: bytes);
+    return jString(jsonDecode(utf8.decode(res.bodyBytes)) as Json, 'hash');
+  }
+
+  Future<Uint8List> themeFile(String kind, String hash) async => (await _send(
+    'GET',
+    '/theme/$kind/${Uri.encodeComponent(hash)}',
+  )).bodyBytes;
+
+  Future<void> deleteThemeFile(String kind, String hash) =>
+      _json('DELETE', '/theme/$kind/${Uri.encodeComponent(hash)}');
+
   /// The sender picture for [email] (a PNG), or null for the letter circle.
   /// Brand logos and site icons only when [verified] (the sender passed DMARC).
   Future<Uint8List?> avatar(String email, {bool verified = false}) async {

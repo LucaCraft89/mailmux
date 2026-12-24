@@ -29,6 +29,7 @@ pub const TABLES: &[(&str, &str)] = &[
     ("sender_lists", "TRUE"),
     ("rules", "TRUE"),
     ("ui_prefs", "TRUE"),
+    ("theme_files", "TRUE"),
     ("push_subscriptions", "TRUE"),
     // Only attachments that a draft or a pending send still needs.
     ("uploads", "id IN (SELECT unnest(upload_ids) FROM drafts UNION SELECT unnest(upload_ids) FROM outbox)"),

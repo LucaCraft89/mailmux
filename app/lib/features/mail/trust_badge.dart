@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/api/models.dart';
 import '../../l10n/l10n.dart';
+import '../theme/theme_settings.dart';
 
 /// One reason of a trust badge, in the user's language.
 String trustReasonText(AppLocalizations l, TrustReason r) {
@@ -85,9 +86,9 @@ class TrustBanner extends StatelessWidget {
       child: Material(
         key: Key('trust.$messageId'),
         color: bg,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: Corners.of(context, 12),
         child: InkWell(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: Corners.of(context, 12),
           onTap: () => showTrustReasons(context, trust),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),

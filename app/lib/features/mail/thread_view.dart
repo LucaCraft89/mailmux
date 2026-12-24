@@ -33,6 +33,7 @@ import 'plan_card.dart';
 import 'invite_card.dart';
 import 'unsubscribe.dart';
 import '../../core/toast/toast.dart';
+import '../theme/theme_settings.dart';
 
 /// Phone layout: the thread as its own route.
 class ThreadScreen extends ConsumerWidget {
@@ -692,7 +693,7 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
                   padding: const EdgeInsets.only(bottom: 8),
                   child: Material(
                     color: cs.surfaceContainerHigh,
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: Corners.of(context, 12),
                     child: Padding(
                       padding: const EdgeInsetsDirectional.fromSTEB(
                         12,
@@ -766,7 +767,7 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
                   padding: const EdgeInsets.only(bottom: 8),
                   child: Material(
                     color: cs.surfaceContainerHigh,
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: Corners.of(context, 12),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 12,

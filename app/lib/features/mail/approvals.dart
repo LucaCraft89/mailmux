@@ -13,6 +13,7 @@ import '../compose/outbox.dart';
 import '../compose/send_toasts.dart';
 import '../live/live_events.dart';
 import 'mail_controllers.dart';
+import '../theme/theme_settings.dart';
 
 /// Messages an assistant asks to send, newest first. Empty on servers that
 /// predate this (they answer with all drafts).
@@ -246,7 +247,7 @@ class _ReviewDialogState extends ConsumerState<_ReviewDialog> {
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
                   color: cs.errorContainer,
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: Corners.of(context, 12),
                 ),
                 child: Text(
                   l.approvalNewRecipients(_d.newRecipients.join(', ')),

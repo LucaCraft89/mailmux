@@ -1867,5 +1867,19 @@
         "type": "int"
       }
     }
-  }
+  },
+  "themeCorners": "Corners",
+  "cornersSquare": "Square",
+  "cornersRound": "Round",
+  "themeBackground": "Background picture",
+  "themeBackgroundChoose": "Choose picture",
+  "themeBackgroundHint": "Shown behind the mail list and the folders, as far as the text stays readable. Kept encrypted on your server, without the place and time a camera adds.",
+  "themeBackgroundInvalid": "Choose a JPEG, PNG, GIF or WebP picture.",
+  "backdropSubtle": "Subtle",
+  "backdropStrong": "Strong",
+  "themeFont": "Font",
+  "themeFontChoose": "Choose font file",
+  "themeFontHint": "A TrueType or OpenType file (.ttf, .otf) of at most 8 MB. Messages keep their own fonts.",
+  "themeFontInvalid": "This font can't be used. Choose a .ttf or .otf file of at most 8 MB.",
+  "themeFilesUnsupported": "This server is too old for this. Update it first."
 }

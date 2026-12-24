@@ -6,6 +6,7 @@ import '../../core/motion/motion.dart';
 import '../../l10n/l10n.dart';
 import 'compose_draft.dart';
 import 'compose_screen.dart';
+import '../theme/theme_settings.dart';
 
 enum ComposerMode { normal, minimized, fullscreen }
 
@@ -193,8 +194,11 @@ class _WindowFrame extends StatelessWidget {
     final mode = window.mode;
     final minimized = mode == ComposerMode.minimized;
     final radius = mode == ComposerMode.fullscreen
-        ? BorderRadius.circular(28)
-        : const BorderRadius.vertical(top: Radius.circular(16));
+        ? Corners.of(context, 28)
+        : Corners.of(
+            context,
+            16,
+          ).copyWith(bottomLeft: Radius.zero, bottomRight: Radius.zero);
     return Material(
       key: Key('composer.window.${window.id}'),
       elevation: 6,

@@ -7,6 +7,7 @@ import '../../l10n/l10n.dart';
 import '../accounts/account_scope.dart';
 import 'mail_controllers.dart';
 import 'mail_view.dart';
+import '../theme/theme_settings.dart';
 
 /// Inbox tabs, in the order shown.
 const inboxCategories = [
@@ -125,7 +126,7 @@ class _Tab extends StatelessWidget {
     final fg = selected ? color : t.colorScheme.onSurfaceVariant;
     final tab = InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: Corners.of(context, 12),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12),
         decoration: BoxDecoration(

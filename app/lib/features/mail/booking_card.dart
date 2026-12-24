@@ -4,6 +4,7 @@ import '../../core/api/models.dart';
 import '../../l10n/l10n.dart';
 import 'calendar_button.dart';
 import 'invite_card.dart' show eventTime;
+import '../theme/theme_settings.dart';
 
 /// A ticket or reservation found in a message.
 class BookingCard extends StatelessWidget {
@@ -45,7 +46,7 @@ class BookingCard extends StatelessWidget {
       child: Material(
         key: Key('booking.$index'),
         color: b.cancelled ? cs.errorContainer : cs.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: Corners.of(context, 12),
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Row(

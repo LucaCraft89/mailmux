@@ -9,6 +9,7 @@ import '../auth/session_controller.dart';
 import '../live/live_events.dart';
 import 'mail_controllers.dart';
 import 'mail_view.dart';
+import '../theme/theme_settings.dart';
 
 /// The user's Mailmux labels, by name. Refetched on live `changed` events;
 /// empty on servers that predate them.
@@ -70,7 +71,7 @@ class LabelChip extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
       decoration: BoxDecoration(
         color: c.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: Corners.of(context, 6),
       ),
       child: Text(
         label.name,

@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../motion/motion.dart';
 import '../../l10n/l10n.dart';
 import 'toast.dart';
+import '../../features/theme/theme_settings.dart';
 
 const _amber = 0xFFFFB300;
 const _green = 0xFF2E7D32;
@@ -369,7 +370,7 @@ class ToastCard extends StatelessWidget {
         color: c.bg,
         elevation: 3,
         shadowColor: Colors.black54,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        shape: RoundedRectangleBorder(borderRadius: Corners.of(context, 20)),
         child: AnimatedSize(
           duration: Durations.medium2,
           curve: Easing.emphasizedDecelerate,

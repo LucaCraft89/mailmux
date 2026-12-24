@@ -67,6 +67,10 @@ pub fn blob_aad(user: UserId, hash: &BlobHash) -> Vec<u8> {
     format!("mailmux:blob:{}:{}", user.0, hash.0).into_bytes()
 }
 
+pub fn theme_file_aad(user: UserId, kind: &str, hash: &BlobHash) -> Vec<u8> {
+    format!("mailmux:theme-file:{}:{kind}:{}", user.0, hash.0).into_bytes()
+}
+
 /// Draft content is bound to its owner and its id.
 pub fn draft_aad(user: UserId, draft: uuid::Uuid) -> Vec<u8> {
     format!("mailmux:draft:{}:{}", user.0, draft).into_bytes()

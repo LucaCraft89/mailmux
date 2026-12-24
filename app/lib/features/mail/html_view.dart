@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/providers.dart';
 import 'html_document.dart';
+import '../theme/theme_settings.dart';
 import 'html_view_io.dart'
     if (dart.library.js_interop) 'html_view_web.dart'
     as impl;
@@ -31,7 +32,7 @@ class MailHtmlView extends ConsumerWidget {
         return SizedBox(
           height: h,
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: Corners.of(context, 12),
             child: impl.buildHtmlView(buildSandboxedDocument(html)),
           ),
         );

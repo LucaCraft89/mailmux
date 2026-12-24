@@ -9,6 +9,7 @@ import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import 'calendar_button.dart';
 import 'mail_controllers.dart';
+import '../theme/theme_settings.dart';
 
 /// When an event is: "Thu, Dec 24, 2026, 18:00 – 19:30".
 String inviteTime(Invite i, {required String locale, required String allDay}) =>
@@ -167,7 +168,7 @@ class _InviteCardState extends ConsumerState<InviteCard> {
       child: Material(
         key: const Key('invite'),
         color: cancelled ? cs.errorContainer : cs.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: Corners.of(context, 12),
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Column(

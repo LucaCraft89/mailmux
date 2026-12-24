@@ -21,8 +21,18 @@ void main() {
       contrast: AppContrast.high,
       black: true,
       textSize: AppTextSize.large,
+      corners: AppCorners.round,
+      background: 'h1',
+      backdrop: AppBackdrop.strong,
+      font: 'h2',
+      fontName: 'My.ttf',
     );
     expect(ThemeSettings.fromJson(t.toJson()), t);
+    // Taken out again, and said so to the merged preferences.
+    final without = t.copyWith(background: () => null, font: () => null);
+    expect(without.toJson(), containsPair('background', null));
+    expect(without.toJson(), containsPair('font_name', null));
+    expect(ThemeSettings.fromJson(without.toJson()), without);
     expect(ThemeSettings.fromJson(const {}), const ThemeSettings());
     expect(
       ThemeSettings.fromJson(const {'seed_color': 'x', 'palette': 7}),
@@ -37,15 +47,19 @@ void main() {
       contrast: AppContrast.medium,
       black: true,
       expressive: false,
+      corners: AppCorners.square,
+      background: 'mine',
       textSize: AppTextSize.largest,
     );
-    expect(theirs.code, 'mailmux-theme #102030 soft medium black plain');
+    expect(theirs.code, 'mailmux-theme #102030 soft medium black plain square');
     const mine = ThemeSettings(
       themeMode: ThemeMode.dark,
       density: AppDensity.compact,
     );
     final got = mine.withCode(' ${theirs.code} newer ')!;
     expect(got.code, theirs.code);
+    expect(got.corners, AppCorners.square);
+    expect(got.background, isNull);
     expect(got.textSize, AppTextSize.standard);
     expect(got.themeMode, ThemeMode.dark);
     expect(got.density, AppDensity.compact);
@@ -99,6 +113,9 @@ void main() {
         return null;
       },
     );
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     SharedPreferences.setMockInitialValues({'appearance_sync': false});
     final sp = await SharedPreferences.getInstance();
     final c = ProviderContainer(

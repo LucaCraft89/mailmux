@@ -23,6 +23,7 @@ import '../theme/theme_controller.dart';
 import '../theme/theme_settings.dart';
 import '../../core/toast/toast.dart';
 import 'trust_badge.dart';
+import '../theme/own_files.dart';
 
 /// Scrollable thread list for [view] with pull-to-refresh and infinite scroll.
 class ThreadList extends ConsumerStatefulWidget {
@@ -571,6 +572,10 @@ class ThreadTile extends ConsumerWidget {
         : unread
         ? Color.alphaBlend(cs.primary.withValues(alpha: 0.07), cs.surface)
         : cs.surface;
+    // Over the user's own picture the pane stays visible.
+    final row = !BackdropArea.isBehind(context) || selected || checked
+        ? background
+        : cs.primary.withValues(alpha: unread ? 0.07 : 0);
 
     Color? badge;
     if (showAccount && thread.accountIds.isNotEmpty) {
@@ -840,7 +845,7 @@ class ThreadTile extends ConsumerWidget {
       child: AnimatedContainer(
         duration: Durations.medium2,
         curve: Curves.easeOutCubic,
-        color: background,
+        color: row,
         child: Material(
           type: MaterialType.transparency,
           child: InkWell(
