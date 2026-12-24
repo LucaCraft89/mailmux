@@ -60,9 +60,15 @@ class LiveEventsController extends Notifier<LiveState> {
   static const unreachableAfter = 2;
   static const heartbeatTimeout = Duration(seconds: 45);
 
+  /// Changes in quick succession (an import, a clean-up of old mail) refetch
+  /// at most this often; the first of them at once.
+  static const refetchEvery = Duration(seconds: 2);
+
   StreamSubscription<SseFrame>? _sub;
   Timer? _retry;
   Timer? _watchdog;
+  Timer? _refetch;
+  bool _changedAgain = false;
   int _failures = 0;
   bool _sawHeartbeat = false;
   final _rand = Random();
@@ -82,6 +88,23 @@ class LiveEventsController extends Notifier<LiveState> {
     _sub = null;
     _retry?.cancel();
     _watchdog?.cancel();
+    _refetch?.cancel();
+    _refetch = null;
+    _changedAgain = false;
+  }
+
+  void _changed() {
+    if (_refetch != null) {
+      _changedAgain = true;
+      return;
+    }
+    state = state.copyWith(revision: state.revision + 1);
+    _refetch = Timer(refetchEvery, () {
+      _refetch = null;
+      if (!_changedAgain) return;
+      _changedAgain = false;
+      _changed();
+    });
   }
 
   void _connect() {
@@ -146,7 +169,7 @@ class LiveEventsController extends Notifier<LiveState> {
     final ev = ServerEvent.fromJson(j);
     switch (ev) {
       case ChangedEvent():
-        state = state.copyWith(revision: state.revision + 1);
+        _changed();
       case AccountStatusEvent(:final accountId, :final status):
         ref.read(accountsProvider.notifier).applyStatus(accountId, status);
       case ImportProgressEvent(:final accountId, :final progress):
