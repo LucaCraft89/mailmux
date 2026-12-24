@@ -191,7 +191,12 @@ void main() {
       await settle(tester);
       await tester.tap(find.byKey(const Key('compose.ai')));
       await settle(tester);
+      // Nothing is written without notes.
+      await tester.tap(find.byKey(const Key('ai.write')));
+      await settle(tester);
+      expect(asked, isEmpty);
       await tester.enterText(find.byKey(const Key('ai.ask')), 'say yes');
+      await settle(tester);
       await tester.tap(find.byKey(const Key('ai.write')));
       await answered(tester);
       expect(asked.single.$1, 'draft');
