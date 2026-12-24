@@ -369,6 +369,7 @@ async fn worker(
             needs_gc: false,
             new_messages: 0,
             to_notify: 0,
+            to_notify_loud: 0,
             // Rules act on mail that arrives after the first import (also
             // what came in while the server was down).
             run_rules: acc.import_done || imported,
@@ -435,7 +436,7 @@ async fn worker(
                 pushing = crate::graph_push::ensure(&st, &acc, provider.as_ref()).await;
                 // Push only for mail that arrives after the first import.
                 if imported {
-                    st.push.new_mail(acc.user_id, sink.to_notify);
+                    st.push.new_mail(acc.user_id, sink.to_notify, sink.to_notify_loud);
                 }
                 imported = true;
                 if sink.new_messages > 0 {
@@ -715,6 +716,8 @@ struct StoreSink {
     rule_queue: Vec<mailmux_core::MessageId>,
     /// New messages to notify about.
     to_notify: u64,
+    /// Those of them a rule always notifies about.
+    to_notify_loud: u64,
     /// Last cursor successfully saved during this sync call.
     last_cursor: Option<SyncCursor>,
     /// Set when the account is flagged degraded/erroring: the first successful
@@ -1079,7 +1082,10 @@ impl SyncSink for StoreSink {
         }
         let due = std::mem::take(&mut self.rule_queue);
         match crate::api::rules::run_on_new(&self.st, self.user, &due).await {
-            Ok(n) => self.to_notify += n,
+            Ok((n, loud)) => {
+                self.to_notify += n;
+                self.to_notify_loud += loud;
+            }
             Err(e) => {
                 tracing::warn!(error = %e, "running rules failed");
                 self.to_notify += due.len() as u64;

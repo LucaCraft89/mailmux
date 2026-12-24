@@ -15,7 +15,9 @@ use std::time::Duration;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
 use base64::Engine;
 use mailmux_core::UserId;
+use chrono::Utc;
 use mailmux_store::push::{self, PushSubscription};
+use mailmux_store::quiet::{self, Held};
 use serde::Serialize;
 use tokio::sync::{mpsc, OnceCell};
 use p256::ecdsa::signature::Signer;
@@ -55,7 +57,8 @@ pub enum PushEvent {
 }
 
 enum Cmd {
-    NewMail(UserId, u64),
+    /// How many, and how many of them a rule always notifies about.
+    NewMail(UserId, u64, u64),
     Now(UserId, PushEvent),
 }
 
@@ -85,11 +88,12 @@ pub fn channel() -> (Pusher, PushWorker) {
 }
 
 impl Pusher {
-    /// New mail arrived for `user` (coalesced).
-    pub fn new_mail(&self, user: UserId, count: u64) {
+    /// New mail arrived for `user` (coalesced); `loud` of it is notified
+    /// about in quiet hours too.
+    pub fn new_mail(&self, user: UserId, count: u64, loud: u64) {
         if count > 0 {
             tracing::debug!(count, "new mail to notify about");
-            let _ = self.tx.send(Cmd::NewMail(user, count));
+            let _ = self.tx.send(Cmd::NewMail(user, count, loud));
         }
     }
 
@@ -274,9 +278,9 @@ pub fn validate_subscription(endpoint: &str, p256dh: &str, auth: &str) -> Result
 impl PushWorker {
     /// Coalesce new-mail notifications per user and deliver everything.
     pub async fn run(mut self, st: AppState, mut shutdown: tokio::sync::watch::Receiver<bool>) {
-        let mut pending: HashMap<UserId, (u64, tokio::time::Instant)> = HashMap::new();
+        let mut pending: HashMap<UserId, (u64, u64, tokio::time::Instant)> = HashMap::new();
         loop {
-            let next_due = pending.values().map(|(_, t)| *t).min();
+            let next_due = pending.values().map(|(_, _, t)| *t).min();
             let sleep = async {
                 match next_due {
                     Some(t) => tokio::time::sleep_until(t).await,
@@ -285,19 +289,20 @@ impl PushWorker {
             };
             tokio::select! {
                 cmd = self.rx.recv() => match cmd {
-                    Some(Cmd::NewMail(u, n)) => {
-                        let e = pending.entry(u).or_insert((0, tokio::time::Instant::now() + COALESCE));
+                    Some(Cmd::NewMail(u, n, loud)) => {
+                        let e = pending.entry(u).or_insert((0, 0, tokio::time::Instant::now() + COALESCE));
                         e.0 += n;
+                        e.1 += loud;
                     }
-                    Some(Cmd::Now(u, ev)) => spawn_deliver(&st, u, ev),
+                    Some(Cmd::Now(u, ev)) => spawn_deliver(&st, u, ev, 0),
                     None => return,
                 },
                 _ = sleep => {
                     let now = tokio::time::Instant::now();
-                    let due: Vec<UserId> = pending.iter().filter(|(_, (_, t))| *t <= now).map(|(u, _)| *u).collect();
+                    let due: Vec<UserId> = pending.iter().filter(|(_, (_, _, t))| *t <= now).map(|(u, _)| *u).collect();
                     for u in due {
-                        if let Some((count, _)) = pending.remove(&u) {
-                            spawn_deliver(&st, u, PushEvent::NewMail { count });
+                        if let Some((count, loud, _)) = pending.remove(&u) {
+                            spawn_deliver(&st, u, PushEvent::NewMail { count }, loud);
                         }
                     }
                 }
@@ -307,9 +312,75 @@ impl PushWorker {
     }
 }
 
-fn spawn_deliver(st: &AppState, user: UserId, ev: PushEvent) {
+/// What of `ev` can wait for the end of the quiet hours. The rest is for a
+/// time the user chose, needs them now, or is what they are waiting for.
+fn can_wait(ev: &PushEvent, loud: u64) -> Option<Held> {
+    match ev {
+        PushEvent::NewMail { count } => Some(Held { mail: count.saturating_sub(loud), ..Default::default() }),
+        PushEvent::NoAnswer { count } => Some(Held { answers: *count, ..Default::default() }),
+        PushEvent::AccountNeedsReauth { account_id } => Some(Held { reauth: vec![*account_id], ..Default::default() }),
+        PushEvent::SnoozeEnded { .. }
+        | PushEvent::ApprovalNeeded
+        | PushEvent::DigestReady
+        | PushEvent::NotSent
+        | PushEvent::DiskSpace { .. }
+        | PushEvent::Test => None,
+    }
+}
+
+/// Whether it is quiet for `user` now, and `held` was kept for later.
+async fn hold(st: &AppState, user: UserId, held: &Held) -> anyhow::Result<bool> {
+    let mut tx = st.store.user_tx(user).await?;
+    let quiet = quiet::hold(&mut tx, held, Utc::now()).await?;
+    tx.commit().await?;
+    Ok(quiet)
+}
+
+/// Sends what waited once the quiet hours are over.
+pub async fn end_quiet(st: AppState, mut shutdown: tokio::sync::watch::Receiver<bool>) {
+    loop {
+        if let Err(e) = release(&st).await {
+            tracing::warn!(error = ?e, "notifications that waited for the end of quiet hours could not be sent");
+        }
+        tokio::select! {
+            _ = tokio::time::sleep(Duration::from_secs(30)) => {}
+            _ = shutdown.changed() => return,
+        }
+    }
+}
+
+async fn release(st: &AppState) -> anyhow::Result<()> {
+    let mut tx = st.store.system_tx().await?;
+    let over = quiet::over(&mut tx, Utc::now()).await?;
+    tx.commit().await?;
+    for user in over {
+        let mut tx = st.store.user_tx(user).await?;
+        let held = quiet::release(&mut tx).await?;
+        tx.commit().await?;
+        if held.mail > 0 {
+            st.push.send(user, PushEvent::NewMail { count: held.mail });
+        }
+        if held.answers > 0 {
+            st.push.send(user, PushEvent::NoAnswer { count: held.answers });
+        }
+        for account_id in held.reauth {
+            st.push.send(user, PushEvent::AccountNeedsReauth { account_id });
+        }
+    }
+    Ok(())
+}
+
+fn spawn_deliver(st: &AppState, user: UserId, mut ev: PushEvent, loud: u64) {
     let st = st.clone();
     tokio::spawn(async move {
+        if let Some(held) = can_wait(&ev, loud) {
+            match hold(&st, user, &held).await {
+                Ok(true) if loud == 0 => return,
+                Ok(true) => ev = PushEvent::NewMail { count: loud },
+                Ok(false) => {}
+                Err(e) => tracing::warn!(error = ?e, "cannot tell whether it is quiet; notifying"),
+            }
+        }
         if let Err(e) = st.push.deliver(&st, user, &ev).await {
             tracing::error!(error = ?e, "push delivery failed");
         }
@@ -319,6 +390,15 @@ fn spawn_deliver(st: &AppState, user: UserId, ev: PushEvent) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn some_notifications_can_wait() {
+        assert_eq!(can_wait(&PushEvent::NewMail { count: 3 }, 1).unwrap().mail, 2);
+        assert_eq!(can_wait(&PushEvent::NoAnswer { count: 2 }, 0).unwrap().answers, 2);
+        for ev in [PushEvent::SnoozeEnded { count: 1 }, PushEvent::NotSent, PushEvent::DigestReady, PushEvent::ApprovalNeeded] {
+            assert!(can_wait(&ev, 0).is_none(), "{ev:?}");
+        }
+    }
 
     #[test]
     fn payloads_are_content_free() {

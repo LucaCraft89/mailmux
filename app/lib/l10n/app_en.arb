@@ -3003,5 +3003,11 @@
     }
   },
   "showMore": "Show more",
-  "showLess": "Show less"
+  "showLess": "Show less",
+  "quietHours": "Quiet hours",
+  "quietHoursHint": "New mail notifications wait and come as one at the end. Rules set to always notify, snoozed mail and problems with sending still come through.",
+  "quietFrom": "From",
+  "quietTo": "To",
+  "quietWeekends": "All day on Saturday and Sunday",
+  "quietSame": "Choose two different times"
 }

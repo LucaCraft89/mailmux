@@ -193,10 +193,10 @@ pub async fn apply_now(State(st): State<AppState>, user: AuthUser, Path(id): Pat
 
 /// Run every enabled rule on newly synced messages; only those that
 /// arrived in an inbox count (not sent mail, not drafts). Returns how many
-/// to notify about.
-pub async fn run_on_new(st: &AppState, user: UserId, ids: &[MessageId]) -> anyhow::Result<u64> {
+/// to notify about, and how many of those a rule asked for by itself.
+pub async fn run_on_new(st: &AppState, user: UserId, ids: &[MessageId]) -> anyhow::Result<(u64, u64)> {
     if ids.is_empty() {
-        return Ok(0);
+        return Ok((0, 0));
     }
     let mut tx = st.store.user_tx(user).await?;
     let raw: Vec<Uuid> = ids.iter().map(|m| m.0).collect();
@@ -263,9 +263,10 @@ pub async fn run_on_new(st: &AppState, user: UserId, ids: &[MessageId]) -> anyho
         run.changed = true;
     }
     let ring = messages::count_to_notify(&mut tx, &raw, &run.loud, &run.silent).await?;
+    let loud = messages::count_to_notify(&mut tx, &run.loud, &run.loud, &[]).await?;
     tx.commit().await?;
     run.finish(st, user);
-    Ok(ring)
+    Ok((ring, loud))
 }
 
 /// Accounts with queued provider actions, and whether anything changed.

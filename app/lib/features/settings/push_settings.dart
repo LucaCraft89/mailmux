@@ -9,6 +9,7 @@ import '../../core/util/dates.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import '../../core/toast/toast.dart';
+import 'quiet_hours.dart';
 
 /// Whether this device is subscribed (browser or UnifiedPush state).
 final pushEnabledProvider = FutureProvider.autoDispose<bool>(
@@ -144,6 +145,8 @@ class _NotificationsPanelState extends ConsumerState<NotificationsPanel> {
             label: Text(l.pushSendTest),
           ),
         ),
+        const SizedBox(height: 8),
+        const QuietHoursPanel(),
         const SizedBox(height: 16),
         Text(l.pushDevices, style: t.textTheme.labelLarge),
         devices.when(

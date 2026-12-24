@@ -207,6 +207,8 @@ mailboxes: archiving takes it out of the Inbox and leaves the others, moving tak
 | DELETE | `/push/subscriptions/{id}` | | `{"ok":true}` |
 | POST | `/push/unsubscribe` | `{"endpoint"}` | `{"ok":true}` |
 | POST | `/push/test` | | `{"delivered","failed"}` |
+| GET | `/push/quiet` | | `{"on","starts","ends","weekends","utc_offset"}` or null: quiet hours, see Push |
+| PUT | `/push/quiet` | the same. `starts` and `ends`: minutes after midnight, over midnight if `ends` is smaller. `weekends`: all of Saturday and Sunday too. `utc_offset`: minutes ahead of UTC; the app sends it again when it changes | `{"ok":true}` |
 | GET | `/changes` | `since` (seq), `limit` | `[{"seq","entity","entity_id","op"}]` |
 | GET | `/events` | SSE | events below |
 
@@ -299,6 +301,10 @@ conversations came back), `{"type":"account_needs_reauth","account_id"}`,
 `{"type":"disk_space","full"}` (to admins: the server's disk is running out, or did),
 `{"type":"test"}`. Endpoints must be https (http only for localhost). A subscription the
 push service reports gone (404/410) is removed; one that fails 10 times in a row is dropped.
+
+During quiet hours `new_mail`, `no_answer` and `account_needs_reauth` wait, and come as one each at
+the end, without mail read by then and accounts signed in again. Mail a rule always notifies about
+does not wait, and neither do the other types.
 
 ## Rules
 

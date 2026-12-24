@@ -230,6 +230,7 @@ async fn serve() -> anyhow::Result<()> {
     tokio::spawn(spam::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(auto_calendar::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(follow_ups::run(state.clone(), shutdown_rx.clone()));
+    tokio::spawn(push::end_quiet(state.clone(), shutdown_rx.clone()));
     tokio::spawn(away::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(file_index::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(meaning::run(state.clone(), shutdown_rx.clone()));
