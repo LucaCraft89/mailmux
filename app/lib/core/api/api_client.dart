@@ -549,6 +549,39 @@ class MailmuxApi {
     'lang': lang,
   });
 
+  Future<DigestState> digest() async =>
+      DigestState.fromJson(await _obj('GET', '/ai/digest'));
+
+  /// [host] is where the user agreed to send mail to.
+  Future<void> digestAsk({
+    required int days,
+    required String lang,
+    required String host,
+  }) => _json(
+    'POST',
+    '/ai/digest',
+    body: {'days': days, 'lang': lang, 'host': host},
+  );
+
+  /// One at [nextAt] and then every 24 hours.
+  Future<void> digestDaily({
+    required DateTime nextAt,
+    required String lang,
+    required String host,
+  }) => _json(
+    'PUT',
+    '/ai/digest/daily',
+    body: {
+      'next_at': nextAt.toUtc().toIso8601String(),
+      'lang': lang,
+      'host': host,
+    },
+  );
+
+  Future<void> digestDailyOff() => _json('DELETE', '/ai/digest/daily');
+  Future<void> digestClear() => _json('DELETE', '/ai/digest');
+  Future<void> digestSeen() => _json('POST', '/ai/digest/seen');
+
   /// Text the server streams as `data:` lines. Ends without error only when
   /// the server said it is complete.
   Stream<String> _written(String path, Json body) async* {

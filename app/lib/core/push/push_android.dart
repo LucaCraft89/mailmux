@@ -85,6 +85,7 @@ PushStrings _pushStrings() {
     test: l.pushTestBody,
     snoozeEnded: l.pushSnoozeEnded,
     approvalNeeded: l.pushApprovalNeeded,
+    digestReady: l.digestReady,
   );
 }
 

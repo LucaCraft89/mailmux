@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../compose/format_default.dart';
 import '../compose/outbox.dart';
 
@@ -13,6 +15,7 @@ import '../auth/session_controller.dart';
 import '../theme/theme_controller.dart';
 import '../theme/theme_screen.dart';
 import '../ai/ai.dart';
+import '../ai/digest.dart';
 import 'agents_screen.dart';
 import 'calendar_screen.dart';
 import 'push_settings.dart';
@@ -201,7 +204,10 @@ class SettingsScreen extends ConsumerWidget {
                       title: Text(l.aiShow),
                       subtitle: Text(l.aiShowHint),
                       value: !ref.watch(aiHiddenProvider),
-                      onChanged: (on) => hideAi(ref, !on),
+                      onChanged: (on) {
+                        hideAi(ref, !on);
+                        if (!on) unawaited(forgetDigest(ref));
+                      },
                     ),
                   ),
                 ),

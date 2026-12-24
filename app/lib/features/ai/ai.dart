@@ -13,6 +13,7 @@ import '../theme/theme_settings.dart';
 
 const _hiddenPath = ['ai', 'hidden'];
 const _agreedPath = ['ai', 'agreed'];
+const _agreedDigestPath = ['ai', 'agreedDigest'];
 
 /// The language model the server offers, if any.
 final aiStatusProvider = FutureProvider<AiStatus?>((ref) async {
@@ -54,9 +55,16 @@ String describeAiError(AppLocalizations l, Object e) => switch (e) {
   _ => l.aiBrokeOff,
 };
 
-/// Before mail goes to a company for the first time, the user says yes.
-Future<bool> mayAskAi(BuildContext context, WidgetRef ref, AiStatus ai) async {
-  if (ai.own || ref.read(uiPrefsProvider).at(_agreedPath) == ai.host) {
+/// Before mail goes to a company for the first time, the user says yes. A
+/// [digest] sends more than the conversation at hand, so it asks by itself.
+Future<bool> mayAskAi(
+  BuildContext context,
+  WidgetRef ref,
+  AiStatus ai, {
+  bool digest = false,
+}) async {
+  final path = digest ? _agreedDigestPath : _agreedPath;
+  if (ai.own || ref.read(uiPrefsProvider).at(path) == ai.host) {
     return true;
   }
   final prefs = ref.read(uiPrefsProvider.notifier);
@@ -66,7 +74,11 @@ Future<bool> mayAskAi(BuildContext context, WidgetRef ref, AiStatus ai) async {
       final l = context.l10n;
       return AlertDialog(
         title: Text(l.aiConsentTitle(ai.host)),
-        content: SingleChildScrollView(child: Text(l.aiConsentBody(ai.host))),
+        content: SingleChildScrollView(
+          child: Text(
+            digest ? l.digestConsentBody(ai.host) : l.aiConsentBody(ai.host),
+          ),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -81,7 +93,7 @@ Future<bool> mayAskAi(BuildContext context, WidgetRef ref, AiStatus ai) async {
       );
     },
   );
-  if (yes == true) unawaited(prefs.set(_agreedPath, ai.host));
+  if (yes == true) unawaited(prefs.set(path, ai.host));
   return yes == true;
 }
 
@@ -261,7 +273,7 @@ class _SummaryCardState extends ConsumerState<SummaryCard> {
                       ),
                     ),
                   ],
-                  _Source(ai, color: t.colorScheme.onSecondaryContainer),
+                  AiSource(ai, color: t.colorScheme.onSecondaryContainer),
                 ],
               ),
             ),
@@ -273,8 +285,8 @@ class _SummaryCardState extends ConsumerState<SummaryCard> {
 }
 
 /// Who wrote it, and that it can be wrong.
-class _Source extends StatelessWidget {
-  const _Source(this.ai, {this.color});
+class AiSource extends StatelessWidget {
+  const AiSource(this.ai, {super.key, this.color});
   final AiStatus ai;
   final Color? color;
 
@@ -427,7 +439,7 @@ class _DraftDialogState extends ConsumerState<_DraftDialog> {
                       color: Theme.of(context).colorScheme.error,
                     ),
                   ),
-                _Source(widget.ai),
+                AiSource(widget.ai),
               ],
             ),
           ),

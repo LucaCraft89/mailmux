@@ -13,6 +13,7 @@ pub mod groups;
 mod labels;
 mod senders;
 pub mod sso;
+pub mod digest;
 pub mod trash_requests;
 pub mod ai;
 pub mod prefs;
@@ -31,7 +32,7 @@ pub mod theme_files;
 pub mod uploads;
 
 use axum::extract::State;
-use axum::routing::{delete, get, patch, post};
+use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
 use serde_json::json;
 use axum::http::{header, HeaderValue, Method};
@@ -72,6 +73,9 @@ pub fn router(state: AppState) -> Router {
         .route("/ai", get(ai::status))
         .route("/ai/summary", post(ai::summary))
         .route("/ai/draft", post(ai::draft))
+        .route("/ai/digest", get(digest::get).post(digest::ask).delete(digest::clear))
+        .route("/ai/digest/seen", post(digest::seen))
+        .route("/ai/digest/daily", put(digest::daily).delete(digest::daily_off))
         .route("/admin/sso", get(sso::admin_get).put(sso::admin_put).delete(sso::admin_delete))
         .route("/auth/totp/recovery-codes", post(auth::recovery_codes_regenerate))
         .route("/admin/users", get(auth::admin_list_users).post(auth::admin_create_user))

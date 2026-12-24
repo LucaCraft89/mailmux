@@ -43,6 +43,8 @@ pub enum PushEvent {
     AccountNeedsReauth { account_id: uuid::Uuid },
     /// An assistant asks to send a message or to delete mail.
     ApprovalNeeded,
+    /// The overview of the day's mail is there.
+    DigestReady,
     Test,
 }
 
@@ -128,7 +130,7 @@ impl Pusher {
         let contact = vapid_contact(st);
         let body = serde_json::to_vec(event)?;
         let urgency = match event {
-            PushEvent::NewMail { .. } | PushEvent::SnoozeEnded { .. } | PushEvent::Test => "normal",
+            PushEvent::NewMail { .. } | PushEvent::SnoozeEnded { .. } | PushEvent::DigestReady | PushEvent::Test => "normal",
             PushEvent::AccountNeedsReauth { .. } | PushEvent::ApprovalNeeded => "high",
         };
         let (mut ok, mut failed) = (0, 0);
