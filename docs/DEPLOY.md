@@ -65,6 +65,27 @@ People can sign in through Authentik, Keycloak, Authelia, Google or another Open
 
 Mailmux never creates users this way and never matches them by e-mail address. Signing in through the provider skips Mailmux's own two-factor code, so turn on two-factor login there. The provider must be reachable over `https` with a certificate from a public authority.
 
+## Search in scans (optional)
+
+Search finds the text in PDF, Office and text files. To also find it in
+scanned PDF files and photos, add this line to `.env` and rebuild with
+`docker compose up -d --build`:
+
+```bash
+MAILMUX_VARIANT=ocr
+```
+
+This image adds Tesseract and Poppler to a small Debian instead of the bare
+standard one, so it is larger (about 400 MB instead of 170) and needs updating
+more often. Mail that is
+already there is read too, newest first, one page at a time at low priority:
+a page takes about a second, and a large mailbox can take hours. Of each file
+the first 10 pages are read, and of each message the first 10 files.
+
+It reads English and Italian. For others, build with
+`docker compose build --build-arg OCR_LANGUAGES=eng+ita+deu`, using [Tesseract's codes](https://tesseract-ocr.github.io/tessdoc/Data-Files-in-different-versions.html). Outside Docker, install `tesseract` and `pdftoppm` and
+set `MAILMUX_OCR=eng+ita`.
+
 ## Updating
 
 ```bash

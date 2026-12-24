@@ -32,6 +32,9 @@ pub struct Config {
     /// Fetch sender pictures (BIMI logos, Gravatar, site icons). Off: every
     /// sender gets a letter circle and the server contacts none of these hosts.
     pub avatars: bool,
+    /// Languages of the text recognised in scanned attachments, as Tesseract
+    /// names them (`eng+ita`). Unset: scans are not read.
+    pub ocr: Option<String>,
     /// Where backups go; default `<data_dir>/backups`. Put it on another
     /// disk or a mounted share: a backup beside the data dies with it.
     pub backup_dir: Option<PathBuf>,
@@ -56,6 +59,7 @@ impl Default for Config {
             web_dir: PathBuf::from("/usr/share/mailmux/web"),
             cors_origins: Vec::new(),
             avatars: true,
+            ocr: None,
             backup_dir: None,
             backup_interval_hours: 24,
             backup_keep: 14,
@@ -104,6 +108,9 @@ impl Config {
         }
         if let Ok(v) = std::env::var("MAILMUX_AVATARS") {
             cfg.avatars = !matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "false" | "off" | "no");
+        }
+        if let Ok(v) = std::env::var("MAILMUX_OCR") {
+            cfg.ocr = Some(v.trim().to_string()).filter(|v| !matches!(v.to_ascii_lowercase().as_str(), "" | "0" | "false" | "off" | "no"));
         }
         if let Ok(v) = std::env::var("MAILMUX_BACKUP_DIR") {
             cfg.backup_dir = Some(v.into());

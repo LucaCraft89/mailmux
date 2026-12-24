@@ -1051,6 +1051,35 @@ pub async fn add_file_text(tx: &mut Tx, id: MessageId, text: &str) -> Result<()>
     Ok(())
 }
 
+/// Messages that may have scanned attachments, newest first, after their
+/// other text went in (system transaction).
+pub async fn scans_to_index(tx: &mut Tx, limit: i64) -> Result<Vec<(UserId, MessageId, String)>> {
+    let rows: Vec<(Uuid, Uuid, String)> = sqlx::query_as(
+        "SELECT user_id, id, blob_hash FROM messages
+         WHERE NOT scans_indexed AND files_indexed AND attachment_names <> '{}'
+         ORDER BY created_at DESC LIMIT $1",
+    )
+    .bind(limit)
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(rows.into_iter().map(|(u, m, h)| (UserId(u), MessageId(m), h)).collect())
+}
+
+/// Like [`add_file_text`], for what was recognised in scans.
+pub async fn add_scan_text(tx: &mut Tx, id: MessageId, text: &str) -> Result<()> {
+    sqlx::query(
+        "UPDATE messages SET scans_indexed = true,
+             search_tsv = CASE WHEN $2 = '' THEN search_tsv
+                 ELSE coalesce(search_tsv, ''::tsvector) || setweight(to_tsvector('simple', unaccent(left($2, 200000))), 'D') END
+         WHERE id = $1 AND NOT scans_indexed",
+    )
+    .bind(id.0)
+    .bind(text.replace('\0', " "))
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 /// Messages with a Gmail tab are classified by it: mark them so the
 /// background job skips them. Returns how many were marked.
 pub async fn mark_gmail_tabbed(tx: &mut Tx) -> Result<u64> {
@@ -1542,7 +1571,9 @@ mod tests {
         const FIND: &str = "SELECT count(*) FROM messages WHERE search_tsv @@ websearch_to_tsquery('simple', $1)";
         add_file_text(&mut tx, a.message_id, "Contratto\0d'affitto perché 4711").await.unwrap();
         add_file_text(&mut tx, a.message_id, "ignored").await.unwrap();
-        for (q, want) in [("contratto perche 4711 citta", 1i64), ("ignored", 0)] {
+        add_scan_text(&mut tx, a.message_id, "Ricevuta").await.unwrap();
+        add_scan_text(&mut tx, a.message_id, "ignored").await.unwrap();
+        for (q, want) in [("contratto perche 4711 citta ricevuta", 1i64), ("ignored", 0)] {
             let n: i64 = sqlx::query_scalar(FIND).bind(q).fetch_one(&mut *tx).await.unwrap();
             assert_eq!(n, want, "{q}");
         }

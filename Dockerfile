@@ -24,11 +24,29 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo build --release -p mailmux-server && cp target/release/mailmux /mailmux \
     && mkdir /var-lib-mailmux
 
-# 3. Runtime: distroless (glibc + CA certificates, no shell, no package
+# 3. Optional runtime that also reads scans (docs/DEPLOY.md). Not
+# distroless: Tesseract and Poppler need Debian's libraries.
+FROM debian:bookworm-slim AS ocr
+ARG OCR_LANGUAGES=eng+ita
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates poppler-utils tesseract-ocr \
+       $(echo "$OCR_LANGUAGES" | tr '+_' '\n-' | sed 's/^/tesseract-ocr-/') \
+    && rm -rf /var/lib/apt/lists/*
+ENV MAILMUX_OCR=$OCR_LANGUAGES
+COPY --from=build /mailmux /usr/local/bin/mailmux
+COPY --from=web /app/build/web /usr/share/mailmux/web
+COPY --from=build --chown=65532:65532 /var-lib-mailmux /var/lib/mailmux
+USER 65532:65532
+VOLUME /var/lib/mailmux
+EXPOSE 8080
+ENTRYPOINT ["/usr/local/bin/mailmux"]
+CMD ["serve"]
+
+# 4. Standard runtime: distroless (glibc + CA certificates, no shell, no package
 # manager), matching the bookworm build stage. Runs as uid 65532 ("nonroot").
 # No init needed: the server handles SIGTERM itself and reaps the children
 # it starts to read attachments.
-FROM gcr.io/distroless/cc-debian12:nonroot
+FROM gcr.io/distroless/cc-debian12:nonroot AS standard
 COPY --from=build /mailmux /usr/local/bin/mailmux
 COPY --from=web /app/build/web /usr/share/mailmux/web
 # Created here so a fresh named volume inherits the nonroot owner.

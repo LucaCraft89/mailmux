@@ -91,7 +91,7 @@ async fn file_text(st: &AppState, user: UserId, hash: &BlobHash) -> anyhow::Resu
 
 /// One text of at most `MAX_TEXT` bytes. Short files go in whole and long
 /// ones share what is left, so none crowds out the others.
-fn join(mut texts: Vec<String>) -> String {
+pub(crate) fn join(mut texts: Vec<String>) -> String {
     texts.sort_by_key(String::len);
     let mut out = String::new();
     let count = texts.len();

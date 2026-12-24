@@ -21,7 +21,10 @@ services:
       interval: 5s
 
   mailmux:
-    build: .
+    build:
+      context: .
+      # `ocr` also finds text in scanned attachments (docs/DEPLOY.md).
+      target: ${MAILMUX_VARIANT:-standard}
     image: mailmux:local
     restart: unless-stopped
     depends_on:
