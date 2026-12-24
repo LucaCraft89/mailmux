@@ -9,6 +9,7 @@ import '../auth/session_controller.dart';
 import 'account_groups.dart';
 import 'accounts_controller.dart';
 import 'add_account_screen.dart';
+import 'export_mail.dart';
 import 'reconnect.dart';
 import 'spam_filter.dart';
 import '../../core/toast/toast.dart';
@@ -222,6 +223,8 @@ class _AccountCard extends ConsumerWidget {
                         _sync(context, ref);
                       case 'reauth':
                         reconnectAccount(context, ref, account);
+                      case 'export':
+                        exportMail(context, account);
                       case 'delete':
                         _delete(context, ref);
                     }
@@ -236,6 +239,7 @@ class _AccountCard extends ConsumerWidget {
                             : l.updateCredentials,
                       ),
                     ),
+                    PopupMenuItem(value: 'export', child: Text(l.exportMail)),
                     PopupMenuItem(value: 'delete', child: Text(l.delete)),
                   ],
                 ),

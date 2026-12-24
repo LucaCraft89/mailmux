@@ -1018,6 +1018,24 @@ pub async fn sent_to(tx: &mut Tx, own: &[String], person: &str, but: Option<Uuid
     Ok(ids.into_iter().map(MessageId).collect())
 }
 
+/// The messages of an account, or of one of its folders, oldest first, with
+/// the names of the folders they are in.
+pub async fn to_export(tx: &mut Tx, account: AccountId, mailbox: Option<MailboxId>) -> Result<Vec<(MessageId, Vec<String>)>> {
+    let rows = sqlx::query(
+        "SELECT m.id, coalesce(f.names, '{}') AS names FROM messages m
+         LEFT JOIN (SELECT mm.message_id, array_agg(mb.name ORDER BY mb.name) AS names FROM message_mailboxes mm
+                    JOIN mailboxes mb ON mb.id = mm.mailbox_id WHERE mb.account_id = $1 GROUP BY 1) f ON f.message_id = m.id
+         WHERE CASE WHEN $2::uuid IS NULL THEN m.id IN (SELECT message_id FROM message_copies WHERE account_id = $1)
+                    ELSE m.id IN (SELECT message_id FROM message_mailboxes WHERE mailbox_id = $2) END
+         ORDER BY m.date NULLS FIRST, m.id",
+    )
+    .bind(account.0)
+    .bind(mailbox.map(|m| m.0))
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(rows.iter().map(|r| (MessageId(r.get("id")), r.get("names"))).collect())
+}
+
 /// The messages of `threads` stored by `as_of` (all of them without it).
 pub async fn stored_by(tx: &mut Tx, threads: &[Uuid], as_of: Option<DateTime<Utc>>) -> Result<Vec<MessageId>> {
     let ids: Vec<Uuid> = sqlx::query_scalar(

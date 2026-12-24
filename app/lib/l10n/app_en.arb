@@ -2697,5 +2697,19 @@
       }
     }
   },
-  "parcelTrack": "Track"
+  "parcelTrack": "Track",
+  "exportMail": "Export mail",
+  "exportMailBody": "You get one mbox file, a format that Thunderbird, Apple Mail and many other mail programs can read. It is not encrypted: anyone who has the file can read the mail.",
+  "exportWhat": "What to export",
+  "exportEverything": "All mail of this account",
+  "exportStart": "Download",
+  "exportStarted": "{count, plural, one{Downloading 1 message} other{Downloading {count} messages}}",
+  "@exportStarted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "exportEmpty": "There is no mail to export"
 }

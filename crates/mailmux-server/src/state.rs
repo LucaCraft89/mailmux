@@ -56,6 +56,7 @@ pub struct Inner {
     pub ai_turns: &'static tokio::sync::Semaphore,
     pub passkeys: crate::api::passkeys::Passkeys,
     pub sso: crate::api::sso::Sso,
+    pub exports: crate::api::export::Exports,
     pub mcp_auth: crate::api::mcp_auth::McpAuth,
     pub sync: SyncHandle,
     /// Which message belongs to which conversation.

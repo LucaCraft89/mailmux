@@ -11,6 +11,7 @@ pub mod drafts;
 pub mod avatars;
 mod backups;
 pub mod groups;
+pub mod export;
 mod labels;
 mod tabs;
 mod senders;
@@ -99,6 +100,8 @@ pub fn router(state: AppState) -> Router {
         .route("/accounts", get(accounts::list).post(accounts::create))
         .route("/accounts/{id}", delete(accounts::delete))
         .route("/accounts/{id}/config", get(accounts::get_config).put(accounts::update_config))
+        .route("/accounts/{id}/export", post(export::start))
+        .route("/export/{ticket}", get(export::download))
         .route("/accounts/{id}/sync", post(accounts::sync_now))
         .route("/accounts/{id}/spam-filter", axum::routing::put(accounts::set_spam_filter))
         .route("/spam-filter", get(accounts::spam_filter))

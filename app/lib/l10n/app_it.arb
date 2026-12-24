@@ -1145,5 +1145,12 @@
   "contactOthersLabel": "Altri indirizzi",
   "contactOthersHint": "Della stessa persona. Quello principale viene suggerito quando scrivi.",
   "parcelWith": "Pacco con {carrier}",
-  "parcelTrack": "Segui"
+  "parcelTrack": "Segui",
+  "exportMail": "Esporta la posta",
+  "exportMailBody": "Ricevi un unico file mbox, un formato che Thunderbird, Apple Mail e molti altri programmi di posta sanno leggere. Non è cifrato: chi ha il file può leggere la posta.",
+  "exportWhat": "Cosa esportare",
+  "exportEverything": "Tutta la posta di questo account",
+  "exportStart": "Scarica",
+  "exportStarted": "{count, plural, one{Scarico 1 messaggio} other{Scarico {count} messaggi}}",
+  "exportEmpty": "Non c'è posta da esportare"
 }

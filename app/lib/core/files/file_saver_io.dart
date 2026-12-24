@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:path_provider/path_provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 Future<String?> saveBytes(String filename, Uint8List bytes) async {
   Directory? dir;
@@ -26,3 +27,6 @@ Future<String?> saveBytes(String filename, Uint8List bytes) async {
   await file.writeAsBytes(bytes, flush: true);
   return file.path;
 }
+
+Future<bool> downloadFrom(Uri url) =>
+    launchUrl(url, mode: LaunchMode.externalApplication);

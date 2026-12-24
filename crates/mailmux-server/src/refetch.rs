@@ -21,7 +21,7 @@ const PATIENCE: Duration = Duration::from_secs(60);
 static ONE: Mutex<()> = Mutex::const_new(());
 
 /// The message's stored file, or None if it is not there or not whole.
-async fn stored(st: &AppState, user: UserId, hash: &BlobHash) -> ApiResult<Option<Vec<u8>>> {
+pub async fn stored(st: &AppState, user: UserId, hash: &BlobHash) -> ApiResult<Option<Vec<u8>>> {
     let ct = match st.blobs.get(user, hash).await {
         Ok(ct) => ct,
         Err(StoreError::NotFound) => return Ok(None),
