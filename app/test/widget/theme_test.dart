@@ -1,0 +1,159 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mailmux/features/theme/theme_controller.dart';
+import 'package:mailmux/features/theme/theme_screen.dart';
+import 'package:mailmux/features/theme/theme_settings.dart';
+import 'package:mailmux/l10n/l10n.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+double _contrast(Color a, Color b) {
+  final (x, y) = (a.computeLuminance(), b.computeLuminance());
+  return ((x > y ? x : y) + 0.05) / ((x > y ? y : x) + 0.05);
+}
+
+void main() {
+  test('settings survive storage and old documents', () {
+    const t = ThemeSettings(
+      seedColor: 0xFF102030,
+      palette: AppPalette.vivid,
+      contrast: AppContrast.high,
+      black: true,
+      textSize: AppTextSize.large,
+    );
+    expect(ThemeSettings.fromJson(t.toJson()), t);
+    expect(ThemeSettings.fromJson(const {}), const ThemeSettings());
+    expect(
+      ThemeSettings.fromJson(const {'seed_color': 'x', 'palette': 7}),
+      const ThemeSettings(),
+    );
+  });
+
+  test('a shared theme changes the colours only', () {
+    const theirs = ThemeSettings(
+      seedColor: 0xFF102030,
+      palette: AppPalette.soft,
+      contrast: AppContrast.medium,
+      black: true,
+      expressive: false,
+      textSize: AppTextSize.largest,
+    );
+    expect(theirs.code, 'mailmux-theme #102030 soft medium black plain');
+    const mine = ThemeSettings(
+      themeMode: ThemeMode.dark,
+      density: AppDensity.compact,
+    );
+    final got = mine.withCode(' ${theirs.code} newer ')!;
+    expect(got.code, theirs.code);
+    expect(got.textSize, AppTextSize.standard);
+    expect(got.themeMode, ThemeMode.dark);
+    expect(got.density, AppDensity.compact);
+    for (final bad in ['', 'mailmux-theme', 'mailmux-theme red', '#102030']) {
+      expect(mine.withCode(bad), isNull, reason: bad);
+    }
+  });
+
+  test('text stays readable whatever the colour', () {
+    for (final seed in [0xFF000000, 0xFFFFFFFF, 0xFFFFFF00, 0xFF3F51B5]) {
+      for (final p in AppPalette.values) {
+        for (final black in [false, true]) {
+          for (final b in Brightness.values) {
+            final c = buildScheme(
+              ThemeSettings(seedColor: seed, palette: p, black: black),
+              b,
+            );
+            for (final (fg, bg) in [
+              (c.onSurface, c.surface),
+              (c.onSurface, c.surfaceContainerHighest),
+              (c.onSurfaceVariant, c.surfaceContainerHigh),
+              (c.onPrimary, c.primary),
+              (c.onPrimaryContainer, c.primaryContainer),
+              (c.onSecondaryContainer, c.secondaryContainer),
+              (c.primary, c.surface),
+            ]) {
+              expect(
+                _contrast(fg, bg),
+                greaterThan(4.4),
+                reason: '${hexOf(seed)} $p $b black: $black $fg on $bg',
+              );
+            }
+          }
+        }
+      }
+    }
+  });
+
+  testWidgets('the theme screen changes, shares and resets', (tester) async {
+    tester.view
+      ..physicalSize = const Size(360, 1400)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    String? clip;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (c) async {
+        if (c.method == 'Clipboard.setData') {
+          clip = (c.arguments as Map)['text'] as String;
+        }
+        return null;
+      },
+    );
+    SharedPreferences.setMockInitialValues({'appearance_sync': false});
+    final sp = await SharedPreferences.getInstance();
+    final c = ProviderContainer(
+      overrides: [sharedPreferencesProvider.overrideWithValue(sp)],
+    );
+    addTearDown(c.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: c,
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: ThemeScreen(),
+        ),
+      ),
+    );
+    ThemeSettings now() => c.read(themeSettingsProvider);
+    Future<void> tap(String key) async {
+      await tester.tap(find.byKey(Key(key)));
+      await tester.pumpAndSettle();
+    }
+
+    await tap('theme.palette.vivid');
+    await tap('theme.black');
+    await tester.tap(find.text('High'));
+    await tester.pumpAndSettle();
+    expect(now().palette, AppPalette.vivid);
+    expect(now().black, isTrue);
+    expect(now().contrast, AppContrast.high);
+
+    await tap('theme.custom');
+    await tester.enterText(find.byKey(const Key('theme.hex')), 'zz');
+    await tester.pump();
+    await tap('theme.useColor');
+    expect(find.byKey(const Key('theme.hex')), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('theme.hex')), '123456');
+    await tester.pump();
+    await tap('theme.useColor');
+    expect(now().seedColor, 0xFF123456);
+
+    await tester.tap(find.byKey(const Key('theme.copy')));
+    await tester.pump();
+    expect(clip, 'mailmux-theme #123456 vivid high black');
+
+    await tap('theme.paste');
+    await tester.enterText(
+      find.byKey(const Key('theme.code')),
+      'mailmux-theme #abcdef soft',
+    );
+    await tester.pump();
+    await tap('theme.useCode');
+    expect(now().seedColor, 0xFFABCDEF);
+    expect(now().black, isFalse);
+
+    await tap('theme.reset');
+    expect(now(), const ThemeSettings());
+  });
+}

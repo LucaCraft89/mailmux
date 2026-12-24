@@ -11,6 +11,7 @@ import '../../core/util/dates.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import '../theme/theme_controller.dart';
+import '../theme/theme_screen.dart';
 import 'agents_screen.dart';
 import 'calendar_screen.dart';
 import 'push_settings.dart';
@@ -295,36 +296,18 @@ class ThemeSettingsPanel extends ConsumerWidget {
         const SizedBox(height: 16),
         Text(l.seedColor, style: Theme.of(context).textTheme.labelLarge),
         const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final c in seedChoices)
-              Tooltip(
-                message: '#${(c & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}',
-                child: InkResponse(
-                  onTap: () => ctrl.update((t) => t.copyWith(seedColor: c)),
-                  radius: 24,
-                  child: Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: Color(c),
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        width: 3,
-                        color: s.seedColor == c
-                            ? Theme.of(context).colorScheme.onSurface
-                            : Colors.transparent,
-                      ),
-                    ),
-                    child: s.seedColor == c
-                        ? const Icon(Icons.check, color: Colors.white, size: 18)
-                        : null,
-                  ),
-                ),
-              ),
-          ],
+        const SeedPicker(),
+        const SizedBox(height: 8),
+        ListTile(
+          key: const Key('theme.more'),
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.palette_outlined),
+          title: Text(l.themeMore),
+          subtitle: Text(l.themeMoreHint),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(
+            context,
+          ).push(MaterialPageRoute<void>(builder: (_) => const ThemeScreen())),
         ),
         const SizedBox(height: 16),
         Text(l.density, style: Theme.of(context).textTheme.labelLarge),

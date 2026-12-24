@@ -40,8 +40,32 @@ class MailmuxApp extends ConsumerWidget {
         GlobalWidgetsLocalizations.delegate,
       ],
       supportedLocales: AppLocalizations.supportedLocales,
-      builder: (context, child) => ToastHost(child: FileIntake.wrap(child!)),
+      builder: (context, child) => _TextSize(
+        factor: theme.textSize.factor,
+        child: ToastHost(child: FileIntake.wrap(child!)),
+      ),
       home: const AuthGate(),
+    );
+  }
+}
+
+/// Scales text on top of the device's own setting.
+class _TextSize extends StatelessWidget {
+  const _TextSize({required this.factor, required this.child});
+  final double factor;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final device = MediaQuery.textScalerOf(context);
+    return MediaQuery(
+      data: MediaQuery.of(context).copyWith(
+        // Read at a body size; larger text may scale a little less there.
+        textScaler: factor == 1
+            ? device
+            : TextScaler.linear(device.scale(14) / 14 * factor),
+      ),
+      child: child,
     );
   }
 }
