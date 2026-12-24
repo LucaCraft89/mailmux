@@ -615,44 +615,103 @@ const AVATAR_ADDR: &str = concat!(
     "WHERE lm.msg_key = ANY(array_agg(mm_msg_key(m.message_id_hdr, m.blob_hash)))), '{}') AS labels",
 );
 
-pub async fn list_threads(tx: &mut Tx, q: &ThreadQuery<'_>) -> Result<Vec<ThreadSummary>> {
-    let sql = format!(
-        "SELECT t.id, t.subject, t.last_date, t.snoozed_until,
+/// A listed thread's columns, from `threads t` and its `messages m` grouped
+/// by `t.id`. Costly per message: only for the threads of one page.
+const SUMMARY: &str = "t.id, t.subject, t.last_date, t.snoozed_until,
                 (array_agg(m.snippet ORDER BY m.date DESC NULLS LAST))[1] AS snippet,
                 array_agg(DISTINCT coalesce(nullif(m.from_name, ''), m.from_addr)) AS participants,
                 count(*) AS message_count,
                 count(*) FILTER (WHERE NOT m.is_seen) AS unread_count,
                 bool_or(m.is_flagged) AS flagged,
                 bool_or(m.has_attachments) AS has_attachments,
-                array_agg(DISTINCT m.account_id) AS account_ids,
-                {AVATAR_ADDR}
-         FROM threads t JOIN messages m ON m.thread_id = t.id
-         WHERE ($2::timestamptz IS NULL OR (t.last_date, t.id) < ($2, coalesce($5::uuid, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid)))
-           AND ($3::uuid IS NULL OR m.account_id = $3)
-           AND ($7::uuid[] IS NULL OR m.account_id = ANY($7))
-           AND CASE WHEN $8 THEN t.snoozed_until > now()
-                    WHEN $1 = 'inbox' THEN t.snoozed_until IS NULL OR t.snoozed_until <= now()
-                    ELSE TRUE END
+                array_agg(DISTINCT m.account_id) AS account_ids";
+
+/// The query behind [`list_threads`]. It first picks the page's threads, newest
+/// first along `threads_page`, and stops when the page is full. Only the
+/// conditions in use are written out, so that the planner can also start from
+/// a small folder.
+fn list_sql(q: &ThreadQuery<'_>) -> String {
+    let mut msgs = String::new();
+    if q.account.is_some() {
+        msgs += " AND m.account_id = $3";
+    }
+    if q.accounts.is_some() {
+        msgs += " AND m.account_id = ANY($7)";
+    }
+    let has = |more: &str| {
+        format!(" AND EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = t.id{msgs} AND {more})")
+    };
+    let folder = |which: &str| {
+        format!(
+            " AND EXISTS (SELECT 1 FROM messages m JOIN message_mailboxes mm ON mm.message_id = m.id
+                 WHERE m.thread_id = t.id{msgs} AND {which})"
+        )
+    };
+    let mut cond = String::new();
+    if q.before.is_some() {
+        cond += " AND (t.last_date, t.id) < ($2, coalesce($5::uuid, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid))";
+    }
+    if q.snoozed {
+        cond += " AND t.snoozed_until > now()";
+    } else if q.role == Some("inbox") {
+        cond += " AND (t.snoozed_until IS NULL OR t.snoozed_until <= now())";
+    }
+    if q.role.is_some() && !q.snoozed {
+        cond += &folder("mm.mailbox_id = ANY($1)");
+    }
+    if q.mailbox.is_some() {
+        cond += &folder("mm.mailbox_id = $6");
+    }
+    if q.label.is_some() {
+        cond += &has(
+            "mm_msg_key(m.message_id_hdr, m.blob_hash) IN (SELECT lm.msg_key FROM label_members lm WHERE lm.label_id = $10)",
+        );
+        // Like Gmail: a label view leaves out conversations in Trash or Spam.
+        cond += &folder(
+            "mm.mailbox_id IN (SELECT mb.id FROM mailboxes mb WHERE mb.role NOT IN ('trash', 'spam'))",
+        );
+    }
+    if let Some(c) = q.category {
+        if c != "primary" {
+            // Implied by the next condition, and quick to rule threads out with.
+            cond += &has(concat!(msg_category!(), " = $9"));
+        }
+        // Said the other way round, the planner expects most threads to pass.
+        let test = if c == "primary" { "<> ALL('{updates,promotions,social,forums}')" } else { "= $9" };
+        cond += &format!(
+            " AND (SELECT {} FROM messages m WHERE m.thread_id = t.id{msgs}) {test}",
+            thread_category!()
+        );
+    }
+    let any = has("true");
+    format!(
+        "WITH page AS MATERIALIZED (
+             SELECT t.id FROM threads t
+             WHERE t.user_id = nullif(current_setting('mailmux.user_id', true), '')::uuid{any}{cond}
+             ORDER BY t.last_date DESC NULLS LAST, t.id DESC
+             LIMIT $4)
+         SELECT {SUMMARY}, {AVATAR_ADDR}
+         FROM page JOIN threads t ON t.id = page.id JOIN messages m ON m.thread_id = t.id{msgs}
          GROUP BY t.id
-         HAVING (($1::text IS NULL OR $8) OR bool_or(EXISTS (
-             SELECT 1 FROM message_mailboxes mm JOIN mailboxes mb ON mb.id = mm.mailbox_id
-             WHERE mm.message_id = m.id AND mb.role = $1)))
-            AND ($6::uuid IS NULL OR bool_or(EXISTS (
-             SELECT 1 FROM message_mailboxes mm WHERE mm.message_id = m.id AND mm.mailbox_id = $6)))
-            AND ($9::text IS NULL OR {CATEGORY} = $9)
-            AND ($10::uuid IS NULL OR (bool_or(EXISTS (
-             SELECT 1 FROM label_members lm
-             WHERE lm.label_id = $10 AND lm.msg_key = mm_msg_key(m.message_id_hdr, m.blob_hash)))
-             -- Like Gmail: a label view leaves out conversations in Trash or Spam.
-             AND bool_or(EXISTS (
-             SELECT 1 FROM message_mailboxes mm JOIN mailboxes mb ON mb.id = mm.mailbox_id
-             WHERE mm.message_id = m.id AND mb.role NOT IN ('trash', 'spam')))))
-         ORDER BY t.last_date DESC NULLS LAST, t.id DESC
-         LIMIT $4",
-        CATEGORY = thread_category!(),
-    );
+         ORDER BY t.last_date DESC NULLS LAST, t.id DESC"
+    )
+}
+
+pub async fn list_threads(tx: &mut Tx, q: &ThreadQuery<'_>) -> Result<Vec<ThreadSummary>> {
+    // The folders of the role, by id: the planner knows how full each one is.
+    let folders: Vec<Uuid> = match q.role {
+        Some(role) if !q.snoozed => {
+            let ids = sqlx::query_scalar("SELECT id FROM mailboxes WHERE role = $1").bind(role).fetch_all(&mut **tx).await?;
+            if ids.is_empty() {
+                return Ok(Vec::new());
+            }
+            ids
+        }
+        _ => Vec::new(),
+    };
+    let sql = list_sql(q);
     let rows = sqlx::query(&sql)
-    .bind(q.role)
+    .bind(folders)
     .bind(q.before)
     .bind(q.account.map(|a| a.0))
     .bind(q.limit.clamp(1, 200))
@@ -759,19 +818,13 @@ pub async fn search_threads(
         format!("WHERE ${b}::timestamptz IS NULL AND ${bid}::uuid IS NULL")
     };
     let sql = format!(
-        "WITH hits AS (SELECT DISTINCT m.thread_id FROM messages m WHERE ({where_sql}) AND m.thread_id IS NOT NULL)
-         SELECT t.id, t.subject, t.last_date, t.snoozed_until,
-                (array_agg(m.snippet ORDER BY m.date DESC NULLS LAST))[1] AS snippet,
-                array_agg(DISTINCT coalesce(nullif(m.from_name, ''), m.from_addr)) AS participants,
-                count(*) AS message_count,
-                count(*) FILTER (WHERE NOT m.is_seen) AS unread_count,
-                bool_or(m.is_flagged) AS flagged,
-                bool_or(m.has_attachments) AS has_attachments,
-                array_agg(DISTINCT m.account_id) AS account_ids,
-                {AVATAR_ADDR}
-         FROM hits JOIN threads t ON t.id = hits.thread_id JOIN messages m ON m.thread_id = t.id
-         {keyset}
-         GROUP BY t.id ORDER BY t.last_date DESC NULLS LAST, t.id DESC LIMIT $1"
+        "WITH hits AS (SELECT DISTINCT m.thread_id FROM messages m WHERE ({where_sql}) AND m.thread_id IS NOT NULL),
+         page AS MATERIALIZED (
+             SELECT t.id FROM hits JOIN threads t ON t.id = hits.thread_id {keyset}
+             ORDER BY t.last_date DESC NULLS LAST, t.id DESC LIMIT $1)
+         SELECT {SUMMARY}, {AVATAR_ADDR}
+         FROM page JOIN threads t ON t.id = page.id JOIN messages m ON m.thread_id = t.id
+         GROUP BY t.id ORDER BY t.last_date DESC NULLS LAST, t.id DESC"
     );
     let q = sqlx::query(&sql).bind(limit.clamp(1, 200));
     let rows = bind(q)
