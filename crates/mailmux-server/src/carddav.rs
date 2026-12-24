@@ -97,9 +97,14 @@ fn may_follow(from: &Url, to: &Url) -> bool {
 
 pub(crate) struct Client {
     http: reqwest::Client,
-    username: String,
-    password: String,
+    login: Login,
     base: Url,
+}
+
+enum Login {
+    Password(String, String),
+    /// An OAuth access token (Google).
+    Token(String),
 }
 
 #[derive(Debug, Default)]
@@ -131,6 +136,14 @@ struct Book {
 
 impl Client {
     pub(crate) fn new(base: Url, username: &str, password: &str) -> Result<Self, DavError> {
+        Self::with(base, Login::Password(username.into(), password.into()))
+    }
+
+    pub(crate) fn with_token(base: Url, token: String) -> Result<Self, DavError> {
+        Self::with(base, Login::Token(token))
+    }
+
+    fn with(base: Url, login: Login) -> Result<Self, DavError> {
         let http = reqwest::Client::builder()
             .user_agent(concat!("mailmux/", env!("CARGO_PKG_VERSION")))
             .connect_timeout(Duration::from_secs(10))
@@ -139,7 +152,7 @@ impl Client {
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|_| DavError::Server)?;
-        Ok(Self { http, username: username.into(), password: password.into(), base })
+        Ok(Self { http, login, base })
     }
 
     /// The link `href` found at `at`, if the password may go there.
@@ -196,7 +209,11 @@ impl Client {
     }
 
     pub(crate) fn request(&self, method: Method, url: Url) -> reqwest::RequestBuilder {
-        self.http.request(method, url).basic_auth(&self.username, Some(&self.password))
+        let req = self.http.request(method, url);
+        match &self.login {
+            Login::Password(user, password) => req.basic_auth(user, Some(password)),
+            Login::Token(t) => req.bearer_auth(t),
+        }
     }
 
     async fn books(&self) -> Result<Vec<Book>, DavError> {

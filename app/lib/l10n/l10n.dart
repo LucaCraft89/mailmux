@@ -23,6 +23,8 @@ String describeError(AppLocalizations l, Object error) {
     TotpRequiredException() => l.loginTotpPrompt,
     UntrustedCertificateException() => l.certUntrustedTitle,
     BadRequestException(message: 'password_required') => l.passwordRequired,
+    BadRequestException(message: 'google_calendar_auth') =>
+      l.calendarErrorGoogle,
     BadRequestException(message: 'sso_unreachable') => l.ssoUnreachable,
     BadRequestException(:final message) =>
       cardDavError(l, message) ??

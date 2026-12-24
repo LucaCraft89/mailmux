@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
@@ -12,9 +13,57 @@ final calendarProvider = FutureProvider.autoDispose<CalendarTarget?>(
   (ref) => ref.watch(apiProvider).calendar(),
 );
 
-/// Settings › Calendar: the CalDAV calendar events from mail go to.
-class CalendarScreen extends ConsumerWidget {
+/// Whether the admin has set up Google sign-in.
+final _googleProvider = FutureProvider.autoDispose<bool>(
+  (ref) => ref.watch(apiProvider).oauthConfigured(OAuthIdp.google),
+);
+
+/// Settings › Calendar: the calendar events from mail go to.
+class CalendarScreen extends ConsumerStatefulWidget {
   const CalendarScreen({super.key});
+
+  @override
+  ConsumerState<CalendarScreen> createState() => _CalendarScreenState();
+}
+
+class _CalendarScreenState extends ConsumerState<CalendarScreen> {
+  /// Back from Google's page in the browser.
+  late final _back = AppLifecycleListener(
+    onResume: () => ref.invalidate(calendarProvider),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _back;
+  }
+
+  @override
+  void dispose() {
+    _back.dispose();
+    super.dispose();
+  }
+
+  Future<void> _google(BuildContext context, [CalendarTarget? target]) async {
+    final l = context.l10n;
+    final toasts = context.toasts;
+    try {
+      final url = await ref
+          .read(apiProvider)
+          .startGoogleCalendar(loginHint: target?.username);
+      if (await launchUrl(url, mode: LaunchMode.externalApplication)) {
+        toasts.show(
+          l.calendarGoogleContinue,
+          icon: Icons.open_in_browser,
+          duration: const Duration(seconds: 8),
+        );
+      } else {
+        toasts.error(l.errorUnexpected);
+      }
+    } on ApiException catch (e) {
+      toasts.error(describeError(l, e));
+    }
+  }
 
   Future<void> _connect(
     BuildContext context,
@@ -80,7 +129,7 @@ class CalendarScreen extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final l = context.l10n;
     final intro = Padding(
       padding: const EdgeInsets.all(16),
@@ -100,12 +149,27 @@ class CalendarScreen extends ConsumerWidget {
                   children: [
                     intro,
                     if (t == null)
-                      Center(
-                        child: FilledButton.icon(
-                          key: const Key('calendar.connect'),
-                          onPressed: () => _connect(context, ref),
-                          icon: const Icon(Icons.add),
-                          label: Text(l.calendarConnect),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Wrap(
+                          alignment: WrapAlignment.center,
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            if (ref.watch(_googleProvider).value ?? false)
+                              FilledButton.icon(
+                                key: const Key('calendar.google'),
+                                onPressed: () => _google(context),
+                                icon: const Icon(Icons.open_in_browser),
+                                label: const Text('Google Calendar'),
+                              ),
+                            FilledButton.tonalIcon(
+                              key: const Key('calendar.connect'),
+                              onPressed: () => _connect(context, ref),
+                              icon: const Icon(Icons.dns_outlined),
+                              label: Text(l.calendarConnect),
+                            ),
+                          ],
                         ),
                       )
                     else ...[
@@ -151,7 +215,9 @@ class CalendarScreen extends ConsumerWidget {
                           children: [
                             TextButton(
                               key: const Key('calendar.signin'),
-                              onPressed: () => _connect(context, ref, t),
+                              onPressed: () => t.google
+                                  ? _google(context, t)
+                                  : _connect(context, ref, t),
                               child: Text(l.cardDavSignIn),
                             ),
                             TextButton(

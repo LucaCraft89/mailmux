@@ -1,11 +1,12 @@
-//! The calendar on a CalDAV server that events from mail are added to.
+//! The calendar that events from mail are added to: on a CalDAV server,
+//! which Google has too (signed in to with OAuth).
 
 use std::future::Future;
 use std::time::Duration;
 
 use axum::extract::{Path, State};
 use axum::Json;
-use mailmux_core::MessageId;
+use mailmux_core::{MessageId, ProviderError, UserId};
 use mailmux_store::calendar::{self as store, Target};
 use reqwest::Url;
 use serde::Deserialize;
@@ -13,20 +14,31 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::api::auth::AuthUser;
+use crate::api::oauth::{self, Idp};
 use crate::caldav::{self, Outcome};
 use crate::carddav::{parse_url, Client, DavError};
 use crate::error::{ApiError, ApiResult};
 use crate::keys::caldav_aad;
 use crate::state::AppState;
 
+/// Value in `oauth_states.provider` for a calendar's consent.
+pub(super) const GOOGLE_TAG: &str = "gcal";
 const WAIT: Duration = Duration::from_secs(20);
 
 fn bad(e: DavError) -> ApiError {
     ApiError::BadRequest(e.to_string().replacen("carddav", "caldav", 1))
 }
 
-async fn within<T>(work: impl Future<Output = Result<T, DavError>>) -> ApiResult<T> {
-    tokio::time::timeout(WAIT, work).await.unwrap_or(Err(DavError::Unreachable)).map_err(bad)
+/// Google's errors have other remedies.
+fn bad_google(e: DavError) -> ApiError {
+    match e {
+        DavError::Auth => ApiError::BadRequest("google_calendar_auth".into()),
+        e => bad(e),
+    }
+}
+
+async fn within<T>(work: impl Future<Output = Result<T, DavError>>) -> Result<T, DavError> {
+    tokio::time::timeout(WAIT, work).await.unwrap_or(Err(DavError::Unreachable))
 }
 
 pub async fn get(State(st): State<AppState>, user: AuthUser) -> ApiResult<Json<Option<Target>>> {
@@ -52,17 +64,78 @@ pub async fn connect(State(st): State<AppState>, user: AuthUser, Json(req): Json
     }
     let url = parse_url(&req.url).map_err(bad)?;
     let client = Client::new(url.clone(), username, &req.password).map_err(bad)?;
-    let calendars = within(caldav::calendars(&client)).await?;
+    let calendars = within(caldav::calendars(&client)).await.map_err(bad)?;
     let dek = st.keys.dek(&st.store, user.id).await?;
     let password_enc = dek.encrypt(req.password.as_bytes(), &caldav_aad(user.id)).map_err(anyhow::Error::from)?;
     let mut tx = st.store.user_tx(user.id).await?;
     let before = store::get(&mut tx, user.id).await?.map(|t| t.calendar);
     let calendar = before.filter(|b| calendars.iter().any(|c| c.url == *b)).or_else(|| calendars.first().map(|c| c.url.clone()));
     let calendar = calendar.ok_or_else(|| bad(DavError::NotFound))?;
-    let t = Target { url: url.into(), username: username.into(), password_enc, calendars, calendar };
+    let t = Target { kind: "caldav".into(), url: url.into(), username: username.into(), password_enc, calendars, calendar };
     store::put(&mut tx, user.id, &t).await?;
     tx.commit().await?;
     Ok(Json(t))
+}
+
+#[derive(Deserialize)]
+pub struct GoogleStart {
+    #[serde(default)]
+    login_hint: Option<String>,
+}
+
+/// Google's consent page for the calendar. It comes back to the callback
+/// Gmail uses, which calls [`google_connected`].
+pub async fn google_start(
+    State(st): State<AppState>,
+    user: AuthUser,
+    Json(req): Json<GoogleStart>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let url = oauth::begin(&st, user.id, Idp::Google, Some(GOOGLE_TAG), None, req.login_hint.as_deref()).await?;
+    Ok(Json(json!({ "auth_url": url })))
+}
+
+/// The user agreed: finds the calendars and keeps the consent.
+pub(super) async fn google_connected(st: &AppState, user: UserId, email: &str, access: String, refresh: &str) -> anyhow::Result<()> {
+    let root = Url::parse(caldav::GOOGLE)?;
+    let base = caldav::google_base(&root, email)?;
+    let client = Client::with_token(base.clone(), access)?;
+    let calendars = within(caldav::calendars(&client)).await.map_err(|e| match e {
+        DavError::NotFound | DavError::Auth => anyhow::anyhow!(
+            "Google did not show your calendars. Allow access to Google Calendar on its page, and make sure that the CalDAV API is enabled in the Google Cloud project (see docs/GMAIL.md)."
+        ),
+        _ => anyhow::anyhow!("Google Calendar could not be reached. Try again later."),
+    })?;
+    let dek = st.keys.dek(&st.store, user).await?;
+    let password_enc = dek.encrypt(refresh.as_bytes(), &caldav_aad(user))?;
+    let mut tx = st.store.user_tx(user).await?;
+    let before = store::get(&mut tx, user).await?.map(|t| t.calendar);
+    let calendar = before
+        .filter(|b| calendars.iter().any(|c| c.url == *b))
+        .or_else(|| caldav::google_primary(&calendars, email))
+        .unwrap_or_else(|| calendars[0].url.clone());
+    let t = Target { kind: "google".into(), url: base.into(), username: email.into(), password_enc, calendars, calendar };
+    store::put(&mut tx, user, &t).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Signs in to the calendar's server.
+async fn sign_in(st: &AppState, user: UserId, t: &Target) -> ApiResult<Client> {
+    let dek = st.keys.dek(&st.store, user).await?;
+    let secret = dek.decrypt(&t.password_enc, &caldav_aad(user)).map_err(anyhow::Error::from)?;
+    let secret = String::from_utf8(secret).map_err(anyhow::Error::from)?;
+    let url = parse_url(&t.url).map_err(bad)?;
+    if t.kind != "google" {
+        return Client::new(url, &t.username, &secret).map_err(bad);
+    }
+    let app = oauth::google_client(st).await?.ok_or_else(|| bad_google(DavError::Auth))?;
+    let token = mailmux_gmail::oauth::refresh_access_token(&app.client_id, &app.client_secret, &secret, oauth::GOOGLE_TOKEN_URL)
+        .await
+        .map_err(|e| {
+            tracing::info!(error = %e, "Google Calendar sign-in failed");
+            bad_google(if matches!(e, ProviderError::Auth(_)) { DavError::Auth } else { DavError::Unreachable })
+        })?;
+    Client::with_token(url, token).map_err(bad)
 }
 
 #[derive(Deserialize)]
@@ -116,18 +189,17 @@ async fn to_calendar(
     let mut tx = st.store.user_tx(user.id).await?;
     let t = store::get(&mut tx, user.id).await?.ok_or_else(|| ApiError::BadRequest("no_calendar".into()))?;
     tx.commit().await?;
-    let dek = st.keys.dek(&st.store, user.id).await?;
-    let password = dek.decrypt(&t.password_enc, &caldav_aad(user.id)).map_err(anyhow::Error::from)?;
-    let password = String::from_utf8(password).map_err(anyhow::Error::from)?;
-    let client = Client::new(parse_url(&t.url).map_err(bad)?, &t.username, &password).map_err(bad)?;
+    let client = sign_in(st, user.id, &t).await?;
+    let google = t.kind == "google";
     let calendar = Url::parse(&t.calendar).map_err(anyhow::Error::from)?;
     let me = me.as_ref().map(|(a, b)| (a.as_str(), b.as_str()));
-    let result = match within(caldav::apply(&client, &calendar, &ics, me)).await? {
+    let result = match within(caldav::apply(&client, &calendar, &ics, me, google)).await.map_err(if google { bad_google } else { bad })? {
         Outcome::Added => "added",
         Outcome::Updated => "updated",
         Outcome::Removed => "removed",
         Outcome::Absent => "absent",
         Outcome::Outdated => "outdated",
+        Outcome::Managed => "managed",
         Outcome::Nothing => return Err(nothing()),
     };
     let name = t.calendars.iter().find(|c| c.url == t.calendar).map(|c| c.name.as_str());

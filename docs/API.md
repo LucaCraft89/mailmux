@@ -116,7 +116,7 @@ Typical: IMAP 993 `tls`, SMTP 465 `tls` or 587 `starttls`.
 | GET | `/messages/{id}` | `images=true` fetches remote images through the server and inlines them (public addresses only, tracking pixels skipped, 100 images, 5 MiB each, 20 MiB and 15 s in all) | `MessageBody` |
 | POST | `/messages/{id}/unsubscribe` | | `{"ok":true}` once the sender accepted the one-click request (RFC 8058); 400 when `list_unsubscribe.one_click` is false or has no https address, 502 when the sender refused |
 | POST | `/messages/{id}/invite/answer` | `{"answer":"accepted"\|"tentative"\|"declined","subject"?: string}` | `{"ok":true}` once an iTIP reply was mailed to the organizer from `invite.answer_from`; 400 when that is null |
-| POST | `/messages/{id}/invite/calendar` | | `{"result":"added"\|"updated"\|"removed"\|"absent"\|"outdated","calendar":name}`: brings the calendar in line with the message's event (by UID; a cancellation removes it; `absent`: it was not there; `outdated`: the calendar has a later version, nothing changed). A changed occurrence leaves the rest of its series. The user's alarms stay, the sender's are dropped. 400 `no_calendar`, or a `caldav_*` code (`caldav_refused`: read-only) |
+| POST | `/messages/{id}/invite/calendar` | | `{"result":"added"\|"updated"\|"removed"\|"absent"\|"outdated"\|"managed","calendar":name}`: brings the calendar in line with the message's event (by UID; a cancellation removes it; `absent`: it was not there; `managed`: Google holds it from the invitation itself and keeps it up to date; `outdated`: the calendar has a later version, nothing changed). A changed occurrence leaves the rest of its series. The user's alarms stay, the sender's are dropped. 400 `no_calendar`, or a `caldav_*` code (`caldav_refused`: read-only) |
 | POST | `/messages/{id}/bookings/{n}/calendar` | | the same for the nth of `bookings`, from 0; the later message about a booking wins |
 | GET | `/messages/{id}/raw` | | `message/rfc822` bytes |
 | GET | `/messages/{id}/attachments/{part_index}` | | file download |
@@ -133,8 +133,9 @@ Typical: IMAP 993 `tls`, SMTP 465 `tls` or 587 `starttls`.
 | PUT | `/contacts/{email}` | `{"name"}` | the `Contact`, now saved; a non-empty name is kept against the names later mail uses, an empty one hands the name back to mail; brings a removed address back |
 | POST | `/contacts/import` | `{"text"}`: a vCard file (2.1, 3.0 or 4.0: Google, Outlook, Apple, CardDAV exports; up to 32 MiB) | `{"imported","duplicates"}`; every EMAIL of every card is saved under the card's FN (or N) |
 | DELETE | `/contacts/{email}` | | `{"ok":true}`; takes the address out of the address book and suggestions until the user writes to it |
-| GET | `/calendar` | | `Calendar` or null: `{"url","username","calendars":[{"url","name"}],"calendar"}`, the CalDAV calendar events are added to (`calendar`: the chosen one's `url`) |
+| GET | `/calendar` | | `Calendar` or null: `{"kind":"caldav"\|"google","url","username","calendars":[{"url","name"}],"calendar"}`, the calendar events are added to (`calendar`: the chosen one's `url`) |
 | PUT | `/calendar` | `{"url","username","password"}` (https only; the server's plain address is enough) | the `Calendar`, with every calendar the user can add events to; 400 `caldav_url`, `caldav_auth`, `caldav_unreachable`, `caldav_not_found` or `caldav_server` |
+| POST | `/calendar/google` | `{"login_hint"?}` | `{"auth_url"}`: Google's consent page, to use Google Calendar instead (the OAuth client of `/admin/oauth/google`) |
 | POST | `/calendar/choose` | `{"calendar"}` | the `Calendar` |
 | DELETE | `/calendar` | | `{"ok":true}`; events stay |
 | GET | `/carddav` | | `[CardDav]`: `{"id","url","username","error"?,"synced_at"?,"contacts"}`; `error` is one of `carddav_auth`, `carddav_unreachable`, `carddav_not_found`, `carddav_too_large`, `carddav_server`, `carddav_url` |

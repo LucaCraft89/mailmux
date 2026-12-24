@@ -560,14 +560,18 @@ class CardDavSource {
   );
 }
 
-/// The CalDAV calendar events are added to.
+/// The calendar events are added to.
 class CalendarTarget {
   const CalendarTarget({
+    this.google = false,
     required this.url,
     required this.username,
     required this.calendars,
     required this.calendar,
   });
+
+  /// Google Calendar rather than a CalDAV server.
+  final bool google;
   final String url;
   final String username;
   final List<({String url, String name})> calendars;
@@ -575,9 +579,11 @@ class CalendarTarget {
   /// The chosen one's address.
   final String calendar;
 
-  String get host => Uri.tryParse(url)?.host ?? url;
+  String get host =>
+      google ? 'Google Calendar' : Uri.tryParse(url)?.host ?? url;
 
   factory CalendarTarget.fromJson(Json j) => CalendarTarget(
+    google: jString(j, 'kind') == 'google',
     url: jString(j, 'url'),
     username: jString(j, 'username'),
     calendars: [

@@ -15,9 +15,12 @@ pub struct Calendar {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Target {
+    /// `caldav` or `google`.
+    pub kind: String,
     pub url: String,
     pub username: String,
     #[serde(skip)]
+    /// Google: the refresh token.
     pub password_enc: Vec<u8>,
     pub calendars: Vec<Calendar>,
     /// The chosen one's `url`.
@@ -27,6 +30,7 @@ pub struct Target {
 pub async fn get(tx: &mut Tx, user: UserId) -> Result<Option<Target>> {
     let r = sqlx::query("SELECT * FROM calendar_targets WHERE user_id = $1").bind(user.0).fetch_optional(&mut **tx).await?;
     Ok(r.map(|r| Target {
+        kind: r.get("kind"),
         url: r.get("url"),
         username: r.get("username"),
         password_enc: r.get("password_enc"),
@@ -37,10 +41,11 @@ pub async fn get(tx: &mut Tx, user: UserId) -> Result<Option<Target>> {
 
 pub async fn put(tx: &mut Tx, user: UserId, t: &Target) -> Result<()> {
     sqlx::query(
-        "INSERT INTO calendar_targets (user_id, url, username, password_enc, calendars, calendar)
-         VALUES ($1, $2, $3, $4, $5, $6)
+        "INSERT INTO calendar_targets (user_id, url, username, password_enc, calendars, calendar, kind)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
          ON CONFLICT (user_id) DO UPDATE SET url = excluded.url, username = excluded.username,
-             password_enc = excluded.password_enc, calendars = excluded.calendars, calendar = excluded.calendar",
+             password_enc = excluded.password_enc, calendars = excluded.calendars, calendar = excluded.calendar,
+             kind = excluded.kind",
     )
     .bind(user.0)
     .bind(&t.url)
@@ -48,6 +53,7 @@ pub async fn put(tx: &mut Tx, user: UserId, t: &Target) -> Result<()> {
     .bind(&t.password_enc)
     .bind(Json(&t.calendars))
     .bind(&t.calendar)
+    .bind(&t.kind)
     .execute(&mut **tx)
     .await?;
     Ok(())
@@ -75,6 +81,7 @@ mod tests {
         }
         let cal = |n: &str| Calendar { url: format!("https://x.example/{n}/"), name: n.into() };
         let mut t = Target {
+            kind: "caldav".into(),
             url: "https://x.example/".into(),
             username: "u".into(),
             password_enc: vec![1],
@@ -84,6 +91,7 @@ mod tests {
         let mut tx = store.user_tx(users[0]).await.unwrap();
         put(&mut tx, users[0], &t).await.unwrap();
         t.calendar = cal("work").url;
+        t.kind = "google".into();
         put(&mut tx, users[0], &t).await.unwrap();
         tx.commit().await.unwrap();
         // Nobody else's, whatever they ask for.
@@ -93,7 +101,7 @@ mod tests {
         tx.commit().await.unwrap();
         let mut tx = store.user_tx(users[0]).await.unwrap();
         let got = get(&mut tx, users[0]).await.unwrap().unwrap();
-        assert_eq!((got.calendar, got.calendars), (t.calendar, t.calendars));
+        assert_eq!((got.calendar, got.calendars, got.kind), (t.calendar, t.calendars, t.kind));
         delete(&mut tx, users[0]).await.unwrap();
         assert!(get(&mut tx, users[0]).await.unwrap().is_none());
     }

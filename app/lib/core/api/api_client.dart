@@ -830,6 +830,14 @@ class MailmuxApi {
   Future<void> chooseCalendar(String url) =>
       _obj('POST', '/calendar/choose', body: {'calendar': url});
 
+  /// Google's consent page for adding events to Google Calendar.
+  Future<Uri> startGoogleCalendar({String? loginHint}) async => Uri.parse(
+    jString(
+      await _obj('POST', '/calendar/google', body: {'login_hint': ?loginHint}),
+      'auth_url',
+    ),
+  );
+
   Future<void> disconnectCalendar() => _obj('DELETE', '/calendar');
 
   /// Brings the calendar in line with the message's event. `result` is
