@@ -211,6 +211,20 @@ impl ImapProvider {
                     _ => Self::expunge_one(conn, uid).await,
                 }
             }
+            RemoteAction::Destroy { remote_id } => {
+                let (mailbox, _, _) = parse_remote_id(remote_id)?;
+                let binned = to_remote_mailboxes(&conn.list().await?).iter().any(|b| {
+                    b.remote_id == mailbox
+                        && matches!(b.role, MailboxRole::Trash | MailboxRole::Spam)
+                });
+                if !binned {
+                    return Err(ImapError::Unsupported(
+                        "deleting for good works in Trash and Spam only",
+                    ));
+                }
+                let (_, uid) = Self::locate(conn, remote_id, false).await?;
+                Self::expunge_one(conn, uid).await
+            }
         }
     }
 }

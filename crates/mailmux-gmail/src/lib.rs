@@ -134,6 +134,8 @@ impl GmailProvider {
                 label => self.modify(remote_id, &[], &[label]).await,
             },
             RemoteAction::Delete { remote_id } => self.trash(remote_id).await,
+            // Needs full access to the mailbox, which Mailmux does not ask for.
+            RemoteAction::Destroy { .. } => Err(GmailError::Sink(ProviderError::Unsupported("deleting for good"))),
         }
     }
 }

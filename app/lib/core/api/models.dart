@@ -676,7 +676,7 @@ class ContactGroup {
 }
 
 /// Conversation actions of `POST /threads/actions`.
-enum ThreadOp { archive, trash, spam, inbox, move, unlabel }
+enum ThreadOp { archive, trash, spam, inbox, move, unlabel, destroy }
 
 class SkippedAccount {
   const SkippedAccount({required this.accountId, required this.reason});
@@ -690,12 +690,20 @@ class SkippedAccount {
 }
 
 class ThreadActionResult {
-  const ThreadActionResult({required this.changed, this.skipped = const []});
+  const ThreadActionResult({
+    required this.changed,
+    this.skipped = const [],
+    this.more = false,
+  });
   final int changed;
+
+  /// Emptying a folder: ask again for the rest.
+  final bool more;
   final List<SkippedAccount> skipped;
 
   factory ThreadActionResult.fromJson(Json j) => ThreadActionResult(
     changed: jInt(j, 'changed'),
+    more: jBool(j, 'more'),
     skipped: [
       for (final s in (j['skipped'] as List? ?? const []))
         if (s is Map<String, dynamic>) SkippedAccount.fromJson(s),

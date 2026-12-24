@@ -906,18 +906,39 @@ pub async fn move_local(tx: &mut Tx, user: UserId, id: MessageId, remove: &[Mail
     Ok(())
 }
 
-/// Copies of the messages that have been in the account's Trash for `days`.
-pub async fn long_in_trash(tx: &mut Tx, account: AccountId, days: i32) -> Result<Vec<String>> {
+/// Copies to delete for good in an account whose folders Mailmux keeps
+/// itself: in Trash for `days`, or taken out of every folder by the user.
+pub async fn local_to_destroy(tx: &mut Tx, account: AccountId, days: i32) -> Result<Vec<String>> {
     Ok(sqlx::query_scalar(
         "SELECT c.remote_id FROM message_copies c
-         JOIN message_mailboxes mm ON mm.message_id = c.message_id
-         JOIN mailboxes mb ON mb.id = mm.mailbox_id AND mb.account_id = c.account_id
-         WHERE c.account_id = $1 AND mb.role = 'trash' AND mm.added_at < now() - make_interval(days => $2)",
+         WHERE c.account_id = $1 AND (
+           EXISTS (SELECT 1 FROM message_mailboxes mm JOIN mailboxes mb ON mb.id = mm.mailbox_id
+                   WHERE mm.message_id = c.message_id AND mb.account_id = $1 AND mb.role = 'trash'
+                     AND mm.added_at < now() - make_interval(days => $2))
+           OR NOT EXISTS (SELECT 1 FROM message_mailboxes mm JOIN mailboxes mb ON mb.id = mm.mailbox_id
+                          WHERE mm.message_id = c.message_id AND mb.account_id = $1))",
     )
     .bind(account.0)
     .bind(days)
     .fetch_all(&mut **tx)
     .await?)
+}
+
+/// Messages in the Trash or Spam (`role`) of `accounts`, oldest first.
+pub async fn in_role(tx: &mut Tx, accounts: &[AccountId], role: &str, limit: i64) -> Result<Vec<MessageId>> {
+    let accounts: Vec<Uuid> = accounts.iter().map(|a| a.0).collect();
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM messages m WHERE EXISTS (
+           SELECT 1 FROM message_mailboxes mm JOIN mailboxes mb ON mb.id = mm.mailbox_id
+           WHERE mm.message_id = m.id AND mb.account_id = ANY($1) AND mb.role = $2)
+         ORDER BY date NULLS FIRST, id LIMIT $3",
+    )
+    .bind(&accounts)
+    .bind(role)
+    .bind(limit)
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(ids.into_iter().map(MessageId).collect())
 }
 
 pub async fn set_local_flags(tx: &mut Tx, user: UserId, id: MessageId, seen: Option<bool>, flagged: Option<bool>) -> Result<()> {
@@ -1384,7 +1405,16 @@ mod tests {
                 .await
                 .unwrap();
         }
-        assert_eq!(long_in_trash(&mut tx, acc.id, 30).await.unwrap(), vec!["old".to_string()]);
+        assert_eq!(local_to_destroy(&mut tx, acc.id, 30).await.unwrap(), vec!["old".to_string()]);
+        // Deleted for good by the user: out of every folder.
+        let binned = in_role(&mut tx, &[acc.id], "trash", 10).await.unwrap();
+        assert_eq!(binned.len(), 2);
+        assert!(in_role(&mut tx, &[acc.id], "spam", 10).await.unwrap().is_empty());
+        let boxes = message_mailbox_ids(&mut tx, binned[0]).await.unwrap();
+        move_local(&mut tx, u.id, binned[1], &boxes, None).await.unwrap();
+        let mut gone = local_to_destroy(&mut tx, acc.id, 30).await.unwrap();
+        gone.sort();
+        assert_eq!(gone, vec!["new".to_string(), "old".to_string()]);
         tx.rollback().await.unwrap();
     }
 

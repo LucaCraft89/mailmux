@@ -1,7 +1,10 @@
 import 'dart:convert';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:mailmux/features/mail/mail_controllers.dart';
+import 'package:mailmux/features/mail/mail_view.dart';
 import 'package:mailmux/features/mail/thread_list.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -62,6 +65,11 @@ void main() {
           for (final id in ['t0', 't1', 't2'])
             if (inbox.contains(id)) threadJson(id, 'Subject $id'),
         ]);
+      case '/api/v1/mailboxes/empty':
+        actions.add(jsonDecode(req.body) as Map<String, dynamic>);
+        final more = inbox.length > 1;
+        inbox.remove(inbox.first);
+        return jsonResponse({'changed': 1, 'more': more, 'skipped': []});
       case '/api/v1/threads/actions':
         final body = jsonDecode(req.body) as Map<String, dynamic>;
         actions.add(body);
@@ -176,6 +184,54 @@ void main() {
     expect(find.text('Conversation moved to Work'), findsOneWidget);
     expect(find.byKey(const Key('action.move')), findsNothing);
     expect(find.byType(ThreadTile), findsNWidgets(2));
+  });
+
+  Future<void> openTrash(WidgetTester tester) async {
+    await pumpApp(tester, stored: loggedIn(), handler: route);
+    ProviderScope.containerOf(tester.element(find.byType(ThreadList)))
+        .read(selectedViewProvider.notifier)
+        .selectFolder(Folder.trash);
+    await settle(tester);
+  }
+
+  testWidgets('deleting for good asks first', (tester) async {
+    await openTrash(tester);
+    await tester.tap(find.byKey(const Key('select.t1')));
+    await settle(tester, 4);
+    await tester.tap(find.byKey(const Key('bulk.destroy')));
+    await settle(tester);
+    await tester.tap(find.text('Cancel'));
+    await settle(tester);
+    expect(actions, isEmpty);
+    await tester.tap(find.byKey(const Key('bulk.destroy')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('destroy.confirm')));
+    await settle(tester);
+    expect(actions.single, {
+      'thread_ids': ['t1'],
+      'op': 'destroy',
+    });
+    expect(find.text('Conversation deleted for good'), findsOneWidget);
+    expect(find.text('Undo'), findsNothing);
+  });
+
+  testWidgets('Empty Trash goes on until nothing is left', (tester) async {
+    await openTrash(tester);
+    await tester.tap(find.byKey(const Key('folder.empty')));
+    await settle(tester);
+    expect(actions, isEmpty);
+    await tester.tap(find.byKey(const Key('destroy.confirm')));
+    await settle(tester);
+    expect(actions, hasLength(3));
+    expect(actions.first, {'role': 'trash'});
+    expect(find.text('Trash emptied'), findsOneWidget);
+    expect(find.byKey(const Key('folder.empty')), findsNothing);
+  });
+
+  testWidgets('Gmail empties its Trash itself', (tester) async {
+    provider = 'gmail';
+    await openTrash(tester);
+    expect(find.byKey(const Key('folder.empty')), findsNothing);
   });
 
   testWidgets('swiping a row archives it', (tester) async {

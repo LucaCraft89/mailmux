@@ -729,5 +729,15 @@
   "spamFilterLearning": "Sta imparando, per ora non sposta nulla: {spam} messaggi di spam su {spamNeeded} e {other} altri messaggi letti su {otherNeeded}",
   "spamFilterReady": "Attivo. Ha imparato da {spam} messaggi di spam e {other} altri",
   "spamFiltered": "Spostato qui dal tuo filtro antispam",
-  "notSpam": "Non è spam"
+  "notSpam": "Non è spam",
+  "actionDestroy": "Elimina definitivamente",
+  "destroyTitle": "{count, plural, =1{Eliminare definitivamente questa conversazione?} other{Eliminare definitivamente {count} conversazioni?}}",
+  "destroyWarning": "La posta viene eliminata anche dal server. Non si può annullare.",
+  "threadsDestroyed": "{count, plural, =1{Conversazione eliminata definitivamente} other{{count} conversazioni eliminate definitivamente}}",
+  "emptyTrash": "Svuota cestino",
+  "emptySpam": "Svuota spam",
+  "emptyTrashAsk": "Eliminare definitivamente tutto il cestino?",
+  "emptySpamAsk": "Eliminare definitivamente tutto lo spam?",
+  "trashEmptied": "Cestino svuotato",
+  "spamEmptied": "Spam svuotato"
 }

@@ -970,6 +970,28 @@ class MailmuxApi {
     ),
   );
 
+  /// Deletes for good everything in [role] (`trash` or `spam`).
+  Future<ThreadActionResult> emptyMailbox(
+    String role, {
+    String? accountId,
+    String? groupId,
+  }) async {
+    var changed = 0;
+    while (true) {
+      final r = ThreadActionResult.fromJson(
+        await _obj(
+          'POST',
+          '/mailboxes/empty',
+          body: {'role': role, 'account': ?accountId, 'group': ?groupId},
+        ),
+      );
+      changed += r.changed;
+      if (!r.more) {
+        return ThreadActionResult(changed: changed, skipped: r.skipped);
+      }
+    }
+  }
+
   /// Snoozes threads until [until]; null brings them back now.
   Future<int> snoozeThreads(List<String> threadIds, DateTime? until) async =>
       jInt(
