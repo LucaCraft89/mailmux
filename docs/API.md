@@ -262,6 +262,21 @@ A rule is a search query (the same language as `/search`) plus actions. Enabled 
 - `Label = {"id","name","color","created_at"}`: a Mailmux label, kept on the server and usable on mail of any account (IMAP and POP3 included). Membership follows the message's Message-ID, so it survives a re-sync, a folder move and a restore from backup. `color` is a palette name (`red`, `orange`, `amber`, `green`, `teal`, `blue`, `indigo`, `purple`, `pink`, `brown`) or `#rrggbb`. Search with `label:name`.
 - `RuleAction = {"type":"archive"|"mark_read"|"star"|"trash"|"spam"} | {"type":"label","mailbox_id"} | {"type":"add_label","label_id"}`. `add_label` puts a Mailmux label on. Importing a Gmail or Thunderbird filter whose label or folder the chosen account lacks makes it a Mailmux label of that name. `label` adds a Gmail label or Outlook category, or moves to an IMAP folder; with `account_id` set, the mailbox must belong to that account.
 
+## Summaries and drafts
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/ai` | | `{"model","host","own"}`; `model` is null when there is none, `own` says it runs in the server's own network |
+| POST | `/ai/summary` | `{"thread_id","lang"}` (`lang`: the app's language, `en`, `it`…) | a stream, see below |
+| POST | `/ai/draft` | `{"message_id"?,"ask","lang"}`: an answer to a message, or a new one saying what `ask` says (at most 2,000 characters) | a stream |
+| GET | `/admin/ai` | | `{"configured","url","model","has_key"}` (admin) |
+| PUT | `/admin/ai` | `{"url","model","key"?}`; an empty key keeps the stored one for the same address. The model is tried first; 400 with `ai_address`, `ai_unreachable`, `ai_key`, `ai_model` or `ai_refused` | `{"ok":true}` |
+| DELETE | `/admin/ai` | | `{"ok":true}` |
+
+The streams are `text/event-stream`: `data: {"text":"…"}` parts, then `data: {"done":true}` or
+`data: {"error":"ai_…"}` (also `ai_slow`, `ai_busy`, `ai_nothing`, `ai_broke_off`). One that ends with neither is
+incomplete. 404 when there is no model, 429 after 60 requests in an hour.
+
 ## AI assistants
 
 | Method | Path | Body | Response |

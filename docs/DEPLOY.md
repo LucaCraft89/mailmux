@@ -113,6 +113,30 @@ as filters. The start of each message is read (about 1,500 characters), not its 
 all mail is then read again. `MAILMUX_AI_URL` may also point to another machine or to a
 different server with OpenAI's `/v1/embeddings`, which then gets to read your mail.
 
+## Summaries and drafts (optional)
+
+A language model can summarise a conversation and draft messages. It runs only
+when a user presses the button, gets the text of that one conversation (not the
+contents of attachments), and sends nothing itself. Set it up in the app under
+**Administration → AI**:
+
+- **On your own server:** add `COMPOSE_PROFILES=ai` to `.env`, run
+  `docker compose up -d`, then `docker compose exec ollama ollama pull gemma3:4b`
+  (3.3 GB). Address `http://ollama:11434`, model `gemma3:4b`, no key. No mail
+  leaves the server. It needs about 6 GB of memory for the model. On
+  four cores a draft took about 10 seconds and the summary of a short
+  conversation 30 to 60; a long conversation takes minutes. Smaller models
+  (`gemma3:1b`) made too many mistakes to be useful.
+- **At a provider:** any with OpenAI's chat API. Enter the address from its
+  documentation (`https://…/v1`), the model's name and your API key, which is
+  stored encrypted. The provider gets to read those conversations and may
+  charge for them; each user agrees once before the first one is sent.
+
+Without encryption (`http://`) only addresses in your own network are accepted.
+An Ollama you run elsewhere needs `OLLAMA_CONTEXT_LENGTH=12288`, or it drops the
+start of long conversations. Each user can ask 60 times an hour, and can hide
+the buttons in Settings.
+
 ## Updating
 
 ```bash

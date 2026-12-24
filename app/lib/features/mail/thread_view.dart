@@ -1,3 +1,4 @@
+import '../ai/ai.dart';
 import '../../core/haptics.dart';
 import '../../core/motion/motion.dart';
 
@@ -230,9 +231,17 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
             Expanded(
               child: ListView.builder(
                 padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
-                itemCount: msgs.length,
+                itemCount: msgs.length + 1,
                 itemBuilder: (context, i) {
-                  final m = msgs[i];
+                  if (i == 0) {
+                    return msgs.every((m) => m.isDraft)
+                        ? const SizedBox.shrink()
+                        : SummaryCard(
+                            threadId: widget.threadId,
+                            newest: newestMessage(msgs)!.id,
+                          );
+                  }
+                  final m = msgs[i - 1];
                   final open = _expanded.contains(m.id);
                   return MessageCard(
                     key: ValueKey(m.id),

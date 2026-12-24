@@ -490,6 +490,85 @@ class MailmuxApi {
     },
   );
 
+  Future<AiAdminConfig> adminAi() async =>
+      AiAdminConfig.fromJson(await _obj('GET', '/admin/ai'));
+
+  /// An empty [key] keeps the stored one. The server tries the model first,
+  /// which can take most of a minute.
+  Future<void> adminSetAi({
+    required String url,
+    required String model,
+    required String key,
+  }) => MailmuxApi(
+    server: server,
+    token: token,
+    client: _client,
+    timeout: const Duration(seconds: 70),
+  )._json('PUT', '/admin/ai', body: {'url': url, 'model': model, 'key': key});
+
+  Future<void> adminRemoveAi() => _json('DELETE', '/admin/ai');
+
+  // ---- Language model ----
+
+  Future<AiStatus> aiStatus() async =>
+      AiStatus.fromJson(await _obj('GET', '/ai'));
+
+  /// A summary of a conversation in [lang], in parts as it is written.
+  Stream<String> aiSummary(String threadId, String lang) =>
+      _written('/ai/summary', {'thread_id': threadId, 'lang': lang});
+
+  /// The text of an answer to [messageId], or of a new message, in parts.
+  Stream<String> aiDraft({
+    String? messageId,
+    required String ask,
+    required String lang,
+  }) => _written('/ai/draft', {
+    'message_id': ?messageId,
+    'ask': ask,
+    'lang': lang,
+  });
+
+  /// Text the server streams as `data:` lines. Ends without error only when
+  /// the server said it is complete.
+  Stream<String> _written(String path, Json body) async* {
+    final req = http.Request('POST', uri(path));
+    req.headers.addAll(authHeaders);
+    req.headers['Content-Type'] = 'application/json';
+    req.body = jsonEncode(body);
+    try {
+      final res = await _client.send(req).timeout(timeout);
+      if (res.statusCode != 200) {
+        final all = await http.Response.fromStream(res).timeout(timeout);
+        final j = jsonDecode(utf8.decode(all.bodyBytes));
+        throw ApiException.fromResponse(
+          res.statusCode,
+          j is Json ? jString(j, 'error') : '',
+        );
+      }
+      // The server sends a sign of life every 15 seconds.
+      final lines = res.stream
+          .timeout(const Duration(seconds: 60))
+          .transform(utf8.decoder)
+          .transform(const LineSplitter());
+      await for (final line in lines) {
+        if (!line.startsWith('data:')) continue;
+        final j = jsonDecode(line.substring(5));
+        if (j is! Json) continue;
+        final error = jString(j, 'error');
+        if (error.isNotEmpty) throw AiException(error);
+        if (jBool(j, 'done')) return;
+        yield jString(j, 'text');
+      }
+      throw const AiException('ai_broke_off');
+    } on TimeoutException {
+      throw const NetworkException('timeout');
+    } on http.ClientException catch (e) {
+      throw NetworkException(e.message);
+    } on FormatException {
+      throw const ServerException(200, 'invalid answer');
+    }
+  }
+
   Future<SsoAdminConfig> adminSso() async =>
       SsoAdminConfig.fromJson(await _obj('GET', '/admin/sso'));
 

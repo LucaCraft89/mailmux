@@ -68,6 +68,17 @@ String _styleTags(String html) => html
           'border-left:3px solid #d0d7de;color:#57606a">',
     );
 
+/// Plain [text] from elsewhere as source in [format]: it shows as written,
+/// never as markup or an image.
+String writtenText(String text, BodyFormat format) => switch (format) {
+  BodyFormat.plain => text,
+  BodyFormat.markdown => text.replaceAll('<', r'\<').replaceAll('![', r'\!\['),
+  BodyFormat.html => [
+    for (final p in text.split(RegExp(r'\n\s*\n')))
+      '<p>${const HtmlEscape(HtmlEscapeMode.element).convert(p.trim()).replaceAll('\n', '<br>\n')}</p>\n',
+  ].join(),
+};
+
 String _sourceToHtml(String source, BodyFormat format) => switch (format) {
   BodyFormat.markdown => _styleTags(markdownToHtml(source)),
   BodyFormat.html => source,
