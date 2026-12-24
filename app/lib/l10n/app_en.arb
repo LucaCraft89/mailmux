@@ -2917,5 +2917,52 @@
   "folderExists": "There is already a folder with this name",
   "folderNotEmpty": "There is still mail or another folder in it. Move or delete that first.",
   "folderInRule": "A rule moves mail to this folder. Change the rule first.",
-  "folderBadName": "This name can't be used. Leave out / and other special characters."
+  "folderBadName": "This name can't be used. Leave out / and other special characters.",
+  "newsletters": "Newsletters",
+  "newslettersHint": "Who sends you newsletters, and how to stop them",
+  "newslettersIntro": "Mail of the last {days} days from senders you can unsubscribe from.",
+  "@newslettersIntro": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "newslettersNone": "No newsletters in the last {days} days",
+  "@newslettersNone": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "newsletterCount": "{count, plural, one{1 message} other{{count} messages}}, {read, plural, =0{none read} other{{read} read}}",
+  "@newsletterCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "read": {
+        "type": "int"
+      }
+    }
+  },
+  "newsletterAccepted": "Unsubscribed on {date}",
+  "@newsletterAccepted": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "newsletterStarted": "You started to unsubscribe on {date}",
+  "@newsletterStarted": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "newsletterStillWrites": "Still writing. You can block this sender.",
+  "newsletterShow": "Show the mail"
 }

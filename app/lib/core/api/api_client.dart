@@ -693,6 +693,26 @@ class MailmuxApi {
     );
   }
 
+  /// Senders one can unsubscribe from, and of how many days their mail is
+  /// counted.
+  Future<({int days, List<Newsletter> list})> newsletters() async {
+    final j = await _obj('GET', '/newsletters');
+    return (
+      days: jInt(j, 'days', 90),
+      list: [
+        for (final x in j['newsletters'] as List? ?? const <Object>[])
+          Newsletter.fromJson(x as Json),
+      ],
+    );
+  }
+
+  /// The user goes on to unsubscribe in a mail or on a web page.
+  Future<void> unsubscribeStarted(String accountId, String address) => _json(
+    'POST',
+    '/newsletters/started',
+    body: {'account_id': accountId, 'address': address},
+  );
+
   /// Makes a folder at the provider, in the folder [parentId] if given.
   Future<Mailbox> createFolder(
     String accountId,

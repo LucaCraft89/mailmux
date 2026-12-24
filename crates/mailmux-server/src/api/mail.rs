@@ -358,7 +358,7 @@ pub async fn find_signing_key(State(st): State<AppState>, user: AuthUser, Path(i
 /// One-click unsubscribe (RFC 8058): the server tells the sender. Mail
 /// that only offers a web page or an address is left to the client.
 pub async fn unsubscribe(State(st): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> ApiResult<Json<serde_json::Value>> {
-    let (_, raw) = load_raw(&st, user.id, MessageId(id)).await?;
+    let (row, raw) = load_raw(&st, user.id, MessageId(id)).await?;
     let parsed = tokio::task::spawn_blocking(move || mailmux_mime::parse(&raw)).await.map_err(anyhow::Error::from)?;
     let url = parsed
         .list_unsubscribe
@@ -368,6 +368,9 @@ pub async fn unsubscribe(State(st): State<AppState>, user: AuthUser, Path(id): P
     if !st.web.unsubscribe(&url).await {
         return Err(ApiError::Upstream("the sender did not accept the request".into()));
     }
+    let mut tx = st.store.user_tx(user.id).await?;
+    mailmux_store::newsletters::unsubscribed(&mut tx, user.id, row.account_id, &row.from_addr, true).await?;
+    tx.commit().await?;
     Ok(Json(json!({ "ok": true })))
 }
 

@@ -1229,5 +1229,14 @@
   "folderExists": "Esiste già una cartella con questo nome",
   "folderNotEmpty": "Contiene ancora posta o un'altra cartella. Spostale o eliminale prima.",
   "folderInRule": "Una regola sposta la posta in questa cartella. Modifica prima la regola.",
-  "folderBadName": "Questo nome non si può usare. Evita / e altri caratteri speciali."
+  "folderBadName": "Questo nome non si può usare. Evita / e altri caratteri speciali.",
+  "newsletters": "Newsletter",
+  "newslettersHint": "Chi ti manda newsletter e come farle smettere",
+  "newslettersIntro": "Posta degli ultimi {days} giorni da mittenti a cui puoi disiscriverti.",
+  "newslettersNone": "Nessuna newsletter negli ultimi {days} giorni",
+  "newsletterCount": "{count, plural, one{1 messaggio} other{{count} messaggi}}, {read, plural, =0{nessuno letto} one{1 letto} other{{read} letti}}",
+  "newsletterAccepted": "Disiscritto il {date}",
+  "newsletterStarted": "Hai iniziato a disiscriverti il {date}",
+  "newsletterStillWrites": "Scrive ancora. Puoi bloccare questo mittente.",
+  "newsletterShow": "Mostra la posta"
 }

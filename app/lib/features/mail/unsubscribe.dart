@@ -58,19 +58,23 @@ ComposeDraft unsubscribeDraft(Uri mailto, String accountId) {
   );
 }
 
-/// Asks, then unsubscribes from the sender of [message].
+/// Asks, then unsubscribes from the sender of the message.
 Future<void> unsubscribeFrom(
   BuildContext context,
-  WidgetRef ref,
-  MessageRow message,
-  ({UnsubscribeKind kind, Uri uri}) way,
-) async {
+  WidgetRef ref, {
+  required String messageId,
+  required String accountId,
+  required String address,
+  required String name,
+  required ({UnsubscribeKind kind, Uri uri}) way,
+}) async {
   final l = context.l10n;
   final toasts = context.toasts;
+  final api = ref.read(apiProvider);
   final ok = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
-      title: Text(l.unsubscribeTitle(message.fromLabel)),
+      title: Text(l.unsubscribeTitle(name)),
       content: Text(switch (way.kind) {
         UnsubscribeKind.oneClick => l.unsubscribeOneClick,
         UnsubscribeKind.mail => l.unsubscribeByMail,
@@ -94,18 +98,22 @@ Future<void> unsubscribeFrom(
     ),
   );
   if (ok != true || !context.mounted) return;
+  if (way.kind != UnsubscribeKind.oneClick) {
+    // Only a note for the list of newsletters.
+    api.unsubscribeStarted(accountId, address).ignore();
+  }
   switch (way.kind) {
     case UnsubscribeKind.oneClick:
       try {
-        await ref.read(apiProvider).unsubscribe(message.id);
-        toasts.show(l.unsubscribeDone(message.fromLabel));
+        await api.unsubscribe(messageId);
+        toasts.show(l.unsubscribeDone(name));
       } on UpstreamException {
         toasts.error(l.unsubscribeFailed);
       } on ApiException catch (e) {
         toasts.error(describeError(l, e));
       }
     case UnsubscribeKind.mail:
-      await openComposer(context, unsubscribeDraft(way.uri, message.accountId));
+      await openComposer(context, unsubscribeDraft(way.uri, accountId));
     case UnsubscribeKind.page:
       if (!await launchUrl(way.uri, mode: LaunchMode.externalApplication)) {
         toasts.error(l.errorUnexpected);
