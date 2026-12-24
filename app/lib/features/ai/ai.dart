@@ -12,8 +12,16 @@ import '../auth/session_controller.dart';
 import '../theme/theme_settings.dart';
 
 const _hiddenPath = ['ai', 'hidden'];
-const _agreedPath = ['ai', 'agreed'];
-const _agreedDigestPath = ['ai', 'agreedDigest'];
+
+/// What mail goes to the model for; each is agreed to by itself.
+enum AiUse {
+  conversation(['ai', 'agreed']),
+  digest(['ai', 'agreedDigest']),
+  ask(['ai', 'agreedAsk']);
+
+  const AiUse(this.path);
+  final List<String> path;
+}
 
 /// The language model the server offers, if any.
 final aiStatusProvider = FutureProvider<AiStatus?>((ref) async {
@@ -55,15 +63,14 @@ String describeAiError(AppLocalizations l, Object e) => switch (e) {
   _ => l.aiBrokeOff,
 };
 
-/// Before mail goes to a company for the first time, the user says yes. A
-/// [digest] sends more than the conversation at hand, so it asks by itself.
+/// Before mail goes to a company for the first time, the user says yes.
 Future<bool> mayAskAi(
   BuildContext context,
   WidgetRef ref,
   AiStatus ai, {
-  bool digest = false,
+  AiUse use = AiUse.conversation,
 }) async {
-  final path = digest ? _agreedDigestPath : _agreedPath;
+  final path = use.path;
   if (ai.own || ref.read(uiPrefsProvider).at(path) == ai.host) {
     return true;
   }
@@ -75,9 +82,11 @@ Future<bool> mayAskAi(
       return AlertDialog(
         title: Text(l.aiConsentTitle(ai.host)),
         content: SingleChildScrollView(
-          child: Text(
-            digest ? l.digestConsentBody(ai.host) : l.aiConsentBody(ai.host),
-          ),
+          child: Text(switch (use) {
+            AiUse.conversation => l.aiConsentBody(ai.host),
+            AiUse.digest => l.digestConsentBody(ai.host),
+            AiUse.ask => l.askConsentBody(ai.host),
+          }),
         ),
         actions: [
           TextButton(

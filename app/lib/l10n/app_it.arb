@@ -854,7 +854,7 @@
   "aiConsentTitle": "Inviare la posta a {host}?",
   "aiConsentBody": "Il modello linguistico di questo server è gestito da {host}. Quando chiedi un riassunto o una bozza, l'intera conversazione viene inviata lì e valgono le regole di quell'azienda. Non viene inviato nulla se non lo chiedi.",
   "aiConsentYes": "Accetto",
-  "aiShow": "Riassunti, bozze e riepilogo con l'IA",
+  "aiShow": "IA: riassunti, bozze, risposte e riepilogo",
   "aiShowHint": "Mostra i pulsanti nelle conversazioni e quando scrivi. La posta va al modello solo quando lo chiedi, o per il riepilogo giornaliero se lo attivi.",
   "aiAdminIntro": "Un modello linguistico può riassumere le conversazioni e preparare bozze quando un utente lo chiede. Riceve il testo di quella conversazione. Usa Ollama su una tua macchina o un fornitore con l'API chat di OpenAI.",
   "aiAddress": "Indirizzo",
@@ -907,5 +907,15 @@
   "digestModelChanged": "Il server ora usa il modello di un'altra azienda. Chiedi un riepilogo per accettarlo.",
   "digestConsentBody": "Il modello linguistico di questo server è gestito da {host}. Per un riepilogo vengono inviati lì i nuovi messaggi della posta in arrivo (fino a 30 conversazioni), ogni giorno se lo attivi. Valgono le regole di quell'azienda. La posta che sembra pericolosa è esclusa.",
   "digestLater": "Non ora",
-  "digestOpen": "Apri"
+  "digestOpen": "Apri",
+  "askTitle": "Chiedi alla posta",
+  "askQuestion": "La tua domanda",
+  "askHint": "Quando parte il mio volo per Berlino?",
+  "askGo": "Chiedi",
+  "askSearching": "Ricerca dei messaggi…",
+  "askReading": "{count, plural, =1{Lettura di 1 messaggio… può volerci un minuto.} other{Lettura di {count} messaggi… può volerci un minuto.}}",
+  "askNothing": "Nessun messaggio trovato su questo. Prova con altre parole o con un nome.",
+  "askOthers": "Trovati, ma non pertinenti",
+  "askConsentBody": "Il modello linguistico di questo server è gestito da {host}. Per rispondere vengono inviati lì la tua domanda e fino a 10 messaggi trovati per essa, da tutta la posta tranne Cestino e Spam; valgono le regole di quell'azienda. La posta che sembra pericolosa è esclusa.",
+  "askUnanswered": "Nessuno di questi messaggi risponde."
 }

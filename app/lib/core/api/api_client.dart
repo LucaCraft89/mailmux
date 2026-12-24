@@ -549,6 +549,26 @@ class MailmuxApi {
     'lang': lang,
   });
 
+  /// Has a question about the mail answered: the messages found, then what
+  /// each that helps says, by its number.
+  Stream<String> aiAsk({
+    required String question,
+    required String lang,
+    required void Function(List<AskSource>) onSources,
+    required void Function(int n, String text) onNote,
+  }) => _written(
+    '/ai/ask',
+    {'question': question, 'lang': lang},
+    onOther: (j) {
+      if (j['sources'] case final List<dynamic> l) {
+        onSources([for (final s in l) AskSource.fromJson(s as Json)]);
+      }
+      if (j['note'] case final Json note) {
+        onNote(jInt(note, 'n'), jString(note, 'text'));
+      }
+    },
+  );
+
   Future<DigestState> digest() async =>
       DigestState.fromJson(await _obj('GET', '/ai/digest'));
 
@@ -584,7 +604,11 @@ class MailmuxApi {
 
   /// Text the server streams as `data:` lines. Ends without error only when
   /// the server said it is complete.
-  Stream<String> _written(String path, Json body) async* {
+  Stream<String> _written(
+    String path,
+    Json body, {
+    void Function(Json)? onOther,
+  }) async* {
     final req = http.Request('POST', uri(path));
     req.headers.addAll(authHeaders);
     req.headers['Content-Type'] = 'application/json';
@@ -611,7 +635,12 @@ class MailmuxApi {
         final error = jString(j, 'error');
         if (error.isNotEmpty) throw AiException(error);
         if (jBool(j, 'done')) return;
-        yield jString(j, 'text');
+        final text = jString(j, 'text');
+        if (text.isEmpty) {
+          onOther?.call(j);
+        } else {
+          yield text;
+        }
       }
       throw const AiException('ai_broke_off');
     } on TimeoutException {

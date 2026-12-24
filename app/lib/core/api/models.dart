@@ -1146,6 +1146,20 @@ class DigestSource {
   );
 }
 
+/// A message an answer may be from, by its number in the answer.
+class AskSource {
+  const AskSource({required this.n, required this.mail, this.date});
+  final int n;
+  final DigestSource mail;
+  final DateTime? date;
+
+  factory AskSource.fromJson(Json j) => AskSource(
+    n: jInt(j, 'n'),
+    mail: DigestSource.fromJson(j),
+    date: DateTime.tryParse(jString(j, 'date')),
+  );
+}
+
 /// Mail an assistant asks to move to Trash.
 class TrashRequest {
   const TrashRequest({

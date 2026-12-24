@@ -276,6 +276,7 @@ A rule is a search query (the same language as `/search`) plus actions. Enabled 
 | GET | `/ai` | | `{"model","host","own"}`; `model` is null when there is none, `own` says it runs in the server's own network |
 | POST | `/ai/summary` | `{"thread_id","lang"}` (`lang`: the app's language, `en`, `it`…) | a stream, see below |
 | POST | `/ai/draft` | `{"message_id"?,"ask","lang"}`: an answer to a message, or a new one saying what `ask` says (at most 2,000 characters) | a stream |
+| POST | `/ai/ask` | `{"question","lang"}` (at most 500 characters) | a stream, see below |
 | GET | `/ai/digest` | | `{"next_at","making","error","made_at","seen","digest": Digest\|null}`: the last overview of new mail. `next_at` is the next daily one, or null |
 | POST | `/ai/digest` | `{"days","lang","host"}`: write one about the inbox of the last 1 to 7 days, in the background; the `changed` event says when it is there | `{"ok":true}` |
 | DELETE | `/ai/digest` | | `{"ok":true}`; forgets the last one |
@@ -289,6 +290,11 @@ A rule is a search query (the same language as `/search`) plus actions. Enabled 
 The streams are `text/event-stream`: `data: {"text":"…"}` parts, then `data: {"done":true}` or
 `data: {"error":"ai_…"}` (also `ai_slow`, `ai_busy`, `ai_nothing`, `ai_broke_off`). One that ends with neither is
 incomplete. 404 when there is no model, 429 after 60 requests in an hour.
+
+`/ai/ask` streams `{"sources":[{"n","thread_id","subject","from","date"}]}`, up to 10 messages found by words and, where
+search by meaning is set up, by meaning (none from Trash or Spam, no drafts, none that look suspicious), then
+`{"note":{"n","text"}}` for each that says something about the question. The model reads each message by itself, so one
+message cannot change what is said about another.
 
 `Digest = {"days","lines":[{"text","about":[Source]}],"rest":[Source],"more","other":{category: n},"model","host","own"}`,
 `Source = {"thread_id","subject","from","suspicious"}`. The model gets the newest message of up to 30 conversations of the

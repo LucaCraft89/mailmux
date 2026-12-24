@@ -15,6 +15,7 @@ import '../admin/admin_screen.dart';
 import '../auth/session_controller.dart';
 import '../compose/compose_screen.dart';
 import '../ai/ai.dart';
+import '../ai/ask.dart';
 import '../ai/digest.dart';
 import '../live/live_banner.dart';
 import '../mail/approvals.dart';
@@ -577,13 +578,27 @@ class _SearchOptions extends ConsumerWidget {
     );
     final scoped = !view.isUnscoped;
     final meaning = can || view.byMeaning;
-    if (!scoped && !meaning) return const SizedBox(width: double.infinity);
+    final hasAi = ref.watch(aiProvider) != null;
+    if (!scoped && !meaning && !hasAi) {
+      return const SizedBox(width: double.infinity);
+    }
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
       child: Wrap(
         spacing: 8,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
+          if (hasAi)
+            ActionChip(
+              key: const Key('search.ask'),
+              avatar: const Icon(Icons.auto_awesome_outlined, size: 18),
+              label: Text(l.askTitle),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => AskScreen(question: view.query!),
+                ),
+              ),
+            ),
           if (meaning)
             Tooltip(
               message: l.searchByMeaningHint,
@@ -854,7 +869,7 @@ class MailDrawer extends ConsumerWidget {
           return;
         }
         final extras = [
-          if (hasAi) const DigestScreen(),
+          if (hasAi) ...const [AskScreen(), DigestScreen()],
           if (outboxCount > 0) const OutboxScreen(),
           const AccountsScreen(),
           const SettingsScreen(),
@@ -1001,12 +1016,18 @@ class MailDrawer extends ConsumerWidget {
           padding: EdgeInsets.symmetric(horizontal: 28, vertical: 4),
           child: Divider(),
         ),
-        if (hasAi)
+        if (hasAi) ...[
+          NavigationDrawerDestination(
+            key: const Key('drawer.ask'),
+            icon: const Icon(Icons.question_answer_outlined),
+            label: Text(l.askTitle),
+          ),
           NavigationDrawerDestination(
             key: const Key('drawer.digest'),
             icon: const Icon(Icons.auto_awesome_outlined),
             label: Text(l.digestTitle),
           ),
+        ],
         if (outboxCount > 0)
           NavigationDrawerDestination(
             key: const Key('drawer.outbox'),
