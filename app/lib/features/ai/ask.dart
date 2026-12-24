@@ -30,6 +30,11 @@ class _AskScreenState extends ConsumerState<AskScreen> {
   @override
   void initState() {
     super.initState();
+    _answer.addListener(() {
+      if (mounted) {
+        onAiError(_answer.error, () => ref.invalidate(aiStatusProvider));
+      }
+    });
     if (widget.question.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _ask());
     }
@@ -58,6 +63,7 @@ class _AskScreenState extends ConsumerState<AskScreen> {
           .aiAsk(
             question: q,
             lang: Localizations.localeOf(context).languageCode,
+            host: ai.host,
             onSources: (s) {
               if (mounted) setState(() => _sources = s);
             },

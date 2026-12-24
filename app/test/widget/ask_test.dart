@@ -96,7 +96,7 @@ void main() {
     await settle(tester);
     await written(tester);
     expect(asked, [
-      {'question': 'flight berlin', 'lang': 'en'},
+      {'question': 'flight berlin', 'lang': 'en', 'host': 'ollama'},
     ]);
     expect(answer('It leaves at 9:40.'), findsOneWidget);
     Finder within(String key, String s) =>

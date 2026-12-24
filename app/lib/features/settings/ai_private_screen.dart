@@ -93,6 +93,10 @@ class _AiPrivateScreenState extends ConsumerState<AiPrivateScreen> {
     final accounts = ref.watch(accountsProvider).value ?? const <Account>[];
     final labels = ref.watch(labelsProvider).value ?? const <MailLabel>[];
     final ai = ref.watch(aiStatusProvider).value;
+    final own = {
+      if (ai case final a? when a.own) a.model,
+      if (ai?.writing case final w? when w.own) w.model,
+    };
     Widget title(String s) => Padding(
       padding: const EdgeInsets.fromLTRB(16, 24, 16, 8),
       child: Text(s, style: t.textTheme.titleSmall),
@@ -111,11 +115,11 @@ class _AiPrivateScreenState extends ConsumerState<AiPrivateScreen> {
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
               child: Text(l.aiPrivateIntro),
             ),
-            if (ai != null && ai.own)
+            if (own.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
                 child: Text(
-                  l.aiPrivateOwn(ai.model),
+                  l.aiPrivateOwn(own.join(', ')),
                   key: const Key('aiPrivate.own'),
                   style: t.textTheme.bodySmall,
                 ),

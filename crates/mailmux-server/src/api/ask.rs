@@ -10,7 +10,7 @@
 use std::sync::Arc;
 
 use axum::extract::State;
-use axum::response::IntoResponse;
+use axum::response::{IntoResponse, Response};
 use axum::Json;
 use futures::stream::{self, BoxStream};
 use futures::StreamExt;
@@ -19,7 +19,7 @@ use mailmux_store::{ask, vectors};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::ai::{self, Failed, Model, Next, Prepared, Work};
+use super::ai::{self, Failed, Job, Model, Next, Prepared, Work};
 use super::auth::AuthUser;
 use super::mail::load_raw;
 use super::mcp::{cut, fence, visible};
@@ -39,19 +39,24 @@ pub struct AskReq {
     /// The app's language.
     #[serde(default)]
     lang: String,
+    /// The model's host the user agreed to.
+    host: Option<String>,
 }
 
 /// A stream: `{"sources"}`, then `{"note"}` for each message that helps,
 /// and the end as of the other answers.
-pub async fn answer(State(st): State<AppState>, user: AuthUser, Json(req): Json<AskReq>) -> ApiResult<impl IntoResponse> {
+pub async fn answer(State(st): State<AppState>, user: AuthUser, Json(req): Json<AskReq>) -> ApiResult<Response> {
     let (q, long) = cut(req.question.trim(), MAX_QUESTION);
     if long || q.is_empty() {
         return Err(ApiError::BadRequest("ask in at most 500 characters".into()));
     }
-    let m = ai::ready(&st, &user).await?;
+    let m = ai::ready(&st, &user, Job::Reading).await?;
+    if !m.agreed(req.host.as_deref()) {
+        return Ok(ai::refused(st, m, Failed::Changed));
+    }
     let q = visible(q).replace('\n', " ");
     let q = Question { st: st.clone(), m: m.clone(), user: user.id, q, lang: ai::language(&req.lang) };
-    Ok(ai::answer_after(st, m, Box::pin(q.look())))
+    Ok(ai::answer_after(st, m, Box::pin(q.look())).into_response())
 }
 
 struct Question {

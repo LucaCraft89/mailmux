@@ -23,12 +23,14 @@ void main() {
   late List<(String, Map<String, dynamic>)> asked;
   late String answer;
   late bool own;
+  Map<String, dynamic>? writing;
   late Map<String, dynamic> prefs;
 
   setUp(() {
     asked = [];
     answer = written(['First part, ', 'è così.']);
     own = true;
+    writing = null;
     prefs = {};
   });
 
@@ -46,6 +48,7 @@ void main() {
         'model': 'gemma',
         'host': own ? 'ollama' : 'api.example.com',
         'own': own,
+        'writing': ?writing,
       });
     }
     if (p.startsWith('/api/v1/ai/')) {
@@ -129,7 +132,11 @@ void main() {
     await tester.tap(summarise);
     await answered(tester);
     expect(asked.single.$1, 'summary');
-    expect(asked.single.$2, {'thread_id': 't0', 'lang': 'en'});
+    expect(asked.single.$2, {
+      'thread_id': 't0',
+      'lang': 'en',
+      'host': 'ollama',
+    });
     expect(shownText('First part, è così.'), findsOneWidget);
     expect(find.textContaining('on your own server'), findsOneWidget);
     // Closed and opened again: no second request.
@@ -175,6 +182,109 @@ void main() {
     expect(prefs['ai'], {'agreed': 'api.example.com'});
   });
 
+  testWidgets('another company for drafts is asked about by itself', (
+    tester,
+  ) async {
+    own = false;
+    writing = {'model': 'big', 'host': 'other.example.com', 'own': false};
+    await open(tester, {
+      'ai': {'agreed': 'api.example.com'},
+    });
+    await tester.tap(find.byKey(const Key('reply.m0')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('compose.ai')));
+    await settle(tester);
+    expect(find.text('Send mail to other.example.com?'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('ai.agree')));
+    await settle(tester);
+    await tester.enterText(find.byKey(const Key('ai.ask')), 'say yes');
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('ai.write')));
+    await answered(tester);
+    expect(asked.single.$2['host'], 'other.example.com');
+    // Neither yes stands for the other.
+    expect(prefs['ai'], {
+      'agreed': 'api.example.com',
+      'agreedDraft': 'other.example.com',
+    });
+  });
+
+  testWidgets('a model changed meanwhile is asked about anew', (tester) async {
+    answer = written([], end: '{"error":"ai_changed"}');
+    await open(tester, {});
+    own = false;
+    await tester.tap(summarise);
+    await answered(tester);
+    expect(find.textContaining('another language model now'), findsOneWidget);
+    await tester.tap(find.text('Retry'));
+    await settle(tester);
+    expect(find.text('Send mail to api.example.com?'), findsOneWidget);
+    expect(asked, hasLength(1));
+  });
+
+  testWidgets('the admin sets a second model, and removes it', (tester) async {
+    final calls = <(String, String, Object?)>[];
+    var second = false;
+    await pumpApp(
+      tester,
+      stored: loggedIn,
+      size: const Size(1200, 1400),
+      handler: (req) {
+        final p = req.url.path;
+        if (!p.startsWith('/api/v1/admin/ai')) return route(req);
+        if (req.method != 'GET') {
+          calls.add((
+            req.method,
+            p.substring(7),
+            req.body.isEmpty ? null : jsonDecode(req.body),
+          ));
+          second = req.method == 'PUT';
+          return jsonResponse({'ok': true});
+        }
+        Map<String, dynamic> view(bool on, String m) => {
+          'configured': on,
+          'url': on ? 'http://ollama:11434/v1' : null,
+          'model': on ? m : null,
+          'has_key': false,
+        };
+        return jsonResponse({
+          ...view(true, 'small'),
+          'writing': view(second, 'big'),
+        });
+      },
+    );
+    tester
+        .state<NavigatorState>(find.byType(Navigator).last)
+        .push(
+          MaterialPageRoute<void>(
+            builder: (_) => const Scaffold(body: AiTab()),
+          ),
+        )
+        .ignore();
+    await settle(tester);
+    Finder at(String k) => find.byKey(Key('admin.ai.writing.$k'));
+    expect(at('off'), findsNothing);
+    await tester.enterText(at('url'), 'http://ollama:11434');
+    await tester.enterText(at('model'), 'big');
+    await tester.tap(at('save'));
+    await settle(tester);
+    expect(calls.single.$1, 'PUT');
+    expect(calls.single.$2, '/admin/ai/writing');
+    expect(calls.single.$3, {
+      'url': 'http://ollama:11434',
+      'model': 'big',
+      'key': '',
+    });
+    await tester.tap(at('off'));
+    await settle(tester);
+    expect((calls.last.$1, calls.last.$2), ('DELETE', '/admin/ai/writing'));
+    expect(at('off'), findsNothing);
+    expect(tester.widget<TextField>(at('model')).controller!.text, '');
+    // The first is as it was.
+    final first = find.byKey(const Key('admin.ai.model'));
+    expect(tester.widget<TextField>(first).controller!.text, 'small');
+  });
+
   testWidgets('hidden by the user', (tester) async {
     await open(tester, {
       'ai': {'hidden': true},
@@ -204,6 +314,7 @@ void main() {
         'message_id': 'm0',
         'ask': 'say yes',
         'lang': 'en',
+        'host': 'ollama',
       });
       await tester.enterText(find.byKey(const Key('ai.text')), 'Yes!');
       await settle(tester);

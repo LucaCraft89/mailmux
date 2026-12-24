@@ -520,14 +520,21 @@ class MailmuxApi {
     required String url,
     required String model,
     required String key,
-  }) => MailmuxApi(
-    server: server,
-    token: token,
-    client: _client,
-    timeout: const Duration(seconds: 70),
-  )._json('PUT', '/admin/ai', body: {'url': url, 'model': model, 'key': key});
+    bool writing = false,
+  }) =>
+      MailmuxApi(
+        server: server,
+        token: token,
+        client: _client,
+        timeout: const Duration(seconds: 70),
+      )._json(
+        'PUT',
+        writing ? '/admin/ai/writing' : '/admin/ai',
+        body: {'url': url, 'model': model, 'key': key},
+      );
 
-  Future<void> adminRemoveAi() => _json('DELETE', '/admin/ai');
+  Future<void> adminRemoveAi({bool writing = false}) =>
+      _json('DELETE', writing ? '/admin/ai/writing' : '/admin/ai');
 
   // ---- Language model ----
 
@@ -535,18 +542,25 @@ class MailmuxApi {
       AiStatus.fromJson(await _obj('GET', '/ai'));
 
   /// A summary of a conversation in [lang], in parts as it is written.
-  Stream<String> aiSummary(String threadId, String lang) =>
-      _written('/ai/summary', {'thread_id': threadId, 'lang': lang});
+  /// [host], here and below: where the user agreed to send mail to.
+  Stream<String> aiSummary(String threadId, String lang, String host) =>
+      _written('/ai/summary', {
+        'thread_id': threadId,
+        'lang': lang,
+        'host': host,
+      });
 
   /// The text of an answer to [messageId], or of a new message, in parts.
   Stream<String> aiDraft({
     String? messageId,
     required String ask,
     required String lang,
+    required String host,
   }) => _written('/ai/draft', {
     'message_id': ?messageId,
     'ask': ask,
     'lang': lang,
+    'host': host,
   });
 
   /// Has a question about the mail answered: the messages found, then what
@@ -554,11 +568,12 @@ class MailmuxApi {
   Stream<String> aiAsk({
     required String question,
     required String lang,
+    required String host,
     required void Function(List<AskSource>) onSources,
     required void Function(int n, String text) onNote,
   }) => _written(
     '/ai/ask',
-    {'question': question, 'lang': lang},
+    {'question': question, 'lang': lang, 'host': host},
     onOther: (j) {
       if (j['sources'] case final List<dynamic> l) {
         onSources([for (final s in l) AskSource.fromJson(s as Json)]);
@@ -574,12 +589,13 @@ class MailmuxApi {
   Stream<String> aiChat({
     required String message,
     required List<dynamic> history,
+    required String host,
     required void Function(List<dynamic>) onHistory,
     required void Function(ChatLookup) onUsed,
     required void Function(Proposal) onProposal,
   }) => _written(
     '/ai/chat',
-    {'message': message, 'history': history},
+    {'message': message, 'history': history, 'host': host},
     onOther: (j) {
       if (j['history'] case final List<dynamic> h) onHistory(h);
       if (j['used'] case final Json u) onUsed(ChatLookup.fromJson(u));

@@ -72,6 +72,7 @@ pub fn router(state: AppState) -> Router {
         .route("/trash-requests", get(trash_requests::list))
         .route("/trash-requests/{id}", post(trash_requests::approve).delete(trash_requests::decline))
         .route("/admin/ai", get(ai::admin_get).put(ai::admin_put).delete(ai::admin_delete))
+        .route("/admin/ai/writing", put(ai::admin_put_writing).delete(ai::admin_delete_writing))
         .route("/ai", get(ai::status))
         .route("/ai/summary", post(ai::summary))
         .route("/ai/draft", post(ai::draft))

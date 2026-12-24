@@ -21,7 +21,7 @@ use serde_json::{json, Value};
 use tokio::sync::{watch, Notify};
 use uuid::Uuid;
 
-use super::ai::{self, Failed, Owner};
+use super::ai::{self, Failed, Job, Owner};
 use super::auth::AuthUser;
 use super::mail::load_raw;
 use super::mcp::{cut, fence, visible};
@@ -123,7 +123,7 @@ pub async fn ask(State(st): State<AppState>, user: AuthUser, Json(req): Json<Ask
     if !(1..=7).contains(&req.days) {
         return Err(ApiError::BadRequest("days must be from 1 to 7".into()));
     }
-    ai::ready(&st, &user).await?;
+    ai::ready(&st, &user, Job::Reading).await?;
     let mut tx = st.store.user_tx(user.id).await?;
     digests::ask(&mut tx, user.id, req.days, short(&req.lang)?, short(&req.host)?).await?;
     tx.commit().await?;
@@ -161,7 +161,7 @@ pub async fn daily(State(st): State<AppState>, user: AuthUser, Json(req): Json<D
     if ahead < chrono::Duration::zero() || ahead > chrono::Duration::hours(25) {
         return Err(ApiError::BadRequest("next_at must be within a day".into()));
     }
-    ai::model(&st).await?.ok_or(ApiError::NotFound)?;
+    ai::model(&st, Job::Reading).await?.ok_or(ApiError::NotFound)?;
     set_daily(&st, &user, Some(req.next_at), short(&req.lang)?, short(&req.host)?).await
 }
 
@@ -312,7 +312,7 @@ async fn text_of(st: &AppState, user: UserId, owner: &Owner, t: ThreadId, since:
 
 /// The digest, or why there is none.
 async fn make(st: &AppState, d: &Due) -> anyhow::Result<Result<Body, &'static str>> {
-    let Some(m) = ai::model(st).await? else { return Ok(Err("ai_off")) };
+    let Some(m) = ai::model(st, Job::Reading).await? else { return Ok(Err("ai_off")) };
     let own = ai::own(&m.url);
     if !own && m.host() != d.host {
         return Ok(Err("ai_changed"));

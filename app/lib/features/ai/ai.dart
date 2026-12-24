@@ -16,6 +16,7 @@ const _hiddenPath = ['ai', 'hidden'];
 /// What mail goes to the model for; each is agreed to by itself.
 enum AiUse {
   conversation(['ai', 'agreed']),
+  draft(['ai', 'agreedDraft']),
   digest(['ai', 'agreedDigest']),
   ask(['ai', 'agreedAsk']),
   chat(['ai', 'agreedChat']);
@@ -44,6 +45,17 @@ final aiProvider = Provider<AiStatus?>(
       ref.watch(aiHiddenProvider) ? null : ref.watch(aiStatusProvider).value,
 );
 
+/// The model that writes drafts and is the assistant: often the same.
+final aiWriterProvider = Provider<AiStatus?>((ref) {
+  final ai = ref.watch(aiProvider);
+  return ai?.writing ?? ai;
+});
+
+/// After the admin changed the model, the user is asked about the new one.
+void onAiError(Object? e, void Function() reload) {
+  if (e case AiException(code: 'ai_changed')) reload();
+}
+
 void hideAi(WidgetRef ref, bool hide) =>
     ref.read(uiPrefsProvider.notifier).set(_hiddenPath, hide ? true : null);
 
@@ -58,6 +70,7 @@ String describeAiError(AppLocalizations l, Object e) => switch (e) {
     'ai_nothing' => l.aiNothing,
     'ai_broke_off' => l.aiBrokeOff,
     'ai_no_tools' => l.aiNoTools,
+    'ai_changed' => l.aiChanged,
     'ai_private' => l.aiPrivateRefused,
     _ => l.aiRefused,
   },
@@ -74,7 +87,11 @@ Future<bool> mayAskAi(
   AiUse use = AiUse.conversation,
 }) async {
   final path = use.path;
-  if (ai.own || ref.read(uiPrefsProvider).at(path) == ai.host) {
+  final said = ref.read(uiPrefsProvider);
+  if (ai.own ||
+      said.at(path) == ai.host ||
+      // One yes covers both while one model does both.
+      use == AiUse.draft && said.at(AiUse.conversation.path) == ai.host) {
     return true;
   }
   final prefs = ref.read(uiPrefsProvider.notifier);
@@ -86,7 +103,7 @@ Future<bool> mayAskAi(
         title: Text(l.aiConsentTitle(ai.host)),
         content: SingleChildScrollView(
           child: Text(switch (use) {
-            AiUse.conversation => l.aiConsentBody(ai.host),
+            AiUse.conversation || AiUse.draft => l.aiConsentBody(ai.host),
             AiUse.digest => l.digestConsentBody(ai.host),
             AiUse.ask => l.askConsentBody(ai.host),
             AiUse.chat => l.chatConsentBody(ai.host),
@@ -202,11 +219,16 @@ class _SummaryCardState extends ConsumerState<SummaryCard> {
     final all = ref.read(_summariesProvider);
     final parts = ref
         .read(apiProvider)
-        .aiSummary(widget.threadId, _lang(context));
+        .aiSummary(widget.threadId, _lang(context), ai.host);
     late final VoidCallback keep;
     keep = () {
       if (_answer.complete) all[widget.id] = _answer.text;
-      if (!_answer.busy) _answer.removeListener(keep);
+      if (!_answer.busy) {
+        _answer.removeListener(keep);
+        if (mounted) {
+          onAiError(_answer.error, () => ref.invalidate(aiStatusProvider));
+        }
+      }
     };
     _answer.start(parts);
     _answer.addListener(keep);
@@ -330,8 +352,10 @@ Future<String?> draftWithAi(
   WidgetRef ref, {
   String? messageId,
 }) async {
-  final ai = ref.read(aiProvider);
-  if (ai == null || !await mayAskAi(context, ref, ai)) return null;
+  final ai = ref.read(aiWriterProvider);
+  if (ai == null || !await mayAskAi(context, ref, ai, use: AiUse.draft)) {
+    return null;
+  }
   if (!context.mounted) return null;
   return showDialog<String>(
     context: context,
@@ -356,7 +380,12 @@ class _DraftDialogState extends ConsumerState<_DraftDialog> {
   @override
   void initState() {
     super.initState();
-    _answer.addListener(() => _text.text = _answer.text);
+    _answer.addListener(() {
+      _text.text = _answer.text;
+      if (mounted) {
+        onAiError(_answer.error, () => ref.invalidate(aiStatusProvider));
+      }
+    });
   }
 
   @override
@@ -367,15 +396,22 @@ class _DraftDialogState extends ConsumerState<_DraftDialog> {
     super.dispose();
   }
 
-  void _write() => _answer.start(
-    ref
-        .read(apiProvider)
-        .aiDraft(
-          messageId: widget.messageId,
-          ask: _ask.text.trim(),
-          lang: _lang(context),
-        ),
-  );
+  Future<void> _write() async {
+    // The admin may have changed it since this opened.
+    final ai = ref.read(aiWriterProvider);
+    if (ai == null) return;
+    if (!await mayAskAi(context, ref, ai, use: AiUse.draft) || !mounted) return;
+    _answer.start(
+      ref
+          .read(apiProvider)
+          .aiDraft(
+            messageId: widget.messageId,
+            ask: _ask.text.trim(),
+            lang: _lang(context),
+            host: ai.host,
+          ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -452,7 +488,7 @@ class _DraftDialogState extends ConsumerState<_DraftDialog> {
                       color: Theme.of(context).colorScheme.error,
                     ),
                   ),
-                AiSource(widget.ai),
+                AiSource(ref.watch(aiWriterProvider) ?? widget.ai),
               ],
             ),
           ),
@@ -480,21 +516,82 @@ final adminAiProvider = FutureProvider.autoDispose<AiAdminConfig>(
   (ref) => ref.watch(apiProvider).adminAi(),
 );
 
-/// Admin settings of the language model.
-class AiTab extends ConsumerStatefulWidget {
+/// Admin settings of the language models.
+class AiTab extends ConsumerWidget {
   const AiTab({super.key});
 
   @override
-  ConsumerState<AiTab> createState() => _AiTabState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = context.l10n;
+    final t = Theme.of(context);
+    return ref
+        .watch(adminAiProvider)
+        .when(
+          skipLoadingOnRefresh: true,
+          loading: () => const Center(child: LoadingIndicator()),
+          error: (e, _) => Center(
+            child: Text(
+              e is NotFoundException
+                  ? l.featureNotOnServer
+                  : describeError(l, e),
+              textAlign: TextAlign.center,
+            ),
+          ),
+          data: (cfg) => Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  Text(l.aiAdminIntro),
+                  const SizedBox(height: 12),
+                  _ModelForm(cfg, key: const Key('admin.ai')),
+                  if (cfg.configured)
+                    if (cfg.writing case final w?) ...[
+                      const SizedBox(height: 32),
+                      Text(l.aiWritingTitle, style: t.textTheme.titleMedium),
+                      const SizedBox(height: 8),
+                      Text(l.aiWritingIntro),
+                      const SizedBox(height: 12),
+                      _ModelForm(
+                        w,
+                        writing: true,
+                        key: const Key('admin.ai.writing'),
+                      ),
+                    ],
+                ],
+              ),
+            ),
+          ),
+        );
+  }
 }
 
-class _AiTabState extends ConsumerState<AiTab> {
-  final _url = TextEditingController();
-  final _model = TextEditingController();
+class _ModelForm extends ConsumerStatefulWidget {
+  const _ModelForm(this.cfg, {this.writing = false, super.key});
+  final AiAdminConfig cfg;
+
+  /// The one for writing only.
+  final bool writing;
+
+  @override
+  ConsumerState<_ModelForm> createState() => _ModelFormState();
+}
+
+class _ModelFormState extends ConsumerState<_ModelForm> {
+  late final _url = TextEditingController(text: widget.cfg.url);
+  late final _model = TextEditingController(text: widget.cfg.model);
   final _key = TextEditingController();
-  bool _loaded = false;
   bool _busy = false;
   String? _error;
+
+  @override
+  void didUpdateWidget(_ModelForm old) {
+    super.didUpdateWidget(old);
+    // As stored now; what is being typed stays when nothing changed.
+    if (old.cfg.url != widget.cfg.url) _url.text = widget.cfg.url;
+    if (old.cfg.model != widget.cfg.model) _model.text = widget.cfg.model;
+  }
 
   @override
   void dispose() {
@@ -514,7 +611,6 @@ class _AiTabState extends ConsumerState<AiTab> {
     try {
       await change();
       _key.clear();
-      _loaded = false;
       ref.invalidate(adminAiProvider);
       ref.invalidate(aiStatusProvider);
       toasts.show(done);
@@ -531,113 +627,89 @@ class _AiTabState extends ConsumerState<AiTab> {
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
-    return ref
-        .watch(adminAiProvider)
-        .when(
-          loading: () => const Center(child: LoadingIndicator()),
-          error: (e, _) => Center(
-            child: Text(
-              e is NotFoundException
-                  ? l.featureNotOnServer
-                  : describeError(l, e),
-              textAlign: TextAlign.center,
-            ),
+    final api = ref.read(apiProvider);
+    final writing = widget.writing;
+    final id = writing ? 'admin.ai.writing' : 'admin.ai';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 12,
+      children: [
+        TextField(
+          key: Key('$id.url'),
+          controller: _url,
+          keyboardType: TextInputType.url,
+          decoration: InputDecoration(
+            labelText: l.aiAddress,
+            hintText: 'http://ollama:11434',
+            helperText: writing ? null : l.aiAddressHelp,
+            helperMaxLines: 4,
           ),
-          data: (cfg) {
-            if (!_loaded) {
-              _loaded = true;
-              _url.text = cfg.url;
-              _model.text = cfg.model;
-            }
-            final api = ref.read(apiProvider);
-            return Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 720),
-                child: ListView(
-                  padding: const EdgeInsets.all(16),
-                  children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      spacing: 12,
-                      children: [
-                        Text(l.aiAdminIntro),
-                        TextField(
-                          key: const Key('admin.ai.url'),
-                          controller: _url,
-                          keyboardType: TextInputType.url,
-                          decoration: InputDecoration(
-                            labelText: l.aiAddress,
-                            hintText: 'http://ollama:11434',
-                            helperText: l.aiAddressHelp,
-                            helperMaxLines: 4,
-                          ),
-                        ),
-                        TextField(
-                          key: const Key('admin.ai.model'),
-                          controller: _model,
-                          autocorrect: false,
-                          decoration: InputDecoration(
-                            labelText: l.aiModel,
-                            hintText: 'gemma3:4b',
-                            helperText: l.aiModelHelp,
-                            helperMaxLines: 3,
-                          ),
-                        ),
-                        TextField(
-                          key: const Key('admin.ai.key'),
-                          controller: _key,
-                          obscureText: true,
-                          decoration: InputDecoration(
-                            labelText: l.aiKey,
-                            helperText: cfg.hasKey ? l.aiKeyKeep : l.aiKeyHelp,
-                            helperMaxLines: 2,
-                          ),
-                        ),
-                        if (_busy) const LinearProgressIndicator(),
-                        if (_error case final e?)
-                          Text(
-                            e,
-                            key: const Key('admin.ai.error'),
-                            style: TextStyle(
-                              color: Theme.of(context).colorScheme.error,
-                            ),
-                          ),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.end,
-                          spacing: 8,
-                          children: [
-                            if (cfg.configured)
-                              TextButton(
-                                key: const Key('admin.ai.off'),
-                                onPressed: _busy
-                                    ? null
-                                    : () =>
-                                          _run(api.adminRemoveAi, l.aiOffDone),
-                                child: Text(l.aiOff),
-                              ),
-                            FilledButton(
-                              key: const Key('admin.ai.save'),
-                              onPressed: _busy
-                                  ? null
-                                  : () => _run(
-                                      () => api.adminSetAi(
-                                        url: _url.text.trim(),
-                                        model: _model.text.trim(),
-                                        key: _key.text.trim(),
-                                      ),
-                                      l.saved,
-                                    ),
-                              child: Text(l.save),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
+        ),
+        TextField(
+          key: Key('$id.model'),
+          controller: _model,
+          autocorrect: false,
+          decoration: InputDecoration(
+            labelText: l.aiModel,
+            hintText: writing ? 'qwen2.5:7b' : 'gemma3:4b',
+            helperText: writing ? null : l.aiModelHelp,
+            helperMaxLines: 3,
+          ),
+        ),
+        TextField(
+          key: Key('$id.key'),
+          controller: _key,
+          obscureText: true,
+          decoration: InputDecoration(
+            labelText: l.aiKey,
+            helperText: widget.cfg.hasKey
+                ? l.aiKeyKeep
+                : writing
+                ? l.aiWritingKeyHelp
+                : l.aiKeyHelp,
+            helperMaxLines: 2,
+          ),
+        ),
+        if (_busy) const LinearProgressIndicator(),
+        if (_error case final e?)
+          Text(
+            e,
+            key: Key('$id.error'),
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          spacing: 8,
+          children: [
+            if (widget.cfg.configured)
+              TextButton(
+                key: Key('$id.off'),
+                onPressed: _busy
+                    ? null
+                    : () => _run(
+                        () => api.adminRemoveAi(writing: writing),
+                        writing ? l.aiWritingOffDone : l.aiOffDone,
+                      ),
+                child: Text(l.aiOff),
               ),
-            );
-          },
-        );
+            FilledButton(
+              key: Key('$id.save'),
+              onPressed: _busy
+                  ? null
+                  : () => _run(
+                      () => api.adminSetAi(
+                        url: _url.text.trim(),
+                        model: _model.text.trim(),
+                        key: _key.text.trim(),
+                        writing: writing,
+                      ),
+                      l.saved,
+                    ),
+              child: Text(l.save),
+            ),
+          ],
+        ),
+      ],
+    );
   }
 }
