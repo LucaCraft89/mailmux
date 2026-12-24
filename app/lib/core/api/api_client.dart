@@ -389,6 +389,27 @@ class MailmuxApi {
     ),
   );
 
+  /// [config] as in docs/API.md (`JmapConfig`).
+  Future<Account> addJmapAccount({
+    required String email,
+    required String displayName,
+    required Json config,
+  }) async => Account.fromJson(
+    await _obj(
+      'POST',
+      '/accounts',
+      body: {
+        'provider': 'jmap',
+        'email': email,
+        'display_name': displayName,
+        'config': config,
+      },
+    ),
+  );
+
+  Future<void> updateJmapAccount(String id, Json config) =>
+      _json('PUT', '/accounts/${Uri.encodeComponent(id)}/config', body: config);
+
   Future<void> deleteAccount(String id) =>
       _json('DELETE', '/accounts/${Uri.encodeComponent(id)}');
 
