@@ -1152,5 +1152,13 @@
   "exportEverything": "Tutta la posta di questo account",
   "exportStart": "Scarica",
   "exportStarted": "{count, plural, one{Scarico 1 messaggio} other{Scarico {count} messaggi}}",
-  "exportEmpty": "Non c'è posta da esportare"
+  "exportEmpty": "Non c'è posta da esportare",
+  "savedTexts": "Testi salvati",
+  "savedTextsHint": "Testi che scrivi spesso, pronti da inserire quando scrivi",
+  "savedText": "Testo",
+  "savedTextNew": "Nuovo testo",
+  "savedTextName": "Nome",
+  "savedTextsEmpty": "Ancora nessun testo salvato. Aggiungine uno che scrivi spesso, come le indicazioni stradali o una risposta che dai sempre. Quando scrivi comparirà un pulsante per inserirlo.",
+  "savedTextsFull": "Non c'è spazio per così tanto testo. Accorcialo o eliminane un altro.",
+  "savedTextDeleted": "“{name}” eliminato"
 }

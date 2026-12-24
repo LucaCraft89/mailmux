@@ -2711,5 +2711,20 @@
       }
     }
   },
-  "exportEmpty": "There is no mail to export"
+  "exportEmpty": "There is no mail to export",
+  "savedTexts": "Saved texts",
+  "savedTextsHint": "Texts you write often, ready to insert when writing",
+  "savedText": "Text",
+  "savedTextNew": "New text",
+  "savedTextName": "Name",
+  "savedTextsEmpty": "No saved texts yet. Add one you write often, such as directions or an answer you keep giving. A button to insert it then appears when you write.",
+  "savedTextsFull": "There is no room for this much text. Shorten it or delete another one.",
+  "savedTextDeleted": "Deleted “{name}”",
+  "@savedTextDeleted": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  }
 }

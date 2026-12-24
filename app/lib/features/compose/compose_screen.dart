@@ -23,6 +23,7 @@ import 'outbox.dart';
 import 'send_toasts.dart';
 import 'outgoing.dart';
 import 'recipient_field.dart';
+import 'saved_texts.dart';
 import 'signature.dart';
 import '../settings/contacts_screen.dart' show contactGroupsProvider;
 import '../../core/offline/letters.dart';
@@ -747,11 +748,30 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
       messageId: widget.draft.isForward ? null : widget.draft.inReplyToMessage,
       to: _to.addresses.firstOrNull,
     );
+    if (text != null && mounted) _insert(writtenText(text, _format));
+  }
+
+  Future<void> _insertSaved() async {
+    final text = await pickSavedText(context);
     if (text == null || !mounted) return;
+    final account = (ref.read(accountsProvider).value ?? const <Account>[])
+        .where((a) => a.id == _accountId)
+        .firstOrNull;
+    final filled = account == null
+        ? text
+        : fillSignature(
+            text,
+            account: account,
+            userName: ref.read(currentUserProvider)?.displayName ?? '',
+            locale: Localizations.localeOf(context).toLanguageTag(),
+          );
+    _insert(_format == BodyFormat.html ? markdownToHtml(filled) : filled);
+  }
+
+  void _insert(String insert) {
     final now = _body.value;
     // Where the user was typing, else above the quote.
     final at = now.selection.isValid ? now.selection.start : 0;
-    final insert = writtenText(text, _format);
     _body.value = TextEditingValue(
       text: now.text.replaceRange(at, at, insert),
       selection: TextSelection.collapsed(offset: at + insert.length),
@@ -770,6 +790,22 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
   Widget build(BuildContext context) {
     final l = context.l10n;
     _api = ref.watch(apiProvider);
+    final helpers = [
+      if (ref.watch(aiProvider) != null)
+        OutlinedButton.icon(
+          key: const Key('compose.ai'),
+          icon: const Icon(Icons.auto_awesome_outlined),
+          label: Text(l.aiDraft),
+          onPressed: _sending ? null : _draftWithAi,
+        ),
+      if (ref.watch(savedTextsProvider).isNotEmpty)
+        OutlinedButton.icon(
+          key: const Key('compose.texts'),
+          icon: const Icon(Icons.short_text),
+          label: Text(l.savedTexts),
+          onPressed: _sending ? null : _insertSaved,
+        ),
+    ];
     ref.listen(liveEventsProvider.select((s) => s.connected), (_, up) {
       if (up && _status == _SaveStatus.kept && !_sending) unawaited(_save());
     });
@@ -970,18 +1006,10 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
                     decoration: InputDecoration(labelText: l.subjectLabel),
                   ),
                   const SizedBox(height: 12),
-                  if (ref.watch(aiProvider) != null)
-                    Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: OutlinedButton.icon(
-                          key: const Key('compose.ai'),
-                          icon: const Icon(Icons.auto_awesome_outlined),
-                          label: Text(l.aiDraft),
-                          onPressed: _sending ? null : _draftWithAi,
-                        ),
-                      ),
+                  if (helpers.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Wrap(spacing: 8, runSpacing: 8, children: helpers),
                     ),
                   BodyEditor(
                     controller: _body,
