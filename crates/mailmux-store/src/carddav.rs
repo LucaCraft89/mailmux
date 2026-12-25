@@ -1,6 +1,8 @@
 //! CardDAV sources: address books on a server, read into the contacts.
-//! One way only. What the user changes here wins over the server: a name
-//! they chose stays, an address they removed stays removed.
+//! What the user changes here wins over the server: a name they chose
+//! stays, an address they removed stays removed. The server only learns of
+//! new contacts, names and further addresses when the user asked for it
+//! (`write_back`); nothing is ever deleted there.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -28,9 +30,23 @@ pub struct Source {
     pub synced_at: Option<DateTime<Utc>>,
     /// Addresses the source held then.
     pub contacts: i64,
+    /// Changes made here are written to the server.
+    pub write_back: bool,
+}
+
+/// Something the user changed that a source does not know yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Change {
+    /// An address on the card to change; none for a new card.
+    pub card: Option<String>,
+    /// The name to give it.
+    pub name: Option<String>,
+    /// Addresses to add.
+    pub add: Vec<String>,
 }
 
 const COLS: &str = "id, user_id, url, username, password_enc, fingerprint, error, synced_at,
+    coalesce(write_back, false) AS write_back,
     (SELECT count(*) FROM carddav_entries e WHERE e.source_id = carddav_sources.id) AS contacts";
 
 fn row(r: &sqlx::postgres::PgRow) -> Source {
@@ -44,6 +60,7 @@ fn row(r: &sqlx::postgres::PgRow) -> Source {
         error: r.get("error"),
         synced_at: r.get("synced_at"),
         contacts: r.get("contacts"),
+        write_back: r.get("write_back"),
     }
 }
 
@@ -105,6 +122,99 @@ pub async fn checked(tx: &mut Tx, id: Uuid, error: Option<&str>) -> Result<()> {
     Ok(())
 }
 
+/// Turns writing to the server on or off. Turned on, it syncs next.
+pub async fn set_write_back(tx: &mut Tx, id: Uuid, on: bool) -> Result<()> {
+    let r = sqlx::query("UPDATE carddav_sources SET write_back = $2 WHERE id = $1").bind(id).bind(on).execute(&mut **tx).await?;
+    if r.rows_affected() == 0 { Err(StoreError::NotFound) } else { Ok(()) }
+}
+
+/// The user's sources that take changes are due at once. Returns whether
+/// there are any. User transaction.
+pub async fn hurry(tx: &mut Tx) -> Result<bool> {
+    let r = sqlx::query("UPDATE carddav_sources SET checked_at = NULL WHERE write_back").execute(&mut **tx).await?;
+    Ok(r.rows_affected() > 0)
+}
+
+/// What a source has yet to be told: names the user chose, addresses they
+/// joined to a contact it holds, and saved contacts no source holds (told
+/// to the oldest source that takes changes). User transaction.
+pub async fn changes(tx: &mut Tx, id: Uuid) -> Result<Vec<Change>> {
+    let first: Option<Uuid> =
+        sqlx::query_scalar("SELECT id FROM carddav_sources WHERE write_back ORDER BY created_at, id LIMIT 1").fetch_optional(&mut **tx).await?;
+    let rows = sqlx::query(
+        "SELECT c.email, coalesce(c.main, c.email) AS person, c.name, c.saved, c.name_locked, e.name AS there,
+                EXISTS (SELECT 1 FROM carddav_entries o WHERE o.email = c.email AND o.source_id <> $1) AS elsewhere
+         FROM contacts c LEFT JOIN carddav_entries e ON e.source_id = $1 AND e.email = c.email
+         WHERE NOT c.hidden AND (c.saved OR c.main IS NOT NULL OR e.email IS NOT NULL
+               OR EXISTS (SELECT 1 FROM contacts o WHERE o.main = c.email AND NOT o.hidden))
+         ORDER BY person, c.main IS NOT NULL, c.email",
+    )
+    .bind(id)
+    .fetch_all(&mut **tx)
+    .await?;
+    let mut out = Vec::new();
+    for person in rows.chunk_by(|a, b| a.get::<&str, _>("person") == b.get::<&str, _>("person")) {
+        let main = &person[0];
+        // Listed under someone who is hidden: a contact of its own.
+        if main.get::<&str, _>("email") != main.get::<&str, _>("person") {
+            continue;
+        }
+        let name = main.get::<&str, _>("name").split_whitespace().collect::<Vec<_>>().join(" ");
+        let email = |r: &sqlx::postgres::PgRow| r.get::<String, _>("email");
+        let there = |r: &sqlx::postgres::PgRow| r.get::<Option<String>, _>("there");
+        let elsewhere = |r: &sqlx::postgres::PgRow| r.get::<bool, _>("elsewhere");
+        let add: Vec<String> = person.iter().filter(|r| there(r).is_none() && !elsewhere(r)).map(email).collect();
+        match person.iter().find(|r| there(r).is_some()) {
+            Some(held) => {
+                let renamed = main.get::<bool, _>("name_locked") && !name.is_empty() && there(main).is_some_and(|t| t != name);
+                if renamed || !add.is_empty() {
+                    out.push(Change { card: Some(email(held)), name: renamed.then_some(name), add });
+                }
+            }
+            None => {
+                let new = first == Some(id) && main.get::<bool, _>("saved") && !name.is_empty() && !person.iter().any(elsewhere);
+                if new {
+                    out.push(Change { card: None, name: Some(name), add });
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// A change was written to the source's server.
+pub async fn written(tx: &mut Tx, user: UserId, id: Uuid, change: &Change) -> Result<()> {
+    if let (Some(card), Some(name)) = (&change.card, &change.name) {
+        // The name is the user's own: it stays should the source go.
+        sqlx::query("UPDATE carddav_entries SET name = $3, owned = false WHERE source_id = $1 AND email = $2")
+            .bind(id)
+            .bind(card)
+            .bind(name)
+            .execute(&mut **tx)
+            .await?;
+    }
+    sqlx::query(
+        "INSERT INTO carddav_entries (source_id, user_id, email, name, owned)
+         SELECT $1, $2, a, coalesce($4, (SELECT name FROM carddav_entries WHERE source_id = $1 AND email = $5), ''), false
+         FROM unnest($3::text[]) a
+         ON CONFLICT (source_id, email) DO UPDATE SET name = excluded.name",
+    )
+    .bind(id)
+    .bind(user.0)
+    .bind(&change.add)
+    .bind(&change.name)
+    .bind(&change.card)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Syncs the source again at the next chance.
+pub async fn again(tx: &mut Tx, id: Uuid) -> Result<()> {
+    sqlx::query("UPDATE carddav_sources SET checked_at = NULL WHERE id = $1").bind(id).execute(&mut **tx).await?;
+    Ok(())
+}
+
 struct Entry {
     name: String,
     owned: bool,
@@ -119,10 +229,11 @@ async fn entries(tx: &mut Tx, id: Uuid) -> Result<HashMap<String, Entry>> {
 /// address to name ("" when the card has none). User transaction.
 pub async fn apply(tx: &mut Tx, user: UserId, id: Uuid, now: &BTreeMap<String, String>, fingerprint: Option<&str>) -> Result<()> {
     // One sync of a source at a time, and none after it is removed.
-    let there = sqlx::query("SELECT 1 FROM carddav_sources WHERE id = $1 FOR UPDATE").bind(id).fetch_optional(&mut **tx).await?;
-    if there.is_none() {
-        return Err(StoreError::NotFound);
-    }
+    let two_way: Option<bool> = sqlx::query_scalar("SELECT coalesce(write_back, false) FROM carddav_sources WHERE id = $1 FOR UPDATE")
+        .bind(id)
+        .fetch_optional(&mut **tx)
+        .await?;
+    let two_way = two_way.ok_or(StoreError::NotFound)?;
     let before = entries(tx, id).await?;
     for (email, name) in now {
         let old = before.get(email);
@@ -144,7 +255,13 @@ pub async fn apply(tx: &mut Tx, user: UserId, id: Uuid, now: &BTreeMap<String, S
     }
     for (email, old) in &before {
         if !now.contains_key(email) {
-            release(tx, id, email, old).await?;
+            if two_way {
+                // Deleted there is deleted here, or it would be added again.
+                release(tx, id, email, &Entry { name: old.name.clone(), owned: true }).await?;
+                sqlx::query("UPDATE contacts SET main = NULL WHERE email = $1 AND main IS NOT NULL").bind(email).execute(&mut **tx).await?;
+            } else {
+                release(tx, id, email, old).await?;
+            }
         }
     }
     sqlx::query("UPDATE carddav_sources SET fingerprint = $2, error = NULL, checked_at = now(), synced_at = now() WHERE id = $1")
@@ -244,6 +361,59 @@ mod tests {
         list.iter().map(|(e, n)| (e.to_string(), n.to_string())).collect()
     }
 
+    async fn two_ways(tx: &mut Tx, u: UserId) {
+        let id = put(tx, u, "https://two.example/", "u", b"p").await.unwrap();
+        let other = put(tx, u, "https://three.example/", "u", b"p").await.unwrap();
+        let there = [("ann@y.example", "Ann"), ("ben@y.example", "Ben"), ("cat@y.example", "Cat")];
+        apply(tx, u, id, &cards(&there), None).await.unwrap();
+        assert!(!hurry(tx).await.unwrap());
+        set_write_back(tx, id, true).await.unwrap();
+        set_write_back(tx, other, true).await.unwrap();
+        assert!(hurry(tx).await.unwrap());
+        // From the first half of the test.
+        contacts::hide(tx, u, "mine@x.example").await.unwrap();
+        contacts::hide(tx, u, "bob@x.example").await.unwrap();
+        contacts::hide(tx, u, "two@x.example").await.unwrap();
+        assert_eq!(changes(tx, id).await.unwrap(), []);
+
+        contacts::save(tx, u, "ann@y.example", "Ann  Lee").await.unwrap();
+        contacts::set_others(tx, u, "ben@y.example", &["ben@home.example".into()]).await.unwrap();
+        contacts::save(tx, u, "new@y.example", "New").await.unwrap();
+        contacts::set_others(tx, u, "new@y.example", &["new@home.example".into()]).await.unwrap();
+        contacts::save(tx, u, "nameless@y.example", "").await.unwrap();
+        contacts::hide(tx, u, "cat@y.example").await.unwrap();
+        let list = changes(tx, id).await.unwrap();
+        let s = |l: &[&str]| l.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            list,
+            [
+                Change { card: Some("ann@y.example".into()), name: Some("Ann Lee".into()), add: vec![] },
+                Change { card: Some("ben@y.example".into()), name: None, add: s(&["ben@home.example"]) },
+                Change { card: None, name: Some("New".into()), add: s(&["new@y.example", "new@home.example"]) },
+            ]
+        );
+        // New contacts go to one server only.
+        assert_eq!(changes(tx, other).await.unwrap(), []);
+        for c in &list {
+            written(tx, u, id, c).await.unwrap();
+        }
+        assert_eq!(changes(tx, id).await.unwrap(), []);
+
+        // Deleted on the server: gone here too, not written again.
+        let left = [("ann@y.example", "Ann Lee"), ("ben@y.example", "Ben"), ("cat@y.example", "Cat")];
+        apply(tx, u, id, &cards(&left), None).await.unwrap();
+        assert_eq!(changes(tx, id).await.unwrap(), []);
+        assert!(contacts::others(tx, "ben@y.example").await.unwrap().is_empty());
+        let saved = contacts::book(tx, "y.example", contacts::Book::Saved, 100, 0).await.unwrap();
+        assert_eq!(saved.iter().map(|c| c.email.as_str()).collect::<Vec<_>>(), ["ann@y.example", "ben@y.example", "nameless@y.example"]);
+
+        // The name the user chose outlives the source.
+        delete(tx, id).await.unwrap();
+        delete(tx, other).await.unwrap();
+        let saved = contacts::book(tx, "y.example", contacts::Book::Saved, 100, 0).await.unwrap();
+        assert_eq!(saved.iter().map(|c| c.email.as_str()).collect::<Vec<_>>(), ["ann@y.example", "nameless@y.example"]);
+    }
+
     #[tokio::test]
     #[ignore]
     async fn the_users_own_changes_win() {
@@ -292,6 +462,8 @@ mod tests {
         delete(&mut tx, b).await.unwrap();
         assert_eq!(book(contacts::book(&mut tx, "", contacts::Book::Everyone, 100, 0).await.unwrap()), "bob@x.example=Bobby mine@x.example=Mine");
         assert!(matches!(apply(&mut tx, u.id, a, &first, None).await, Err(StoreError::NotFound)));
+
+        two_ways(&mut tx, u.id).await;
 
         // A refused sign-in waits for the user; other failures do not.
         let c = put(&mut tx, u.id, "https://dav.example/", "u", b"p").await.unwrap();

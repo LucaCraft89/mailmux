@@ -1,4 +1,5 @@
-//! CardDAV sources: address books on a server that Mailmux reads.
+//! CardDAV sources: address books on a server that Mailmux reads, and
+//! writes to where the user wants that.
 
 use std::time::Duration;
 
@@ -53,6 +54,19 @@ pub async fn add(State(st): State<AppState>, user: AuthUser, Json(req): Json<Add
     let enc = dek.encrypt(req.password.as_bytes(), &carddav_aad(user.id)).map_err(anyhow::Error::from)?;
     let mut tx = st.store.user_tx(user.id).await?;
     let id = store::put(&mut tx, user.id, url.as_str(), username, &enc).await?;
+    tx.commit().await?;
+    sync_and_get(&st, &user, id).await
+}
+
+#[derive(Deserialize)]
+pub struct Options {
+    /// Write changes made here to the server.
+    write_back: bool,
+}
+
+pub async fn update(State(st): State<AppState>, user: AuthUser, Path(id): Path<Uuid>, Json(req): Json<Options>) -> ApiResult<Json<Source>> {
+    let mut tx = st.store.user_tx(user.id).await?;
+    store::set_write_back(&mut tx, id, req.write_back).await?;
     tx.commit().await?;
     sync_and_get(&st, &user, id).await
 }

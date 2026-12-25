@@ -174,7 +174,7 @@ pub fn router(state: AppState) -> Router {
         .route("/calendar/google", post(calendar::google_start))
         .route("/calendar/choose", post(calendar::choose))
         .route("/carddav", get(carddav::list).post(carddav::add))
-        .route("/carddav/{id}", delete(carddav::delete))
+        .route("/carddav/{id}", patch(carddav::update).delete(carddav::delete))
         .route("/carddav/{id}/sync", post(carddav::sync))
         .route("/contacts/book", get(contacts::book))
         .route("/contacts/duplicates", get(contacts::duplicates))

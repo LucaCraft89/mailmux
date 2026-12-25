@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/api/api_client.dart';
 import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
 import '../../core/toast/toast.dart';
@@ -15,7 +16,8 @@ final cardDavProvider = FutureProvider.autoDispose<List<CardDavSource>>(
   (ref) => ref.watch(apiProvider).cardDavSources(),
 );
 
-/// Contacts › Sync from a server: the CardDAV address books Mailmux reads.
+/// Contacts › Sync from a server: the CardDAV address books Mailmux reads,
+/// and writes to where the user wants that.
 class CardDavScreen extends ConsumerStatefulWidget {
   const CardDavScreen({super.key});
 
@@ -61,12 +63,18 @@ class _CardDavScreenState extends ConsumerState<CardDavScreen> {
     _report(toasts, l, s);
   }
 
-  Future<void> _sync(CardDavSource s) async {
+  Future<void> _sync(CardDavSource s) =>
+      _run(s, (api) => api.syncCardDav(s.id));
+
+  Future<void> _run(
+    CardDavSource s,
+    Future<CardDavSource> Function(MailmuxApi api) ask,
+  ) async {
     final l = context.l10n;
     final toasts = context.toasts;
     setState(() => _busy = s.id);
     try {
-      _report(toasts, l, await ref.read(apiProvider).syncCardDav(s.id));
+      _report(toasts, l, await ask(ref.read(apiProvider)));
     } on ApiException catch (e) {
       toasts.error(describeError(l, e));
     }
@@ -199,7 +207,22 @@ class _CardDavScreenState extends ConsumerState<CardDavScreen> {
                     padding: const EdgeInsets.all(16),
                     child: Text(l.cardDavIntro),
                   ),
-                  for (final s in list) _tile(context, s),
+                  for (final s in list) ...[
+                    _tile(context, s),
+                    SwitchListTile(
+                      key: Key('carddav.write.${s.id}'),
+                      contentPadding: const EdgeInsets.fromLTRB(56, 0, 24, 8),
+                      title: Text(l.cardDavWriteBack),
+                      subtitle: Text(l.cardDavWriteBackHint),
+                      value: s.writeBack,
+                      onChanged: _busy == null
+                          ? (on) => _run(
+                              s,
+                              (api) => api.setCardDavWriteBack(s.id, on),
+                            )
+                          : null,
+                    ),
+                  ],
                 ],
               ),
             ),

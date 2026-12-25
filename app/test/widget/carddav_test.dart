@@ -38,6 +38,10 @@ void main() {
         sources.single['error'] = 'carddav_auth';
         return jsonResponse(sources.single);
       }
+      if (p == '/api/v1/carddav/s1' && req.method == 'PATCH') {
+        sources.single.addAll(jsonDecode(req.body) as Map<String, dynamic>);
+        return jsonResponse(sources.single);
+      }
       if (p == '/api/v1/carddav/s1' && req.method == 'DELETE') {
         sources.clear();
         return jsonResponse({'ok': true});
@@ -83,6 +87,15 @@ void main() {
     await settle(tester);
     expect(find.byType(AlertDialog), findsNothing);
     expect(textContaining('42 addresses'), findsWidgets);
+
+    SwitchListTile write() => tester.widget<SwitchListTile>(
+      find.byKey(const Key('carddav.write.s1')),
+    );
+    expect(write().value, isFalse);
+    await tester.tap(find.byKey(const Key('carddav.write.s1')));
+    await settle(tester);
+    expect(write().value, isTrue);
+    expect(writes.last.method, 'PATCH');
 
     await tester.tap(find.byKey(const Key('carddav.sync.s1')));
     await settle(tester);

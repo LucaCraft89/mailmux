@@ -1,15 +1,17 @@
 //! Reads address books from CardDAV servers (Nextcloud, Radicale, Baikal,
-//! iCloud, Fastmail...) into the contacts. One way: nothing is ever written
-//! to the server. `caldav.rs` shares the client.
+//! iCloud, Fastmail...) into the contacts. Where the user asked for it, new
+//! contacts, names and further addresses are written there too; no card is
+//! ever deleted. `caldav.rs` shares the client.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 use mailmux_core::UserId;
-use mailmux_store::carddav::{self as store, Source};
+use mailmux_store::carddav::{self as store, Change, Source};
 use mailmux_store::StoreError;
 use reqwest::{Method, StatusCode, Url};
-use tokio::sync::watch;
+use tokio::sync::{watch, Notify};
 
 use crate::keys::carddav_aad;
 use crate::state::AppState;
@@ -23,6 +25,17 @@ const BATCH: usize = 50;
 const MAX_BODY: usize = 64 * 1024 * 1024;
 const MAX_CARDS: usize = 20_000;
 const MAX_NAME: usize = 200;
+/// Cards written in one sync; the rest follow in the next.
+const MAX_WRITES: usize = 200;
+/// Changes made shortly after one another go out together.
+const SETTLE: Duration = Duration::from_secs(5);
+
+static WAKE: Notify = Notify::const_new();
+
+/// A contact changed: servers that want to know are told soon.
+pub fn changed() {
+    WAKE.notify_one();
+}
 
 const DAV: &str = "DAV:";
 const CARD: &str = "urn:ietf:params:xml:ns:carddav";
@@ -132,6 +145,19 @@ pub(crate) struct Response {
 struct Book {
     url: Url,
     ctag: Option<String>,
+    writable: bool,
+}
+
+/// Everything the address books hold.
+#[derive(Debug, Default)]
+struct Cards {
+    /// Address to name.
+    names: BTreeMap<String, String>,
+    /// Address to the card its name comes from: its book and link.
+    places: HashMap<String, (usize, String)>,
+    /// The books, and whether the user may write there.
+    books: Vec<(Url, bool)>,
+    fingerprint: Option<String>,
 }
 
 impl Client {
@@ -221,7 +247,7 @@ impl Client {
         // Nextcloud's "Recently contacted" is picked up from mail, as
         // Mailmux does itself.
         let books = found.into_iter().filter(|(url, _)| !url.path().contains("z-app-generated"));
-        let books: Vec<Book> = books.map(|(url, r)| Book { url, ctag: r.ctag }).collect();
+        let books: Vec<Book> = books.map(|(url, r)| Book { url, ctag: r.ctag, writable: r.writable }).collect();
         if books.is_empty() { Err(DavError::NotFound) } else { Ok(books) }
     }
 
@@ -270,7 +296,7 @@ impl Client {
 
     /// Every address in a book. Anything short of the whole book is an
     /// error: a card left out would read as deleted.
-    async fn read(&self, book: &Book, out: &mut BTreeMap<String, String>) -> Result<(), DavError> {
+    async fn read(&self, book: &Book, out: &mut Cards) -> Result<(), DavError> {
         const MEMBERS: &str = r#"<d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:getetag/></d:prop></d:propfind>"#;
         let (at, list) = self.ask("PROPFIND", &book.url, "1", MEMBERS).await?.ok_or(DavError::Server)?;
         let mut hrefs = Vec::new();
@@ -300,20 +326,69 @@ impl Client {
             if cards.iter().filter(|r| r.card.is_some() || r.status == Some(404)).count() < batch.len() {
                 return Err(DavError::Server);
             }
-            for text in cards.iter().filter_map(|r| r.card.as_deref()) {
+            let nth = out.books.len();
+            for (href, text) in cards.iter().filter_map(|r| Some((&r.href, r.card.as_deref()?))) {
                 for e in crate::vcard::parse(text) {
                     let name: String = e.name.chars().take(MAX_NAME).collect();
-                    let slot = out.entry(e.email).or_default();
-                    if slot.is_empty() {
-                        *slot = name;
+                    let slot = out.names.get(&e.email);
+                    if slot.is_none_or(|s| s.is_empty() && !name.is_empty()) {
+                        out.places.insert(e.email.clone(), (nth, href.clone()));
+                        out.names.insert(e.email, name);
                     }
                 }
             }
-            if out.len() > MAX_CARDS {
+            if out.names.len() > MAX_CARDS {
                 return Err(DavError::TooLarge);
             }
         }
+        out.books.push((at, book.writable));
         Ok(())
+    }
+
+    /// Writes one change. `false`: it could not be made there, for now or
+    /// for good.
+    async fn write(&self, cards: &Cards, change: &Change) -> Result<bool, DavError> {
+        let Some(card) = &change.card else {
+            // Books others share with the user come last (Nextcloud).
+            let own = |u: &Url| !u.path().contains("_shared_by_");
+            let mut books: Vec<&Url> = cards.books.iter().filter(|(_, w)| *w).map(|(u, _)| u).collect();
+            books.sort_by_key(|u| !own(u));
+            let Some(book) = books.first() else { return Err(DavError::Refused) };
+            let uid = uuid::Uuid::new_v4().to_string();
+            let dir = format!("{}/", book.path().trim_end_matches('/'));
+            let url = book.join(&dir).and_then(|u| u.join(&format!("{uid}.vcf"))).map_err(|_| DavError::Server)?;
+            let text = crate::vcard::new_card(&uid, change.name.as_deref().unwrap_or_default(), &change.add);
+            return self.put(url, ("If-None-Match", "*"), text).await;
+        };
+        let Some((nth, href)) = cards.places.get(card) else { return Ok(false) };
+        let (book, writable) = &cards.books[*nth];
+        if !writable {
+            return Err(DavError::Refused);
+        }
+        let body = format!(
+            r#"<c:addressbook-multiget xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:carddav"><d:prop><d:getetag/><c:address-data/></d:prop><d:href>{}</d:href></c:addressbook-multiget>"#,
+            escape(href)
+        );
+        let (at, list) = self.ask("REPORT", book, "1", &body).await?.ok_or(DavError::Server)?;
+        // Without a tag, someone else's change could be lost.
+        let Some((text, tag)) = list.into_iter().find_map(|r| Some((r.card?, r.etag?))) else { return Ok(false) };
+        let Some(text) = crate::vcard::edited(&text, change.name.as_deref(), &change.add) else { return Ok(false) };
+        self.put(self.link(&at, href)?, ("If-Match", &tag), text).await
+    }
+
+    async fn put(&self, url: Url, condition: (&'static str, &str), card: String) -> Result<bool, DavError> {
+        let req = self.request(Method::PUT, url).header(condition.0, condition.1);
+        let res = req.header("Content-Type", "text/vcard; charset=utf-8").body(card).send().await.map_err(|_| DavError::Unreachable)?;
+        match res.status() {
+            s if s.is_success() => Ok(true),
+            StatusCode::UNAUTHORIZED => Err(DavError::Auth),
+            StatusCode::FORBIDDEN | StatusCode::METHOD_NOT_ALLOWED => Err(DavError::Refused),
+            s if s.is_client_error() && s != StatusCode::TOO_MANY_REQUESTS => {
+                tracing::info!(status = s.as_u16(), "address book did not take a card");
+                Ok(false)
+            }
+            _ => Err(DavError::Server),
+        }
     }
 }
 
@@ -386,40 +461,109 @@ pub async fn check(url: &Url, username: &str, password: &str) -> Result<(), DavE
     Ok(())
 }
 
-/// Addresses to names, and the books' change tags. `None` when those are
-/// still `last`.
-type Read = Option<(BTreeMap<String, String>, Option<String>)>;
-
-async fn read_all(c: &Client, last: Option<&str>) -> Result<Read, DavError> {
+/// Reads every book. `None` when their change tags are still `last`.
+async fn read_all(c: &Client, last: Option<&str>) -> Result<Option<Cards>, DavError> {
     let books = c.books().await?;
     let tags: Option<Vec<String>> = books.iter().map(|b| b.ctag.as_ref().map(|t| format!("{} {t}", b.url))).collect();
     let fingerprint = tags.map(|t| t.join("\n"));
     if fingerprint.is_some() && fingerprint.as_deref() == last {
         return Ok(None);
     }
-    let mut out = BTreeMap::new();
+    let mut out = Cards { fingerprint, ..Default::default() };
     for b in &books {
         c.read(b, &mut out).await?;
     }
-    Ok(Some((out, fingerprint)))
+    Ok(Some(out))
+}
+
+/// One sync of a source at a time: two would add the same card twice.
+fn turn(id: uuid::Uuid) -> Arc<tokio::sync::Mutex<()>> {
+    static TURNS: LazyLock<Mutex<HashMap<uuid::Uuid, Arc<tokio::sync::Mutex<()>>>>> = LazyLock::new(Default::default);
+    TURNS.lock().unwrap_or_else(|e| e.into_inner()).entry(id).or_default().clone()
+}
+
+/// Changes to write now. Two people on one card with a name each: neither
+/// is right for both, so the card keeps its own.
+fn writable(cards: &Cards, all: Vec<Change>) -> Vec<Change> {
+    let place = |c: &Change| c.card.as_ref().and_then(|a| cards.places.get(a)).cloned();
+    let mut names: HashMap<(usize, String), Vec<String>> = HashMap::new();
+    for c in &all {
+        if let (Some(p), Some(n)) = (place(c), &c.name) {
+            names.entry(p).or_default().push(n.clone());
+        }
+    }
+    let torn = |c: &Change| c.name.is_some() && place(c).and_then(|p| names.get(&p)).is_some_and(|l| l.iter().any(|n| *n != l[0]));
+    all.into_iter()
+        .map(|c| if torn(&c) { Change { name: None, ..c } } else { c })
+        .filter(|c| c.name.is_some() || !c.add.is_empty())
+        .take(MAX_WRITES)
+        .collect()
+}
+
+/// Tells the server what the user changed here.
+async fn tell(st: &AppState, user: UserId, id: uuid::Uuid, c: &Client, cards: &Cards) -> anyhow::Result<()> {
+    let mut tx = st.store.user_tx(user).await?;
+    let before = store::changes(&mut tx, id).await?;
+    tx.commit().await?;
+    let mut trouble = None;
+    for change in writable(cards, before.clone()) {
+        match c.write(cards, &change).await {
+            Ok(true) => {
+                let mut tx = st.store.user_tx(user).await?;
+                store::written(&mut tx, user, id, &change).await?;
+                tx.commit().await?;
+            }
+            Ok(false) => {}
+            // Other books may take theirs.
+            Err(DavError::Refused) => trouble = Some(DavError::Refused),
+            Err(e) => {
+                trouble = Some(e);
+                break;
+            }
+        }
+    }
+    let mut tx = st.store.user_tx(user).await?;
+    if let Some(e) = trouble {
+        tracing::info!(source = %id, error = %e, "CardDAV server did not take a change");
+        store::checked(&mut tx, id, Some(&e.to_string())).await?;
+    } else {
+        // Changed again meanwhile, or more than one sync writes.
+        let after = store::changes(&mut tx, id).await?;
+        if after.iter().any(|c| !before.contains(c)) || (before.len() > MAX_WRITES && after.len() < before.len()) {
+            store::again(&mut tx, id).await?;
+        }
+    }
+    tx.commit().await?;
+    Ok(())
 }
 
 /// Syncs one source and records how it went.
 pub async fn sync(st: &AppState, user: UserId, id: uuid::Uuid) -> anyhow::Result<()> {
+    let turn = turn(id);
+    let _mine = turn.lock().await;
     let mut tx = st.store.user_tx(user).await?;
     let src: Source = store::get(&mut tx, id).await?;
+    let news = src.write_back && !store::changes(&mut tx, id).await?.is_empty();
     tx.commit().await?;
+    // To write to a card, it must be known where it is.
+    let last = src.fingerprint.as_deref().filter(|_| !news);
     let dek = st.keys.dek(&st.store, user).await?;
     let password = String::from_utf8(dek.decrypt(&src.password_enc, &carddav_aad(user))?)?;
-    let read = match parse_url(&src.url).and_then(|u| Client::new(u, &src.username, &password)) {
-        Ok(c) => tokio::time::timeout(SYNC_LIMIT, read_all(&c, src.fingerprint.as_deref()))
-            .await
-            .unwrap_or(Err(DavError::Unreachable)),
-        Err(e) => Err(e),
+    let client = parse_url(&src.url).and_then(|u| Client::new(u, &src.username, &password));
+    let read = match &client {
+        Ok(c) => tokio::time::timeout(SYNC_LIMIT, read_all(c, last)).await.unwrap_or(Err(DavError::Unreachable)),
+        Err(e) => Err(*e),
     };
     let mut tx = st.store.user_tx(user).await?;
     match read {
-        Ok(Some((cards, fingerprint))) => store::apply(&mut tx, user, id, &cards, fingerprint.as_deref()).await?,
+        Ok(Some(cards)) => {
+            store::apply(&mut tx, user, id, &cards.names, cards.fingerprint.as_deref()).await?;
+            tx.commit().await?;
+            if let (true, Ok(c)) = (src.write_back, &client) {
+                tell(st, user, id, c, &cards).await?;
+            }
+            return Ok(());
+        }
         Ok(None) => store::checked(&mut tx, id, None).await?,
         Err(e) => {
             tracing::info!(source = %id, error = %e, "CardDAV sync failed");
@@ -440,6 +584,7 @@ pub async fn run(st: AppState, mut shutdown: watch::Receiver<bool>) {
         }
         tokio::select! {
             _ = tokio::time::sleep(TICK) => {}
+            _ = async { WAKE.notified().await; tokio::time::sleep(SETTLE).await } => {}
             _ = shutdown.changed() => return,
         }
     }
@@ -535,6 +680,55 @@ mod tests {
         }
     }
 
+    static PUTS: Mutex<Vec<(String, String, String)>> = Mutex::new(Vec::new());
+
+    /// Holds one card with a tag; "stale" changed meanwhile.
+    async fn takes(req: Request<Body>) -> Res {
+        let path = req.uri().path().to_string();
+        if req.method() == "PUT" {
+            let (parts, body) = req.into_parts();
+            let head = |n: &str| parts.headers.get(n).and_then(|v| v.to_str().ok()).unwrap_or("-").to_string();
+            let condition = format!("{} {}", head("if-match"), head("if-none-match"));
+            let body = axum::body::to_bytes(body, 10_000).await.unwrap();
+            PUTS.lock().unwrap().push((path.clone(), condition, String::from_utf8(body.to_vec()).unwrap()));
+            return if path.contains("stale") { StatusCode::PRECONDITION_FAILED } else { StatusCode::CREATED }.into_response();
+        }
+        let card = "<x:getetag>\"5\"</x:getetag><C:address-data>BEGIN:VCARD\nFN:Anna\nTEL:1\nEMAIL:a@x.example\nEND:VCARD</C:address-data>";
+        multi(&found("/book/1.vcf", card))
+    }
+
+    #[tokio::test]
+    async fn writes_changes_without_losing_others() {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = Url::parse(&format!("http://{}/", l.local_addr().unwrap())).unwrap();
+        tokio::spawn(async move { axum::serve(l, axum::Router::new().fallback(takes)).await });
+        let c = Client::new(base.clone(), "u", "p").unwrap();
+        let mut cards = Cards {
+            books: vec![(base.join("/a_shared_by_b/").unwrap(), true), (base.join("/book/").unwrap(), true), (base.join("/read/").unwrap(), false)],
+            ..Default::default()
+        };
+        for (email, nth, href) in [("a@x.example", 1, "/book/1.vcf"), ("b@x.example", 1, "/book/stale.vcf"), ("c@x.example", 2, "/read/1.vcf"), ("d@x.example", 1, "/book/1.vcf")] {
+            cards.places.insert(email.into(), (nth, href.into()));
+        }
+        let change = |card: Option<&str>, name: &str| Change { card: card.map(Into::into), name: Some(name.into()), add: vec!["n@x.example".into()] };
+
+        assert_eq!(c.write(&cards, &change(None, "New")).await, Ok(true));
+        assert_eq!(c.write(&cards, &change(Some("a@x.example"), "Anna B")).await, Ok(true));
+        assert_eq!(c.write(&cards, &change(Some("b@x.example"), "B")).await, Ok(false));
+        assert_eq!(c.write(&cards, &change(Some("c@x.example"), "C")).await, Err(DavError::Refused));
+        assert_eq!(c.write(&cards, &change(Some("gone@x.example"), "G")).await, Ok(false));
+        let puts = PUTS.lock().unwrap().clone();
+        assert_eq!(puts.len(), 3);
+        assert!(puts[0].0.starts_with("/book/") && puts[0].0.ends_with(".vcf") && puts[0].1 == "- *", "{puts:?}");
+        assert!(puts[0].2.contains("FN:New\r\n") && puts[0].2.contains("n@x.example"));
+        assert_eq!((puts[1].0.as_str(), puts[1].1.as_str()), ("/book/1.vcf", "\"5\" -"));
+        assert_eq!(puts[1].2, "BEGIN:VCARD\r\nFN:Anna B\r\nTEL:1\r\nEMAIL:a@x.example\r\nEMAIL:n@x.example\r\nEND:VCARD\r\n");
+
+        // Two people, one card, two names: only the address goes out.
+        let list = writable(&cards, vec![change(Some("a@x.example"), "Anna"), Change { add: vec![], ..change(Some("d@x.example"), "Dan") }, change(Some("b@x.example"), "B")]);
+        assert_eq!(list.iter().map(|c| c.name.as_deref()).collect::<Vec<_>>(), [None, Some("B")]);
+    }
+
     #[tokio::test]
     async fn finds_and_reads_the_books() {
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -542,7 +736,9 @@ mod tests {
         tokio::spawn(async move { axum::serve(l, axum::Router::new().fallback(serve)).await });
         let client = |path: &str, u: &str| Client::new(base.join(path).unwrap(), u, "p").unwrap();
 
-        let (cards, tag) = read_all(&client("/", "u"), None).await.unwrap().unwrap();
+        let all = read_all(&client("/", "u"), None).await.unwrap().unwrap();
+        assert_eq!(all.places["anna@x.example"], (0, "/dav/books/main/a%20b.vcf".to_string()));
+        let (cards, tag) = (all.names, all.fingerprint);
         let want = [("anna@x.example", "Anna & Co"), ("bob@x.example", "Bob Rossi")];
         assert_eq!(cards, want.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect());
         // The book's own address works too, and unchanged tags stop there.

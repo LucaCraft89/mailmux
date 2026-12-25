@@ -1,6 +1,7 @@
 //! Reads names and addresses out of vCard files (2.1, 3.0, 4.0), as Google
 //! Contacts, Outlook, Apple Contacts and CardDAV servers export them.
-//! Everything but FN, N and EMAIL is ignored.
+//! Everything but FN, N and EMAIL is ignored. Also writes new cards, and
+//! changes names and adds addresses in ones that are there.
 
 /// One address found in a card, with the card's display name.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -71,6 +72,107 @@ pub fn parse(text: &str) -> Vec<Entry> {
         }
     }
     out
+}
+
+/// A new card (3.0, which every server takes).
+pub fn new_card(uid: &str, name: &str, emails: &[String]) -> String {
+    let mut out = String::from("BEGIN:VCARD\r\nVERSION:3.0\r\nPRODID:-//Mailmux//EN\r\n");
+    line(&mut out, &format!("UID:{uid}"));
+    line(&mut out, &format!("FN:{}", escape(name)));
+    line(&mut out, &n_of(name));
+    for e in emails {
+        line(&mut out, &format!("EMAIL;TYPE=INTERNET:{}", escape(e)));
+    }
+    out.push_str("END:VCARD\r\n");
+    out
+}
+
+/// The card with another name, or with more addresses. Everything else in
+/// it stays as it is. `None` when it is not one card, or nothing changes.
+pub fn edited(text: &str, name: Option<&str>, add: &[String]) -> Option<String> {
+    let is = |l: &str, prop: &str| {
+        let head = l.split([':', ';']).next().unwrap_or("");
+        head.rsplit('.').next().unwrap_or(head).eq_ignore_ascii_case(prop)
+    };
+    // Each line with what it was folded into.
+    let mut lines: Vec<Vec<&str>> = Vec::new();
+    for raw in text.lines().filter(|l| !l.is_empty()) {
+        let folded = lines.last().is_some_and(|last| {
+            let quoted = last[0].to_ascii_uppercase().contains("QUOTED-PRINTABLE") && last[last.len() - 1].ends_with('=');
+            raw.starts_with([' ', '\t']) || quoted
+        });
+        match lines.last_mut() {
+            Some(last) if folded => last.push(raw),
+            _ => lines.push(vec![raw]),
+        }
+    }
+    let one = |prop: &str| lines.iter().filter(|l| is(l[0], prop)).count() == 1;
+    if !one("BEGIN") || !one("END") || !is(lines.first()?[0], "BEGIN") || !is(lines.last()?[0], "END") {
+        return None;
+    }
+    let have: Vec<String> = parse(text).into_iter().map(|e| e.email).collect();
+    let more: Vec<&String> = add.iter().filter(|a| !have.contains(a)).collect();
+    let mut changed = !more.is_empty();
+    let mut named = false;
+    let mut out = String::new();
+    for l in &lines {
+        if let Some(name) = name {
+            if is(l[0], "FN") {
+                // Cards may hold it in several languages: one is right now.
+                if !std::mem::replace(&mut named, true) {
+                    line(&mut out, &format!("FN:{}", escape(name)));
+                }
+                changed = true;
+                continue;
+            }
+            // A company's card leaves the parts of the name empty.
+            let filled = |l: &str| l.split_once(':').is_some_and(|(_, v)| v.chars().any(|c| c != ';' && !c.is_whitespace()));
+            if is(l[0], "N") && (filled(l[0]) || l.len() > 1) {
+                line(&mut out, &n_of(name));
+                changed = true;
+                continue;
+            }
+        }
+        if is(l[0], "END") {
+            if let Some(name) = name.filter(|_| !named) {
+                line(&mut out, &format!("FN:{}", escape(name)));
+                changed = true;
+            }
+            for e in &more {
+                line(&mut out, &format!("EMAIL:{}", escape(e)));
+            }
+        }
+        for raw in l {
+            out.push_str(raw);
+            out.push_str("\r\n");
+        }
+    }
+    changed.then_some(out)
+}
+
+/// The name in parts: the last word is taken for the family name.
+fn n_of(name: &str) -> String {
+    let (given, family) = name.rsplit_once(' ').unwrap_or((name, ""));
+    format!("N:{};{};;;", escape(family), escape(given))
+}
+
+fn escape(v: &str) -> String {
+    let v = v.replace('\\', "\\\\").replace(',', "\\,").replace(';', "\\;");
+    v.chars().map(|c| if c.is_control() { ' ' } else { c }).collect()
+}
+
+/// Adds a line, folded at 75 bytes.
+fn line(out: &mut String, l: &str) {
+    let mut room = 75;
+    for c in l.chars() {
+        if c.len_utf8() > room {
+            out.push_str("\r\n ");
+            room = 74;
+        }
+        out.push(c);
+        room -= c.len_utf8();
+    }
+    out.push_str("\r\n");
 }
 
 /// Joins folded lines: a line starting with a space or tab continues the
@@ -182,6 +284,27 @@ pub fn valid(e: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn writes_cards() {
+        let name = "Zoë, the very long name of someone; who has \\ and a great many words in it Łukasiewicz";
+        let card = new_card("u1", name, &["a@x.example".into(), "b@x.example".into()]);
+        assert!(card.lines().all(|l| l.len() <= 75), "{card}");
+        assert_eq!(parse(&card).iter().map(|e| (e.email.as_str(), e.name.as_str())).collect::<Vec<_>>(), [("a@x.example", name), ("b@x.example", name)]);
+
+        let old = "BEGIN:VCARD\nVERSION:3.0\nUID:7\nFN:Anna\n  Rossi\nN:Rossi;Anna;;Dr.;\nPHOTO;ENCODING=b:AAAA\n BBBB\nitem1.TEL:+39 1\nitem1.X-ABLabel:FN:x\nEMAIL:a@x.example\nEND:VCARD\n";
+        let new = edited(old, Some("Anna Bianchi"), &["A@x.example".to_lowercase(), "c@x.example".into()]).unwrap();
+        assert_eq!(new, "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:7\r\nFN:Anna Bianchi\r\nN:Bianchi;Anna;;;\r\nPHOTO;ENCODING=b:AAAA\r\n BBBB\r\nitem1.TEL:+39 1\r\nitem1.X-ABLabel:FN:x\r\nEMAIL:a@x.example\r\nEMAIL:c@x.example\r\nEND:VCARD\r\n");
+        // Only addresses: the name is not touched.
+        assert!(edited(old, None, &["c@x.example".into()]).unwrap().contains("FN:Anna\r\n  Rossi\r\nN:Rossi;Anna;;Dr.;\r\n"));
+        assert_eq!(edited(old, None, &["a@x.example".into()]), None);
+        // A company, and a card without a name.
+        assert!(edited("BEGIN:VCARD\nN:;;;;\nFN:Acme\nORG:Acme\nEND:VCARD", Some("Acme Ltd"), &[]).unwrap().contains("\nN:;;;;\r\nFN:Acme Ltd\r\n"));
+        assert!(edited("BEGIN:VCARD\nEMAIL:a@x.example\nEND:VCARD", Some("A"), &[]).unwrap().ends_with("EMAIL:a@x.example\r\nFN:A\r\nEND:VCARD\r\n"));
+        // Not one card.
+        assert_eq!(edited(&format!("{old}{old}"), Some("X"), &[]), None);
+        assert_eq!(edited("nothing", Some("X"), &[]), None);
+    }
 
     #[test]
     fn google_export() {

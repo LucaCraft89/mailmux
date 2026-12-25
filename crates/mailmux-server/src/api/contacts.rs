@@ -3,6 +3,7 @@
 
 use axum::extract::{Path, Query, State};
 use axum::Json;
+use mailmux_store::carddav;
 use mailmux_store::contacts::{self, Book, Contact};
 use serde::Deserialize;
 use serde_json::json;
@@ -120,7 +121,11 @@ pub async fn save(
         contacts::set_others(&mut tx, user.id, &c.email, &others).await?;
     }
     c.others = contacts::others(&mut tx, &c.email).await?;
+    let tell = carddav::hurry(&mut tx).await?;
     tx.commit().await?;
+    if tell {
+        crate::carddav::changed();
+    }
     Ok(Json(c))
 }
 
@@ -161,7 +166,11 @@ pub async fn import(
         contacts::save(&mut tx, user.id, &e.email, &name).await?;
         imported += 1;
     }
+    let tell = carddav::hurry(&mut tx).await?;
     tx.commit().await?;
+    if tell {
+        crate::carddav::changed();
+    }
     Ok(Json(
         json!({ "imported": imported, "duplicates": entries.len() - imported }),
     ))
