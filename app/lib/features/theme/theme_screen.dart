@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/api/api_error.dart';
 import '../../core/toast/toast.dart';
+import '../../core/device_color/device_color.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import '../../core/widgets/page_column.dart';
@@ -24,11 +25,17 @@ class SeedPicker extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
     final cs = Theme.of(context).colorScheme;
-    final seed = ref.watch(themeSettingsProvider.select((t) => t.seedColor));
+    final chosen = ref.watch(themeSettingsProvider.select((t) => t.seedColor));
+    final device = ref.watch(deviceColorProvider).value;
+    final follows =
+        device != null &&
+        ref.watch(themeSettingsProvider.select((t) => t.deviceColor));
+    // None of the others is in use then.
+    final seed = follows ? null : chosen;
     void use(int c) => ref
         .read(themeSettingsProvider.notifier)
         .update((t) => t.copyWith(seedColor: c));
-    final own = !seedChoices.contains(seed);
+    final own = seed != null && !seedChoices.contains(seed);
 
     Widget dot({
       Key? key,
@@ -77,6 +84,17 @@ class SeedPicker extends ConsumerWidget {
       spacing: 8,
       runSpacing: 8,
       children: [
+        if (device != null)
+          dot(
+            key: const Key('theme.device'),
+            label: l.themeDeviceColor,
+            selected: follows,
+            onTap: () => ref
+                .read(themeSettingsProvider.notifier)
+                .update((t) => t.copyWith(deviceColor: true)),
+            color: Color(device),
+            icon: follows ? Icons.check : Icons.wallpaper,
+          ),
         for (final c in seedChoices)
           dot(
             label: hexOf(c),
@@ -94,7 +112,7 @@ class SeedPicker extends ConsumerWidget {
           onTap: () async {
             final c = await showDialog<int>(
               context: context,
-              builder: (_) => _ColorDialog(seed),
+              builder: (_) => _ColorDialog(chosen),
             );
             if (c != null) use(c);
           },
@@ -238,7 +256,10 @@ class ThemeScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
     final t = Theme.of(context);
-    final s = ref.watch(themeSettingsProvider);
+    final s = withDeviceColor(
+      ref.watch(themeSettingsProvider),
+      ref.watch(deviceColorProvider).value,
+    );
     void change(ThemeSettings Function(ThemeSettings) f) =>
         ref.read(themeSettingsProvider.notifier).update(f);
 

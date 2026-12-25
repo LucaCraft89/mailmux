@@ -5,6 +5,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/device_color/device_color.dart';
 import '../../core/api/api_error.dart';
 import '../../core/files/file_saver.dart';
 import '../../core/toast/toast.dart';
@@ -121,7 +122,10 @@ class _ThemePackButtonsState extends ConsumerState<ThemePackButtons> {
 
   Future<void> _save(ToastController toasts) async {
     final l = context.l10n;
-    final s = ref.read(themeSettingsProvider);
+    final s = withDeviceColor(
+      ref.read(themeSettingsProvider),
+      ref.read(deviceColorProvider).value,
+    );
     final api = ref.read(apiProvider);
     Future<Uint8List?> own(String kind, String? hash) async {
       if (hash == null) return null;

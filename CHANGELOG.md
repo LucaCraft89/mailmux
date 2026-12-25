@@ -10,6 +10,7 @@
 - **Read aloud** in the menu of a message, with a voice of your device
 - Read receipts: ask for one when you write, and decide for each mail whether to send one
 - Exchange servers of your own (EWS, experimental)
+- Theme colour of the device: the wallpaper on Android, the accent colour on Linux and Windows
 - Outlook calendars: invitations and bookings from mail can go there
 - Outlook: folders can be made, renamed and deleted, and Trash and Spam emptied
 - Contacts can be saved back to your CardDAV server

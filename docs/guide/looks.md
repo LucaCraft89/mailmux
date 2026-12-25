@@ -16,6 +16,8 @@ off *Same appearance on all devices*.
 - **Colour**: pick one, or enter your own. Mailmux makes a whole
   [Material 3](https://m3.material.io) scheme from it, as this site does: try the palette
   at the top of the page.
+- **Like this device**, the first colour, follows the wallpaper on Android 12 and later, and
+  the accent colour on Linux and Windows. The browser cannot ask for it.
 - Six palettes, contrast, text size and the shape of corners.
 - Your own background picture and font.
 - **Share this theme**: a theme is a short text or a file that anybody can use.

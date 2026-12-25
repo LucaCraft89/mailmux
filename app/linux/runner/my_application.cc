@@ -13,6 +13,7 @@ struct _MyApplication {
   char** dart_entrypoint_arguments;
   GtkWindow* window;
   FlMethodChannel* channel;
+  FlMethodChannel* device_color;
   // Started without a window, which shows when it is asked for.
   gboolean background;
   // Closing the window hides it.
@@ -57,6 +58,60 @@ static void window_call_cb(FlMethodChannel*, FlMethodCall* call,
     return;
   }
   fl_method_call_respond_success(call, nullptr, nullptr);
+}
+
+// The accent colour the user chose for the desktop, or its theme's. -1: none.
+static gint64 accent_color(GtkWidget* window) {
+  double rgb[3] = {-1, -1, -1};
+  g_autoptr(GDBusConnection) bus =
+      g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, nullptr);
+  if (bus != nullptr) {
+    g_autoptr(GVariant) reply = g_dbus_connection_call_sync(
+        bus, "org.freedesktop.portal.Desktop",
+        "/org/freedesktop/portal/desktop", "org.freedesktop.portal.Settings",
+        "Read",
+        g_variant_new("(ss)", "org.freedesktop.appearance", "accent-color"),
+        G_VARIANT_TYPE("(v)"), G_DBUS_CALL_FLAGS_NO_AUTO_START, 500, nullptr,
+        nullptr);
+    if (reply != nullptr) {
+      g_autoptr(GVariant) value = nullptr;
+      g_variant_get(reply, "(v)", &value);
+      // Older portals wrap it once more.
+      while (g_variant_is_of_type(value, G_VARIANT_TYPE_VARIANT)) {
+        GVariant* inner = g_variant_get_variant(value);
+        g_variant_unref(value);
+        value = inner;
+      }
+      if (g_variant_is_of_type(value, G_VARIANT_TYPE("(ddd)"))) {
+        g_variant_get(value, "(ddd)", &rgb[0], &rgb[1], &rgb[2]);
+      }
+    }
+  }
+  // Out of range: none is set.
+  bool ok = true;
+  for (double c : rgb) ok = ok && c >= 0 && c <= 1;
+  if (!ok) {
+    GdkRGBA c;
+    if (!gtk_style_context_lookup_color(gtk_widget_get_style_context(window),
+                                        "theme_selected_bg_color", &c)) {
+      return -1;
+    }
+    rgb[0] = c.red;
+    rgb[1] = c.green;
+    rgb[2] = c.blue;
+  }
+  gint64 out = 0;
+  for (double c : rgb) out = out << 8 | static_cast<gint64>(c * 255 + 0.5);
+  return out;
+}
+
+// The channel "mailmux/device_color": get.
+static void device_color_call_cb(FlMethodChannel*, FlMethodCall* call,
+                                 gpointer data) {
+  const gint64 color = accent_color(GTK_WIDGET(MY_APPLICATION(data)->window));
+  g_autoptr(FlValue) value =
+      color < 0 ? fl_value_new_null() : fl_value_new_int(color);
+  fl_method_call_respond_success(call, value, nullptr);
 }
 
 // Implements GApplication::activate.
@@ -106,6 +161,11 @@ static void my_application_activate(GApplication* application) {
                                         FL_METHOD_CODEC(codec));
   fl_method_channel_set_method_call_handler(self->channel, window_call_cb, self,
                                             nullptr);
+
+  self->device_color = fl_method_channel_new(
+      messenger, "mailmux/device_color", FL_METHOD_CODEC(codec));
+  fl_method_channel_set_method_call_handler(
+      self->device_color, device_color_call_cb, self, nullptr);
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
@@ -170,6 +230,7 @@ static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
   g_clear_object(&self->channel);
+  g_clear_object(&self->device_color);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }
 

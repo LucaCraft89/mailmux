@@ -130,6 +130,7 @@
   "securityPlain": "Nessuna",
   "securityStarttls": "STARTTLS",
   "securityTls": "SSL/TLS",
+  "themeDeviceColor": "Come questo dispositivo",
   "seedColor": "Colore",
   "send": "Invia",
   "sendNotSupported": "Questo server non può ancora inviare posta.",

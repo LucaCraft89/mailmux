@@ -9,6 +9,7 @@ import 'features/auth/login_screen.dart';
 import 'features/auth/session_controller.dart';
 import 'features/auth/setup_screen.dart';
 import 'features/auth/unreachable_screen.dart';
+import 'core/device_color/device_color.dart';
 import 'core/sso/sso.dart';
 import 'core/toast/toast.dart';
 import 'core/toast/toast_host.dart';
@@ -30,7 +31,10 @@ class MailmuxApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = ref.watch(themeSettingsProvider);
+    final theme = withDeviceColor(
+      ref.watch(themeSettingsProvider),
+      ref.watch(deviceColorProvider).value,
+    );
     final font = ref.watch(ownFontProvider).value;
     return MaterialApp(
       onGenerateTitle: (c) => c.l10n.appTitle,
