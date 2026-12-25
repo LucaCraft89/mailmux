@@ -93,7 +93,7 @@ class ThemeSettings {
     this.updatedAt,
   });
 
-  static const int defaultSeed = 0xFF3F51B5;
+  static const int defaultSeed = 0xFF228B22;
   static const int schemaVersion = 1;
 
   /// ARGB seed for `ColorScheme.fromSeed`.
@@ -288,7 +288,13 @@ class Corners extends ThemeExtension<Corners> {
 
 /// Seed colours offered in the picker.
 const seedChoices = <int>[
-  0xFF3F51B5, 0xFF1E88E5, 0xFF00897B, 0xFF43A047, 0xFF7CB342, 0xFFF9A825, //
+  0xFF228B22,
+  0xFF3F51B5,
+  0xFF1E88E5,
+  0xFF00897B,
+  0xFF43A047,
+  0xFF7CB342,
+  0xFFF9A825, //
   0xFFFB8C00,
   0xFFE53935,
   0xFFD81B60,

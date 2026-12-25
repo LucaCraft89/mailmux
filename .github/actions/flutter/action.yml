@@ -1,0 +1,20 @@
+name: Flutter
+description: Installs the Flutter of the Dockerfile and sets VERSION and BUILD_NUMBER.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        flutter=$(sed -n 's/^ARG FLUTTER_VERSION=//p' Dockerfile)
+        git clone -q --depth 1 -b "$flutter" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+        echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+        version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+        echo "VERSION=$version" >> "$GITHUB_ENV"
+        # Android installs only a higher number over a lower one:
+        # 0.1.0-beta.2 is 10002, 0.1.0 is 10099, 0.1.1 is 10199.
+        IFS=. read -r major minor patch <<< "${version%%-*}"
+        case $version in *-*) pre=${version##*.} ;; *) pre=99 ;; esac
+        echo "BUILD_NUMBER=$(( (major * 10000 + minor * 100 + patch) * 100 + pre ))" >> "$GITHUB_ENV"
+    - shell: bash
+      working-directory: app
+      run: flutter pub get --enforce-lockfile

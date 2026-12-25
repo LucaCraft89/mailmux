@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -15,6 +18,8 @@ Future<void> main(List<String> args) async {
   // Android: the UnifiedPush service may start us headless just to show a
   // notification; then there is no UI to build.
   if (await initPushBeforeRunApp(args)) return;
+  // The default from Android 15 on.
+  unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
   final prefs = await SharedPreferences.getInstance();
   runApp(
     ProviderScope(

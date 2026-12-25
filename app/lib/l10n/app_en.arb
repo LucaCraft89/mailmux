@@ -3156,5 +3156,19 @@
   },
   "sessionsRevokeOthers": "Sign out all other devices",
   "sessionsRevokeOthersHint": "Only this device stays signed in. If you think someone knows your password, change it too.",
-  "actSessionsRevoked": "All other devices were signed out"
+  "actSessionsRevoked": "All other devices were signed out",
+  "copyLink": "Copy link",
+  "noWebKit": "To see formatted mail, install WebKitGTK (package libwebkit2gtk-4.1-0, webkit2gtk4.1 or webkit2gtk-4.1).",
+  "about": "About",
+  "aboutVersion": "Version {version}",
+  "@aboutVersion": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "aboutSource": "Source code",
+  "aboutLicence": "Free software under the AGPL 3.0",
+  "aboutLibraries": "Libraries and their licences"
 }

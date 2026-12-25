@@ -1,13 +1,15 @@
 # Mailmux app
 
-Flutter client for Mailmux (Android, Windows, web) talking to the server's
+Flutter client for Mailmux (Android, Linux, Windows, web) talking to the server's
 HTTP API (`docs/API.md`). The web build is served by the server itself.
 
 ## Requirements
 
 - Flutter stable (tested with 3.50 / Dart 3.14). Material lives in
   `package:material_ui` in this Flutter version.
-- Android: Android SDK + an emulator or device (API 21+).
+- Android: Android SDK + an emulator or device.
+- Linux: `clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev
+  libwebkit2gtk-4.1-dev` (names on Debian and Ubuntu).
 - Windows: Visual Studio 2022 with "Desktop development with C++" and the
   WebView2 runtime (preinstalled on Windows 10/11).
 
@@ -44,7 +46,28 @@ flutter run -d <device>            # debug
 flutter build apk --release        # or: flutter build appbundle
 ```
 
-Release builds only allow HTTPS servers (Android blocks cleartext by default).
+Release builds are signed with the key in `MAILMUX_KEYSTORE` (a file),
+`MAILMUX_KEYSTORE_PASSWORD` and `MAILMUX_KEY_ALIAS` (default `mailmux`), and
+with the debug key when there is none ([docs/RELEASING.md](../docs/RELEASING.md)).
+`android/smoke.sh app.apk picture.png` starts an APK in an emulator and checks
+that the sign-in screen shows.
+
+## Linux
+
+```sh
+flutter run -d linux
+flutter build linux --release                        # build/linux/x64/release/bundle
+linux/packaging/appimage.sh Mailmux-x86_64.AppImage
+linux/packaging/deb.sh 0.1.0 mailmux.deb
+```
+
+- Everything is drawn by Flutter. Only the body of a formatted mail needs a
+  web engine: `linux/runner/mail_view.cc` has WebKitGTK draw it on a hidden
+  page, with scripts off, and hands the app a picture and the places of the
+  links. WebKitGTK is loaded when the first such mail opens (4.1, else 4.0).
+  Without it the app shows the plain text and says so.
+- The sign-in is kept in the desktop's keyring (`linux/runner/secrets.cc`),
+  and where there is none in a file that only the user can read.
 
 ## Windows
 
@@ -58,6 +81,7 @@ flutter build windows --release    # output: build/windows/x64/runner/Release
 ```
 lib/
   app.dart, main.dart          MaterialApp, theme, l10n, AuthGate
+  core/brand.dart              the logo as a widget, the version
   core/api/                    models (fromJson per docs/API.md), typed errors, MailmuxApi
   core/sse/                    SSE client: EventSource (web) / streamed http (native)
   core/storage/                token + server URL storage (secure storage / localStorage)

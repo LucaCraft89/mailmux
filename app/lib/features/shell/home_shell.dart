@@ -1,3 +1,4 @@
+import '../../core/brand.dart';
 import '../../core/motion/motion.dart';
 import '../compose/composer_windows.dart';
 import '../compose/outbox.dart';
@@ -894,10 +895,7 @@ class MailDrawer extends ConsumerWidget {
           padding: const EdgeInsets.fromLTRB(28, 20, 16, 12),
           child: Row(
             children: [
-              Icon(
-                Icons.all_inbox_rounded,
-                color: Theme.of(context).colorScheme.primary,
-              ),
+              MailmuxMark(color: Theme.of(context).colorScheme.primary),
               const SizedBox(width: 12),
               Expanded(
                 child: Text(

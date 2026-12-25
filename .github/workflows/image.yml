@@ -1,5 +1,5 @@
 # The container image: built and started when a change touches how it is
-# made, and published with a release for every tag `v*`.
+# made. A tag `v*` publishes it with a release that holds the apps too.
 name: Image
 on:
   push:
@@ -56,9 +56,13 @@ jobs:
         with:
           name: digests-${{ matrix.runner }}
           path: digests
+  apps:
+    if: github.ref_type == 'tag'
+    uses: ./.github/workflows/apps.yml
+    secrets: inherit
   release:
     if: github.ref_type == 'tag'
-    needs: build
+    needs: [build, apps]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -71,6 +75,11 @@ jobs:
         with:
           pattern: digests-*
           path: digests
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: app-*
+          path: files
           merge-multiple: true
       - name: One image for both architectures
         run: |
@@ -90,5 +99,6 @@ jobs:
       - name: Release
         run: |
           pre=$([[ "$GITHUB_REF_NAME" == *-* ]] && echo --prerelease || true)
-          mv "$RUNNER_TEMP/sbom.spdx.json" "$RUNNER_TEMP/mailmux-${GITHUB_REF_NAME#v}.spdx.json"
-          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes $pre "$RUNNER_TEMP/mailmux-${GITHUB_REF_NAME#v}.spdx.json"
+          mv "$RUNNER_TEMP/sbom.spdx.json" "files/mailmux-${GITHUB_REF_NAME#v}.spdx.json"
+          (cd files && sha256sum -- * > SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes $pre files/*
