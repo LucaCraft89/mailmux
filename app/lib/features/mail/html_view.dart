@@ -208,7 +208,9 @@ class _MailHtmlViewState extends ConsumerState<MailHtmlView> {
                   width: width * zoom,
                   height: height * zoom,
                   child: ClipRRect(
-                    borderRadius: widget.bleed
+                    // Without a sheet of its own it would lose the corner of
+                    // its first letter.
+                    borderRadius: widget.bleed || _background != '#ffffff'
                         ? BorderRadius.zero
                         : Corners.of(context, 12),
                     child: FittedBox(

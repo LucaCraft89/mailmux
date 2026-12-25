@@ -154,8 +154,19 @@ class _MailZoomState extends ConsumerState<MailZoom> implements ZoomHandle {
   void _say(double zoom) {
     _gone?.cancel();
     if (_label == null) {
-      final entry = _label = OverlayEntry(builder: (_) => _Label(_shown));
-      Overlay.of(context, rootOverlay: true).insert(entry);
+      final over = Overlay.of(context, rootOverlay: true);
+      // Above the mail, which may be only a part of the window.
+      final box = context.findRenderObject()! as RenderBox;
+      final page = over.context.findRenderObject()! as RenderBox;
+      final left = box.localToGlobal(Offset.zero, ancestor: page).dx;
+      final sides = EdgeInsets.only(
+        left: max(0, left),
+        right: max(0, page.size.width - left - box.size.width),
+      );
+      final entry = _label = OverlayEntry(
+        builder: (_) => _Label(_shown, sides),
+      );
+      over.insert(entry);
     }
     _shown.value = zoom;
   }
@@ -272,8 +283,9 @@ class _TwoFingers extends OneSequenceGestureRecognizer {
 }
 
 class _Label extends StatelessWidget {
-  const _Label(this.zoom);
+  const _Label(this.zoom, this.sides);
   final ValueNotifier<double?> zoom;
+  final EdgeInsets sides;
 
   @override
   Widget build(BuildContext context) => IgnorePointer(
@@ -281,7 +293,7 @@ class _Label extends StatelessWidget {
       child: Align(
         alignment: Alignment.topCenter,
         child: Padding(
-          padding: const EdgeInsets.only(top: 76),
+          padding: sides.copyWith(top: 76),
           child: ValueListenableBuilder(
             valueListenable: zoom,
             builder: (context, z, _) {

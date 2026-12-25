@@ -103,7 +103,7 @@ void main() {
     );
     final mail = find.byKey(const Key('mail.aside'));
     double height() => tester.getSize(mail).height;
-    for (var i = 0; i < 300 && height() > 340; i++) {
+    for (var i = 0; i < 300 && (height() < 300 || height() > 340); i++) {
       await tester.pump(const Duration(milliseconds: 200));
     }
     final before = height();
