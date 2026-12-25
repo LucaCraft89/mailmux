@@ -3,7 +3,8 @@
 A tag `v1.2.3` (or `v1.2.3-beta.1`) publishes everything: the container
 images, the Android, Linux and Windows apps, checksums and a software bill of
 materials. The tag must name the version in `Cargo.toml`; the apps take theirs
-from the same place.
+from the same place. Write what is new into `CHANGELOG.md` first, under
+`## 1.2.3`: it opens the page of the release.
 
 ```bash
 git tag v1.2.3 && git push origin v1.2.3

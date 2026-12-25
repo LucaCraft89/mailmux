@@ -1,0 +1,36 @@
+# Changelog
+
+## 0.1.0-beta.1
+
+The first public beta.
+
+**Before you start:** this is a beta. Your mail stays at your providers, but keep
+[backups](https://lucacraft89.github.io/mailmux/admin/backups) of the server and of its
+master key. Please report what does not work in an
+[issue](https://github.com/LucaCraft89/mailmux/issues).
+
+**Install the server** with Docker, on Proxmox or straight on Debian and Ubuntu:
+[guide](https://lucacraft89.github.io/mailmux/install/).
+
+**Install an app:**
+
+| | File |
+| --- | --- |
+| Android phone | `mailmux-…-android-arm64-v8a.apk`, and [set up notifications](https://lucacraft89.github.io/mailmux/apps/ntfy) |
+| Linux | `.AppImage`, or `.deb` for Debian and Ubuntu |
+| Windows | `.zip`, unpack it anywhere |
+| iPhone, iPad, anything else | the address of your server in the browser |
+
+What is in it:
+
+- One inbox for Gmail, Outlook, IMAP, POP3 and JMAP accounts, and Proton through its Bridge
+- Search with Gmail's operators, in attachments, and by meaning
+- Rules, labels, tabs, snooze, reminders, scheduled send, undo send, automatic replies
+- Warnings about faked senders, links and files; signatures of S/MIME and OpenPGP; tracker blocking
+- Calendar through CalDAV and Google, contacts through CardDAV
+- Notifications through UnifiedPush and Web Push
+- Optional AI on your own server or at a provider, and MCP for assistants
+- Several users, two-factor login, passkeys, single sign-on, encrypted backups
+
+Not tested much yet: Windows, Safari, very old Android versions, and Microsoft 365 accounts
+of companies.

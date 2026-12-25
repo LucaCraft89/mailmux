@@ -121,4 +121,7 @@ jobs:
           pre=$([[ "$GITHUB_REF_NAME" == *-* ]] && echo --prerelease || true)
           mv "$RUNNER_TEMP/sbom.spdx.json" "files/mailmux-${GITHUB_REF_NAME#v}.spdx.json"
           (cd files && sha256sum -- * > SHA256SUMS)
-          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes $pre files/*
+          # What CHANGELOG.md says about this version, then the list of changes.
+          awk -v version="## ${GITHUB_REF_NAME#v}" '/^## /{on=($0==version);next} on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Mailmux ${GITHUB_REF_NAME#v}" \
+            --notes-file "$RUNNER_TEMP/notes.md" --generate-notes $pre files/*
