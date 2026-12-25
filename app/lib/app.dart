@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalWidgetsLocalizations;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -44,11 +45,27 @@ class MailmuxApp extends ConsumerWidget {
       supportedLocales: AppLocalizations.supportedLocales,
       builder: (context, child) => _TextSize(
         factor: theme.textSize.factor,
-        child: ToastHost(child: FileIntake.wrap(child!)),
+        child: AnnotatedRegion<SystemUiOverlayStyle>(
+          value: _systemBars(Theme.of(context).brightness),
+          child: ToastHost(child: FileIntake.wrap(child!)),
+        ),
       ),
       home: const AuthGate(),
     );
   }
+}
+
+/// Android's status and navigation bars show the app behind them.
+SystemUiOverlayStyle _systemBars(Brightness theme) {
+  final icons = theme == Brightness.dark ? Brightness.light : Brightness.dark;
+  return SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    statusBarIconBrightness: icons,
+    statusBarBrightness: theme,
+    systemNavigationBarColor: Colors.transparent,
+    systemNavigationBarIconBrightness: icons,
+    systemNavigationBarContrastEnforced: false,
+  );
 }
 
 /// Scales text on top of the device's own setting.

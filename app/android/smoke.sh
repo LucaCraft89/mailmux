@@ -7,6 +7,9 @@ apk=$1 picture=$2
 image="system-images;android-34;default;x86_64"
 tools=$ANDROID_HOME/cmdline-tools/latest/bin
 adb=$ANDROID_HOME/platform-tools/adb
+# The two tools look in different places by themselves.
+ANDROID_AVD_HOME=$(mktemp -d)
+export ANDROID_AVD_HOME
 yes | "$tools/sdkmanager" emulator platform-tools "$image" > /dev/null || true
 echo no | "$tools/avdmanager" create avd -n mailmux -k "$image" -d pixel_6 --force
 "$ANDROID_HOME/emulator/emulator" -avd mailmux -no-window -no-audio -no-boot-anim -no-snapshot \
@@ -20,7 +23,7 @@ timeout 300 "$adb" shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sle
 for _ in $(seq 12); do
   sleep 5
   "$adb" shell uiautomator dump /sdcard/ui.xml > /dev/null || continue
-  if "$adb" shell cat /sdcard/ui.xml | grep -q "Welcome to Mailmux"; then
+  if "$adb" shell cat /sdcard/ui.xml | grep "Welcome to Mailmux" > /dev/null; then
     "$adb" exec-out screencap -p > "$picture"
     echo "The sign-in screen shows."
     exit 0
