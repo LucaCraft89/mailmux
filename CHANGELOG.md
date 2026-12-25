@@ -4,6 +4,9 @@
 
 - The apps for Android, Linux and Windows can sign in through the browser, with a passkey or
   single sign-on
+- The Linux and Windows apps notify you of new mail, can keep running when their window is
+  closed, and can start with the computer. Starting the app twice shows the one that runs
+- The mouse wheel scrolls settings and other pages from beside their column too
 - Android asks which app delivers notifications when there are several
 - The installer without Docker says when another program uses its port, instead of taking it
   for Mailmux; `MAILMUX_PORT` picks another one

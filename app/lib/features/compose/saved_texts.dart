@@ -7,6 +7,7 @@ import '../../core/api/json.dart';
 import '../../core/prefs/ui_prefs.dart';
 import '../../core/toast/toast.dart';
 import '../../l10n/l10n.dart';
+import '../../core/widgets/page_column.dart';
 
 const _path = ['texts'];
 const _maxText = 4000;
@@ -91,34 +92,32 @@ class SavedTextsScreen extends ConsumerWidget {
         icon: const Icon(Icons.add),
         label: Text(l.savedTextNew),
       ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 760),
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
-            children: [
-              if (all.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Text(l.savedTextsEmpty, textAlign: TextAlign.center),
-                ),
-              for (final t in all)
-                Card.outlined(
-                  clipBehavior: Clip.antiAlias,
-                  child: ListTile(
-                    key: Key('text.${t.id}'),
-                    title: Text(t.name),
-                    subtitle: Text(
-                      t.text.replaceAll(RegExp(r'\s+'), ' '),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => open(t),
+      body: PageColumn(
+        maxWidth: 760,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+          children: [
+            if (all.isEmpty)
+              Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(l.savedTextsEmpty, textAlign: TextAlign.center),
+              ),
+            for (final t in all)
+              Card.outlined(
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  key: Key('text.${t.id}'),
+                  title: Text(t.name),
+                  subtitle: Text(
+                    t.text.replaceAll(RegExp(r'\s+'), ' '),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                   ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => open(t),
                 ),
-            ],
-          ),
+              ),
+          ],
         ),
       ),
     );
@@ -211,54 +210,52 @@ class _TextEditorState extends ConsumerState<_TextEditor> {
             ),
           ],
         ),
-        body: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 760),
-            child: ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                TextField(
-                  key: const Key('text.name'),
-                  controller: _name,
-                  maxLength: 60,
-                  textCapitalization: TextCapitalization.sentences,
-                  decoration: InputDecoration(
-                    labelText: l.savedTextName,
-                    counterText: '',
-                  ),
+        body: PageColumn(
+          maxWidth: 760,
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              TextField(
+                key: const Key('text.name'),
+                controller: _name,
+                maxLength: 60,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: InputDecoration(
+                  labelText: l.savedTextName,
+                  counterText: '',
                 ),
-                const SizedBox(height: 16),
-                TextField(
-                  key: const Key('text.text'),
-                  controller: _text,
-                  minLines: 6,
-                  maxLines: null,
-                  maxLength: _maxText,
-                  buildCounter:
-                      (
-                        _, {
-                        required currentLength,
-                        required isFocused,
-                        maxLength,
-                      }) => currentLength > _maxText - 400
-                      ? Text('$currentLength/$maxLength')
-                      : null,
-                  keyboardType: TextInputType.multiline,
-                  textCapitalization: TextCapitalization.sentences,
-                  decoration: InputDecoration(
-                    labelText: l.savedText,
-                    alignLabelWithHint: true,
-                  ),
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                key: const Key('text.text'),
+                controller: _text,
+                minLines: 6,
+                maxLines: null,
+                maxLength: _maxText,
+                buildCounter:
+                    (
+                      _, {
+                      required currentLength,
+                      required isFocused,
+                      maxLength,
+                    }) => currentLength > _maxText - 400
+                    ? Text('$currentLength/$maxLength')
+                    : null,
+                keyboardType: TextInputType.multiline,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: InputDecoration(
+                  labelText: l.savedText,
+                  alignLabelWithHint: true,
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  l.signatureHelp('{name}', '{email}', '{date}'),
-                  style: t.textTheme.bodySmall?.copyWith(
-                    color: t.colorScheme.onSurfaceVariant,
-                  ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                l.signatureHelp('{name}', '{email}', '{date}'),
+                style: t.textTheme.bodySmall?.copyWith(
+                  color: t.colorScheme.onSurfaceVariant,
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),

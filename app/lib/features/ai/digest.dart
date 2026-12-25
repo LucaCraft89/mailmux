@@ -15,6 +15,7 @@ import '../mail/inbox_tabs.dart';
 import '../mail/tabs.dart';
 import '../mail/thread_view.dart';
 import '../theme/theme_settings.dart';
+import '../../core/widgets/page_column.dart';
 import 'ai.dart';
 
 /// When the daily one is made, in minutes after midnight here. The server
@@ -218,104 +219,102 @@ class _DigestScreenState extends ConsumerState<DigestScreen> {
     final digest = d.digest;
     final at = d.nextAt?.toLocal();
     final time = TimeOfDay(hour: at?.hour ?? 7, minute: at?.minute ?? 0);
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 720),
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                SegmentedButton<int>(
-                  key: const Key('digest.days'),
-                  segments: [
-                    ButtonSegment(value: 1, label: Text(l.digestDay)),
-                    ButtonSegment(value: 7, label: Text(l.digestWeek)),
-                  ],
-                  selected: {_days},
-                  onSelectionChanged: d.making
-                      ? null
-                      : (s) => setState(() => _days = s.first),
-                ),
-                FilledButton.icon(
-                  key: const Key('digest.write'),
-                  icon: const Icon(Icons.auto_awesome_outlined),
-                  label: Text(l.digestWrite),
-                  onPressed: d.making || _busy ? null : () => _write(ai),
-                ),
-              ],
-            ),
-            if (d.making)
-              Padding(
-                key: const Key('digest.making'),
-                padding: const EdgeInsets.only(top: 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: 8,
-                  children: [
-                    const LinearProgressIndicator(),
-                    Text(l.digestMaking),
-                  ],
-                ),
+    return PageColumn(
+      maxWidth: 720,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              SegmentedButton<int>(
+                key: const Key('digest.days'),
+                segments: [
+                  ButtonSegment(value: 1, label: Text(l.digestDay)),
+                  ButtonSegment(value: 7, label: Text(l.digestWeek)),
+                ],
+                selected: {_days},
+                onSelectionChanged: d.making
+                    ? null
+                    : (s) => setState(() => _days = s.first),
               ),
-            if (d.error.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 16),
-                child: Text(
-                  switch (d.error) {
-                    'ai_changed' => l.digestModelChanged,
-                    final e => describeAiError(l, AiException(e)),
-                  },
-                  key: const Key('digest.error'),
-                  style: TextStyle(color: t.colorScheme.error),
-                ),
+              FilledButton.icon(
+                key: const Key('digest.write'),
+                icon: const Icon(Icons.auto_awesome_outlined),
+                label: Text(l.digestWrite),
+                onPressed: d.making || _busy ? null : () => _write(ai),
               ),
-            const SizedBox(height: 16),
-            if (digest != null) ..._digest(context, d, digest, locale),
-            const SizedBox(height: 8),
-            Card.outlined(
-              clipBehavior: Clip.antiAlias,
+            ],
+          ),
+          if (d.making)
+            Padding(
+              key: const Key('digest.making'),
+              padding: const EdgeInsets.only(top: 16),
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 8,
                 children: [
-                  SwitchListTile(
-                    key: const Key('digest.daily'),
-                    secondary: const Icon(Icons.schedule),
-                    title: Text(l.digestDaily),
-                    subtitle: Text(l.digestDailyHint),
-                    value: at != null,
-                    onChanged: _busy
-                        ? null
-                        : (on) => on
-                              ? _daily(ai, time.hour * 60 + time.minute)
-                              : _run(ref.read(apiProvider).digestDailyOff),
-                  ),
-                  if (at != null)
-                    ListTile(
-                      key: const Key('digest.time'),
-                      leading: const SizedBox(width: 24),
-                      title: Text(l.digestTime),
-                      trailing: Text(
-                        time.format(context),
-                        style: t.textTheme.titleMedium,
-                      ),
-                      onTap: () async {
-                        final x = await showTimePicker(
-                          context: context,
-                          initialTime: time,
-                        );
-                        if (x != null && mounted) {
-                          await _daily(ai, x.hour * 60 + x.minute);
-                        }
-                      },
-                    ),
+                  const LinearProgressIndicator(),
+                  Text(l.digestMaking),
                 ],
               ),
             ),
-          ],
-        ),
+          if (d.error.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 16),
+              child: Text(
+                switch (d.error) {
+                  'ai_changed' => l.digestModelChanged,
+                  final e => describeAiError(l, AiException(e)),
+                },
+                key: const Key('digest.error'),
+                style: TextStyle(color: t.colorScheme.error),
+              ),
+            ),
+          const SizedBox(height: 16),
+          if (digest != null) ..._digest(context, d, digest, locale),
+          const SizedBox(height: 8),
+          Card.outlined(
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                SwitchListTile(
+                  key: const Key('digest.daily'),
+                  secondary: const Icon(Icons.schedule),
+                  title: Text(l.digestDaily),
+                  subtitle: Text(l.digestDailyHint),
+                  value: at != null,
+                  onChanged: _busy
+                      ? null
+                      : (on) => on
+                            ? _daily(ai, time.hour * 60 + time.minute)
+                            : _run(ref.read(apiProvider).digestDailyOff),
+                ),
+                if (at != null)
+                  ListTile(
+                    key: const Key('digest.time'),
+                    leading: const SizedBox(width: 24),
+                    title: Text(l.digestTime),
+                    trailing: Text(
+                      time.format(context),
+                      style: t.textTheme.titleMedium,
+                    ),
+                    onTap: () async {
+                      final x = await showTimePicker(
+                        context: context,
+                        initialTime: time,
+                      );
+                      if (x != null && mounted) {
+                        await _daily(ai, x.hour * 60 + x.minute);
+                      }
+                    },
+                  ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

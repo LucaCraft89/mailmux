@@ -6,6 +6,7 @@ import '../../core/api/models.dart';
 import '../../core/util/dates.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
+import '../../core/widgets/page_column.dart';
 
 /// What an entry says, and whether it is one to look at twice.
 ({IconData icon, String text, bool alert}) describeActivity(
@@ -171,82 +172,80 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
     final error = _error;
     return Scaffold(
       appBar: AppBar(title: Text(l.activity)),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 760),
-          child: ListView(
-            padding: const EdgeInsets.only(bottom: 24),
-            children: [
+      body: PageColumn(
+        maxWidth: 760,
+        child: ListView(
+          padding: const EdgeInsets.only(bottom: 24),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+              child: SegmentedButton<String?>(
+                showSelectedIcon: false,
+                segments: [
+                  for (final (k, name) in [
+                    ('security', l.activitySecurity),
+                    ('assistants', l.activityAssistants),
+                    (null, l.activityAll),
+                  ])
+                    ButtonSegment(
+                      value: k,
+                      label: Text(name, maxLines: 1, softWrap: false),
+                    ),
+                ],
+                selected: {_kind},
+                onSelectionChanged: (s) {
+                  _kind = s.first;
+                  _entries = [];
+                  _more = false;
+                  _load();
+                },
+              ),
+            ),
+            for (final (:e, :times) in rows)
+              () {
+                final d = describeActivity(l, e);
+                return ListTile(
+                  key: Key('activity.${e.id}'),
+                  leading: Icon(d.icon, color: d.alert ? cs.error : null),
+                  title: Text(d.text),
+                  subtitle: Text(
+                    [
+                      formatFullDate(e.at, locale: locale),
+                      if (e.ip case final ip?) l.activityFrom(ip),
+                      if (times > 1) l.activityTimes(times),
+                    ].join(' · '),
+                  ),
+                );
+              }(),
+            if (_busy)
+              const Padding(
+                padding: EdgeInsets.all(24),
+                child: Center(child: LoadingIndicator()),
+              )
+            else if (error != null)
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                child: SegmentedButton<String?>(
-                  showSelectedIcon: false,
-                  segments: [
-                    for (final (k, name) in [
-                      ('security', l.activitySecurity),
-                      ('assistants', l.activityAssistants),
-                      (null, l.activityAll),
-                    ])
-                      ButtonSegment(
-                        value: k,
-                        label: Text(name, maxLines: 1, softWrap: false),
-                      ),
-                  ],
-                  selected: {_kind},
-                  onSelectionChanged: (s) {
-                    _kind = s.first;
-                    _entries = [];
-                    _more = false;
-                    _load();
-                  },
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  error is NotFoundException
+                      ? l.featureNotOnServer
+                      : describeError(l, error),
+                  textAlign: TextAlign.center,
+                ),
+              )
+            else if (rows.isEmpty)
+              Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(l.activityNone, textAlign: TextAlign.center),
+              )
+            else if (_more)
+              Center(
+                child: TextButton(
+                  key: const Key('activity.more'),
+                  onPressed: _load,
+                  child: Text(l.showMore),
                 ),
               ),
-              for (final (:e, :times) in rows)
-                () {
-                  final d = describeActivity(l, e);
-                  return ListTile(
-                    key: Key('activity.${e.id}'),
-                    leading: Icon(d.icon, color: d.alert ? cs.error : null),
-                    title: Text(d.text),
-                    subtitle: Text(
-                      [
-                        formatFullDate(e.at, locale: locale),
-                        if (e.ip case final ip?) l.activityFrom(ip),
-                        if (times > 1) l.activityTimes(times),
-                      ].join(' · '),
-                    ),
-                  );
-                }(),
-              if (_busy)
-                const Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Center(child: LoadingIndicator()),
-                )
-              else if (error != null)
-                Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Text(
-                    error is NotFoundException
-                        ? l.featureNotOnServer
-                        : describeError(l, error),
-                    textAlign: TextAlign.center,
-                  ),
-                )
-              else if (rows.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Text(l.activityNone, textAlign: TextAlign.center),
-                )
-              else if (_more)
-                Center(
-                  child: TextButton(
-                    key: const Key('activity.more'),
-                    onPressed: _load,
-                    child: Text(l.showMore),
-                  ),
-                ),
-            ],
-          ),
+          ],
         ),
       ),
     );

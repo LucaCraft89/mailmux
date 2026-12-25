@@ -1324,5 +1324,13 @@
   "appRequestText": "Mailmux su questo dispositivo avrà accesso a tutta la tua posta come {user}. Continua solo se hai appena scelto «Accedi con il browser» nell’app.",
   "appRequestAllow": "Continua",
   "appRequestOpen": "Apri Mailmux",
-  "pushChooseApp": "Quale app deve consegnare le notifiche?"
+  "pushChooseApp": "Quale app deve consegnare le notifiche?",
+  "pushThisComputerHint": "Ricevi un avviso quando arriva nuova posta mentre Mailmux è in esecuzione. Le notifiche non mostrano mai il mittente o l’oggetto.",
+  "pushOpenApp": "Apri Mailmux",
+  "desktopKeepRunning": "Continua a funzionare a finestra chiusa",
+  "desktopKeepRunningHint": "Le notifiche continuano ad arrivare. Avvia di nuovo Mailmux per riaprire la finestra.",
+  "desktopAutostart": "Avvia con il computer",
+  "desktopAutostartHint": "In background, senza finestra.",
+  "desktopQuit": "Esci da Mailmux",
+  "desktopChangeFailed": "Non è stato possibile cambiarlo su questo computer."
 }

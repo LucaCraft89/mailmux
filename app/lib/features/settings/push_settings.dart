@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
+import '../../core/desktop/desktop_app.dart';
 import '../../core/providers.dart';
 import '../../core/push/device_push.dart';
 import '../../core/util/dates.dart';
@@ -135,7 +136,11 @@ class _NotificationsPanelState extends ConsumerState<NotificationsPanel> {
     setState(() => _testing = true);
     try {
       final r = await ref.read(apiProvider).testPush();
-      _snack(l.pushTestResult(r.delivered, r.failed));
+      // This app is no device that the server knows of.
+      final here =
+          ref.read(desktopAppProvider) != null &&
+          await ref.read(devicePushProvider).isEnabled();
+      _snack(l.pushTestResult(r.delivered + (here ? 1 : 0), r.failed));
       ref.invalidate(pushDevicesProvider);
     } on ApiException catch (e) {
       _snack(
@@ -165,6 +170,7 @@ class _NotificationsPanelState extends ConsumerState<NotificationsPanel> {
     final t = Theme.of(context);
     final locale = Localizations.localeOf(context).toLanguageTag();
     final push = ref.watch(devicePushProvider);
+    final desktop = ref.watch(desktopAppProvider) != null;
     final enabled = ref.watch(pushEnabledProvider);
     final devices = ref.watch(pushDevicesProvider);
 
@@ -176,7 +182,9 @@ class _NotificationsPanelState extends ConsumerState<NotificationsPanel> {
             key: const Key('push.toggle'),
             contentPadding: EdgeInsets.zero,
             title: Text(l.pushThisDevice),
-            subtitle: Text(l.pushThisDeviceHint),
+            subtitle: Text(
+              desktop ? l.pushThisComputerHint : l.pushThisDeviceHint,
+            ),
             value: enabled.value ?? false,
             onChanged: _busy || enabled.isLoading ? null : _toggle,
           )
@@ -188,6 +196,7 @@ class _NotificationsPanelState extends ConsumerState<NotificationsPanel> {
             title: Text(l.pushThisDevice),
             subtitle: Text(l.pushUnavailable),
           ),
+        if (desktop) const DesktopPanel(),
         const SizedBox(height: 8),
         Align(
           alignment: AlignmentDirectional.centerStart,
@@ -251,6 +260,72 @@ class _NotificationsPanelState extends ConsumerState<NotificationsPanel> {
                   ],
                 ),
         ),
+      ],
+    );
+  }
+}
+
+final _startsWithComputerProvider = FutureProvider.autoDispose<bool>(
+  (ref) async =>
+      await ref.watch(desktopAppProvider)?.startsWithComputer() ?? false,
+);
+
+/// Linux and Windows: whether the app runs without its window.
+class DesktopPanel extends ConsumerStatefulWidget {
+  const DesktopPanel({super.key});
+
+  @override
+  ConsumerState<DesktopPanel> createState() => _DesktopPanelState();
+}
+
+class _DesktopPanelState extends ConsumerState<DesktopPanel> {
+  Future<void> _try(Future<void> Function() change) async {
+    try {
+      await change();
+    } catch (_) {
+      if (mounted) context.toasts.error(context.l10n.desktopChangeFailed);
+    }
+    if (!mounted) return;
+    ref.invalidate(_startsWithComputerProvider);
+    setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    final app = ref.watch(desktopAppProvider)!;
+    final starts = ref.watch(_startsWithComputerProvider);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SwitchListTile(
+          key: const Key('desktop.keepRunning'),
+          contentPadding: EdgeInsets.zero,
+          title: Text(l.desktopKeepRunning),
+          subtitle: Text(l.desktopKeepRunningHint),
+          value: app.keepsRunning,
+          onChanged: (on) => _try(() => app.setKeepsRunning(on)),
+        ),
+        SwitchListTile(
+          key: const Key('desktop.autostart'),
+          contentPadding: EdgeInsets.zero,
+          title: Text(l.desktopAutostart),
+          subtitle: Text(l.desktopAutostartHint),
+          value: starts.value ?? false,
+          onChanged: starts.isLoading
+              ? null
+              : (on) => _try(() => app.setStartsWithComputer(on)),
+        ),
+        if (app.keepsRunning)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              key: const Key('desktop.quit'),
+              onPressed: () => _try(app.quit),
+              icon: const Icon(Icons.power_settings_new),
+              label: Text(l.desktopQuit),
+            ),
+          ),
       ],
     );
   }

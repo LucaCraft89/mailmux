@@ -15,6 +15,7 @@ import '../mail/mail_controllers.dart';
 import '../mail/inbox_tabs.dart';
 import '../mail/labels.dart';
 import '../mail/tabs.dart';
+import '../../core/widgets/page_column.dart';
 
 final rulesProvider = FutureProvider.autoDispose<List<MailRule>>(
   (ref) => ref.watch(apiProvider).rules(),
@@ -721,226 +722,224 @@ class _RuleEditorState extends ConsumerState<RuleEditor> {
           ),
         ],
       ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 640),
-          child: Form(
-            key: _form,
-            child: ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                if (_error != null) ...[
-                  Text(
-                    _error!,
-                    key: const Key('rule.error'),
-                    style: TextStyle(color: t.colorScheme.error),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                TextFormField(
-                  key: const Key('rule.query'),
-                  controller: _query,
-                  autofocus: widget.rule == null && widget.initialQuery == null,
-                  decoration: InputDecoration(
-                    labelText: l.ruleQuery,
-                    helperText: l.ruleQueryHint,
-                    helperMaxLines: 2,
-                    prefixIcon: const Icon(Icons.search),
-                  ),
-                  validator: (v) =>
-                      (v == null || v.trim().isEmpty) ? l.fieldRequired : null,
+      body: PageColumn(
+        maxWidth: 640,
+        child: Form(
+          key: _form,
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              if (_error != null) ...[
+                Text(
+                  _error!,
+                  key: const Key('rule.error'),
+                  style: TextStyle(color: t.colorScheme.error),
                 ),
                 const SizedBox(height: 12),
-                if (_preview case final p?)
-                  Card.filled(
-                    key: const Key('rule.preview'),
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            p.isEmpty
-                                ? l.rulePreviewNone
-                                : _previewMore
-                                ? l.rulePreviewMany
-                                : l.rulePreviewSome(p.length),
-                            style: t.textTheme.labelLarge,
-                          ),
-                          for (final th in p)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 4),
-                              child: Text(
-                                '${th.participants.firstOrNull ?? ''} — ${th.subject}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: t.textTheme.bodySmall,
-                              ),
+              ],
+              TextFormField(
+                key: const Key('rule.query'),
+                controller: _query,
+                autofocus: widget.rule == null && widget.initialQuery == null,
+                decoration: InputDecoration(
+                  labelText: l.ruleQuery,
+                  helperText: l.ruleQueryHint,
+                  helperMaxLines: 2,
+                  prefixIcon: const Icon(Icons.search),
+                ),
+                validator: (v) =>
+                    (v == null || v.trim().isEmpty) ? l.fieldRequired : null,
+              ),
+              const SizedBox(height: 12),
+              if (_preview case final p?)
+                Card.filled(
+                  key: const Key('rule.preview'),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          p.isEmpty
+                              ? l.rulePreviewNone
+                              : _previewMore
+                              ? l.rulePreviewMany
+                              : l.rulePreviewSome(p.length),
+                          style: t.textTheme.labelLarge,
+                        ),
+                        for (final th in p)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Text(
+                              '${th.participants.firstOrNull ?? ''} — ${th.subject}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.textTheme.bodySmall,
                             ),
-                        ],
-                      ),
+                          ),
+                      ],
                     ),
                   ),
+                ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String?>(
+                key: const Key('rule.account'),
+                initialValue: byId.containsKey(_account) ? _account : null,
+                decoration: InputDecoration(labelText: l.ruleAccount),
+                items: [
+                  DropdownMenuItem(value: null, child: Text(l.allAccounts)),
+                  for (final a in accounts)
+                    DropdownMenuItem(value: a.id, child: Text(a.label)),
+                ],
+                onChanged: (v) {
+                  setState(() => _account = v);
+                  _schedulePreview();
+                },
+              ),
+              const SizedBox(height: 24),
+              Text(l.ruleThen, style: t.textTheme.titleSmall),
+              const SizedBox(height: 4),
+              DropdownButtonFormField<String?>(
+                key: const Key('rule.label'),
+                initialValue: _label,
+                decoration: InputDecoration(
+                  labelText: l.ruleActionLabel,
+                  prefixIcon: const Icon(Icons.label_outline),
+                ),
+                items: [
+                  DropdownMenuItem(value: null, child: Text(l.ruleNoLabel)),
+                  for (final m in targets)
+                    DropdownMenuItem(
+                      value: m.id,
+                      child: Text(
+                        _account == null && accounts.length > 1
+                            ? '${m.name} · ${byId[m.accountId]?.label ?? ''}'
+                            : m.name,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: (v) => setState(() => _label = v),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String?>(
+                key: const Key('rule.mmlabel'),
+                initialValue: mmLabels.any((x) => x.id == _mmLabel)
+                    ? _mmLabel
+                    : null,
+                decoration: InputDecoration(
+                  labelText: l.ruleActionMailmuxLabel,
+                  prefixIcon: const Icon(Icons.sell_outlined),
+                ),
+                items: [
+                  DropdownMenuItem(value: null, child: Text(l.ruleNoLabel)),
+                  for (final x in mmLabels)
+                    DropdownMenuItem(
+                      value: x.id,
+                      child: Text(x.name, overflow: TextOverflow.ellipsis),
+                    ),
+                ],
+                onChanged: (v) => setState(() => _mmLabel = v),
+              ),
+              if (ref.watch(tabsProvider).value != null) ...[
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String?>(
-                  key: const Key('rule.account'),
-                  initialValue: byId.containsKey(_account) ? _account : null,
-                  decoration: InputDecoration(labelText: l.ruleAccount),
-                  items: [
-                    DropdownMenuItem(value: null, child: Text(l.allAccounts)),
-                    for (final a in accounts)
-                      DropdownMenuItem(value: a.id, child: Text(a.label)),
-                  ],
-                  onChanged: (v) {
-                    setState(() => _account = v);
-                    _schedulePreview();
-                  },
-                ),
-                const SizedBox(height: 24),
-                Text(l.ruleThen, style: t.textTheme.titleSmall),
-                const SizedBox(height: 4),
-                DropdownButtonFormField<String?>(
-                  key: const Key('rule.label'),
-                  initialValue: _label,
+                  key: const Key('rule.tab'),
+                  initialValue:
+                      inboxCategories.contains(_tab) ||
+                          tabs.any((t) => t.id == _tab)
+                      ? _tab
+                      : null,
                   decoration: InputDecoration(
-                    labelText: l.ruleActionLabel,
-                    prefixIcon: const Icon(Icons.label_outline),
+                    labelText: l.ruleActionTab,
+                    prefixIcon: const Icon(Icons.tab),
                   ),
                   items: [
-                    DropdownMenuItem(value: null, child: Text(l.ruleNoLabel)),
-                    for (final m in targets)
+                    DropdownMenuItem(value: null, child: Text(l.ruleNoTab)),
+                    for (final t in tabOrder(tabs))
                       DropdownMenuItem(
-                        value: m.id,
+                        value: t,
                         child: Text(
-                          _account == null && accounts.length > 1
-                              ? '${m.name} · ${byId[m.accountId]?.label ?? ''}'
-                              : m.name,
+                          tabName(l, t, tabs),
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
                   ],
-                  onChanged: (v) => setState(() => _label = v),
-                ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String?>(
-                  key: const Key('rule.mmlabel'),
-                  initialValue: mmLabels.any((x) => x.id == _mmLabel)
-                      ? _mmLabel
-                      : null,
-                  decoration: InputDecoration(
-                    labelText: l.ruleActionMailmuxLabel,
-                    prefixIcon: const Icon(Icons.sell_outlined),
-                  ),
-                  items: [
-                    DropdownMenuItem(value: null, child: Text(l.ruleNoLabel)),
-                    for (final x in mmLabels)
-                      DropdownMenuItem(
-                        value: x.id,
-                        child: Text(x.name, overflow: TextOverflow.ellipsis),
-                      ),
-                  ],
-                  onChanged: (v) => setState(() => _mmLabel = v),
-                ),
-                if (ref.watch(tabsProvider).value != null) ...[
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String?>(
-                    key: const Key('rule.tab'),
-                    initialValue:
-                        inboxCategories.contains(_tab) ||
-                            tabs.any((t) => t.id == _tab)
-                        ? _tab
-                        : null,
-                    decoration: InputDecoration(
-                      labelText: l.ruleActionTab,
-                      prefixIcon: const Icon(Icons.tab),
-                    ),
-                    items: [
-                      DropdownMenuItem(value: null, child: Text(l.ruleNoTab)),
-                      for (final t in tabOrder(tabs))
-                        DropdownMenuItem(
-                          value: t,
-                          child: Text(
-                            tabName(l, t, tabs),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                    ],
-                    onChanged: (v) => setState(() => _tab = v),
-                  ),
-                ],
-                const SizedBox(height: 8),
-                check('archive', l.ruleActionArchive, Icons.archive_outlined),
-                check(
-                  'mark_read',
-                  l.ruleActionMarkRead,
-                  Icons.mark_email_read_outlined,
-                ),
-                check('star', l.ruleActionStar, Icons.star_border),
-                check('trash', l.ruleActionTrash, Icons.delete_outline),
-                check('spam', l.ruleActionSpam, Icons.report_outlined),
-                check(
-                  'notify',
-                  l.ruleActionNotify,
-                  Icons.notifications_active_outlined,
-                ),
-                check(
-                  'silent',
-                  l.ruleActionSilent,
-                  Icons.notifications_off_outlined,
-                ),
-                check('webhook', l.ruleActionWebhook, Icons.webhook),
-                if (_flags.contains('webhook'))
-                  Padding(
-                    padding: const EdgeInsetsDirectional.only(start: 40),
-                    child: TextFormField(
-                      key: const Key('rule.webhook'),
-                      controller: _hook,
-                      keyboardType: TextInputType.url,
-                      autocorrect: false,
-                      decoration: InputDecoration(
-                        labelText: l.webhookAddress,
-                        hintText: 'https://',
-                        helperText: l.webhookHint,
-                        helperMaxLines: 4,
-                        suffixIcon: _testing
-                            ? const Padding(
-                                padding: EdgeInsets.all(12),
-                                child: SizedBox.square(
-                                  dimension: 24,
-                                  child: LoadingIndicator(),
-                                ),
-                              )
-                            : TextButton(
-                                key: const Key('rule.webhook.test'),
-                                onPressed: _testHook,
-                                child: Text(l.webhookTest),
-                              ),
-                      ),
-                      validator: (v) =>
-                          (Uri.tryParse(v?.trim() ?? '')?.host ?? '').isEmpty
-                          ? l.webhookNeedsAddress
-                          : null,
-                    ),
-                  ),
-                const Divider(height: 32),
-                TextFormField(
-                  key: const Key('rule.name'),
-                  controller: _name,
-                  decoration: InputDecoration(
-                    labelText: l.ruleName,
-                    helperText: l.ruleNameHint,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                SwitchListTile(
-                  key: const Key('rule.applyExisting'),
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(l.ruleApplyExisting),
-                  value: _applyExisting,
-                  onChanged: (v) => setState(() => _applyExisting = v),
+                  onChanged: (v) => setState(() => _tab = v),
                 ),
               ],
-            ),
+              const SizedBox(height: 8),
+              check('archive', l.ruleActionArchive, Icons.archive_outlined),
+              check(
+                'mark_read',
+                l.ruleActionMarkRead,
+                Icons.mark_email_read_outlined,
+              ),
+              check('star', l.ruleActionStar, Icons.star_border),
+              check('trash', l.ruleActionTrash, Icons.delete_outline),
+              check('spam', l.ruleActionSpam, Icons.report_outlined),
+              check(
+                'notify',
+                l.ruleActionNotify,
+                Icons.notifications_active_outlined,
+              ),
+              check(
+                'silent',
+                l.ruleActionSilent,
+                Icons.notifications_off_outlined,
+              ),
+              check('webhook', l.ruleActionWebhook, Icons.webhook),
+              if (_flags.contains('webhook'))
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(start: 40),
+                  child: TextFormField(
+                    key: const Key('rule.webhook'),
+                    controller: _hook,
+                    keyboardType: TextInputType.url,
+                    autocorrect: false,
+                    decoration: InputDecoration(
+                      labelText: l.webhookAddress,
+                      hintText: 'https://',
+                      helperText: l.webhookHint,
+                      helperMaxLines: 4,
+                      suffixIcon: _testing
+                          ? const Padding(
+                              padding: EdgeInsets.all(12),
+                              child: SizedBox.square(
+                                dimension: 24,
+                                child: LoadingIndicator(),
+                              ),
+                            )
+                          : TextButton(
+                              key: const Key('rule.webhook.test'),
+                              onPressed: _testHook,
+                              child: Text(l.webhookTest),
+                            ),
+                    ),
+                    validator: (v) =>
+                        (Uri.tryParse(v?.trim() ?? '')?.host ?? '').isEmpty
+                        ? l.webhookNeedsAddress
+                        : null,
+                  ),
+                ),
+              const Divider(height: 32),
+              TextFormField(
+                key: const Key('rule.name'),
+                controller: _name,
+                decoration: InputDecoration(
+                  labelText: l.ruleName,
+                  helperText: l.ruleNameHint,
+                ),
+              ),
+              const SizedBox(height: 8),
+              SwitchListTile(
+                key: const Key('rule.applyExisting'),
+                contentPadding: EdgeInsets.zero,
+                title: Text(l.ruleApplyExisting),
+                value: _applyExisting,
+                onChanged: (v) => setState(() => _applyExisting = v),
+              ),
+            ],
           ),
         ),
       ),

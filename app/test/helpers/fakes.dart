@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:mailmux/app.dart';
+import 'package:mailmux/core/desktop/desktop_app.dart';
 import 'package:mailmux/core/api/api_client.dart';
 import 'package:mailmux/core/offline/offline_cache.dart';
 import 'package:mailmux/core/offline/offline_store.dart';
@@ -102,6 +103,7 @@ Future<void> pumpApp(
   SilentSse? sse,
   OfflineStore? offline,
   Map<String, Object> initialPrefs = const {},
+  DesktopApp? desktop,
 }) async {
   SharedPreferences.setMockInitialValues(initialPrefs);
   final prefs = await SharedPreferences.getInstance();
@@ -120,6 +122,8 @@ Future<void> pumpApp(
           MemoryCredentialStore(stored),
         ),
         sseClientProvider.overrideWithValue(sse ?? SilentSse()),
+        // As in the browser; tests run on a computer.
+        desktopAppProvider.overrideWithValue(desktop),
         offlineStoreProvider.overrideWithValue(offline),
         htmlRenderingEnabledProvider.overrideWithValue(false),
         ...overrides,

@@ -7,6 +7,7 @@ import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import '../mail/inbox_tabs.dart';
 import '../mail/tabs.dart';
+import '../../core/widgets/page_column.dart';
 
 /// Own inbox tabs, and the senders whose mail always goes in one tab.
 class TabsScreen extends ConsumerWidget {
@@ -41,85 +42,82 @@ class TabsScreen extends ConsumerWidget {
       appBar: AppBar(title: Text(l.inboxTabs)),
       body: data == null
           ? const Center(child: CircularProgressIndicator())
-          : Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 720),
-                child: ListView(
-                  children: [
-                    heading(l.tabsOwn),
-                    if (data.tabs.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: Text(l.tabsOwnHint, style: muted),
-                      ),
-                    for (final t in data.tabs)
-                      ListTile(
-                        key: Key('tabs.${t.id}'),
-                        leading: Icon(categoryIcon(t.id)),
-                        title: Text(t.name),
-                        onTap: () async {
-                          final name = await askTabName(context, name: t.name);
-                          if (name == null || name == t.name) return;
-                          await run(() => api.renameTab(t.id, name));
-                        },
-                        trailing: IconButton(
-                          key: Key('tabs.delete.${t.id}'),
-                          tooltip: l.delete,
-                          icon: const Icon(Icons.delete_outline),
-                          onPressed: () async {
-                            final yes = await showDialog<bool>(
-                              context: context,
-                              builder: (context) => AlertDialog(
-                                title: Text(l.tabDeleteTitle(t.name)),
-                                content: Text(l.tabDeleteBody),
-                                actions: [
-                                  TextButton(
-                                    onPressed: () => Navigator.pop(context),
-                                    child: Text(l.cancel),
-                                  ),
-                                  FilledButton(
-                                    key: const Key('tabs.delete.ok'),
-                                    onPressed: () =>
-                                        Navigator.pop(context, true),
-                                    child: Text(l.delete),
-                                  ),
-                                ],
-                              ),
-                            );
-                            if (yes == true) {
-                              await run(() => api.deleteTab(t.id));
-                            }
-                          },
-                        ),
-                      ),
-                    ListTile(
-                      key: const Key('tabs.new'),
-                      leading: const Icon(Icons.add),
-                      title: Text(l.tabNew),
-                      onTap: () => newTab(context, ref),
+          : PageColumn(
+              maxWidth: 720,
+              child: ListView(
+                children: [
+                  heading(l.tabsOwn),
+                  if (data.tabs.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Text(l.tabsOwnHint, style: muted),
                     ),
-                    heading(l.tabsSenders),
-                    if (data.senders.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: Text(l.tabsSendersHint, style: muted),
+                  for (final t in data.tabs)
+                    ListTile(
+                      key: Key('tabs.${t.id}'),
+                      leading: Icon(categoryIcon(t.id)),
+                      title: Text(t.name),
+                      onTap: () async {
+                        final name = await askTabName(context, name: t.name);
+                        if (name == null || name == t.name) return;
+                        await run(() => api.renameTab(t.id, name));
+                      },
+                      trailing: IconButton(
+                        key: Key('tabs.delete.${t.id}'),
+                        tooltip: l.delete,
+                        icon: const Icon(Icons.delete_outline),
+                        onPressed: () async {
+                          final yes = await showDialog<bool>(
+                            context: context,
+                            builder: (context) => AlertDialog(
+                              title: Text(l.tabDeleteTitle(t.name)),
+                              content: Text(l.tabDeleteBody),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.pop(context),
+                                  child: Text(l.cancel),
+                                ),
+                                FilledButton(
+                                  key: const Key('tabs.delete.ok'),
+                                  onPressed: () => Navigator.pop(context, true),
+                                  child: Text(l.delete),
+                                ),
+                              ],
+                            ),
+                          );
+                          if (yes == true) {
+                            await run(() => api.deleteTab(t.id));
+                          }
+                        },
                       ),
-                    for (final s in data.senders)
-                      ListTile(
-                        key: Key('tabs.sender.${s.address}'),
-                        leading: Icon(categoryIcon(s.tab)),
-                        title: Text(s.address),
-                        subtitle: Text(tabName(l, s.tab, data.tabs)),
-                        trailing: IconButton(
-                          tooltip: l.remove,
-                          icon: const Icon(Icons.close),
-                          onPressed: () =>
-                              run(() => api.setSenderTab(s.address, null)),
-                        ),
+                    ),
+                  ListTile(
+                    key: const Key('tabs.new'),
+                    leading: const Icon(Icons.add),
+                    title: Text(l.tabNew),
+                    onTap: () => newTab(context, ref),
+                  ),
+                  heading(l.tabsSenders),
+                  if (data.senders.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Text(l.tabsSendersHint, style: muted),
+                    ),
+                  for (final s in data.senders)
+                    ListTile(
+                      key: Key('tabs.sender.${s.address}'),
+                      leading: Icon(categoryIcon(s.tab)),
+                      title: Text(s.address),
+                      subtitle: Text(tabName(l, s.tab, data.tabs)),
+                      trailing: IconButton(
+                        tooltip: l.remove,
+                        icon: const Icon(Icons.close),
+                        onPressed: () =>
+                            run(() => api.setSenderTab(s.address, null)),
                       ),
-                    const SizedBox(height: 24),
-                  ],
-                ),
+                    ),
+                  const SizedBox(height: 24),
+                ],
               ),
             ),
     );

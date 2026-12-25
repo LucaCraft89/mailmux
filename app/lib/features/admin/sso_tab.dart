@@ -7,6 +7,7 @@ import '../../core/api/models.dart';
 import '../../core/toast/toast.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
+import '../../core/widgets/page_column.dart';
 
 final adminSsoProvider = FutureProvider.autoDispose<SsoAdminConfig>(
   (ref) => ref.watch(apiProvider).adminSso(),
@@ -90,119 +91,115 @@ class _SsoTabState extends ConsumerState<SsoTab> {
             }
             final uri = cfg.redirectUri;
             const gap = SizedBox(height: 12);
-            return Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 720),
-                child: ListView(
-                  padding: const EdgeInsets.all(16),
-                  children: [
-                    Text(l.ssoAdminIntro),
-                    gap,
-                    Card.filled(
-                      child: ListTile(
-                        title: Text(l.redirectUri),
-                        subtitle: SelectableText(
-                          uri.isEmpty ? l.redirectUriMissing : uri,
-                          style: const TextStyle(fontFamily: 'monospace'),
-                        ),
-                        trailing: uri.isEmpty
-                            ? null
-                            : IconButton(
-                                tooltip: l.copy,
-                                icon: const Icon(Icons.copy),
-                                onPressed: () =>
-                                    Clipboard.setData(ClipboardData(text: uri)),
-                              ),
+            return PageColumn(
+              maxWidth: 720,
+              child: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  Text(l.ssoAdminIntro),
+                  gap,
+                  Card.filled(
+                    child: ListTile(
+                      title: Text(l.redirectUri),
+                      subtitle: SelectableText(
+                        uri.isEmpty ? l.redirectUriMissing : uri,
+                        style: const TextStyle(fontFamily: 'monospace'),
                       ),
+                      trailing: uri.isEmpty
+                          ? null
+                          : IconButton(
+                              tooltip: l.copy,
+                              icon: const Icon(Icons.copy),
+                              onPressed: () =>
+                                  Clipboard.setData(ClipboardData(text: uri)),
+                            ),
                     ),
+                  ),
+                  gap,
+                  TextField(
+                    key: const Key('admin.sso.name'),
+                    controller: _name,
+                    maxLength: 60,
+                    decoration: InputDecoration(
+                      labelText: l.ssoProviderName,
+                      hintText: 'Authentik',
+                      counterText: '',
+                    ),
+                  ),
+                  gap,
+                  TextField(
+                    key: const Key('admin.sso.issuer'),
+                    controller: _issuer,
+                    keyboardType: TextInputType.url,
+                    decoration: InputDecoration(
+                      labelText: l.ssoIssuer,
+                      hintText: 'https://auth.example.com/',
+                      helperText: l.ssoIssuerHelp,
+                      helperMaxLines: 3,
+                    ),
+                  ),
+                  gap,
+                  TextField(
+                    key: const Key('admin.sso.clientId'),
+                    controller: _clientId,
+                    decoration: InputDecoration(labelText: l.clientId),
+                  ),
+                  gap,
+                  TextField(
+                    key: const Key('admin.sso.secret'),
+                    controller: _secret,
+                    obscureText: true,
+                    decoration: InputDecoration(
+                      labelText: l.clientSecret,
+                      helperText: cfg.configured
+                          ? l.ssoSecretKeep
+                          : l.clientSecretHelp,
+                    ),
+                  ),
+                  if (_error case final e?) ...[
                     gap,
-                    TextField(
-                      key: const Key('admin.sso.name'),
-                      controller: _name,
-                      maxLength: 60,
-                      decoration: InputDecoration(
-                        labelText: l.ssoProviderName,
-                        hintText: 'Authentik',
-                        counterText: '',
-                      ),
-                    ),
-                    gap,
-                    TextField(
-                      key: const Key('admin.sso.issuer'),
-                      controller: _issuer,
-                      keyboardType: TextInputType.url,
-                      decoration: InputDecoration(
-                        labelText: l.ssoIssuer,
-                        hintText: 'https://auth.example.com/',
-                        helperText: l.ssoIssuerHelp,
-                        helperMaxLines: 3,
-                      ),
-                    ),
-                    gap,
-                    TextField(
-                      key: const Key('admin.sso.clientId'),
-                      controller: _clientId,
-                      decoration: InputDecoration(labelText: l.clientId),
-                    ),
-                    gap,
-                    TextField(
-                      key: const Key('admin.sso.secret'),
-                      controller: _secret,
-                      obscureText: true,
-                      decoration: InputDecoration(
-                        labelText: l.clientSecret,
-                        helperText: cfg.configured
-                            ? l.ssoSecretKeep
-                            : l.clientSecretHelp,
-                      ),
-                    ),
-                    if (_error case final e?) ...[
-                      gap,
-                      Text(
-                        e,
-                        key: const Key('admin.sso.error'),
-                        style: TextStyle(color: cs.error),
-                      ),
-                    ],
-                    const SizedBox(height: 16),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      spacing: 8,
-                      children: [
-                        if (cfg.configured)
-                          TextButton(
-                            key: const Key('admin.sso.off'),
-                            onPressed: _busy
-                                ? null
-                                : () => _run(() async {
-                                    await ref
-                                        .read(apiProvider)
-                                        .adminRemoveSso();
-                                    _loaded = false;
-                                  }, l.ssoOffDone),
-                            child: Text(l.ssoOff),
-                          ),
-                        FilledButton(
-                          key: const Key('admin.sso.save'),
-                          onPressed: _busy
-                              ? null
-                              : () => _run(
-                                  () => ref
-                                      .read(apiProvider)
-                                      .adminSetSso(
-                                        name: _name.text.trim(),
-                                        issuer: _issuer.text.trim(),
-                                        clientId: _clientId.text.trim(),
-                                        clientSecret: _secret.text.trim(),
-                                      ),
-                                  l.saved,
-                                ),
-                          child: Text(l.save),
-                        ),
-                      ],
+                    Text(
+                      e,
+                      key: const Key('admin.sso.error'),
+                      style: TextStyle(color: cs.error),
                     ),
                   ],
-                ),
+                  const SizedBox(height: 16),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    spacing: 8,
+                    children: [
+                      if (cfg.configured)
+                        TextButton(
+                          key: const Key('admin.sso.off'),
+                          onPressed: _busy
+                              ? null
+                              : () => _run(() async {
+                                  await ref.read(apiProvider).adminRemoveSso();
+                                  _loaded = false;
+                                }, l.ssoOffDone),
+                          child: Text(l.ssoOff),
+                        ),
+                      FilledButton(
+                        key: const Key('admin.sso.save'),
+                        onPressed: _busy
+                            ? null
+                            : () => _run(
+                                () => ref
+                                    .read(apiProvider)
+                                    .adminSetSso(
+                                      name: _name.text.trim(),
+                                      issuer: _issuer.text.trim(),
+                                      clientId: _clientId.text.trim(),
+                                      clientSecret: _secret.text.trim(),
+                                    ),
+                                l.saved,
+                              ),
+                        child: Text(l.save),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             );
           },

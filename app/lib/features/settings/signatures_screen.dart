@@ -7,6 +7,7 @@ import '../../l10n/l10n.dart';
 import '../accounts/accounts_controller.dart';
 import '../auth/session_controller.dart';
 import '../compose/signature.dart';
+import '../../core/widgets/page_column.dart';
 
 /// One signature per account.
 class SignaturesScreen extends ConsumerWidget {
@@ -25,38 +26,36 @@ class SignaturesScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(title: Text(l.signatures)),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 760),
-          child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              for (final a in accounts)
-                Card.outlined(
-                  clipBehavior: Clip.antiAlias,
-                  child: ListTile(
-                    key: Key('signature.${a.id}'),
-                    leading: CircleAvatar(
-                      radius: 8,
-                      backgroundColor: Color(a.colorValue),
-                    ),
-                    title: Text(a.email),
-                    subtitle: Text(
-                      summary(all[a.id]),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => SignatureEditor(account: a),
-                      ),
+      body: PageColumn(
+        maxWidth: 760,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            for (final a in accounts)
+              Card.outlined(
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  key: Key('signature.${a.id}'),
+                  leading: CircleAvatar(
+                    radius: 8,
+                    backgroundColor: Color(a.colorValue),
+                  ),
+                  title: Text(a.email),
+                  subtitle: Text(
+                    summary(all[a.id]),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => SignatureEditor(account: a),
                     ),
                   ),
                 ),
-              if (accounts.isEmpty) Text(l.composeNoAccounts),
-            ],
-          ),
+              ),
+            if (accounts.isEmpty) Text(l.composeNoAccounts),
+          ],
         ),
       ),
     );
@@ -158,63 +157,61 @@ class _SignatureEditorState extends ConsumerState<SignatureEditor> {
           ),
         ],
       ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 760),
-          child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              field('signature.text', _text, l.signatureNew),
-              const SizedBox(height: 8),
+      body: PageColumn(
+        maxWidth: 760,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            field('signature.text', _text, l.signatureNew),
+            const SizedBox(height: 8),
+            Text(
+              l.signatureHelp('{name}', '{email}', '{date}'),
+              style: t.textTheme.bodySmall?.copyWith(
+                color: t.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            if (example.isNotEmpty && example != _text.text.trim()) ...[
+              const SizedBox(height: 12),
               Text(
-                l.signatureHelp('{name}', '{email}', '{date}'),
-                style: t.textTheme.bodySmall?.copyWith(
-                  color: t.colorScheme.onSurfaceVariant,
-                ),
+                example,
+                key: const Key('signature.example'),
+                style: t.textTheme.bodyMedium,
               ),
-              if (example.isNotEmpty && example != _text.text.trim()) ...[
-                const SizedBox(height: 12),
-                Text(
-                  example,
-                  key: const Key('signature.example'),
-                  style: t.textTheme.bodyMedium,
-                ),
-              ],
-              const SizedBox(height: 24),
-              DropdownButtonFormField<_Replies>(
-                key: const Key('signature.replies'),
-                initialValue: _replies,
-                isExpanded: true,
-                decoration: InputDecoration(labelText: l.signatureReplies),
-                items: [
-                  for (final r in _Replies.values)
-                    DropdownMenuItem(
-                      key: Key('signature.replies.${r.name}'),
-                      value: r,
-                      child: Text(switch (r) {
-                        _Replies.same => l.signatureSame,
-                        _Replies.none => l.signatureNone,
-                        _Replies.other => l.signatureOther,
-                      }),
-                    ),
-                ],
-                onChanged: (v) => setState(() => _replies = v ?? _replies),
-              ),
-              if (_replies == _Replies.other) ...[
-                const SizedBox(height: 12),
-                field('signature.reply', _reply, l.signatureReplies),
-              ],
-              if (many)
-                CheckboxListTile(
-                  key: const Key('signature.everywhere'),
-                  contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  title: Text(l.signatureEverywhere),
-                  value: _everywhere,
-                  onChanged: (v) => setState(() => _everywhere = v ?? false),
-                ),
             ],
-          ),
+            const SizedBox(height: 24),
+            DropdownButtonFormField<_Replies>(
+              key: const Key('signature.replies'),
+              initialValue: _replies,
+              isExpanded: true,
+              decoration: InputDecoration(labelText: l.signatureReplies),
+              items: [
+                for (final r in _Replies.values)
+                  DropdownMenuItem(
+                    key: Key('signature.replies.${r.name}'),
+                    value: r,
+                    child: Text(switch (r) {
+                      _Replies.same => l.signatureSame,
+                      _Replies.none => l.signatureNone,
+                      _Replies.other => l.signatureOther,
+                    }),
+                  ),
+              ],
+              onChanged: (v) => setState(() => _replies = v ?? _replies),
+            ),
+            if (_replies == _Replies.other) ...[
+              const SizedBox(height: 12),
+              field('signature.reply', _reply, l.signatureReplies),
+            ],
+            if (many)
+              CheckboxListTile(
+                key: const Key('signature.everywhere'),
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                title: Text(l.signatureEverywhere),
+                value: _everywhere,
+                onChanged: (v) => setState(() => _everywhere = v ?? false),
+              ),
+          ],
         ),
       ),
     );

@@ -6,6 +6,7 @@ import '../../core/api/api_error.dart';
 import '../../core/toast/toast.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
+import '../../core/widgets/page_column.dart';
 import 'own_files.dart';
 import 'theme_controller.dart';
 import 'theme_pack.dart';
@@ -273,166 +274,164 @@ class ThemeScreen extends ConsumerWidget {
           ),
         ],
       ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 640),
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
-            children: [
-              title(l.seedColor),
-              const SeedPicker(),
-              title(l.themePalette),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final p in AppPalette.values)
-                    ChoiceChip(
-                      key: Key('theme.palette.${p.name}'),
-                      avatar: _Swatch(
-                        buildScheme(s.copyWith(palette: p), t.brightness),
-                      ),
-                      showCheckmark: false,
-                      label: Text(switch (p) {
-                        AppPalette.balanced => l.paletteBalanced,
-                        AppPalette.vivid => l.paletteVivid,
-                        AppPalette.exact => l.paletteExact,
-                        AppPalette.playful => l.palettePlayful,
-                        AppPalette.soft => l.paletteSoft,
-                        AppPalette.grey => l.paletteGrey,
-                      }),
-                      selected: s.palette == p,
-                      onSelected: (_) => change((t) => t.copyWith(palette: p)),
+      body: PageColumn(
+        maxWidth: 640,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+          children: [
+            title(l.seedColor),
+            const SeedPicker(),
+            title(l.themePalette),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final p in AppPalette.values)
+                  ChoiceChip(
+                    key: Key('theme.palette.${p.name}'),
+                    avatar: _Swatch(
+                      buildScheme(s.copyWith(palette: p), t.brightness),
                     ),
-                ],
-              ),
-              title(l.themeContrast),
-              SegmentedButton<AppContrast>(
-                key: const Key('theme.contrast'),
-                showSelectedIcon: false,
-                segments: [
-                  for (final (v, text) in [
-                    (AppContrast.standard, l.contrastStandard),
-                    (AppContrast.medium, l.contrastMedium),
-                    (AppContrast.high, l.contrastHigh),
-                  ])
-                    ButtonSegment(value: v, label: Text(text, maxLines: 1)),
-                ],
-                selected: {s.contrast},
-                onSelectionChanged: (v) =>
-                    change((t) => t.copyWith(contrast: v.first)),
-              ),
+                    showCheckmark: false,
+                    label: Text(switch (p) {
+                      AppPalette.balanced => l.paletteBalanced,
+                      AppPalette.vivid => l.paletteVivid,
+                      AppPalette.exact => l.paletteExact,
+                      AppPalette.playful => l.palettePlayful,
+                      AppPalette.soft => l.paletteSoft,
+                      AppPalette.grey => l.paletteGrey,
+                    }),
+                    selected: s.palette == p,
+                    onSelected: (_) => change((t) => t.copyWith(palette: p)),
+                  ),
+              ],
+            ),
+            title(l.themeContrast),
+            SegmentedButton<AppContrast>(
+              key: const Key('theme.contrast'),
+              showSelectedIcon: false,
+              segments: [
+                for (final (v, text) in [
+                  (AppContrast.standard, l.contrastStandard),
+                  (AppContrast.medium, l.contrastMedium),
+                  (AppContrast.high, l.contrastHigh),
+                ])
+                  ButtonSegment(value: v, label: Text(text, maxLines: 1)),
+              ],
+              selected: {s.contrast},
+              onSelectionChanged: (v) =>
+                  change((t) => t.copyWith(contrast: v.first)),
+            ),
+            const SizedBox(height: 8),
+            SwitchListTile(
+              key: const Key('theme.black'),
+              contentPadding: EdgeInsets.zero,
+              title: Text(l.themeBlack),
+              subtitle: Text(l.themeBlackHint),
+              value: s.black,
+              onChanged: (v) => change((t) => t.copyWith(black: v)),
+            ),
+            title(l.themeCorners),
+            SegmentedButton<AppCorners>(
+              key: const Key('theme.corners'),
+              showSelectedIcon: false,
+              segments: [
+                for (final (v, text) in [
+                  (AppCorners.square, l.cornersSquare),
+                  (AppCorners.standard, l.contrastStandard),
+                  (AppCorners.round, l.cornersRound),
+                ])
+                  ButtonSegment(value: v, label: Text(text, maxLines: 1)),
+              ],
+              selected: {s.corners},
+              onSelectionChanged: (v) =>
+                  change((t) => t.copyWith(corners: v.first)),
+            ),
+            title(l.themeBackground),
+            const _OwnFile(font: false),
+            if (s.background != null) ...[
               const SizedBox(height: 8),
-              SwitchListTile(
-                key: const Key('theme.black'),
-                contentPadding: EdgeInsets.zero,
-                title: Text(l.themeBlack),
-                subtitle: Text(l.themeBlackHint),
-                value: s.black,
-                onChanged: (v) => change((t) => t.copyWith(black: v)),
-              ),
-              title(l.themeCorners),
-              SegmentedButton<AppCorners>(
-                key: const Key('theme.corners'),
+              SegmentedButton<AppBackdrop>(
+                key: const Key('theme.backdrop'),
                 showSelectedIcon: false,
                 segments: [
                   for (final (v, text) in [
-                    (AppCorners.square, l.cornersSquare),
-                    (AppCorners.standard, l.contrastStandard),
-                    (AppCorners.round, l.cornersRound),
+                    (AppBackdrop.subtle, l.backdropSubtle),
+                    (AppBackdrop.medium, l.contrastMedium),
+                    (AppBackdrop.strong, l.backdropStrong),
                   ])
                     ButtonSegment(value: v, label: Text(text, maxLines: 1)),
                 ],
-                selected: {s.corners},
+                selected: {s.backdrop},
                 onSelectionChanged: (v) =>
-                    change((t) => t.copyWith(corners: v.first)),
+                    change((t) => t.copyWith(backdrop: v.first)),
               ),
-              title(l.themeBackground),
-              const _OwnFile(font: false),
-              if (s.background != null) ...[
-                const SizedBox(height: 8),
-                SegmentedButton<AppBackdrop>(
-                  key: const Key('theme.backdrop'),
-                  showSelectedIcon: false,
-                  segments: [
-                    for (final (v, text) in [
-                      (AppBackdrop.subtle, l.backdropSubtle),
-                      (AppBackdrop.medium, l.contrastMedium),
-                      (AppBackdrop.strong, l.backdropStrong),
-                    ])
-                      ButtonSegment(value: v, label: Text(text, maxLines: 1)),
-                  ],
-                  selected: {s.backdrop},
-                  onSelectionChanged: (v) =>
-                      change((t) => t.copyWith(backdrop: v.first)),
+            ],
+            const SizedBox(height: 4),
+            Text(l.themeBackgroundHint, style: hint),
+            title(l.themeFont),
+            const _OwnFile(font: true),
+            const SizedBox(height: 4),
+            Text(l.themeFontHint, style: hint),
+            title(l.textSize),
+            SegmentedButton<AppTextSize>(
+              key: const Key('theme.textSize'),
+              showSelectedIcon: false,
+              segments: [
+                for (final v in AppTextSize.values)
+                  ButtonSegment(
+                    value: v,
+                    tooltip: '${(v.factor * 100).round()}%',
+                    // Each in its own size, whatever the current one.
+                    label: Text(
+                      'A',
+                      textScaler: TextScaler.linear(v.factor * 1.2),
+                      semanticsLabel: '${(v.factor * 100).round()}%',
+                    ),
+                  ),
+              ],
+              selected: {s.textSize},
+              onSelectionChanged: (v) =>
+                  change((t) => t.copyWith(textSize: v.first)),
+            ),
+            const SizedBox(height: 4),
+            Text(l.textSizeHint, style: hint),
+            title(l.themeShare),
+            Text(l.themeShareHint, style: hint),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  key: const Key('theme.copy'),
+                  icon: const Icon(Icons.copy),
+                  label: Text(l.themeCopy),
+                  onPressed: () async {
+                    final toasts = context.toasts;
+                    await Clipboard.setData(ClipboardData(text: s.code));
+                    toasts.show(l.themeCopied);
+                  },
+                ),
+                OutlinedButton.icon(
+                  key: const Key('theme.paste'),
+                  icon: const Icon(Icons.input),
+                  label: Text(l.themePaste),
+                  onPressed: () async {
+                    final code = await showDialog<String>(
+                      context: context,
+                      builder: (_) => const _CodeDialog(),
+                    );
+                    if (code != null) change((t) => t.withCode(code) ?? t);
+                  },
                 ),
               ],
-              const SizedBox(height: 4),
-              Text(l.themeBackgroundHint, style: hint),
-              title(l.themeFont),
-              const _OwnFile(font: true),
-              const SizedBox(height: 4),
-              Text(l.themeFontHint, style: hint),
-              title(l.textSize),
-              SegmentedButton<AppTextSize>(
-                key: const Key('theme.textSize'),
-                showSelectedIcon: false,
-                segments: [
-                  for (final v in AppTextSize.values)
-                    ButtonSegment(
-                      value: v,
-                      tooltip: '${(v.factor * 100).round()}%',
-                      // Each in its own size, whatever the current one.
-                      label: Text(
-                        'A',
-                        textScaler: TextScaler.linear(v.factor * 1.2),
-                        semanticsLabel: '${(v.factor * 100).round()}%',
-                      ),
-                    ),
-                ],
-                selected: {s.textSize},
-                onSelectionChanged: (v) =>
-                    change((t) => t.copyWith(textSize: v.first)),
-              ),
-              const SizedBox(height: 4),
-              Text(l.textSizeHint, style: hint),
-              title(l.themeShare),
-              Text(l.themeShareHint, style: hint),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  OutlinedButton.icon(
-                    key: const Key('theme.copy'),
-                    icon: const Icon(Icons.copy),
-                    label: Text(l.themeCopy),
-                    onPressed: () async {
-                      final toasts = context.toasts;
-                      await Clipboard.setData(ClipboardData(text: s.code));
-                      toasts.show(l.themeCopied);
-                    },
-                  ),
-                  OutlinedButton.icon(
-                    key: const Key('theme.paste'),
-                    icon: const Icon(Icons.input),
-                    label: Text(l.themePaste),
-                    onPressed: () async {
-                      final code = await showDialog<String>(
-                        context: context,
-                        builder: (_) => const _CodeDialog(),
-                      );
-                      if (code != null) change((t) => t.withCode(code) ?? t);
-                    },
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              Text(l.themeFileHint, style: hint),
-              const SizedBox(height: 8),
-              const ThemePackButtons(),
-            ],
-          ),
+            ),
+            const SizedBox(height: 16),
+            Text(l.themeFileHint, style: hint),
+            const SizedBox(height: 8),
+            const ThemePackButtons(),
+          ],
         ),
       ),
     );

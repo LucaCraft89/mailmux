@@ -11,6 +11,7 @@ import '../mail/mail_view.dart';
 import '../../core/prefs/ui_prefs.dart';
 import '../shell/home_shell.dart' show folderIcon, folderLabel;
 import '../theme/theme_settings.dart';
+import '../../core/widgets/page_column.dart';
 
 /// Swipes, row buttons, the conversation toolbar and the navigation list.
 /// Everything here is synced to the user's other devices.
@@ -22,18 +23,16 @@ class CustomizeScreen extends ConsumerWidget {
     final l = context.l10n;
     return Scaffold(
       appBar: AppBar(title: Text(l.customize)),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 760),
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
-            children: const [
-              _SwipePanel(),
-              _HoverPanel(),
-              _ToolbarPanel(),
-              _NavPanel(),
-            ],
-          ),
+      body: PageColumn(
+        maxWidth: 760,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+          children: const [
+            _SwipePanel(),
+            _HoverPanel(),
+            _ToolbarPanel(),
+            _NavPanel(),
+          ],
         ),
       ),
     );

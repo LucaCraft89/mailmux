@@ -9,6 +9,7 @@ import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import 'accounts_controller.dart';
 import '../../core/toast/toast.dart';
+import '../../core/widgets/page_column.dart';
 
 enum _Protocol { imap, pop3, jmap }
 
@@ -486,290 +487,287 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
     final t = Theme.of(context);
     return Scaffold(
       appBar: AppBar(title: Text(reauth ? l.updateCredentials : l.addAccount)),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 640),
-          child: Form(
-            key: _formKey,
-            child: ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                if (widget.reauthFor?.statusDetail case final why?
-                    when why.isNotEmpty) ...[
-                  Card(
-                    key: const Key('add.statusDetail'),
-                    color: t.colorScheme.errorContainer,
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Text(
-                        why,
-                        style: TextStyle(color: t.colorScheme.onErrorContainer),
-                      ),
+      body: PageColumn(
+        maxWidth: 640,
+        child: Form(
+          key: _formKey,
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              if (widget.reauthFor?.statusDetail case final why?
+                  when why.isNotEmpty) ...[
+                Card(
+                  key: const Key('add.statusDetail'),
+                  color: t.colorScheme.errorContainer,
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Text(
+                      why,
+                      style: TextStyle(color: t.colorScheme.onErrorContainer),
                     ),
                   ),
-                  const SizedBox(height: 16),
-                ],
-                Text(l.presetLabel, style: t.textTheme.titleSmall),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final p in imapPresets)
-                      ChoiceChip(
-                        label: Text(p.name),
-                        selected: _preset == p,
-                        onSelected: (_) => _applyPreset(p),
-                      ),
-                    ChoiceChip(
-                      label: Text(l.presetCustom),
-                      selected: _preset == null,
-                      onSelected: (_) => _applyPreset(null),
-                    ),
-                  ],
                 ),
-                if (!_jmap && _preset?.noteKey == 'appPassword') ...[
-                  const SizedBox(height: 8),
-                  Text(l.appPasswordHint, style: t.textTheme.bodySmall),
-                ],
-                if (_preset?.noteKey == 'protonBridge') ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    l.protonBridgeHint,
-                    key: const Key('add.proton'),
-                    style: t.textTheme.bodySmall,
-                  ),
-                ],
                 const SizedBox(height: 16),
-                if (!reauth) ...[
-                  Text(l.protocolLabel, style: t.textTheme.titleSmall),
-                  const SizedBox(height: 8),
-                  SegmentedButton<_Protocol>(
-                    key: const Key('add.protocol'),
-                    segments: const [
-                      ButtonSegment(value: _Protocol.imap, label: Text('IMAP')),
-                      ButtonSegment(value: _Protocol.pop3, label: Text('POP3')),
-                      ButtonSegment(value: _Protocol.jmap, label: Text('JMAP')),
-                    ],
-                    selected: {_protocol},
-                    onSelectionChanged: (s) => _setProtocol(s.first),
+              ],
+              Text(l.presetLabel, style: t.textTheme.titleSmall),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final p in imapPresets)
+                    ChoiceChip(
+                      label: Text(p.name),
+                      selected: _preset == p,
+                      onSelected: (_) => _applyPreset(p),
+                    ),
+                  ChoiceChip(
+                    label: Text(l.presetCustom),
+                    selected: _preset == null,
+                    onSelected: (_) => _applyPreset(null),
                   ),
-                  const SizedBox(height: 16),
                 ],
+              ),
+              if (!_jmap && _preset?.noteKey == 'appPassword') ...[
+                const SizedBox(height: 8),
+                Text(l.appPasswordHint, style: t.textTheme.bodySmall),
+              ],
+              if (_preset?.noteKey == 'protonBridge') ...[
+                const SizedBox(height: 8),
+                Text(
+                  l.protonBridgeHint,
+                  key: const Key('add.proton'),
+                  style: t.textTheme.bodySmall,
+                ),
+              ],
+              const SizedBox(height: 16),
+              if (!reauth) ...[
+                Text(l.protocolLabel, style: t.textTheme.titleSmall),
+                const SizedBox(height: 8),
+                SegmentedButton<_Protocol>(
+                  key: const Key('add.protocol'),
+                  segments: const [
+                    ButtonSegment(value: _Protocol.imap, label: Text('IMAP')),
+                    ButtonSegment(value: _Protocol.pop3, label: Text('POP3')),
+                    ButtonSegment(value: _Protocol.jmap, label: Text('JMAP')),
+                  ],
+                  selected: {_protocol},
+                  onSelectionChanged: (s) => _setProtocol(s.first),
+                ),
+                const SizedBox(height: 16),
+              ],
+              TextFormField(
+                key: const Key('add.email'),
+                controller: _email,
+                enabled: !reauth,
+                keyboardType: TextInputType.emailAddress,
+                decoration: InputDecoration(labelText: l.emailLabel),
+                validator: (v) =>
+                    (v == null || !v.contains('@')) ? l.emailInvalid : null,
+              ),
+              const SizedBox(height: 12),
+              if (!reauth) ...[
                 TextFormField(
-                  key: const Key('add.email'),
-                  controller: _email,
-                  enabled: !reauth,
-                  keyboardType: TextInputType.emailAddress,
-                  decoration: InputDecoration(labelText: l.emailLabel),
-                  validator: (v) =>
-                      (v == null || !v.contains('@')) ? l.emailInvalid : null,
+                  key: const Key('add.name'),
+                  controller: _name,
+                  decoration: InputDecoration(labelText: l.displayNameLabel),
                 ),
                 const SizedBox(height: 12),
-                if (!reauth) ...[
-                  TextFormField(
-                    key: const Key('add.name'),
-                    controller: _name,
-                    decoration: InputDecoration(labelText: l.displayNameLabel),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                if (_jmap) ...[
-                  Text(l.jmapHint, style: t.textTheme.bodySmall),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    key: const Key('add.jmapUrl'),
-                    controller: _jmapUrl,
-                    keyboardType: TextInputType.url,
-                    decoration: InputDecoration(
-                      labelText: l.jmapServer,
-                      hintText: 'mail.example.com',
-                    ),
-                    validator: _required,
-                  ),
-                  const SizedBox(height: 12),
-                  SegmentedButton<bool>(
-                    key: const Key('add.jmapSignIn'),
-                    segments: [
-                      ButtonSegment(value: true, label: Text(l.jmapToken)),
-                      ButtonSegment(value: false, label: Text(l.passwordLabel)),
-                    ],
-                    selected: {_token},
-                    onSelectionChanged: (s) => setState(() {
-                      _token = s.first;
-                      if (_username.text.isEmpty) {
-                        _username.text = _email.text.trim();
-                      }
-                    }),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                if (!_jmap || !_token)
-                  TextFormField(
-                    key: const Key('add.username'),
-                    controller: _username,
-                    onChanged: (_) => _usernameTouched = true,
-                    decoration: InputDecoration(labelText: l.usernameLabel),
-                    validator: _required,
-                  ),
+              ],
+              if (_jmap) ...[
+                Text(l.jmapHint, style: t.textTheme.bodySmall),
                 const SizedBox(height: 12),
                 TextFormField(
-                  key: const Key('add.password'),
-                  controller: _password,
-                  obscureText: true,
+                  key: const Key('add.jmapUrl'),
+                  controller: _jmapUrl,
+                  keyboardType: TextInputType.url,
                   decoration: InputDecoration(
-                    labelText: _jmap && _token ? l.jmapToken : l.passwordLabel,
-                    helperText: _stored != null
-                        ? l.passwordKeepHint
-                        : _jmap && _token
-                        ? l.jmapTokenHint
-                        : null,
-                    helperMaxLines: 3,
+                    labelText: l.jmapServer,
+                    hintText: 'mail.example.com',
                   ),
-                  validator: (v) =>
-                      (v == null || v.isEmpty) && !_passwordOptional
-                      ? l.fieldRequired
-                      : null,
+                  validator: _required,
                 ),
-                const SizedBox(height: 24),
-                if (!_jmap) ...[
-                  Text(
-                    _pop3 ? l.pop3Server : l.imapServer,
-                    style: t.textTheme.titleSmall,
-                  ),
-                  if (_pop3) ...[
+                const SizedBox(height: 12),
+                SegmentedButton<bool>(
+                  key: const Key('add.jmapSignIn'),
+                  segments: [
+                    ButtonSegment(value: true, label: Text(l.jmapToken)),
+                    ButtonSegment(value: false, label: Text(l.passwordLabel)),
+                  ],
+                  selected: {_token},
+                  onSelectionChanged: (s) => setState(() {
+                    _token = s.first;
+                    if (_username.text.isEmpty) {
+                      _username.text = _email.text.trim();
+                    }
+                  }),
+                ),
+                const SizedBox(height: 12),
+              ],
+              if (!_jmap || !_token)
+                TextFormField(
+                  key: const Key('add.username'),
+                  controller: _username,
+                  onChanged: (_) => _usernameTouched = true,
+                  decoration: InputDecoration(labelText: l.usernameLabel),
+                  validator: _required,
+                ),
+              const SizedBox(height: 12),
+              TextFormField(
+                key: const Key('add.password'),
+                controller: _password,
+                obscureText: true,
+                decoration: InputDecoration(
+                  labelText: _jmap && _token ? l.jmapToken : l.passwordLabel,
+                  helperText: _stored != null
+                      ? l.passwordKeepHint
+                      : _jmap && _token
+                      ? l.jmapTokenHint
+                      : null,
+                  helperMaxLines: 3,
+                ),
+                validator: (v) => (v == null || v.isEmpty) && !_passwordOptional
+                    ? l.fieldRequired
+                    : null,
+              ),
+              const SizedBox(height: 24),
+              if (!_jmap) ...[
+                Text(
+                  _pop3 ? l.pop3Server : l.imapServer,
+                  style: t.textTheme.titleSmall,
+                ),
+                if (_pop3) ...[
+                  const SizedBox(height: 4),
+                  Text(l.pop3Hint, style: t.textTheme.bodySmall),
+                  if (_preset != null && _preset!.pop3Host == null) ...[
                     const SizedBox(height: 4),
-                    Text(l.pop3Hint, style: t.textTheme.bodySmall),
-                    if (_preset != null && _preset!.pop3Host == null) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        l.pop3NoPreset,
-                        key: const Key('add.pop3NoPreset'),
-                        style: TextStyle(color: t.colorScheme.error),
-                      ),
-                    ],
-                  ],
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        flex: 3,
-                        child: TextFormField(
-                          key: const Key('add.imapHost'),
-                          controller: _imapHost,
-                          decoration: InputDecoration(labelText: l.hostLabel),
-                          validator: _required,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: TextFormField(
-                          key: const Key('add.imapPort'),
-                          controller: _imapPort,
-                          keyboardType: TextInputType.number,
-                          decoration: InputDecoration(labelText: l.portLabel),
-                          validator: _port,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  _securityPicker(_imapSec, (s) => _imapSec = s),
-                  if (_pop3) ...[
-                    const SizedBox(height: 8),
-                    SwitchListTile(
-                      key: const Key('add.leaveOnServer'),
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(l.pop3LeaveOnServer),
-                      value: _leaveOnServer,
-                      onChanged: (v) => setState(() => _leaveOnServer = v),
-                    ),
-                    if (!_leaveOnServer)
-                      TextFormField(
-                        key: const Key('add.deleteDays'),
-                        controller: _deleteDays,
-                        keyboardType: TextInputType.number,
-                        decoration: InputDecoration(
-                          labelText: l.pop3DeleteAfterDays,
-                          helperText: l.pop3DeleteHint,
-                        ),
-                        validator: (v) {
-                          final n = int.tryParse(v?.trim() ?? '');
-                          return (n == null || n < 0 || n > 3650)
-                              ? l.fieldRequired
-                              : null;
-                        },
-                      ),
-                  ],
-                  const SizedBox(height: 24),
-                  Text(l.smtpServer, style: t.textTheme.titleSmall),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        flex: 3,
-                        child: TextFormField(
-                          key: const Key('add.smtpHost'),
-                          controller: _smtpHost,
-                          decoration: InputDecoration(labelText: l.hostLabel),
-                          validator: _required,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: TextFormField(
-                          key: const Key('add.smtpPort'),
-                          controller: _smtpPort,
-                          keyboardType: TextInputType.number,
-                          decoration: InputDecoration(labelText: l.portLabel),
-                          validator: _port,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  _securityPicker(_smtpSec, (s) => _smtpSec = s),
-                  if (_imapSec == Security.plain ||
-                      _smtpSec == Security.plain) ...[
-                    const SizedBox(height: 8),
                     Text(
-                      l.plainWarning,
+                      l.pop3NoPreset,
+                      key: const Key('add.pop3NoPreset'),
                       style: TextStyle(color: t.colorScheme.error),
                     ),
                   ],
-                  if (_pinnedImap != null || _pinnedSmtp != null) ...[
-                    const SizedBox(height: 8),
-                    Text(l.certPinned, style: t.textTheme.bodySmall),
-                  ],
                 ],
-                if (_error != null) ...[
-                  const SizedBox(height: 12),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: TextFormField(
+                        key: const Key('add.imapHost'),
+                        controller: _imapHost,
+                        decoration: InputDecoration(labelText: l.hostLabel),
+                        validator: _required,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: TextFormField(
+                        key: const Key('add.imapPort'),
+                        controller: _imapPort,
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(labelText: l.portLabel),
+                        validator: _port,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                _securityPicker(_imapSec, (s) => _imapSec = s),
+                if (_pop3) ...[
+                  const SizedBox(height: 8),
+                  SwitchListTile(
+                    key: const Key('add.leaveOnServer'),
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(l.pop3LeaveOnServer),
+                    value: _leaveOnServer,
+                    onChanged: (v) => setState(() => _leaveOnServer = v),
+                  ),
+                  if (!_leaveOnServer)
+                    TextFormField(
+                      key: const Key('add.deleteDays'),
+                      controller: _deleteDays,
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                        labelText: l.pop3DeleteAfterDays,
+                        helperText: l.pop3DeleteHint,
+                      ),
+                      validator: (v) {
+                        final n = int.tryParse(v?.trim() ?? '');
+                        return (n == null || n < 0 || n > 3650)
+                            ? l.fieldRequired
+                            : null;
+                      },
+                    ),
+                ],
+                const SizedBox(height: 24),
+                Text(l.smtpServer, style: t.textTheme.titleSmall),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: TextFormField(
+                        key: const Key('add.smtpHost'),
+                        controller: _smtpHost,
+                        decoration: InputDecoration(labelText: l.hostLabel),
+                        validator: _required,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: TextFormField(
+                        key: const Key('add.smtpPort'),
+                        controller: _smtpPort,
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(labelText: l.portLabel),
+                        validator: _port,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                _securityPicker(_smtpSec, (s) => _smtpSec = s),
+                if (_imapSec == Security.plain ||
+                    _smtpSec == Security.plain) ...[
+                  const SizedBox(height: 8),
                   Text(
-                    _error!,
-                    key: const Key('add.error'),
+                    l.plainWarning,
                     style: TextStyle(color: t.colorScheme.error),
                   ),
                 ],
-                const SizedBox(height: 24),
-                FilledButton(
-                  key: const Key('add.submit'),
-                  onPressed: _busy ? null : _submit,
-                  child: _busy
-                      ? Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const SizedBox.square(
-                              dimension: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            ),
-                            const SizedBox(width: 12),
-                            Text(l.checkingConnection),
-                          ],
-                        )
-                      : Text(reauth ? l.save : l.addAccount),
+                if (_pinnedImap != null || _pinnedSmtp != null) ...[
+                  const SizedBox(height: 8),
+                  Text(l.certPinned, style: t.textTheme.bodySmall),
+                ],
+              ],
+              if (_error != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  _error!,
+                  key: const Key('add.error'),
+                  style: TextStyle(color: t.colorScheme.error),
                 ),
               ],
-            ),
+              const SizedBox(height: 24),
+              FilledButton(
+                key: const Key('add.submit'),
+                onPressed: _busy ? null : _submit,
+                child: _busy
+                    ? Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                          const SizedBox(width: 12),
+                          Text(l.checkingConnection),
+                        ],
+                      )
+                    : Text(reauth ? l.save : l.addAccount),
+              ),
+            ],
           ),
         ),
       ),

@@ -278,6 +278,7 @@ Each `data:` line is JSON with a `type`:
 - `{"type":"disk","level","free_mb"}`: space on the server's disk, sent on connecting and when it changes. `full`: no new mail is fetched until there is room; `low`: a warning, which only admins get (others see `ok`, and never `free_mb`)
 - `{"type":"backup","failing","copy_failing"}`: admins only, sent on connecting and when it changes: backups cannot be written; copies have failed for a day
 - `{"type":"clock","ahead_secs"}`: admins only, sent on connecting and when it changes: how far the server's clock is ahead (behind: negative), 0 when it is right
+- `{"type":"notice","notice"}`: `notice` is what a [push message](#push) says, sent at the same moment to every connected client. The Linux and Windows apps notify from it; clients with a push subscription ignore it
 - `{"type":"server_going_down"}`: show a banner; queue actions until `/readyz` answers again
 
 ## Health

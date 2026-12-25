@@ -10,6 +10,7 @@ import '../../core/toast/toast.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import '../theme/theme_settings.dart';
+import '../../core/widgets/page_column.dart';
 
 const _hiddenPath = ['ai', 'hidden'];
 
@@ -541,30 +542,28 @@ class AiTab extends ConsumerWidget {
               textAlign: TextAlign.center,
             ),
           ),
-          data: (cfg) => Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 720),
-              child: ListView(
-                padding: const EdgeInsets.all(16),
-                children: [
-                  Text(l.aiAdminIntro),
-                  const SizedBox(height: 12),
-                  _ModelForm(cfg, key: const Key('admin.ai')),
-                  if (cfg.configured)
-                    if (cfg.writing case final w?) ...[
-                      const SizedBox(height: 32),
-                      Text(l.aiWritingTitle, style: t.textTheme.titleMedium),
-                      const SizedBox(height: 8),
-                      Text(l.aiWritingIntro),
-                      const SizedBox(height: 12),
-                      _ModelForm(
-                        w,
-                        writing: true,
-                        key: const Key('admin.ai.writing'),
-                      ),
-                    ],
-                ],
-              ),
+          data: (cfg) => PageColumn(
+            maxWidth: 720,
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Text(l.aiAdminIntro),
+                const SizedBox(height: 12),
+                _ModelForm(cfg, key: const Key('admin.ai')),
+                if (cfg.configured)
+                  if (cfg.writing case final w?) ...[
+                    const SizedBox(height: 32),
+                    Text(l.aiWritingTitle, style: t.textTheme.titleMedium),
+                    const SizedBox(height: 8),
+                    Text(l.aiWritingIntro),
+                    const SizedBox(height: 12),
+                    _ModelForm(
+                      w,
+                      writing: true,
+                      key: const Key('admin.ai.writing'),
+                    ),
+                  ],
+              ],
             ),
           ),
         );

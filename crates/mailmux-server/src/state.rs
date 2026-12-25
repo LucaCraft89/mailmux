@@ -23,6 +23,9 @@ pub enum Event {
     /// A queued message was sent (`sent`), will be tried again (`retrying`)
     /// or needs the user (`failed`, with the provider's error).
     OutboxStatus { outbox_id: uuid::Uuid, status: &'static str, error: Option<String> },
+    /// What push messages say, for apps that notify by themselves while they
+    /// run (Linux, Windows).
+    Notice { notice: crate::push::PushEvent },
     ServerGoingDown,
     /// Little space on the server's disk (`low`: admins only); `full` stops
     /// new mail.
@@ -100,6 +103,12 @@ impl Inner {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn notice_event_shape() {
+        let v = serde_json::to_string(&Event::Notice { notice: crate::push::PushEvent::NewMail { count: 2 } }).unwrap();
+        assert_eq!(v, r#"{"type":"notice","notice":{"type":"new_mail","count":2}}"#);
+    }
 
     #[test]
     fn outbox_status_event_shape() {

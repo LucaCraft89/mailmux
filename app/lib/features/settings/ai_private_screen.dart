@@ -9,6 +9,7 @@ import '../accounts/accounts_controller.dart';
 import '../ai/ai.dart';
 import '../auth/session_controller.dart';
 import '../mail/labels.dart';
+import '../../core/widgets/page_column.dart';
 
 /// Null on a server that predates it.
 final aiPrivateProvider = FutureProvider.autoDispose<AiPrivate?>((ref) async {
@@ -101,94 +102,92 @@ class _AiPrivateScreenState extends ConsumerState<AiPrivateScreen> {
       padding: const EdgeInsets.fromLTRB(16, 24, 16, 8),
       child: Text(s, style: t.textTheme.titleSmall),
     );
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 640),
-        child: ListView(
-          padding: const EdgeInsets.only(bottom: 24),
-          children: [
-            SizedBox(
-              height: 4,
-              child: _busy ? const LinearProgressIndicator() : null,
-            ),
+    return PageColumn(
+      maxWidth: 640,
+      child: ListView(
+        padding: const EdgeInsets.only(bottom: 24),
+        children: [
+          SizedBox(
+            height: 4,
+            child: _busy ? const LinearProgressIndicator() : null,
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: Text(l.aiPrivateIntro),
+          ),
+          if (own.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-              child: Text(l.aiPrivateIntro),
-            ),
-            if (own.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                child: Text(
-                  l.aiPrivateOwn(own.join(', ')),
-                  key: const Key('aiPrivate.own'),
-                  style: t.textTheme.bodySmall,
-                ),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Text(
+                l.aiPrivateOwn(own.join(', ')),
+                key: const Key('aiPrivate.own'),
+                style: t.textTheme.bodySmall,
               ),
-            title(l.aiPrivatePeople),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: TextField(
-                key: const Key('aiPrivate.who'),
-                controller: _who,
-                keyboardType: TextInputType.emailAddress,
-                autocorrect: false,
-                onSubmitted: (_) => _add(p),
-                decoration: InputDecoration(
-                  hintText: l.aiPrivatePersonHint,
-                  suffixIcon: IconButton(
-                    key: const Key('aiPrivate.add'),
-                    tooltip: l.aiPrivateAdd,
-                    icon: const Icon(Icons.add),
-                    onPressed: () => _add(p),
-                  ),
+            ),
+          title(l.aiPrivatePeople),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: TextField(
+              key: const Key('aiPrivate.who'),
+              controller: _who,
+              keyboardType: TextInputType.emailAddress,
+              autocorrect: false,
+              onSubmitted: (_) => _add(p),
+              decoration: InputDecoration(
+                hintText: l.aiPrivatePersonHint,
+                suffixIcon: IconButton(
+                  key: const Key('aiPrivate.add'),
+                  tooltip: l.aiPrivateAdd,
+                  icon: const Icon(Icons.add),
+                  onPressed: () => _add(p),
                 ),
               ),
             ),
-            for (final who in p.people)
-              ListTile(
-                key: Key('aiPrivate.person.$who'),
-                leading: Icon(
-                  who.startsWith('@') ? Icons.domain : Icons.person_outline,
-                ),
-                title: Text(who),
-                trailing: IconButton(
-                  tooltip: l.remove,
-                  icon: const Icon(Icons.close),
-                  onPressed: _busy
-                      ? null
-                      : () => _save(
-                          p.copyWith(people: _with(p.people, who, false)),
-                        ),
-                ),
+          ),
+          for (final who in p.people)
+            ListTile(
+              key: Key('aiPrivate.person.$who'),
+              leading: Icon(
+                who.startsWith('@') ? Icons.domain : Icons.person_outline,
               ),
-            if (labels.isNotEmpty) title(l.aiPrivateLabels),
-            for (final x in labels)
-              CheckboxListTile(
-                key: Key('aiPrivate.label.${x.id}'),
-                secondary: const Icon(Icons.label_outline),
-                title: Text(x.name),
-                value: p.labelIds.contains(x.id),
-                onChanged: _busy
+              title: Text(who),
+              trailing: IconButton(
+                tooltip: l.remove,
+                icon: const Icon(Icons.close),
+                onPressed: _busy
                     ? null
-                    : (on) => _save(
-                        p.copyWith(labelIds: _with(p.labelIds, x.id, on!)),
+                    : () => _save(
+                        p.copyWith(people: _with(p.people, who, false)),
                       ),
               ),
-            if (accounts.isNotEmpty) title(l.aiPrivateAccounts),
-            for (final a in accounts)
-              CheckboxListTile(
-                key: Key('aiPrivate.account.${a.id}'),
-                secondary: const Icon(Icons.alternate_email),
-                title: Text(a.email),
-                value: p.accountIds.contains(a.id),
-                onChanged: _busy
-                    ? null
-                    : (on) => _save(
-                        p.copyWith(accountIds: _with(p.accountIds, a.id, on!)),
-                      ),
-              ),
-          ],
-        ),
+            ),
+          if (labels.isNotEmpty) title(l.aiPrivateLabels),
+          for (final x in labels)
+            CheckboxListTile(
+              key: Key('aiPrivate.label.${x.id}'),
+              secondary: const Icon(Icons.label_outline),
+              title: Text(x.name),
+              value: p.labelIds.contains(x.id),
+              onChanged: _busy
+                  ? null
+                  : (on) => _save(
+                      p.copyWith(labelIds: _with(p.labelIds, x.id, on!)),
+                    ),
+            ),
+          if (accounts.isNotEmpty) title(l.aiPrivateAccounts),
+          for (final a in accounts)
+            CheckboxListTile(
+              key: Key('aiPrivate.account.${a.id}'),
+              secondary: const Icon(Icons.alternate_email),
+              title: Text(a.email),
+              value: p.accountIds.contains(a.id),
+              onChanged: _busy
+                  ? null
+                  : (on) => _save(
+                      p.copyWith(accountIds: _with(p.accountIds, a.id, on!)),
+                    ),
+            ),
+        ],
       ),
     );
   }

@@ -12,6 +12,7 @@ import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import '../mail/labels.dart';
 import '../accounts/accounts_controller.dart';
+import '../../core/widgets/page_column.dart';
 
 final agentsProvider = FutureProvider.autoDispose<List<Agent>>(
   (ref) => ref.watch(apiProvider).agents(),
@@ -111,52 +112,50 @@ class AgentsScreen extends ConsumerWidget {
         icon: const Icon(Icons.add),
         label: Text(l.agentAdd),
       ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 640),
-          child: ref
-              .watch(agentsProvider)
-              .when(
-                loading: () => const Center(child: CircularProgressIndicator()),
-                error: (e, _) => Center(child: Text(describeError(l, e))),
-                data: (list) => ListView(
-                  padding: const EdgeInsets.only(bottom: 96),
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Text(l.agentsIntro),
+      body: PageColumn(
+        maxWidth: 640,
+        child: ref
+            .watch(agentsProvider)
+            .when(
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (e, _) => Center(child: Text(describeError(l, e))),
+              data: (list) => ListView(
+                padding: const EdgeInsets.only(bottom: 96),
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text(l.agentsIntro),
+                  ),
+                  for (final a in list) ...[
+                    ListTile(
+                      key: Key('agents.row.${a.id}'),
+                      leading: const Icon(Icons.smart_toy_outlined),
+                      title: Text(a.name),
+                      subtitle: Text(
+                        '${reads(a)}${limit(a)}\n${a.lastUsed == null ? l.agentNeverUsed : l.agentLastUsed(formatFullDate(a.lastUsed, locale: locale))}',
+                      ),
+                      isThreeLine: true,
+                      trailing: IconButton(
+                        key: Key('agents.remove.${a.id}'),
+                        tooltip: l.remove,
+                        icon: const Icon(Icons.close),
+                        onPressed: () => _remove(context, ref, a),
+                      ),
                     ),
-                    for (final a in list) ...[
-                      ListTile(
-                        key: Key('agents.row.${a.id}'),
-                        leading: const Icon(Icons.smart_toy_outlined),
-                        title: Text(a.name),
-                        subtitle: Text(
-                          '${reads(a)}${limit(a)}\n${a.lastUsed == null ? l.agentNeverUsed : l.agentLastUsed(formatFullDate(a.lastUsed, locale: locale))}',
-                        ),
-                        isThreeLine: true,
-                        trailing: IconButton(
-                          key: Key('agents.remove.${a.id}'),
-                          tooltip: l.remove,
-                          icon: const Icon(Icons.close),
-                          onPressed: () => _remove(context, ref, a),
-                        ),
+                    SwitchListTile(
+                      key: Key('agents.change.${a.id}'),
+                      contentPadding: const EdgeInsets.only(
+                        left: 56,
+                        right: 16,
                       ),
-                      SwitchListTile(
-                        key: Key('agents.change.${a.id}'),
-                        contentPadding: const EdgeInsets.only(
-                          left: 56,
-                          right: 16,
-                        ),
-                        title: Text(l.agentCanChange),
-                        value: a.canChange,
-                        onChanged: (v) => _allow(context, ref, a, v),
-                      ),
-                    ],
+                      title: Text(l.agentCanChange),
+                      value: a.canChange,
+                      onChanged: (v) => _allow(context, ref, a, v),
+                    ),
                   ],
-                ),
+                ],
               ),
-        ),
+            ),
       ),
     );
   }

@@ -10,6 +10,7 @@ import '../live/live_events.dart';
 import 'mail_controllers.dart';
 import 'mail_view.dart';
 import '../theme/theme_settings.dart';
+import '../../core/widgets/page_column.dart';
 
 /// The user's Mailmux labels, by name. Refetched on live `changed` events;
 /// empty on servers that predate them.
@@ -545,44 +546,42 @@ class LabelsScreen extends ConsumerWidget {
       body: async.when(
         loading: () => const Center(child: LoadingIndicator()),
         error: (e, _) => Center(child: Text(describeError(l, e))),
-        data: (labels) => Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 760),
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
-              children: [
-                Text(
-                  l.labelOverlayHint,
-                  style: Theme.of(context).textTheme.bodyMedium
-                      ?.copyWith(color: cs.onSurfaceVariant),
-                ),
-                const SizedBox(height: 16),
-                if (labels.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Center(child: Text(l.labelsEmptyHint)),
-                  )
-                else
-                  Card.outlined(
-                    clipBehavior: Clip.antiAlias,
-                    child: Column(
-                      children: [
-                        for (final x in labels)
-                          ListTile(
-                            key: Key('labels.row.${x.id}'),
-                            leading: Icon(
-                              Icons.label,
-                              color: labelColor(cs, x.color),
-                            ),
-                            title: Text(x.name),
-                            trailing: const Icon(Icons.edit_outlined),
-                            onTap: () => editLabel(context, ref, label: x),
+        data: (labels) => PageColumn(
+          maxWidth: 760,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+            children: [
+              Text(
+                l.labelOverlayHint,
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(color: cs.onSurfaceVariant),
+              ),
+              const SizedBox(height: 16),
+              if (labels.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Center(child: Text(l.labelsEmptyHint)),
+                )
+              else
+                Card.outlined(
+                  clipBehavior: Clip.antiAlias,
+                  child: Column(
+                    children: [
+                      for (final x in labels)
+                        ListTile(
+                          key: Key('labels.row.${x.id}'),
+                          leading: Icon(
+                            Icons.label,
+                            color: labelColor(cs, x.color),
                           ),
-                      ],
-                    ),
+                          title: Text(x.name),
+                          trailing: const Icon(Icons.edit_outlined),
+                          onTap: () => editLabel(context, ref, label: x),
+                        ),
+                    ],
                   ),
-              ],
-            ),
+                ),
+            ],
           ),
         ),
       ),

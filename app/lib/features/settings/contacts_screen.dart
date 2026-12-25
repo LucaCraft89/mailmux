@@ -13,6 +13,7 @@ import '../auth/session_controller.dart';
 import '../../core/util/emails.dart';
 import '../compose/body_editor.dart' show filePickerProvider;
 import '../compose/recipient_field.dart';
+import '../../core/widgets/page_column.dart';
 import 'carddav_screen.dart';
 import 'duplicates_screen.dart';
 
@@ -182,119 +183,112 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
               icon: const Icon(Icons.person_add_alt),
               label: Text(l.contactAdd),
             ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 640),
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                child: TextField(
-                  key: const Key('contacts.search'),
-                  controller: _search,
-                  onChanged: _onSearch,
-                  decoration: InputDecoration(
-                    prefixIcon: const Icon(Icons.search),
-                    hintText: l.contactsSearch,
-                    border: const OutlineInputBorder(),
-                    isDense: true,
+      body: PageColumn(
+        maxWidth: 640,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+              child: TextField(
+                key: const Key('contacts.search'),
+                controller: _search,
+                onChanged: _onSearch,
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(Icons.search),
+                  hintText: l.contactsSearch,
+                  border: const OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              child: SizedBox(
+                width: double.infinity,
+                child: SegmentedButton<int>(
+                  key: const Key('contacts.filter'),
+                  showSelectedIcon: false,
+                  // Four labels on a phone.
+                  style: SegmentedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                  ),
+                  segments: [
+                    ButtonSegment(value: 0, label: Text(l.contactsAll)),
+                    ButtonSegment(value: 3, label: Text(l.contactsWritten)),
+                    ButtonSegment(value: 1, label: Text(l.contactsSaved)),
+                    ButtonSegment(value: 2, label: Text(l.contactGroups)),
+                  ],
+                  selected: {_view},
+                  onSelectionChanged: (s) => setState(() => _view = s.first),
+                ),
+              ),
+            ),
+            if (same > 0)
+              ListTile(
+                key: const Key('contacts.duplicates'),
+                leading: const Icon(Icons.merge),
+                title: Text(l.duplicatesFound(same)),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const DuplicatesScreen(),
                   ),
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 4,
-                ),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: SegmentedButton<int>(
-                    key: const Key('contacts.filter'),
-                    showSelectedIcon: false,
-                    // Four labels on a phone.
-                    style: SegmentedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                    ),
-                    segments: [
-                      ButtonSegment(value: 0, label: Text(l.contactsAll)),
-                      ButtonSegment(value: 3, label: Text(l.contactsWritten)),
-                      ButtonSegment(value: 1, label: Text(l.contactsSaved)),
-                      ButtonSegment(value: 2, label: Text(l.contactGroups)),
-                    ],
-                    selected: {_view},
-                    onSelectionChanged: (s) => setState(() => _view = s.first),
-                  ),
-                ),
-              ),
-              if (same > 0)
-                ListTile(
-                  key: const Key('contacts.duplicates'),
-                  leading: const Icon(Icons.merge),
-                  title: Text(l.duplicatesFound(same)),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const DuplicatesScreen(),
-                    ),
-                  ),
-                ),
-              if (_groups)
-                Expanded(child: _GroupList(query: _q))
-              else
-                Expanded(
-                  child: async.when(
-                    loading: () =>
-                        const Center(child: CircularProgressIndicator()),
-                    error: (e, _) => Center(child: Text(describeError(l, e))),
-                    data: (list) {
-                      if (list.isEmpty) {
-                        return Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(24),
-                            child: Text(
-                              _q.isNotEmpty
-                                  ? l.contactsNoMatch
-                                  : l.contactsEmpty,
-                              textAlign: TextAlign.center,
-                              style: t.textTheme.bodyMedium,
-                            ),
+            if (_groups)
+              Expanded(child: _GroupList(query: _q))
+            else
+              Expanded(
+                child: async.when(
+                  loading: () =>
+                      const Center(child: CircularProgressIndicator()),
+                  error: (e, _) => Center(child: Text(describeError(l, e))),
+                  data: (list) {
+                    if (list.isEmpty) {
+                      return Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Text(
+                            _q.isNotEmpty ? l.contactsNoMatch : l.contactsEmpty,
+                            textAlign: TextAlign.center,
+                            style: t.textTheme.bodyMedium,
                           ),
-                        );
-                      }
-                      return ListView.builder(
-                        padding: const EdgeInsets.only(bottom: 96),
-                        itemCount:
-                            list.length + (list.length >= contactsPage ? 1 : 0),
-                        itemBuilder: (context, i) {
-                          if (i == list.length) {
-                            return Padding(
-                              padding: const EdgeInsets.all(16),
-                              child: Text(
-                                l.contactsMore(contactsPage),
-                                textAlign: TextAlign.center,
-                                style: t.textTheme.bodySmall,
-                              ),
-                            );
-                          }
-                          return _ContactTile(
-                            contact: list[i],
-                            onEdit: () => editContact(
-                              context,
-                              ref,
-                              email: list[i].email,
-                              name: list[i].name,
-                              existing: true,
-                              others: list[i].others,
-                            ),
-                            onRemove: () => _remove(list[i]),
-                          );
-                        },
+                        ),
                       );
-                    },
-                  ),
+                    }
+                    return ListView.builder(
+                      padding: const EdgeInsets.only(bottom: 96),
+                      itemCount:
+                          list.length + (list.length >= contactsPage ? 1 : 0),
+                      itemBuilder: (context, i) {
+                        if (i == list.length) {
+                          return Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Text(
+                              l.contactsMore(contactsPage),
+                              textAlign: TextAlign.center,
+                              style: t.textTheme.bodySmall,
+                            ),
+                          );
+                        }
+                        return _ContactTile(
+                          contact: list[i],
+                          onEdit: () => editContact(
+                            context,
+                            ref,
+                            email: list[i].email,
+                            name: list[i].name,
+                            existing: true,
+                            others: list[i].others,
+                          ),
+                          onRemove: () => _remove(list[i]),
+                        );
+                      },
+                    );
+                  },
                 ),
-            ],
-          ),
+              ),
+          ],
         ),
       ),
     );

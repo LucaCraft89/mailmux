@@ -25,7 +25,7 @@ use p256::ecdsa::{Signature, SigningKey};
 use web_push_native::{Auth, WebPushBuilder};
 
 use crate::keys::setting_aad;
-use crate::state::AppState;
+use crate::state::{AppState, Event};
 
 const VAPID_KEY: &str = "push.vapid";
 /// Wait this long after the first new mail before pushing, to coalesce bursts.
@@ -128,8 +128,10 @@ impl Pusher {
         Ok(public_key_b64(&kp))
     }
 
-    /// Deliver `event` to every subscription of `user`. Returns (delivered, failed).
+    /// Deliver `event` to every subscription of `user`, and to the apps that
+    /// are connected. Returns (delivered, failed) of the subscriptions.
     pub async fn deliver(&self, st: &AppState, user: UserId, event: &PushEvent) -> anyhow::Result<(usize, usize)> {
+        st.notify(user, Event::Notice { notice: event.clone() });
         let subs = {
             let mut tx = st.store.user_tx(user).await?;
             let s = push::list(&mut tx).await?;

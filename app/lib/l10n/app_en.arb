@@ -3209,5 +3209,13 @@
   },
   "appRequestAllow": "Continue",
   "appRequestOpen": "Open Mailmux",
-  "pushChooseApp": "Which app should deliver notifications?"
+  "pushChooseApp": "Which app should deliver notifications?",
+  "pushThisComputerHint": "Get a notice when new mail arrives while Mailmux runs. Notifications never show the sender or the subject.",
+  "pushOpenApp": "Open Mailmux",
+  "desktopKeepRunning": "Keep running when the window is closed",
+  "desktopKeepRunningHint": "Notifications keep coming. Start Mailmux again to get the window back.",
+  "desktopAutostart": "Start with the computer",
+  "desktopAutostartHint": "In the background, without a window.",
+  "desktopQuit": "Quit Mailmux",
+  "desktopChangeFailed": "That could not be changed on this computer."
 }
