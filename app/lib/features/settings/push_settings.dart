@@ -53,7 +53,7 @@ String describePushFailure(AppLocalizations l, PushSetupException e) =>
       PushFailure.permissionDenied => l.pushPermissionDenied,
       PushFailure.noDistributor => l.pushNoDistributor,
       PushFailure.timeout => l.pushTimeout,
-      PushFailure.failed => l.pushSetupFailed,
+      PushFailure.cancelled || PushFailure.failed => l.pushSetupFailed,
     };
 
 /// Settings: "Notifications on this device", a test button and the list of
@@ -74,6 +74,28 @@ class _NotificationsPanelState extends ConsumerState<NotificationsPanel> {
     context.toasts.show(text);
   }
 
+  Future<PushApp?> _choose(List<PushApp> apps) async {
+    if (!mounted) return null;
+    return showDialog<PushApp>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: Text(context.l10n.pushChooseApp),
+        children: [
+          for (final a in apps)
+            SimpleDialogOption(
+              key: Key('push.app.${a.id}'),
+              padding: EdgeInsets.zero,
+              onPressed: () => Navigator.of(context).pop(a),
+              child: ListTile(
+                title: Text(a.name),
+                subtitle: a.name == a.id ? null : Text(a.id),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _toggle(bool on) async {
     final l = context.l10n;
     final push = ref.read(devicePushProvider);
@@ -81,7 +103,7 @@ class _NotificationsPanelState extends ConsumerState<NotificationsPanel> {
     setState(() => _busy = true);
     try {
       if (on) {
-        await push.enable(api);
+        await push.enable(api, choose: _choose);
         final me = ref.read(sessionProvider).user?.id;
         if (me != null) {
           await ref.read(sharedPreferencesProvider).setString(_kPushUser, me);
@@ -90,7 +112,9 @@ class _NotificationsPanelState extends ConsumerState<NotificationsPanel> {
         await push.disable(api);
       }
     } on PushSetupException catch (e) {
-      _snack(describePushFailure(l, e));
+      if (e.reason != PushFailure.cancelled) {
+        _snack(describePushFailure(l, e));
+      }
     } on ApiException catch (e) {
       _snack(
         e is NotFoundException ? l.pushServerUnsupported : describeError(l, e),

@@ -187,6 +187,32 @@ void main() {
       expect(push.disableCalls, 1);
     });
 
+    testWidgets('with several apps to deliver them, asks which', (
+      tester,
+    ) async {
+      final push = FakeDevicePush(
+        apps: const [
+          PushApp('io.heckel.ntfy', 'ntfy'),
+          PushApp('org.example.push', 'org.example.push'),
+        ],
+      );
+      await openSettings(tester, push);
+      final toggle = find.byKey(const Key('push.toggle'));
+      await tester.ensureVisible(toggle);
+      await settle(tester);
+      await tester.tap(toggle);
+      await settle(tester);
+      await tester.tapAt(const Offset(5, 5));
+      await settle(tester);
+      expect(push.enabled, isFalse);
+      await tester.tap(toggle);
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('push.app.org.example.push')));
+      await settle(tester);
+      expect(push.picked!.id, 'org.example.push');
+      expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+    });
+
     testWidgets('permission denied is explained', (tester) async {
       final push = FakeDevicePush(
         failWith: const PushSetupException(PushFailure.permissionDenied),

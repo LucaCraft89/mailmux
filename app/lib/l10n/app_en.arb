@@ -3208,5 +3208,6 @@
     }
   },
   "appRequestAllow": "Continue",
-  "appRequestOpen": "Open Mailmux"
+  "appRequestOpen": "Open Mailmux",
+  "pushChooseApp": "Which app should deliver notifications?"
 }

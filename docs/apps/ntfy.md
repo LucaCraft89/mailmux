@@ -106,8 +106,8 @@ and a certificate from a public authority.
 
 Any distributor works: [NextPush](https://unifiedpush.org/users/distributors/nextpush/)
 for Nextcloud, Conversations, and [others](https://unifiedpush.org/users/distributors/).
-If several are installed, Mailmux takes the first it finds; remove or disable the
-others.
+If several are installed, Mailmux asks which one. To change it later, turn the
+switch off and on again.
 
 ## It does not work
 

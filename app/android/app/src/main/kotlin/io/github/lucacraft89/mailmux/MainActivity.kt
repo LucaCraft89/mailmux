@@ -15,5 +15,16 @@ class MainActivity : FlutterActivity() {
                 result.notImplemented()
             }
         }
+        // What the launcher calls an app, by its package name.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mailmux/apps").setMethodCallHandler { call, result ->
+            if (call.method == "name") {
+                val name = runCatching {
+                    packageManager.getApplicationLabel(packageManager.getApplicationInfo(call.arguments as String, 0)).toString()
+                }
+                result.success(name.getOrNull())
+            } else {
+                result.notImplemented()
+            }
+        }
     }
 }

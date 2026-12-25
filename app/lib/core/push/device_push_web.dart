@@ -63,7 +63,7 @@ class WebDevicePush implements DevicePush {
   }
 
   @override
-  Future<void> enable(MailmuxApi api) async {
+  Future<void> enable(MailmuxApi api, {ChoosePushApp? choose}) async {
     if (!isSupported) {
       throw const PushSetupException(PushFailure.unsupported);
     }

@@ -1323,5 +1323,6 @@
   "appRequestTitle": "Accedere nell’app?",
   "appRequestText": "Mailmux su questo dispositivo avrà accesso a tutta la tua posta come {user}. Continua solo se hai appena scelto «Accedi con il browser» nell’app.",
   "appRequestAllow": "Continua",
-  "appRequestOpen": "Apri Mailmux"
+  "appRequestOpen": "Apri Mailmux",
+  "pushChooseApp": "Quale app deve consegnare le notifiche?"
 }

@@ -4,6 +4,7 @@
 
 - The apps for Android, Linux and Windows can sign in through the browser, with a passkey or
   single sign-on
+- Android asks which app delivers notifications when there are several
 - The installer without Docker says when another program uses its port, instead of taking it
   for Mailmux; `MAILMUX_PORT` picks another one
 

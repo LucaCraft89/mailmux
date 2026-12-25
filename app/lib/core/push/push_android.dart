@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui' show Color, Locale, PlatformDispatcher;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:unifiedpush/unifiedpush.dart';
@@ -218,6 +219,11 @@ void _onMessage(PushMessage message, String instance) {
   }());
 }
 
+Future<String> _appName(String id) async {
+  const apps = MethodChannel('mailmux/apps');
+  return await apps.invokeMethod<String>('name', id) ?? id;
+}
+
 class AndroidDevicePush implements DevicePush {
   static const endpointTimeout = Duration(seconds: 30);
 
@@ -232,7 +238,7 @@ class AndroidDevicePush implements DevicePush {
   }
 
   @override
-  Future<void> enable(MailmuxApi api) async {
+  Future<void> enable(MailmuxApi api, {ChoosePushApp? choose}) async {
     await _ensureNotifications();
     final granted = await _notifications
         .resolvePlatformSpecificImplementation<
@@ -253,9 +259,17 @@ class AndroidDevicePush implements DevicePush {
       if (all.isEmpty) {
         throw const PushSetupException(PushFailure.noDistributor);
       }
-      // Several distributors and no default: take the first. A picker could
-      // come later; most devices have exactly one.
-      await UnifiedPush.saveDistributor(all.first);
+      var id = all.first;
+      if (all.length > 1 && choose != null) {
+        final picked = await choose([
+          for (final id in all) PushApp(id, await _appName(id)),
+        ]);
+        if (picked == null) {
+          throw const PushSetupException(PushFailure.cancelled);
+        }
+        id = picked.id;
+      }
+      await UnifiedPush.saveDistributor(id);
     }
     final pending = _pendingEndpoint = Completer<PushEndpoint>();
     final PushEndpoint endpoint;
