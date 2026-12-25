@@ -67,10 +67,8 @@ void main() {
       handler: route,
       sse: sse,
       stored: stored,
-      overrides: [
-        desktopAppProvider.overrideWithValue(desktop),
-        devicePushProvider.overrideWithValue(push),
-      ],
+      desktop: desktop,
+      overrides: [devicePushProvider.overrideWithValue(push)],
     );
     Future<void> notice(String json) async {
       sse.controllers.last.add(SseMessage('{"type":"notice","notice":$json}'));
@@ -105,8 +103,8 @@ void main() {
       handler: route,
       stored: stored,
       size: const Size(1400, 4000),
+      desktop: desktop,
       overrides: [
-        desktopAppProvider.overrideWithValue(desktop),
         devicePushProvider.overrideWithValue(FakeDevicePush(enabled: true)),
       ],
     );
