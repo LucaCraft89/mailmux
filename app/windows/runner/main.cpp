@@ -2,6 +2,8 @@
 #include <flutter/flutter_view_controller.h>
 #include <windows.h>
 
+#include <algorithm>
+
 #include "flutter_window.h"
 #include "utils.h"
 
@@ -22,9 +24,28 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   std::vector<std::string> command_line_arguments =
       GetCommandLineArguments();
 
+  const bool background =
+      std::find(command_line_arguments.begin(), command_line_arguments.end(),
+                "--background") != command_line_arguments.end();
+
+  // Started a second time: the first one shows its window. Windows closes the
+  // mutex when the app ends.
+  ::CreateMutexW(nullptr, FALSE, L"io.github.lucacraft89.mailmux");
+  if (::GetLastError() == ERROR_ALREADY_EXISTS) {
+    HWND first = ::FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", L"Mailmux");
+    if (first && !background) {
+      DWORD process = 0;
+      ::GetWindowThreadProcessId(first, &process);
+      ::AllowSetForegroundWindow(process);
+      ::PostMessageW(first, kShowWindowMessage, 0, 0);
+    }
+    ::CoUninitialize();
+    return EXIT_SUCCESS;
+  }
+
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
-  FlutterWindow window(project);
+  FlutterWindow window(project, background);
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1280, 720);
   if (!window.Create(L"Mailmux", origin, size)) {

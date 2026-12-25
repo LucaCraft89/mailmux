@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' show Color, Locale, PlatformDispatcher;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -7,7 +6,6 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:unifiedpush/unifiedpush.dart';
 
-import '../../l10n/gen/app_localizations.dart';
 import '../api/api_client.dart';
 import '../api/api_error.dart';
 import '../api/models.dart';
@@ -15,6 +13,7 @@ import '../platform/platform_info.dart';
 import '../storage/credential_store.dart';
 import 'device_push.dart';
 import 'push_messages.dart';
+import 'push_strings.dart';
 
 // Android push through UnifiedPush: a distributor app (ntfy, NextPush, a
 // FCM-backed embedded distributor, ...) holds the connection and hands us
@@ -65,34 +64,6 @@ Future<bool> initAndroidPush(List<String> args) async {
     debugPrint('UnifiedPush init failed: $e');
   }
   return background;
-}
-
-AppLocalizations _strings() {
-  final locale = PlatformDispatcher.instance.locale;
-  final supported = AppLocalizations.supportedLocales.any(
-    (l) => l.languageCode == locale.languageCode,
-  );
-  return lookupAppLocalizations(
-    supported ? Locale(locale.languageCode) : const Locale('en'),
-  );
-}
-
-PushStrings _pushStrings() {
-  final l = _strings();
-  return PushStrings(
-    title: 'Mailmux',
-    newMessages: l.pushNewMessages,
-    needsReauth: l.pushNeedsReauth,
-    test: l.pushTestBody,
-    snoozeEnded: l.pushSnoozeEnded,
-    noAnswer: l.pushNoAnswer,
-    approvalNeeded: l.pushApprovalNeeded,
-    digestReady: l.digestReady,
-    notSent: l.pushNotSent,
-    diskLow: l.pushDiskLow,
-    diskFull: l.pushDiskFull,
-    newLogin: l.pushNewLogin,
-  );
 }
 
 Future<void> _ensureNotifications() async {
@@ -190,12 +161,12 @@ void _onUnregistered(String instance) {
 
 void _onMessage(PushMessage message, String instance) {
   if (instance != _instance || !message.decrypted) return;
-  final notice = noticeForBytes(message.content, _pushStrings());
+  final notice = noticeForBytes(message.content, devicePushStrings());
   if (notice == null) return;
   unawaited(() async {
     try {
       await _ensureNotifications();
-      final l = _strings();
+      final l = deviceStrings();
       await _notifications.show(
         // One notification per tag: new-mail pushes replace each other.
         id: notice.tag.hashCode & 0x7fffffff,

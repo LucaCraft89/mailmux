@@ -8,6 +8,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'app.dart';
 import 'core/assistants/assistant_link.dart';
 import 'core/browser_login/browser_login.dart';
+import 'core/desktop/desktop_app_none.dart'
+    if (dart.library.io) 'core/desktop/desktop_app_io.dart';
 import 'core/push/device_push.dart';
 import 'core/sso/sso.dart';
 import 'features/theme/theme_controller.dart';
@@ -23,6 +25,7 @@ Future<void> main(List<String> args) async {
   // The default from Android 15 on.
   unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
   final prefs = await SharedPreferences.getInstance();
+  await startDesktopApp(prefs, args);
   runApp(
     ProviderScope(
       retry: noRetry,

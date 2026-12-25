@@ -7,6 +7,7 @@ import '../../core/toast/toast.dart';
 import '../../core/util/dates.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
+import '../../core/widgets/page_column.dart';
 import 'contacts_screen.dart' show contactBookProvider;
 import 'dav_sign_in_dialog.dart';
 
@@ -184,26 +185,24 @@ class _CardDavScreenState extends ConsumerState<CardDavScreen> {
         icon: const Icon(Icons.add),
         label: Text(l.cardDavAdd),
       ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 640),
-          child: ref
-              .watch(cardDavProvider)
-              .when(
-                loading: () => const Center(child: CircularProgressIndicator()),
-                error: (e, _) => Center(child: Text(describeError(l, e))),
-                data: (list) => ListView(
-                  padding: const EdgeInsets.only(bottom: 96),
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Text(l.cardDavIntro),
-                    ),
-                    for (final s in list) _tile(context, s),
-                  ],
-                ),
+      body: PageColumn(
+        maxWidth: 640,
+        child: ref
+            .watch(cardDavProvider)
+            .when(
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (e, _) => Center(child: Text(describeError(l, e))),
+              data: (list) => ListView(
+                padding: const EdgeInsets.only(bottom: 96),
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text(l.cardDavIntro),
+                  ),
+                  for (final s in list) _tile(context, s),
+                ],
               ),
-        ),
+            ),
       ),
     );
   }

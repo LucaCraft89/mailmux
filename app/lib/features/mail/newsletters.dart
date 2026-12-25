@@ -8,6 +8,7 @@ import '../../core/widgets/sender_avatar.dart';
 import '../../l10n/l10n.dart';
 import '../accounts/accounts_controller.dart';
 import '../auth/session_controller.dart';
+import '../../core/widgets/page_column.dart';
 import 'mail_controllers.dart';
 import 'senders.dart';
 import 'unsubscribe.dart';
@@ -43,25 +44,23 @@ class NewslettersScreen extends ConsumerWidget {
                 ),
               ),
             ),
-            data: (n) => Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 760),
-                child: ListView.builder(
-                  padding: const EdgeInsets.only(bottom: 24),
-                  itemCount: n.list.length + 1,
-                  itemBuilder: (context, i) => i == 0
-                      ? Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Text(
-                            n.list.isEmpty
-                                ? l.newslettersNone(n.days)
-                                : l.newslettersIntro(n.days),
-                            style: Theme.of(context).textTheme.bodyMedium
-                                ?.copyWith(color: cs.onSurfaceVariant),
-                          ),
-                        )
-                      : _Row(n.list[i - 1], showAccount: several),
-                ),
+            data: (n) => PageColumn(
+              maxWidth: 760,
+              child: ListView.builder(
+                padding: const EdgeInsets.only(bottom: 24),
+                itemCount: n.list.length + 1,
+                itemBuilder: (context, i) => i == 0
+                    ? Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Text(
+                          n.list.isEmpty
+                              ? l.newslettersNone(n.days)
+                              : l.newslettersIntro(n.days),
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(color: cs.onSurfaceVariant),
+                        ),
+                      )
+                    : _Row(n.list[i - 1], showAccount: several),
               ),
             ),
           ),

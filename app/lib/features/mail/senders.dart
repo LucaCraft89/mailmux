@@ -7,6 +7,7 @@ import '../../core/toast/toast.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import '../live/live_events.dart';
+import '../../core/widgets/page_column.dart';
 
 final sendersProvider = FutureProvider.autoDispose<List<SenderEntry>>((
   ref,
@@ -200,37 +201,35 @@ class SendersScreen extends ConsumerWidget {
         icon: const Icon(Icons.add),
         label: Text(l.senderAdd),
       ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 640),
-          child: async.when(
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (e, _) => Center(child: Text(describeError(l, e))),
-            data: (all) {
-              final blocked = all.where((e) => e.blocked).toList();
-              final allowed = all.where((e) => !e.blocked).toList();
-              return ListView(
-                padding: const EdgeInsets.only(bottom: 96),
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                    child: Text(
-                      all.isEmpty ? l.sendersEmpty : l.sendersHint,
-                      style: t.textTheme.bodyMedium,
-                    ),
+      body: PageColumn(
+        maxWidth: 640,
+        child: async.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (e, _) => Center(child: Text(describeError(l, e))),
+          data: (all) {
+            final blocked = all.where((e) => e.blocked).toList();
+            final allowed = all.where((e) => !e.blocked).toList();
+            return ListView(
+              padding: const EdgeInsets.only(bottom: 96),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                  child: Text(
+                    all.isEmpty ? l.sendersEmpty : l.sendersHint,
+                    style: t.textTheme.bodyMedium,
                   ),
-                  if (blocked.isNotEmpty)
-                    section(l.sendersBlocked, blocked, Icons.block),
-                  if (allowed.isNotEmpty)
-                    section(
-                      l.sendersAllowed,
-                      allowed,
-                      Icons.check_circle_outline,
-                    ),
-                ],
-              );
-            },
-          ),
+                ),
+                if (blocked.isNotEmpty)
+                  section(l.sendersBlocked, blocked, Icons.block),
+                if (allowed.isNotEmpty)
+                  section(
+                    l.sendersAllowed,
+                    allowed,
+                    Icons.check_circle_outline,
+                  ),
+              ],
+            );
+          },
         ),
       ),
     );

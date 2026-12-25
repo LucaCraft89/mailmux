@@ -7,6 +7,7 @@ import '../../core/api/models.dart';
 import '../../core/util/dates.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
+import '../../core/widgets/page_column.dart';
 import 'ai.dart';
 import 'digest.dart';
 
@@ -82,42 +83,40 @@ class _AskScreenState extends ConsumerState<AskScreen> {
       appBar: AppBar(title: Text(l.askTitle)),
       body: ai == null
           ? Center(child: Text(l.featureNotOnServer))
-          : Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 720),
-                child: ListenableBuilder(
-                  listenable: Listenable.merge([_answer, _question]),
-                  builder: (context, _) => ListView(
-                    padding: const EdgeInsets.all(16),
-                    children: [
-                      TextField(
-                        key: const Key('ask.question'),
-                        controller: _question,
-                        autofocus: widget.question.isEmpty,
-                        maxLength: 500,
-                        minLines: 1,
-                        maxLines: 4,
-                        textInputAction: TextInputAction.search,
-                        onSubmitted: (_) => _ask(),
-                        decoration: InputDecoration(
-                          labelText: l.askQuestion,
-                          hintText: l.askHint,
-                          counterText: '',
-                          suffixIcon: IconButton(
-                            key: const Key('ask.go'),
-                            tooltip: l.askGo,
-                            icon: const Icon(Icons.arrow_upward),
-                            onPressed:
-                                _answer.busy || _question.text.trim().isEmpty
-                                ? null
-                                : _ask,
-                          ),
+          : PageColumn(
+              maxWidth: 720,
+              child: ListenableBuilder(
+                listenable: Listenable.merge([_answer, _question]),
+                builder: (context, _) => ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    TextField(
+                      key: const Key('ask.question'),
+                      controller: _question,
+                      autofocus: widget.question.isEmpty,
+                      maxLength: 500,
+                      minLines: 1,
+                      maxLines: 4,
+                      textInputAction: TextInputAction.search,
+                      onSubmitted: (_) => _ask(),
+                      decoration: InputDecoration(
+                        labelText: l.askQuestion,
+                        hintText: l.askHint,
+                        counterText: '',
+                        suffixIcon: IconButton(
+                          key: const Key('ask.go'),
+                          tooltip: l.askGo,
+                          icon: const Icon(Icons.arrow_upward),
+                          onPressed:
+                              _answer.busy || _question.text.trim().isEmpty
+                              ? null
+                              : _ask,
                         ),
                       ),
-                      const SizedBox(height: 16),
-                      ..._result(context, ai),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(height: 16),
+                    ..._result(context, ai),
+                  ],
                 ),
               ),
             ),

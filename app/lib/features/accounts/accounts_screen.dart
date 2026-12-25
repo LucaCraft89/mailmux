@@ -16,6 +16,7 @@ import 'import_mail.dart';
 import 'reconnect.dart';
 import 'spam_filter.dart';
 import '../../core/toast/toast.dart';
+import '../../core/widgets/page_column.dart';
 
 final oauthConfiguredProvider = FutureProvider.autoDispose
     .family<bool, OAuthIdp>((ref, idp) async {
@@ -52,58 +53,55 @@ class AccountsScreen extends ConsumerWidget {
       body: async.when(
         loading: () => const Center(child: LoadingIndicator()),
         error: (e, _) => Center(child: Text(describeError(l, e))),
-        data: (accounts) => Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 800),
-            child: ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                if (accounts.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 32),
-                    child: Text(l.accountsEmpty, textAlign: TextAlign.center),
-                  ),
-                for (final a in accounts) _AccountCard(account: a),
-                const SizedBox(height: 16),
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 12,
-                  alignment: WrapAlignment.center,
-                  children: [
-                    FilledButton.icon(
-                      key: const Key('accounts.addImap'),
-                      onPressed: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const AddAccountScreen(),
-                        ),
-                      ),
-                      icon: const Icon(Icons.add),
-                      label: Text(l.addImapAccount),
-                    ),
-                    if (google)
-                      FilledButton.tonalIcon(
-                        key: const Key('accounts.addGmail'),
-                        onPressed: () =>
-                            connectOAuth(context, ref, OAuthIdp.google),
-                        icon: const Icon(Icons.mail_outline),
-                        label: Text(l.addGmailAccount),
-                      ),
-                    if (microsoft)
-                      FilledButton.tonalIcon(
-                        key: const Key('accounts.addOutlook'),
-                        onPressed: () =>
-                            connectOAuth(context, ref, OAuthIdp.microsoft),
-                        icon: const Icon(Icons.business_center_outlined),
-                        label: Text(l.addOutlookAccount),
-                      ),
-                  ],
+        data: (accounts) => PageColumn(
+          maxWidth: 800,
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              if (accounts.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 32),
+                  child: Text(l.accountsEmpty, textAlign: TextAlign.center),
                 ),
-                if (accounts.length >= 2 ||
-                    (ref.watch(accountGroupsProvider).value?.isNotEmpty ??
-                        false))
-                  AccountGroupsSection(accounts: accounts),
-              ],
-            ),
+              for (final a in accounts) _AccountCard(account: a),
+              const SizedBox(height: 16),
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                alignment: WrapAlignment.center,
+                children: [
+                  FilledButton.icon(
+                    key: const Key('accounts.addImap'),
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const AddAccountScreen(),
+                      ),
+                    ),
+                    icon: const Icon(Icons.add),
+                    label: Text(l.addImapAccount),
+                  ),
+                  if (google)
+                    FilledButton.tonalIcon(
+                      key: const Key('accounts.addGmail'),
+                      onPressed: () =>
+                          connectOAuth(context, ref, OAuthIdp.google),
+                      icon: const Icon(Icons.mail_outline),
+                      label: Text(l.addGmailAccount),
+                    ),
+                  if (microsoft)
+                    FilledButton.tonalIcon(
+                      key: const Key('accounts.addOutlook'),
+                      onPressed: () =>
+                          connectOAuth(context, ref, OAuthIdp.microsoft),
+                      icon: const Icon(Icons.business_center_outlined),
+                      label: Text(l.addOutlookAccount),
+                    ),
+                ],
+              ),
+              if (accounts.length >= 2 ||
+                  (ref.watch(accountGroupsProvider).value?.isNotEmpty ?? false))
+                AccountGroupsSection(accounts: accounts),
+            ],
           ),
         ),
       ),

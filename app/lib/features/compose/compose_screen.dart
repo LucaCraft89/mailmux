@@ -31,6 +31,7 @@ import '../../core/offline/letters.dart';
 import '../../core/offline/offline_cache.dart';
 import '../../core/toast/toast.dart';
 import '../live/live_events.dart';
+import '../../core/widgets/page_column.dart';
 
 /// Opens the composer: a docked window on wide layouts (see
 /// [ComposerWindows]), a full-screen page otherwise. Completes when it closes.
@@ -996,151 +997,148 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
                   children: [send, schedule, const Spacer(), ?status, discard],
                 )
               : null,
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 900),
-              child: ListView(
-                padding: const EdgeInsets.all(16),
-                children: [
-                  if (_conflict) ...[
-                    MaterialBanner(
-                      key: const Key('compose.conflict'),
-                      padding: const EdgeInsets.all(12),
-                      leading: const Icon(Icons.sync_problem_outlined),
-                      content: Text(l.draftConflict),
-                      actions: [
-                        TextButton(
-                          key: const Key('compose.conflict.load'),
-                          onPressed: _loadNewer,
-                          child: Text(l.draftLoadNewer),
-                        ),
-                        TextButton(
-                          key: const Key('compose.conflict.keep'),
-                          onPressed: _keepAsNew,
-                          child: Text(l.draftKeepAsNew),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  if (accounts.isEmpty)
-                    Text(
-                      l.composeNoAccounts,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
+          child: PageColumn(
+            maxWidth: 900,
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                if (_conflict) ...[
+                  MaterialBanner(
+                    key: const Key('compose.conflict'),
+                    padding: const EdgeInsets.all(12),
+                    leading: const Icon(Icons.sync_problem_outlined),
+                    content: Text(l.draftConflict),
+                    actions: [
+                      TextButton(
+                        key: const Key('compose.conflict.load'),
+                        onPressed: _loadNewer,
+                        child: Text(l.draftLoadNewer),
                       ),
-                    )
-                  else
-                    // A newer draft may change the account: rebuild the menu.
-                    KeyedSubtree(
-                      key: ValueKey((
-                        _loadGeneration,
-                        [for (final a in accounts) '${a.id}${a.aliases}']
-                            .join(),
-                      )),
-                      child: DropdownButtonFormField<(String, String?)>(
-                        key: const Key('compose.from'),
-                        initialValue: (_accountId!, _from),
-                        isExpanded: true,
-                        decoration: InputDecoration(labelText: l.fromLabel),
-                        items: [
-                          for (final a in accounts)
-                            for (final alias in [null, ...a.aliases])
-                              DropdownMenuItem(
-                                value: (a.id, alias),
-                                child: Text(
-                                  a.displayName.isEmpty
-                                      ? alias ?? a.email
-                                      : '${a.displayName} <${alias ?? a.email}>',
-                                  overflow: TextOverflow.ellipsis,
-                                ),
+                      TextButton(
+                        key: const Key('compose.conflict.keep'),
+                        onPressed: _keepAsNew,
+                        child: Text(l.draftKeepAsNew),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                if (accounts.isEmpty)
+                  Text(
+                    l.composeNoAccounts,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  )
+                else
+                  // A newer draft may change the account: rebuild the menu.
+                  KeyedSubtree(
+                    key: ValueKey((
+                      _loadGeneration,
+                      [for (final a in accounts) '${a.id}${a.aliases}'].join(),
+                    )),
+                    child: DropdownButtonFormField<(String, String?)>(
+                      key: const Key('compose.from'),
+                      initialValue: (_accountId!, _from),
+                      isExpanded: true,
+                      decoration: InputDecoration(labelText: l.fromLabel),
+                      items: [
+                        for (final a in accounts)
+                          for (final alias in [null, ...a.aliases])
+                            DropdownMenuItem(
+                              value: (a.id, alias),
+                              child: Text(
+                                a.displayName.isEmpty
+                                    ? alias ?? a.email
+                                    : '${a.displayName} <${alias ?? a.email}>',
+                                overflow: TextOverflow.ellipsis,
                               ),
-                        ],
-                        onChanged: (v) {
-                          if (v == null) return;
-                          setState(() {
-                            _accountId = v.$1;
-                            _from = v.$2;
-                          });
-                          _accountDirty = true;
-                          _onEdit();
-                        },
-                      ),
+                            ),
+                      ],
+                      onChanged: (v) {
+                        if (v == null) return;
+                        setState(() {
+                          _accountId = v.$1;
+                          _from = v.$2;
+                        });
+                        _accountDirty = true;
+                        _onEdit();
+                      },
                     ),
+                  ),
+                const SizedBox(height: 12),
+                RecipientField(
+                  key: const Key('compose.to'),
+                  autofocus: widget.draft.to.isEmpty,
+                  suggest: _suggest,
+                  onHide: _hideContact,
+                  controller: _to,
+                  label: l.toLabel,
+                  trailing: _showCc
+                      ? null
+                      : TextButton(
+                          onPressed: () => setState(() => _showCc = true),
+                          child: Text(l.ccBccToggle),
+                        ),
+                ),
+                if (_showCc) ...[
                   const SizedBox(height: 12),
                   RecipientField(
-                    key: const Key('compose.to'),
-                    autofocus: widget.draft.to.isEmpty,
+                    key: const Key('compose.cc'),
                     suggest: _suggest,
                     onHide: _hideContact,
-                    controller: _to,
-                    label: l.toLabel,
-                    trailing: _showCc
-                        ? null
-                        : TextButton(
-                            onPressed: () => setState(() => _showCc = true),
-                            child: Text(l.ccBccToggle),
-                          ),
-                  ),
-                  if (_showCc) ...[
-                    const SizedBox(height: 12),
-                    RecipientField(
-                      key: const Key('compose.cc'),
-                      suggest: _suggest,
-                      onHide: _hideContact,
-                      controller: _cc,
-                      label: l.ccLabel,
-                    ),
-                    const SizedBox(height: 12),
-                    RecipientField(
-                      key: const Key('compose.bcc'),
-                      suggest: _suggest,
-                      onHide: _hideContact,
-                      controller: _bcc,
-                      label: l.bccLabel,
-                    ),
-                  ],
-                  const SizedBox(height: 12),
-                  TextField(
-                    key: const Key('compose.subject'),
-                    controller: _subject,
-                    decoration: InputDecoration(labelText: l.subjectLabel),
+                    controller: _cc,
+                    label: l.ccLabel,
                   ),
                   const SizedBox(height: 12),
-                  if (helpers.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Wrap(spacing: 8, runSpacing: 8, children: helpers),
-                    ),
-                  BodyEditor(
-                    controller: _body,
-                    onTap: _onBodyTap,
-                    format: _format,
-                    onFormat: (f) {
-                      setState(() => _format = f);
-                      _onEdit();
-                    },
-                    attachments: _attachments,
-                    uploading: _uploading,
-                    onAddFiles: _addFiles,
-                    onFilesArrived: (f) => _ingest(f, inlineImages: true),
-                    onRemove: _removeAttachment,
-                    loadBytes: _loadBytes,
-                    hint: l.bodyHint,
-                    minLines: widget.embedded ? 8 : 12,
+                  RecipientField(
+                    key: const Key('compose.bcc'),
+                    suggest: _suggest,
+                    onHide: _hideContact,
+                    controller: _bcc,
+                    label: l.bccLabel,
                   ),
-                  if (_error != null) ...[
-                    const SizedBox(height: 12),
-                    Text(
-                      _error!,
-                      key: const Key('compose.error'),
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                    ),
-                  ],
                 ],
-              ),
+                const SizedBox(height: 12),
+                TextField(
+                  key: const Key('compose.subject'),
+                  controller: _subject,
+                  decoration: InputDecoration(labelText: l.subjectLabel),
+                ),
+                const SizedBox(height: 12),
+                if (helpers.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Wrap(spacing: 8, runSpacing: 8, children: helpers),
+                  ),
+                BodyEditor(
+                  controller: _body,
+                  onTap: _onBodyTap,
+                  format: _format,
+                  onFormat: (f) {
+                    setState(() => _format = f);
+                    _onEdit();
+                  },
+                  attachments: _attachments,
+                  uploading: _uploading,
+                  onAddFiles: _addFiles,
+                  onFilesArrived: (f) => _ingest(f, inlineImages: true),
+                  onRemove: _removeAttachment,
+                  loadBytes: _loadBytes,
+                  hint: l.bodyHint,
+                  minLines: widget.embedded ? 8 : 12,
+                ),
+                if (_error != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    _error!,
+                    key: const Key('compose.error'),
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
         ),

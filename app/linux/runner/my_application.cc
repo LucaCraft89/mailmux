@@ -2,6 +2,8 @@
 
 #include <flutter_linux/flutter_linux.h>
 
+#include <cstring>
+
 #include "flutter/generated_plugin_registrant.h"
 #include "mail_view.h"
 #include "secrets.h"
@@ -9,21 +11,68 @@
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
+  GtkWindow* window;
+  FlMethodChannel* channel;
+  // Started without a window, which shows when it is asked for.
+  gboolean background;
+  // Closing the window hides it.
+  gboolean keep_running;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 
 // Called when first Flutter frame received.
 static void first_frame_cb(MyApplication* self, FlView* view) {
-  gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
+  if (!self->background) {
+    gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
+  }
+}
+
+static void show_window(MyApplication* self) {
+  self->background = FALSE;
+  gtk_widget_show(GTK_WIDGET(self->window));
+  gtk_window_present(self->window);
+}
+
+static gboolean delete_event_cb(GtkWidget* window, GdkEvent*, gpointer data) {
+  if (!MY_APPLICATION(data)->keep_running) return FALSE;
+  gtk_widget_hide(window);
+  return TRUE;
+}
+
+// The channel "mailmux/window": keepRunning {on}, show, quit.
+static void window_call_cb(FlMethodChannel*, FlMethodCall* call,
+                           gpointer data) {
+  MyApplication* self = MY_APPLICATION(data);
+  const gchar* name = fl_method_call_get_name(call);
+  if (strcmp(name, "keepRunning") == 0) {
+    FlValue* on = fl_value_lookup_string(fl_method_call_get_args(call), "on");
+    self->keep_running = on != nullptr && fl_value_get_bool(on);
+  } else if (strcmp(name, "show") == 0) {
+    show_window(self);
+  } else if (strcmp(name, "quit") == 0) {
+    g_action_group_activate_action(G_ACTION_GROUP(self), "quit", nullptr);
+  } else {
+    fl_method_call_respond_not_implemented(call, nullptr);
+    return;
+  }
+  fl_method_call_respond_success(call, nullptr, nullptr);
 }
 
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
 
+  // Started a second time: the first one answers.
+  if (self->window != nullptr) {
+    show_window(self);
+    return;
+  }
+
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
+  self->window = window;
+  g_signal_connect(window, "delete-event", G_CALLBACK(delete_event_cb), self);
   gtk_window_set_default_size(window, 1280, 720);
 
   gtk_window_set_title(window, "Mailmux");
@@ -52,6 +101,11 @@ static void my_application_activate(GApplication* application) {
       fl_engine_get_binary_messenger(fl_view_get_engine(view));
   mail_view_register(messenger);
   secrets_register(messenger);
+  g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
+  self->channel = fl_method_channel_new(messenger, "mailmux/window",
+                                        FL_METHOD_CODEC(codec));
+  fl_method_channel_set_method_call_handler(self->channel, window_call_cb, self,
+                                            nullptr);
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
@@ -71,19 +125,35 @@ static gboolean my_application_local_command_line(GApplication* application,
     return TRUE;
   }
 
-  g_application_activate(application);
   *exit_status = 0;
+  gchar** args = self->dart_entrypoint_arguments;
+  const bool remote = g_application_get_is_remote(application);
+  if (g_strv_contains(args, "--quit")) {
+    if (remote) {
+      g_action_group_activate_action(G_ACTION_GROUP(application), "quit",
+                                     nullptr);
+    }
+    return TRUE;
+  }
+  self->background = g_strv_contains(args, "--background");
+  if (!(self->background && remote)) {
+    g_application_activate(application);
+  }
 
   return TRUE;
 }
 
 // Implements GApplication::startup.
 static void my_application_startup(GApplication* application) {
-  // MyApplication* self = MY_APPLICATION(object);
-
-  // Perform any actions required at application startup.
-
   G_APPLICATION_CLASS(my_application_parent_class)->startup(application);
+
+  g_autoptr(GSimpleAction) quit = g_simple_action_new("quit", nullptr);
+  g_signal_connect_swapped(quit, "activate", G_CALLBACK(g_application_quit),
+                           application);
+  g_action_map_add_action(G_ACTION_MAP(application), G_ACTION(quit));
+  const gchar* keys[] = {"<Control>q", nullptr};
+  gtk_application_set_accels_for_action(GTK_APPLICATION(application),
+                                        "app.quit", keys);
 }
 
 // Implements GApplication::shutdown.
@@ -99,6 +169,7 @@ static void my_application_shutdown(GApplication* application) {
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
+  g_clear_object(&self->channel);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }
 
@@ -121,6 +192,5 @@ MyApplication* my_application_new() {
   g_set_prgname(APPLICATION_ID);
 
   return MY_APPLICATION(g_object_new(my_application_get_type(),
-                                     "application-id", APPLICATION_ID, "flags",
-                                     G_APPLICATION_NON_UNIQUE, nullptr));
+                                     "application-id", APPLICATION_ID, nullptr));
 }

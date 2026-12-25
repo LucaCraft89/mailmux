@@ -9,6 +9,7 @@ import '../../core/toast/toast.dart';
 import '../../core/widgets/sender_avatar.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
+import '../../core/widgets/page_column.dart';
 import 'contacts_screen.dart';
 
 final _foundProvider = FutureProvider.autoDispose<List<List<Contact>>>(
@@ -58,22 +59,20 @@ class DuplicatesScreen extends ConsumerWidget {
         error: (e, _) => Center(child: Text(describeError(l, e))),
         data: (all) => all.isEmpty
             ? Center(child: Text(l.duplicatesNone))
-            : Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 640),
-                  child: ListView.builder(
-                    padding: const EdgeInsets.all(16),
-                    itemCount: all.length + 1,
-                    itemBuilder: (context, i) => i == 0
-                        ? Padding(
-                            padding: const EdgeInsets.only(bottom: 12),
-                            child: Text(l.duplicatesHint),
-                          )
-                        : _DuplicateCard(
-                            key: ValueKey(_apartKey(all[i - 1])),
-                            contacts: all[i - 1],
-                          ),
-                  ),
+            : PageColumn(
+                maxWidth: 640,
+                child: ListView.builder(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: all.length + 1,
+                  itemBuilder: (context, i) => i == 0
+                      ? Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: Text(l.duplicatesHint),
+                        )
+                      : _DuplicateCard(
+                          key: ValueKey(_apartKey(all[i - 1])),
+                          contacts: all[i - 1],
+                        ),
                 ),
               ),
       ),

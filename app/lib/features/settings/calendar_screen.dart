@@ -7,6 +7,7 @@ import '../../core/api/models.dart';
 import '../../core/toast/toast.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
+import '../../core/widgets/page_column.dart';
 import 'dav_sign_in_dialog.dart';
 
 final calendarProvider = FutureProvider.autoDispose<CalendarTarget?>(
@@ -137,126 +138,124 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
     );
     return Scaffold(
       appBar: AppBar(title: Text(l.calendarTitle)),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 640),
-          child: ref
-              .watch(calendarProvider)
-              .when(
-                loading: () => const Center(child: CircularProgressIndicator()),
-                error: (e, _) => Center(child: Text(describeError(l, e))),
-                data: (t) => ListView(
-                  children: [
-                    intro,
-                    if (t == null)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: Wrap(
-                          alignment: WrapAlignment.center,
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            if (ref.watch(_googleProvider).value ?? false)
-                              FilledButton.icon(
-                                key: const Key('calendar.google'),
-                                onPressed: () => _google(context),
-                                icon: const Icon(Icons.open_in_browser),
-                                label: const Text('Google Calendar'),
-                              ),
-                            FilledButton.tonalIcon(
-                              key: const Key('calendar.connect'),
-                              onPressed: () => _connect(context, ref),
-                              icon: const Icon(Icons.dns_outlined),
-                              label: Text(l.calendarConnect),
+      body: PageColumn(
+        maxWidth: 640,
+        child: ref
+            .watch(calendarProvider)
+            .when(
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (e, _) => Center(child: Text(describeError(l, e))),
+              data: (t) => ListView(
+                children: [
+                  intro,
+                  if (t == null)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Wrap(
+                        alignment: WrapAlignment.center,
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          if (ref.watch(_googleProvider).value ?? false)
+                            FilledButton.icon(
+                              key: const Key('calendar.google'),
+                              onPressed: () => _google(context),
+                              icon: const Icon(Icons.open_in_browser),
+                              label: const Text('Google Calendar'),
                             ),
-                          ],
-                        ),
-                      )
-                    else ...[
+                          FilledButton.tonalIcon(
+                            key: const Key('calendar.connect'),
+                            onPressed: () => _connect(context, ref),
+                            icon: const Icon(Icons.dns_outlined),
+                            label: Text(l.calendarConnect),
+                          ),
+                        ],
+                      ),
+                    )
+                  else ...[
+                    ListTile(
+                      leading: const Icon(Icons.cloud_done_outlined),
+                      title: Text(t.host, overflow: TextOverflow.ellipsis),
+                      subtitle: Text(
+                        t.username,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+                      child: Text(
+                        l.calendarChoose,
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                    ),
+                    RadioGroup<String>(
+                      groupValue: t.calendar,
+                      onChanged: (v) => v == null
+                          ? null
+                          : _run(
+                              context,
+                              ref,
+                              () => ref.read(apiProvider).chooseCalendar(v),
+                            ),
+                      child: Column(
+                        children: [
+                          for (final c in t.calendars)
+                            RadioListTile<String>(
+                              key: Key('calendar.${c.name}'),
+                              value: c.url,
+                              title: Text(c.name),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    SwitchListTile(
+                      key: const Key('calendar.auto'),
+                      title: Text(l.calendarAuto),
+                      subtitle: Text(l.calendarAutoHint),
+                      value: t.auto,
+                      onChanged: (v) => _run(
+                        context,
+                        ref,
+                        () => ref.read(apiProvider).setCalendarAuto(v),
+                      ),
+                    ),
+                    if (t.error case final code? when t.auto)
                       ListTile(
-                        leading: const Icon(Icons.cloud_done_outlined),
-                        title: Text(t.host, overflow: TextOverflow.ellipsis),
+                        key: const Key('calendar.error'),
+                        leading: Icon(
+                          Icons.error_outline,
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                        title: Text(l.calendarAutoFailed),
                         subtitle: Text(
-                          t.username,
-                          overflow: TextOverflow.ellipsis,
+                          describeError(l, BadRequestException(code)),
                         ),
                       ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-                        child: Text(
-                          l.calendarChoose,
-                          style: Theme.of(context).textTheme.titleSmall,
-                        ),
-                      ),
-                      RadioGroup<String>(
-                        groupValue: t.calendar,
-                        onChanged: (v) => v == null
-                            ? null
-                            : _run(
-                                context,
-                                ref,
-                                () => ref.read(apiProvider).chooseCalendar(v),
-                              ),
-                        child: Column(
-                          children: [
-                            for (final c in t.calendars)
-                              RadioListTile<String>(
-                                key: Key('calendar.${c.name}'),
-                                value: c.url,
-                                title: Text(c.name),
-                              ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      SwitchListTile(
-                        key: const Key('calendar.auto'),
-                        title: Text(l.calendarAuto),
-                        subtitle: Text(l.calendarAutoHint),
-                        value: t.auto,
-                        onChanged: (v) => _run(
-                          context,
-                          ref,
-                          () => ref.read(apiProvider).setCalendarAuto(v),
-                        ),
-                      ),
-                      if (t.error case final code? when t.auto)
-                        ListTile(
-                          key: const Key('calendar.error'),
-                          leading: Icon(
-                            Icons.error_outline,
-                            color: Theme.of(context).colorScheme.error,
+                    Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Wrap(
+                        spacing: 8,
+                        children: [
+                          TextButton(
+                            key: const Key('calendar.signin'),
+                            onPressed: () => t.google
+                                ? _google(context, t)
+                                : _connect(context, ref, t),
+                            child: Text(l.cardDavSignIn),
                           ),
-                          title: Text(l.calendarAutoFailed),
-                          subtitle: Text(
-                            describeError(l, BadRequestException(code)),
+                          TextButton(
+                            key: const Key('calendar.disconnect'),
+                            onPressed: () => _disconnect(context, ref, t),
+                            child: Text(l.calendarDisconnect),
                           ),
-                        ),
-                      Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Wrap(
-                          spacing: 8,
-                          children: [
-                            TextButton(
-                              key: const Key('calendar.signin'),
-                              onPressed: () => t.google
-                                  ? _google(context, t)
-                                  : _connect(context, ref, t),
-                              child: Text(l.cardDavSignIn),
-                            ),
-                            TextButton(
-                              key: const Key('calendar.disconnect'),
-                              onPressed: () => _disconnect(context, ref, t),
-                              child: Text(l.calendarDisconnect),
-                            ),
-                          ],
-                        ),
+                        ],
                       ),
-                    ],
+                    ),
                   ],
-                ),
+                ],
               ),
-        ),
+            ),
       ),
     );
   }

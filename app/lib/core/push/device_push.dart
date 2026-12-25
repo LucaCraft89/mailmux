@@ -46,6 +46,7 @@ class PushSetupException implements Exception {
 /// Push notifications for this device:
 /// * web: a service worker (`web/push_sw.js`) plus the Push API;
 /// * Android: UnifiedPush (a distributor app delivers Web Push messages);
+/// * Linux and Windows: the app itself, from its live connection;
 /// * elsewhere: unsupported (the app updates live while it is open).
 abstract class DevicePush {
   /// Whether this device can receive push at all.

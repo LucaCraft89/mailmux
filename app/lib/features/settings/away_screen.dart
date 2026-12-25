@@ -8,6 +8,7 @@ import '../../core/toast/toast.dart';
 import '../../l10n/l10n.dart';
 import '../accounts/accounts_controller.dart';
 import '../auth/session_controller.dart';
+import '../../core/widgets/page_column.dart';
 
 /// The out-of-office reply, null when it was never set up.
 final awayProvider = FutureProvider.autoDispose<Away?>(
@@ -197,111 +198,109 @@ class _FormState extends ConsumerState<_Form> {
             ),
           ],
         ),
-        body: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 640),
-            child: ListView(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              children: [
-                SwitchListTile(
-                  key: const Key('away.on'),
-                  title: Text(l.awaySwitch),
-                  subtitle: Text(l.awayIntro),
-                  value: _on,
-                  onChanged: (v) => setState(() => _on = v),
+        body: PageColumn(
+          maxWidth: 640,
+          child: ListView(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            children: [
+              SwitchListTile(
+                key: const Key('away.on'),
+                title: Text(l.awaySwitch),
+                subtitle: Text(l.awayIntro),
+                value: _on,
+                onChanged: (v) => setState(() => _on = v),
+              ),
+              ListTile(
+                key: const Key('away.first'),
+                leading: const Icon(Icons.event_outlined),
+                title: Text(l.awayFirstDay),
+                subtitle: Text(day.format(_first)),
+                onTap: () => _pick(first: true),
+              ),
+              ListTile(
+                key: const Key('away.last'),
+                leading: const Icon(Icons.event_available_outlined),
+                title: Text(l.awayLastDay),
+                subtitle: Text(day.format(_last)),
+                onTap: () => _pick(first: false),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                child: TextField(
+                  key: const Key('away.subject'),
+                  controller: _subject,
+                  maxLength: 150,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: InputDecoration(
+                    labelText: l.subjectLabel,
+                    helperText: l.awaySubjectHelp,
+                    helperMaxLines: 2,
+                    counterText: '',
+                  ),
                 ),
-                ListTile(
-                  key: const Key('away.first'),
-                  leading: const Icon(Icons.event_outlined),
-                  title: Text(l.awayFirstDay),
-                  subtitle: Text(day.format(_first)),
-                  onTap: () => _pick(first: true),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                child: TextField(
+                  key: const Key('away.text'),
+                  controller: _text,
+                  minLines: 5,
+                  maxLines: null,
+                  maxLength: 8000,
+                  buildCounter: (
+                    _, {
+                    required currentLength,
+                    required isFocused,
+                    maxLength,
+                  }) => null,
+                  keyboardType: TextInputType.multiline,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: InputDecoration(
+                    labelText: l.awayText,
+                    hintText: l.awayTextHint,
+                    alignLabelWithHint: true,
+                  ),
                 ),
-                ListTile(
-                  key: const Key('away.last'),
-                  leading: const Icon(Icons.event_available_outlined),
-                  title: Text(l.awayLastDay),
-                  subtitle: Text(day.format(_last)),
-                  onTap: () => _pick(first: false),
-                ),
+              ),
+              SwitchListTile(
+                key: const Key('away.known'),
+                title: Text(l.awayKnownOnly),
+                subtitle: Text(l.awayKnownOnlyHint),
+                value: _knownOnly,
+                onChanged: (v) => setState(() => _knownOnly = v),
+              ),
+              if (widget.accounts.length > 1) ...[
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                  child: TextField(
-                    key: const Key('away.subject'),
-                    controller: _subject,
-                    maxLength: 150,
-                    textCapitalization: TextCapitalization.sentences,
-                    decoration: InputDecoration(
-                      labelText: l.subjectLabel,
-                      helperText: l.awaySubjectHelp,
-                      helperMaxLines: 2,
-                      counterText: '',
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                  child: Text(
+                    l.awayAccounts,
+                    style: t.textTheme.titleSmall?.copyWith(
+                      color: t.colorScheme.primary,
                     ),
                   ),
                 ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-                  child: TextField(
-                    key: const Key('away.text'),
-                    controller: _text,
-                    minLines: 5,
-                    maxLines: null,
-                    maxLength: 8000,
-                    buildCounter: (
-                      _, {
-                      required currentLength,
-                      required isFocused,
-                      maxLength,
-                    }) => null,
-                    keyboardType: TextInputType.multiline,
-                    textCapitalization: TextCapitalization.sentences,
-                    decoration: InputDecoration(
-                      labelText: l.awayText,
-                      hintText: l.awayTextHint,
-                      alignLabelWithHint: true,
+                for (final a in widget.accounts)
+                  CheckboxListTile(
+                    key: Key('away.account.${a.id}'),
+                    title: Text(a.email),
+                    value: _accounts.contains(a.id),
+                    onChanged: (v) => setState(
+                      () => v! ? _accounts.add(a.id) : _accounts.remove(a.id),
                     ),
-                  ),
-                ),
-                SwitchListTile(
-                  key: const Key('away.known'),
-                  title: Text(l.awayKnownOnly),
-                  subtitle: Text(l.awayKnownOnlyHint),
-                  value: _knownOnly,
-                  onChanged: (v) => setState(() => _knownOnly = v),
-                ),
-                if (widget.accounts.length > 1) ...[
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                    child: Text(
-                      l.awayAccounts,
-                      style: t.textTheme.titleSmall?.copyWith(
-                        color: t.colorScheme.primary,
-                      ),
-                    ),
-                  ),
-                  for (final a in widget.accounts)
-                    CheckboxListTile(
-                      key: Key('away.account.${a.id}'),
-                      title: Text(a.email),
-                      value: _accounts.contains(a.id),
-                      onChanged: (v) => setState(
-                        () => v! ? _accounts.add(a.id) : _accounts.remove(a.id),
-                      ),
-                    ),
-                ],
-                if (was != null && was.answered > 0)
-                  ExpansionTile(
-                    key: const Key('away.answered'),
-                    shape: const Border(),
-                    leading: const Icon(Icons.mark_email_read_outlined),
-                    title: Text(l.awayAnswered(was.answered)),
-                    children: [
-                      for (final who in was.answeredWho)
-                        ListTile(dense: true, title: Text(who)),
-                    ],
                   ),
               ],
-            ),
+              if (was != null && was.answered > 0)
+                ExpansionTile(
+                  key: const Key('away.answered'),
+                  shape: const Border(),
+                  leading: const Icon(Icons.mark_email_read_outlined),
+                  title: Text(l.awayAnswered(was.answered)),
+                  children: [
+                    for (final who in was.answeredWho)
+                      ListTile(dense: true, title: Text(who)),
+                  ],
+                ),
+            ],
           ),
         ),
       ),

@@ -2414,6 +2414,7 @@ sealed class ServerEvent {
       copyFailing: j['copy_failing'] == true,
     ),
     'clock' => ClockEvent(jInt(j, 'ahead_secs')),
+    'notice' => NoticeEvent(j['notice']),
     'prefs_changed' => PrefsChangedEvent(jInt(j, 'revision')),
     'outbox_status' => OutboxStatusEvent(
       jString(j, 'outbox_id'),
@@ -2463,6 +2464,12 @@ class BackupEvent extends ServerEvent {
 class ClockEvent extends ServerEvent {
   const ClockEvent(this.aheadSecs);
   final int aheadSecs;
+}
+
+/// Something to notify the user about: what push messages say.
+class NoticeEvent extends ServerEvent {
+  const NoticeEvent(this.payload);
+  final Object? payload;
 }
 
 class ServerGoingDownEvent extends ServerEvent {

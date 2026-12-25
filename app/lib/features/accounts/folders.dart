@@ -8,6 +8,7 @@ import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import '../mail/mail_controllers.dart';
 import '../mail/mail_view.dart';
+import '../../core/widgets/page_column.dart';
 
 /// Whether folders can be made, renamed and deleted in this account.
 bool hasFolders(Account a) =>
@@ -209,47 +210,45 @@ class FoldersScreen extends ConsumerWidget {
             skipLoadingOnRefresh: true,
             loading: () => const Center(child: LoadingIndicator()),
             error: (e, _) => Center(child: Text(describeError(l, e))),
-            data: (_) => Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 760),
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
-                  children: [
-                    Text(
-                      '${account.email}\n${l.folderIntro}',
-                      style: Theme.of(context).textTheme.bodyMedium
-                          ?.copyWith(color: cs.onSurfaceVariant),
-                    ),
-                    const SizedBox(height: 16),
-                    if (own.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Center(child: Text(l.folderNone)),
-                      )
-                    else
-                      Card.outlined(
-                        clipBehavior: Clip.antiAlias,
-                        child: Column(
-                          children: [
-                            for (final m in own)
-                              ListTile(
-                                key: Key('folders.row.${m.id}'),
-                                leading: const Icon(Icons.folder_outlined),
-                                title: Text(m.name),
-                                onTap: () =>
-                                    editFolder(context, account, folder: m),
-                                trailing: IconButton(
-                                  key: Key('folders.delete.${m.id}'),
-                                  tooltip: l.delete,
-                                  icon: const Icon(Icons.delete_outline),
-                                  onPressed: () => _delete(context, ref, m),
-                                ),
+            data: (_) => PageColumn(
+              maxWidth: 760,
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+                children: [
+                  Text(
+                    '${account.email}\n${l.folderIntro}',
+                    style: Theme.of(context).textTheme.bodyMedium
+                        ?.copyWith(color: cs.onSurfaceVariant),
+                  ),
+                  const SizedBox(height: 16),
+                  if (own.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Center(child: Text(l.folderNone)),
+                    )
+                  else
+                    Card.outlined(
+                      clipBehavior: Clip.antiAlias,
+                      child: Column(
+                        children: [
+                          for (final m in own)
+                            ListTile(
+                              key: Key('folders.row.${m.id}'),
+                              leading: const Icon(Icons.folder_outlined),
+                              title: Text(m.name),
+                              onTap: () =>
+                                  editFolder(context, account, folder: m),
+                              trailing: IconButton(
+                                key: Key('folders.delete.${m.id}'),
+                                tooltip: l.delete,
+                                icon: const Icon(Icons.delete_outline),
+                                onPressed: () => _delete(context, ref, m),
                               ),
-                          ],
-                        ),
+                            ),
+                        ],
                       ),
-                  ],
-                ),
+                    ),
+                ],
               ),
             ),
           ),

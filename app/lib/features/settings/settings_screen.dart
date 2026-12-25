@@ -44,6 +44,7 @@ import '../mail/tabs.dart';
 import '../mail/newsletters.dart';
 import '../mail/senders.dart';
 import '../mail/storage.dart';
+import '../../core/widgets/page_column.dart';
 import 'contacts_screen.dart';
 
 final sessionsProvider = FutureProvider.autoDispose<List<SessionInfo>>(
@@ -59,336 +60,331 @@ class SettingsScreen extends ConsumerWidget {
     final user = ref.watch(currentUserProvider);
     return Scaffold(
       appBar: AppBar(title: Text(l.settings)),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 760),
-          child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              if (user != null)
-                ListTile(
-                  leading: CircleAvatar(
-                    child: Text(
-                      user.displayName.isEmpty
-                          ? '?'
-                          : user.displayName[0].toUpperCase(),
-                    ),
+      body: PageColumn(
+        maxWidth: 760,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            if (user != null)
+              ListTile(
+                leading: CircleAvatar(
+                  child: Text(
+                    user.displayName.isEmpty
+                        ? '?'
+                        : user.displayName[0].toUpperCase(),
                   ),
-                  title: Text(
-                    user.displayName.isEmpty ? user.email : user.displayName,
-                  ),
-                  subtitle: Text(user.email),
                 ),
-              _Section(title: l.appearance, child: const ThemeSettingsPanel()),
-              Padding(
-                padding: const EdgeInsets.only(top: 16),
-                child: Card.outlined(
-                  clipBehavior: Clip.antiAlias,
-                  child: ListTile(
-                    key: const Key('settings.customize'),
-                    leading: const Icon(Icons.tune),
-                    title: Text(l.customize),
-                    subtitle: Text(l.customizeHint),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const CustomizeScreen(),
-                      ),
+                title: Text(
+                  user.displayName.isEmpty ? user.email : user.displayName,
+                ),
+                subtitle: Text(user.email),
+              ),
+            _Section(title: l.appearance, child: const ThemeSettingsPanel()),
+            Padding(
+              padding: const EdgeInsets.only(top: 16),
+              child: Card.outlined(
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  key: const Key('settings.customize'),
+                  leading: const Icon(Icons.tune),
+                  title: Text(l.customize),
+                  subtitle: Text(l.customizeHint),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const CustomizeScreen(),
                     ),
                   ),
                 ),
               ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Card.outlined(
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  key: const Key('settings.rules'),
+                  leading: const Icon(Icons.filter_alt_outlined),
+                  title: Text(l.rules),
+                  subtitle: Text(l.rulesHint),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const RulesScreen(),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Card.outlined(
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  key: const Key('settings.contacts'),
+                  leading: const Icon(Icons.contacts_outlined),
+                  title: Text(l.contactsTitle),
+                  subtitle: Text(l.contactsHint),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const ContactsScreen(),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: Card.outlined(
+                clipBehavior: Clip.antiAlias,
+                child: AwayTile(),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Card.outlined(
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  key: const Key('settings.calendar'),
+                  leading: const Icon(Icons.calendar_month_outlined),
+                  title: Text(l.calendarTitle),
+                  subtitle: Text(l.calendarHint),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const CalendarScreen(),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Card.outlined(
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  key: const Key('settings.newsletters'),
+                  leading: const Icon(Icons.unsubscribe_outlined),
+                  title: Text(l.newsletters),
+                  subtitle: Text(l.newslettersHint),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const NewslettersScreen(),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Card.outlined(
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  key: const Key('settings.storage'),
+                  leading: const Icon(Icons.storage_outlined),
+                  title: Text(l.storage),
+                  subtitle: Text(l.storageSettingHint),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const StorageScreen(),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Card.outlined(
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  key: const Key('settings.senders'),
+                  leading: const Icon(Icons.block),
+                  title: Text(l.sendersTitle),
+                  subtitle: Text(l.sendersHint),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const SendersScreen(),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Card.outlined(
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  key: const Key('settings.labels'),
+                  leading: const Icon(Icons.label_outline),
+                  title: Text(l.labelsManage),
+                  subtitle: Text(l.labelsManageHint),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const LabelsScreen(),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Card.outlined(
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  key: const Key('settings.agents'),
+                  leading: const Icon(Icons.smart_toy_outlined),
+                  title: Text(l.agentsTitle),
+                  subtitle: Text(l.agentsHint),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const AgentsScreen(),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Card.outlined(
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  key: const Key('settings.aiPrivate'),
+                  leading: const Icon(Icons.visibility_off_outlined),
+                  title: Text(l.aiPrivateTitle),
+                  subtitle: Text(l.aiPrivateHint),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const AiPrivateScreen(),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            if (ref.watch(aiStatusProvider).value != null)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: Card.outlined(
                   clipBehavior: Clip.antiAlias,
-                  child: ListTile(
-                    key: const Key('settings.rules'),
-                    leading: const Icon(Icons.filter_alt_outlined),
-                    title: Text(l.rules),
-                    subtitle: Text(l.rulesHint),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const RulesScreen(),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Card.outlined(
-                  clipBehavior: Clip.antiAlias,
-                  child: ListTile(
-                    key: const Key('settings.contacts'),
-                    leading: const Icon(Icons.contacts_outlined),
-                    title: Text(l.contactsTitle),
-                    subtitle: Text(l.contactsHint),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const ContactsScreen(),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              const Padding(
-                padding: EdgeInsets.only(top: 8),
-                child: Card.outlined(
-                  clipBehavior: Clip.antiAlias,
-                  child: AwayTile(),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Card.outlined(
-                  clipBehavior: Clip.antiAlias,
-                  child: ListTile(
-                    key: const Key('settings.calendar'),
-                    leading: const Icon(Icons.calendar_month_outlined),
-                    title: Text(l.calendarTitle),
-                    subtitle: Text(l.calendarHint),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const CalendarScreen(),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Card.outlined(
-                  clipBehavior: Clip.antiAlias,
-                  child: ListTile(
-                    key: const Key('settings.newsletters'),
-                    leading: const Icon(Icons.unsubscribe_outlined),
-                    title: Text(l.newsletters),
-                    subtitle: Text(l.newslettersHint),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const NewslettersScreen(),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Card.outlined(
-                  clipBehavior: Clip.antiAlias,
-                  child: ListTile(
-                    key: const Key('settings.storage'),
-                    leading: const Icon(Icons.storage_outlined),
-                    title: Text(l.storage),
-                    subtitle: Text(l.storageSettingHint),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const StorageScreen(),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Card.outlined(
-                  clipBehavior: Clip.antiAlias,
-                  child: ListTile(
-                    key: const Key('settings.senders'),
-                    leading: const Icon(Icons.block),
-                    title: Text(l.sendersTitle),
-                    subtitle: Text(l.sendersHint),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const SendersScreen(),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Card.outlined(
-                  clipBehavior: Clip.antiAlias,
-                  child: ListTile(
-                    key: const Key('settings.labels'),
-                    leading: const Icon(Icons.label_outline),
-                    title: Text(l.labelsManage),
-                    subtitle: Text(l.labelsManageHint),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const LabelsScreen(),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Card.outlined(
-                  clipBehavior: Clip.antiAlias,
-                  child: ListTile(
-                    key: const Key('settings.agents'),
-                    leading: const Icon(Icons.smart_toy_outlined),
-                    title: Text(l.agentsTitle),
-                    subtitle: Text(l.agentsHint),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const AgentsScreen(),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Card.outlined(
-                  clipBehavior: Clip.antiAlias,
-                  child: ListTile(
-                    key: const Key('settings.aiPrivate'),
-                    leading: const Icon(Icons.visibility_off_outlined),
-                    title: Text(l.aiPrivateTitle),
-                    subtitle: Text(l.aiPrivateHint),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const AiPrivateScreen(),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              if (ref.watch(aiStatusProvider).value != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Card.outlined(
-                    clipBehavior: Clip.antiAlias,
-                    child: SwitchListTile(
-                      key: const Key('settings.ai'),
-                      secondary: const Icon(Icons.auto_awesome_outlined),
-                      title: Text(l.aiShow),
-                      subtitle: Text(l.aiShowHint),
-                      value: !ref.watch(aiHiddenProvider),
-                      onChanged: (on) {
-                        hideAi(ref, !on);
-                        if (!on) unawaited(forgetDigest(ref));
-                      },
-                    ),
-                  ),
-                ),
-              _Section(
-                title: l.sendingSection,
-                child: Column(
-                  children: [
-                    const UndoSendPanel(),
-                    const DefaultFormatPanel(),
-                    ListTile(
-                      key: const Key('settings.signatures'),
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(l.signatures),
-                      subtitle: Text(l.signaturesHint),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const SignaturesScreen(),
-                        ),
-                      ),
-                    ),
-                    ListTile(
-                      key: const Key('settings.texts'),
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(l.savedTexts),
-                      subtitle: Text(l.savedTextsHint),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const SavedTextsScreen(),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              _Section(
-                title: l.notifications,
-                child: const NotificationsPanel(),
-              ),
-              if (ref.watch(offlineStoreProvider) != null)
-                _Section(
-                  title: l.offlineSection,
                   child: SwitchListTile(
-                    key: const Key('offline.toggle'),
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(l.offlineKeep),
-                    subtitle: Text(l.offlineKeepHint),
-                    value: ref.watch(offlineMailProvider),
-                    onChanged: ref.read(offlineMailProvider.notifier).set,
+                    key: const Key('settings.ai'),
+                    secondary: const Icon(Icons.auto_awesome_outlined),
+                    title: Text(l.aiShow),
+                    subtitle: Text(l.aiShowHint),
+                    value: !ref.watch(aiHiddenProvider),
+                    onChanged: (on) {
+                      hideAi(ref, !on);
+                      if (!on) unawaited(forgetDigest(ref));
+                    },
                   ),
                 ),
-              _Section(
-                title: l.security,
-                child: const Column(
-                  children: [
-                    PasswordPanel(),
-                    Divider(height: 32),
-                    PasskeyPanel(),
-                    Divider(height: 32),
-                    SsoPanel(),
-                    TotpPanel(),
-                  ],
-                ),
               ),
-              _Section(
-                title: l.sessions,
-                child: Column(
-                  children: [
-                    const _SessionsPanel(),
-                    ListTile(
-                      key: const Key('settings.activity'),
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.history),
-                      title: Text(l.activity),
-                      subtitle: Text(l.activityHint),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const ActivityScreen(),
-                        ),
+            _Section(
+              title: l.sendingSection,
+              child: Column(
+                children: [
+                  const UndoSendPanel(),
+                  const DefaultFormatPanel(),
+                  ListTile(
+                    key: const Key('settings.signatures'),
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(l.signatures),
+                    subtitle: Text(l.signaturesHint),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const SignaturesScreen(),
                       ),
                     ),
-                  ],
+                  ),
+                  ListTile(
+                    key: const Key('settings.texts'),
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(l.savedTexts),
+                    subtitle: Text(l.savedTextsHint),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const SavedTextsScreen(),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            _Section(title: l.notifications, child: const NotificationsPanel()),
+            if (ref.watch(offlineStoreProvider) != null)
+              _Section(
+                title: l.offlineSection,
+                child: SwitchListTile(
+                  key: const Key('offline.toggle'),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(l.offlineKeep),
+                  subtitle: Text(l.offlineKeepHint),
+                  value: ref.watch(offlineMailProvider),
+                  onChanged: ref.read(offlineMailProvider.notifier).set,
                 ),
               ),
-              const SizedBox(height: 16),
-              Center(
-                child: FilledButton.tonalIcon(
-                  key: const Key('settings.logout'),
-                  onPressed: () async {
-                    final letters = ref.read(offlineCacheProvider).letters.all;
-                    if (letters.isNotEmpty &&
-                        !await _dropLetters(context, letters.length)) {
-                      return;
-                    }
-                    if (!context.mounted) return;
-                    Navigator.of(context).popUntil((r) => r.isFirst);
-                    await ref.read(sessionProvider.notifier).logout();
-                  },
-                  icon: const Icon(Icons.logout),
-                  label: Text(l.logout),
-                ),
+            _Section(
+              title: l.security,
+              child: const Column(
+                children: [
+                  PasswordPanel(),
+                  Divider(height: 32),
+                  PasskeyPanel(),
+                  Divider(height: 32),
+                  SsoPanel(),
+                  TotpPanel(),
+                ],
               ),
-              _Section(title: l.about, child: const AboutPanel()),
-            ],
-          ),
+            ),
+            _Section(
+              title: l.sessions,
+              child: Column(
+                children: [
+                  const _SessionsPanel(),
+                  ListTile(
+                    key: const Key('settings.activity'),
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.history),
+                    title: Text(l.activity),
+                    subtitle: Text(l.activityHint),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const ActivityScreen(),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            Center(
+              child: FilledButton.tonalIcon(
+                key: const Key('settings.logout'),
+                onPressed: () async {
+                  final letters = ref.read(offlineCacheProvider).letters.all;
+                  if (letters.isNotEmpty &&
+                      !await _dropLetters(context, letters.length)) {
+                    return;
+                  }
+                  if (!context.mounted) return;
+                  Navigator.of(context).popUntil((r) => r.isFirst);
+                  await ref.read(sessionProvider.notifier).logout();
+                },
+                icon: const Icon(Icons.logout),
+                label: Text(l.logout),
+              ),
+            ),
+            _Section(title: l.about, child: const AboutPanel()),
+          ],
         ),
       ),
     );

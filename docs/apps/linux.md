@@ -46,5 +46,12 @@ Mailmux is then in the menu. On ARM the file ends in `arm64.deb`.
 
 ## Notifications
 
-The app updates live while it is open; there are no notices while it is closed. If
-you want those, [install the web app](./web#install-it) from a browser as well.
+The app notifies you of new mail while it runs; *Settings* → *Notifications* turns
+that off. Two switches beside it:
+
+- **Keep running when the window is closed**: notices keep coming. Start Mailmux again, or
+  click a notice, to get the window back; Ctrl+Q ends the app.
+- **Start with the computer**: in the background, without a window.
+
+Notices follow your [quiet hours](./ntfy#when-not-to-be-disturbed) and never show the sender or
+the subject. While the app does not run there are none.

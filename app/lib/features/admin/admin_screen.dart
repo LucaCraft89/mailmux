@@ -10,6 +10,7 @@ import '../../core/toast/toast.dart';
 import '../../core/files/file_saver.dart';
 import '../../core/util/dates.dart';
 import '../ai/ai.dart';
+import '../../core/widgets/page_column.dart';
 import 'backup_copy_card.dart';
 import 'sso_tab.dart';
 
@@ -311,86 +312,84 @@ class _OAuthTabState extends ConsumerState<_OAuthTab> {
           _clientId.text = cfg.clientId;
           _tenant.text = cfg.tenant ?? 'common';
         }
-        return Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720),
-            child: ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                ListTile(
-                  leading: Icon(
-                    cfg.configured
-                        ? Icons.check_circle
-                        : Icons.radio_button_unchecked,
-                    color: cfg.configured
-                        ? Theme.of(context).colorScheme.primary
-                        : null,
-                  ),
-                  title: Text(switch ((_ms, cfg.configured)) {
-                    (false, true) => l.googleConfigured,
-                    (false, false) => l.googleNotConfigured,
-                    (true, true) => l.microsoftConfigured,
-                    (true, false) => l.microsoftNotConfigured,
-                  }),
+        return PageColumn(
+          maxWidth: 720,
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              ListTile(
+                leading: Icon(
+                  cfg.configured
+                      ? Icons.check_circle
+                      : Icons.radio_button_unchecked,
+                  color: cfg.configured
+                      ? Theme.of(context).colorScheme.primary
+                      : null,
                 ),
-                const SizedBox(height: 8),
-                Text(_ms ? l.microsoftRedirectHelp : l.googleRedirectHelp),
-                const SizedBox(height: 8),
-                Card.filled(
-                  child: ListTile(
-                    title: Text(l.redirectUri),
-                    subtitle: SelectableText(
-                      cfg.redirectUri.isEmpty
-                          ? l.redirectUriMissing
-                          : cfg.redirectUri,
-                      key: Key('admin.redirectUri.${widget.idp.slug}'),
-                      style: const TextStyle(fontFamily: 'monospace'),
-                    ),
-                    trailing: cfg.redirectUri.isEmpty
-                        ? null
-                        : IconButton(
-                            tooltip: l.copy,
-                            icon: const Icon(Icons.copy),
-                            onPressed: () => Clipboard.setData(
-                              ClipboardData(text: cfg.redirectUri),
-                            ),
+                title: Text(switch ((_ms, cfg.configured)) {
+                  (false, true) => l.googleConfigured,
+                  (false, false) => l.googleNotConfigured,
+                  (true, true) => l.microsoftConfigured,
+                  (true, false) => l.microsoftNotConfigured,
+                }),
+              ),
+              const SizedBox(height: 8),
+              Text(_ms ? l.microsoftRedirectHelp : l.googleRedirectHelp),
+              const SizedBox(height: 8),
+              Card.filled(
+                child: ListTile(
+                  title: Text(l.redirectUri),
+                  subtitle: SelectableText(
+                    cfg.redirectUri.isEmpty
+                        ? l.redirectUriMissing
+                        : cfg.redirectUri,
+                    key: Key('admin.redirectUri.${widget.idp.slug}'),
+                    style: const TextStyle(fontFamily: 'monospace'),
+                  ),
+                  trailing: cfg.redirectUri.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: l.copy,
+                          icon: const Icon(Icons.copy),
+                          onPressed: () => Clipboard.setData(
+                            ClipboardData(text: cfg.redirectUri),
                           ),
-                  ),
+                        ),
                 ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: _clientId,
-                  decoration: InputDecoration(labelText: l.clientId),
-                ),
-                if (_ms) ...[
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _tenant,
-                    decoration: InputDecoration(
-                      labelText: l.tenant,
-                      helperText: l.tenantHelp,
-                    ),
-                  ),
-                ],
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: _clientId,
+                decoration: InputDecoration(labelText: l.clientId),
+              ),
+              if (_ms) ...[
                 const SizedBox(height: 12),
                 TextField(
-                  controller: _secret,
-                  obscureText: true,
+                  controller: _tenant,
                   decoration: InputDecoration(
-                    labelText: l.clientSecret,
-                    helperText: l.clientSecretHelp,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: FilledButton(
-                    onPressed: _busy ? null : _save,
-                    child: Text(l.save),
+                    labelText: l.tenant,
+                    helperText: l.tenantHelp,
                   ),
                 ),
               ],
-            ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _secret,
+                obscureText: true,
+                decoration: InputDecoration(
+                  labelText: l.clientSecret,
+                  helperText: l.clientSecretHelp,
+                ),
+              ),
+              const SizedBox(height: 16),
+              Align(
+                alignment: Alignment.centerRight,
+                child: FilledButton(
+                  onPressed: _busy ? null : _save,
+                  child: Text(l.save),
+                ),
+              ),
+            ],
           ),
         );
       },
@@ -676,108 +675,106 @@ class _BackupsTabState extends ConsumerState<_BackupsTab> {
     return async.when(
       loading: () => const Center(child: LoadingIndicator()),
       error: (e, _) => Center(child: Text(describeError(l, e))),
-      data: (st) => Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 760),
-          child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              Text(l.backupsIntro, style: theme.textTheme.bodyMedium),
-              const SizedBox(height: 16),
-              Card.outlined(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    ListTile(
-                      leading: Icon(
-                        st.intervalHours > 0
-                            ? Icons.schedule
-                            : Icons.warning_amber_rounded,
-                        color: st.intervalHours > 0
-                            ? null
-                            : theme.colorScheme.error,
-                      ),
-                      title: Text(
-                        st.intervalHours > 0
-                            ? l.backupsSchedule(st.intervalHours, st.keep)
-                            : l.backupsOff,
-                      ),
-                      subtitle: SelectableText(l.backupsFolder(st.dir)),
+      data: (st) => PageColumn(
+        maxWidth: 760,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Text(l.backupsIntro, style: theme.textTheme.bodyMedium),
+            const SizedBox(height: 16),
+            Card.outlined(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ListTile(
+                    leading: Icon(
+                      st.intervalHours > 0
+                          ? Icons.schedule
+                          : Icons.warning_amber_rounded,
+                      color: st.intervalHours > 0
+                          ? null
+                          : theme.colorScheme.error,
                     ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                      child: Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: FilledButton.tonalIcon(
-                          key: const Key('admin.backupNow'),
-                          onPressed: _busy ? null : _backupNow,
-                          icon: _busy
-                              ? const SizedBox.square(
-                                  dimension: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Icon(Icons.backup_outlined),
-                          label: Text(l.backupNow),
+                    title: Text(
+                      st.intervalHours > 0
+                          ? l.backupsSchedule(st.intervalHours, st.keep)
+                          : l.backupsOff,
+                    ),
+                    subtitle: SelectableText(l.backupsFolder(st.dir)),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: FilledButton.tonalIcon(
+                        key: const Key('admin.backupNow'),
+                        onPressed: _busy ? null : _backupNow,
+                        icon: _busy
+                            ? const SizedBox.square(
+                                dimension: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.backup_outlined),
+                        label: Text(l.backupNow),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            if (st.canCopy) ...[
+              BackupCopyCard(copy: st.copy),
+              const SizedBox(height: 16),
+            ],
+            if (st.backups.isEmpty)
+              Padding(
+                padding: const EdgeInsets.all(24),
+                child: Center(child: Text(l.backupsEmpty)),
+              )
+            else
+              Card.outlined(
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  children: [
+                    for (final b in st.backups)
+                      ListTile(
+                        key: Key('admin.backup.${b.name}'),
+                        leading: Icon(switch (b.tag) {
+                          'manual' => Icons.touch_app_outlined,
+                          'pre-migrate' => Icons.upgrade,
+                          _ => Icons.schedule,
+                        }),
+                        title: Text(
+                          formatFullDate(b.createdAt, locale: locale),
+                        ),
+                        subtitle: Text(
+                          '${switch (b.tag) {
+                            'manual' => l.backupKindManual,
+                            'pre-migrate' => l.backupKindUpgrade,
+                            _ => l.backupKindScheduled,
+                          }} · ${_size(b.size)}',
+                        ),
+                        trailing: IconButton(
+                          key: Key('admin.backup.${b.name}.download'),
+                          tooltip: l.backupDownload,
+                          icon: const Icon(Icons.download),
+                          onPressed: () => _download(b),
                         ),
                       ),
-                    ),
                   ],
                 ),
               ),
-              const SizedBox(height: 16),
-              if (st.canCopy) ...[
-                BackupCopyCard(copy: st.copy),
-                const SizedBox(height: 16),
-              ],
-              if (st.backups.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Center(child: Text(l.backupsEmpty)),
-                )
-              else
-                Card.outlined(
-                  clipBehavior: Clip.antiAlias,
-                  child: Column(
-                    children: [
-                      for (final b in st.backups)
-                        ListTile(
-                          key: Key('admin.backup.${b.name}'),
-                          leading: Icon(switch (b.tag) {
-                            'manual' => Icons.touch_app_outlined,
-                            'pre-migrate' => Icons.upgrade,
-                            _ => Icons.schedule,
-                          }),
-                          title: Text(
-                            formatFullDate(b.createdAt, locale: locale),
-                          ),
-                          subtitle: Text(
-                            '${switch (b.tag) {
-                              'manual' => l.backupKindManual,
-                              'pre-migrate' => l.backupKindUpgrade,
-                              _ => l.backupKindScheduled,
-                            }} · ${_size(b.size)}',
-                          ),
-                          trailing: IconButton(
-                            key: Key('admin.backup.${b.name}.download'),
-                            tooltip: l.backupDownload,
-                            icon: const Icon(Icons.download),
-                            onPressed: () => _download(b),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              const SizedBox(height: 16),
-              Text(
-                l.backupRestoreHint,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
+            const SizedBox(height: 16),
+            Text(
+              l.backupRestoreHint,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

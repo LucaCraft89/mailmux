@@ -10,6 +10,7 @@ import '../auth/session_controller.dart';
 import '../compose/body_editor.dart' show formatSize;
 import '../live/live_events.dart';
 import '../shell/home_shell.dart' show folderIcon, folderLabel;
+import '../../core/widgets/page_column.dart';
 import 'mail_controllers.dart';
 import 'mail_view.dart';
 import 'thread_actions.dart';
@@ -98,74 +99,72 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
             ),
           ),
         ),
-        data: (s) => Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 760),
-            child: CustomScrollView(
-              slivers: [
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                  sliver: SliverList.list(
-                    children: [
-                      for (final a in s.accounts) _AccountCard(a),
-                      const SizedBox(height: 16),
-                      Text(l.storageLargest, style: t.textTheme.titleMedium),
-                      const SizedBox(height: 4),
-                      Text(
-                        s.largest.isEmpty ? l.threadListEmpty : l.storageHint,
-                        style: muted,
-                      ),
-                    ],
-                  ),
+        data: (s) => PageColumn(
+          maxWidth: 760,
+          child: CustomScrollView(
+            slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                sliver: SliverList.list(
+                  children: [
+                    for (final a in s.accounts) _AccountCard(a),
+                    const SizedBox(height: 16),
+                    Text(l.storageLargest, style: t.textTheme.titleMedium),
+                    const SizedBox(height: 4),
+                    Text(
+                      s.largest.isEmpty ? l.threadListEmpty : l.storageHint,
+                      style: muted,
+                    ),
+                  ],
                 ),
-                SliverList.builder(
-                  itemCount: s.largest.length,
-                  itemBuilder: (context, i) {
-                    final x = s.largest[i];
-                    return ListTile(
-                      key: Key('storage.thread.${x.id}'),
-                      leading: Checkbox(
-                        value: _picked.contains(x.id),
-                        onChanged: _busy
-                            ? null
-                            : (v) => setState(
-                                () => v == true
-                                    ? _picked.add(x.id)
-                                    : _picked.remove(x.id),
-                              ),
-                      ),
-                      title: Text(
-                        x.subject.isEmpty ? l.noSubject : x.subject,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      subtitle: Text(
-                        [
-                          x.from,
-                          formatFullDate(
-                            x.date,
-                            locale: Localizations.localeOf(context).toString(),
-                          ),
-                        ].join(' · '),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      trailing: Text(
-                        formatSize(x.bytes),
-                        style: t.textTheme.labelLarge,
-                      ),
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) =>
-                              ThreadScreen(threadId: x.id, subject: x.subject),
+              ),
+              SliverList.builder(
+                itemCount: s.largest.length,
+                itemBuilder: (context, i) {
+                  final x = s.largest[i];
+                  return ListTile(
+                    key: Key('storage.thread.${x.id}'),
+                    leading: Checkbox(
+                      value: _picked.contains(x.id),
+                      onChanged: _busy
+                          ? null
+                          : (v) => setState(
+                              () => v == true
+                                  ? _picked.add(x.id)
+                                  : _picked.remove(x.id),
+                            ),
+                    ),
+                    title: Text(
+                      x.subject.isEmpty ? l.noSubject : x.subject,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      [
+                        x.from,
+                        formatFullDate(
+                          x.date,
+                          locale: Localizations.localeOf(context).toString(),
                         ),
+                      ].join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: Text(
+                      formatSize(x.bytes),
+                      style: t.textTheme.labelLarge,
+                    ),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) =>
+                            ThreadScreen(threadId: x.id, subject: x.subject),
                       ),
-                    );
-                  },
-                ),
-                const SliverToBoxAdapter(child: SizedBox(height: 96)),
-              ],
-            ),
+                    ),
+                  );
+                },
+              ),
+              const SliverToBoxAdapter(child: SizedBox(height: 96)),
+            ],
           ),
         ),
       ),

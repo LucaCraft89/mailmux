@@ -9,7 +9,10 @@ import '../../core/prefs/ui_prefs.dart';
 import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
 import '../../core/offline/offline_cache.dart';
+import '../../core/desktop/desktop_app.dart';
 import '../../core/providers.dart';
+import '../../core/push/push_messages.dart';
+import '../../core/push/push_strings.dart';
 import '../../core/sse/sse_client.dart';
 import '../../core/toast/toast.dart';
 import '../accounts/accounts_controller.dart';
@@ -240,8 +243,27 @@ class LiveEventsController extends Notifier<LiveState> {
         ref.read(uiPrefsProvider.notifier).onRemoteRevision(revision);
       case OutboxStatusEvent():
         ref.read(sendToastsProvider).onStatus(ev);
+      case NoticeEvent(:final payload):
+        unawaited(_notice(payload));
       case null:
         break;
+    }
+  }
+
+  /// Only the desktop apps notify from here: elsewhere the push service does.
+  Future<void> _notice(Object? payload) async {
+    final desktop = ref.read(desktopAppProvider);
+    final notice = noticeForPayload(payload, devicePushStrings());
+    if (desktop == null || notice == null) return;
+    // New mail shows by itself in a window that is in use.
+    final inUse =
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    if (inUse && notice.tag == PushNotice.newMailTag) return;
+    try {
+      if (!await ref.read(devicePushProvider).isEnabled()) return;
+      await desktop.notify(notice);
+    } catch (e) {
+      debugPrint('notification failed: $e');
     }
   }
 
