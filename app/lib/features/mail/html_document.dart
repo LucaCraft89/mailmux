@@ -9,7 +9,8 @@ import 'mail_colors.dart';
 /// forms; only inline styles and data: images.
 /// With [colors] the mail stands on the app's own background instead of a
 /// white sheet, [side] from the edges. With [fit], layouts made for a wide
-/// screen give up their fixed widths on a narrow one.
+/// screen give up their fixed widths on a narrow one; whoever draws it takes
+/// the class `fit` off a message that is too wide even so, and shrinks it.
 String buildSandboxedDocument(
   String html, {
   ({Color background, Color text, Color link})? colors,
@@ -25,13 +26,13 @@ String buildSandboxedDocument(
   // Pictures and columns made for 600 pixels and more.
   const narrow =
       '@media(max-width:599px){'
-      'table,div,section,center,p{max-width:100vw!important;min-width:0!important}'
-      'td,th{min-width:0!important}'
-      'img{max-width:100%!important}}';
+      '.fit :is(table,div,section,center,p){max-width:100vw!important;min-width:0!important}'
+      '.fit :is(td,th){min-width:0!important}'
+      '.fit img{max-width:100%!important}}';
   const csp =
       "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; "
       "form-action 'none'; frame-src 'none'; base-uri 'none'";
-  return '<!DOCTYPE html><html><head><meta charset="utf-8">'
+  return '<!DOCTYPE html><html${fit ? ' class="fit" data-fit="1"' : ''}><head><meta charset="utf-8">'
       '<meta http-equiv="Content-Security-Policy" content="$csp">'
       '<meta name="viewport" content="width=device-width, initial-scale=1">'
       '<meta name="referrer" content="no-referrer">'

@@ -117,11 +117,13 @@ class _Frame {
     if (body == null || root == null || frame.clientWidth == 0) return;
     _width = frame.clientWidth;
     body.style.zoom = '1';
-    // Wide mail shrinks to the screen, down to half its size.
+    if (root.hasAttribute('data-fit')) root.classList.add('fit');
+    if (root.scrollWidth > _width) root.classList.remove('fit');
+    // Wide mail shrinks to the screen, down to a third of its size.
     // The margins do not shrink, so it takes more than one step.
     var zoom = 1.0;
-    for (var i = 0; i < 3 && root.scrollWidth > _width && zoom > 0.5; i++) {
-      zoom = max(0.5, zoom * _width / (root.scrollWidth + 1));
+    for (var i = 0; i < 4 && root.scrollWidth > _width && zoom > 0.34; i++) {
+      zoom = max(0.34, zoom * _width / (root.scrollWidth + 1));
       body.style.zoom = '$zoom';
     }
     // At no height, what sticks out is all of it.

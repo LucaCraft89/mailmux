@@ -56,6 +56,8 @@ const _fit = '''
 (function () {
   var root = document.documentElement, body = document.body, zoom = 1;
   body.style.zoom = 1;
+  if (root.dataset.fit) root.classList.add('fit');
+  if (root.scrollWidth > root.clientWidth) root.classList.remove('fit');
   for (var i = 0; i < 4 && root.scrollWidth > root.clientWidth && zoom > 0.34; i++) {
     zoom = Math.max(0.34, zoom * root.clientWidth / (root.scrollWidth + 1));
     body.style.zoom = zoom;

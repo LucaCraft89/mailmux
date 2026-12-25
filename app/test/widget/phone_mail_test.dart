@@ -154,5 +154,6 @@ void main() {
   test('layouts for wide screens give way on narrow ones', () {
     expect(buildSandboxedDocument('x'), contains('@media(max-width:599px)'));
     expect(buildSandboxedDocument('x', fit: false), isNot(contains('@media')));
+    expect(buildSandboxedDocument('x'), contains('<html class="fit"'));
   });
 }

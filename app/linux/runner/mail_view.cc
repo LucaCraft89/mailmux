@@ -90,6 +90,7 @@ const char kMeasure[] = R"js((() => {
   // What is wider than the view shrinks, down to a third.
   const root = document.documentElement;
   let zoom = 1;
+  if (root.scrollWidth > root.clientWidth) root.classList.remove('fit');
   for (let i = 0; i < 4 && root.scrollWidth > root.clientWidth && zoom > 0.34; i++) {
     zoom = Math.max(0.34, zoom * root.clientWidth / (root.scrollWidth + 1));
     document.body.style.zoom = zoom;
