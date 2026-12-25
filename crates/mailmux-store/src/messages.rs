@@ -29,6 +29,8 @@ pub struct NewMessage {
     pub body_text: String,
     pub has_attachments: bool,
     pub attachment_names: Vec<String>,
+    /// See `files.rs`; none when it is not known yet.
+    pub files: Option<serde_json::Value>,
     /// Display names of recipients, `(address, name)`, for the address book only.
     pub recipient_names: Vec<(String, String)>,
     /// The receiving server reported a DMARC pass for the From domain.
@@ -104,8 +106,8 @@ pub async fn ingest(
             sqlx::query(
                 "INSERT INTO messages (id, user_id, account_id, blob_hash, message_id_hdr, in_reply_to, references_hdr,
                     subject, normalized_subject, from_addr, from_name, to_addrs, cc_addrs, bcc_addrs, date, size,
-                    snippet, has_attachments, attachment_names, sender_verified, category, search_tsv)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,lower($10),$11,$12,$13,$14,$15,$16,$17,$18,$19,$21,$22,
+                    snippet, has_attachments, attachment_names, sender_verified, category, files, search_tsv)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,lower($10),$11,$12,$13,$14,$15,$16,$17,$18,$19,$21,$22,$23,
                     setweight(to_tsvector('simple', unaccent(coalesce($8,''))), 'A') ||
                     setweight(to_tsvector('simple', unaccent($11 || ' ' || $10)), 'B') ||
                     setweight(to_tsvector('simple', unaccent(array_to_string($19, ' '))), 'C') ||
@@ -133,6 +135,7 @@ pub async fn ingest(
             .bind(&msg.body_text)
             .bind(msg.sender_verified)
             .bind(&msg.category)
+            .bind(&msg.files)
             .execute(&mut **tx)
             .await?;
             crate::contacts::record(tx, user, msg).await?;

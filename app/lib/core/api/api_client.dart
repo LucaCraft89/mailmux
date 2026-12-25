@@ -1911,6 +1911,33 @@ class MailmuxApi {
     ),
   );
 
+  /// Files of the mail that [q] finds (all of it when empty), newest first.
+  Future<List<AttachedFile>> files({
+    String q = '',
+    String? kind,
+    String? account,
+    String? group,
+    AttachedFile? after,
+    int limit = 50,
+  }) async {
+    final list = await _list(
+      '/files',
+      query: {
+        'limit': '$limit',
+        if (q.isNotEmpty) 'q': q,
+        'kind': ?kind,
+        'account': ?account,
+        'group': ?group,
+        if (after != null) ...{
+          'before': after.date,
+          'before_id': after.messageId,
+          'before_n': '${after.n}',
+        },
+      },
+    );
+    return [for (final j in list) AttachedFile.fromJson(j)];
+  }
+
   /// Unread inbox conversations per account and group.
   Future<UnreadCounts> unread() async =>
       UnreadCounts.fromJson(await _obj('GET', '/unread'));

@@ -3217,5 +3217,18 @@
   "desktopAutostart": "Start with the computer",
   "desktopAutostartHint": "In the background, without a window.",
   "desktopQuit": "Quit Mailmux",
-  "desktopChangeFailed": "That could not be changed on this computer."
+  "desktopChangeFailed": "That could not be changed on this computer.",
+  "files": "Files",
+  "filesSearch": "Search files: name, sender, text",
+  "filesAll": "All",
+  "filesImages": "Pictures",
+  "filesPdf": "PDF",
+  "filesDocuments": "Documents",
+  "filesSheets": "Sheets",
+  "filesSlides": "Slides",
+  "filesArchives": "Archives",
+  "filesMedia": "Audio and video",
+  "filesOther": "Other",
+  "filesNone": "No files here.",
+  "filesGoTo": "Go to the conversation"
 }

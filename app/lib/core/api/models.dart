@@ -1705,6 +1705,50 @@ class StorageUse {
 }
 
 /// One of the largest conversations.
+/// One file attached to a message, in the list of all files.
+class AttachedFile {
+  const AttachedFile({
+    required this.messageId,
+    required this.threadId,
+    required this.accountId,
+    required this.subject,
+    required this.from,
+    required this.date,
+    required this.n,
+    required this.kind,
+    required this.info,
+  });
+  final String messageId;
+  final String? threadId;
+  final String accountId;
+  final String subject;
+  final String from;
+
+  /// As the server wrote it: the cursor must not lose its microseconds.
+  final String date;
+
+  /// Its place in the message.
+  final int n;
+
+  /// `image`, `pdf`, `document`, `sheet`, `slides`, `archive`, `media`, `other`.
+  final String kind;
+  final AttachmentInfo info;
+
+  DateTime? get day => DateTime.tryParse(date)?.toLocal();
+
+  factory AttachedFile.fromJson(Json j) => AttachedFile(
+    messageId: jString(j, 'message_id'),
+    threadId: jStringOrNull(j, 'thread_id'),
+    accountId: jString(j, 'account_id'),
+    subject: jString(j, 'subject'),
+    from: jString(j, 'from'),
+    date: jString(j, 'date'),
+    n: jInt(j, 'n'),
+    kind: jString(j, 'kind', 'other'),
+    info: AttachmentInfo.fromJson(j),
+  );
+}
+
 class LargeThread {
   const LargeThread({
     required this.id,

@@ -36,6 +36,7 @@ import 'layout_prefs.dart';
 import 'mail_shortcuts.dart';
 import '../accounts/reconnect.dart';
 import '../mail/inbox_tabs.dart';
+import '../mail/files_screen.dart';
 import '../mail/labels.dart';
 import '../theme/own_files.dart';
 import '../theme/theme_settings.dart';
@@ -884,6 +885,7 @@ class MailDrawer extends ConsumerWidget {
           return;
         }
         final extras = [
+          const FilesScreen(),
           if (hasAi) ...const [ChatScreen(), AskScreen(), DigestScreen()],
           if (outboxCount > 0) const OutboxScreen(),
           const AccountsScreen(),
@@ -1027,6 +1029,11 @@ class MailDrawer extends ConsumerWidget {
         const Padding(
           padding: EdgeInsets.symmetric(horizontal: 28, vertical: 4),
           child: Divider(),
+        ),
+        NavigationDrawerDestination(
+          key: const Key('drawer.files'),
+          icon: const Icon(Icons.attach_file),
+          label: Text(l.files),
         ),
         if (hasAi) ...[
           NavigationDrawerDestination(

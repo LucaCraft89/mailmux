@@ -16,6 +16,7 @@ mod dkim;
 mod error;
 mod extract;
 mod file_index;
+mod files;
 mod graph_push;
 mod keys;
 mod ocr;
@@ -244,6 +245,7 @@ async fn serve() -> anyhow::Result<()> {
     tokio::spawn(push::end_quiet(state.clone(), shutdown_rx.clone()));
     tokio::spawn(away::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(file_index::run(state.clone(), shutdown_rx.clone()));
+    tokio::spawn(files::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(meaning::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(ocr::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(backup::run(state.clone(), shutdown_rx.clone()));

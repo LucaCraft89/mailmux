@@ -18,6 +18,7 @@ mod backups;
 pub mod groups;
 pub mod export;
 pub mod import;
+mod files;
 mod labels;
 mod tabs;
 mod senders;
@@ -160,6 +161,7 @@ pub fn router(state: AppState) -> Router {
         .route("/contacts", get(contacts::suggest))
         .route("/contact-groups", get(contact_groups::list).post(contact_groups::create))
         .route("/contact-groups/{id}", axum::routing::patch(contact_groups::update).delete(contact_groups::delete))
+        .route("/files", get(files::list))
         .route("/storage", get(storage::overview))
         .route("/accounts/{id}/quota", get(storage::quota))
         .route("/newsletters", get(newsletters::list))

@@ -17,6 +17,7 @@ pub mod carddav;
 pub mod contact_groups;
 pub mod contacts;
 pub mod drafts;
+pub mod files;
 pub mod follow_ups;
 pub mod newsletters;
 pub mod graph_subs;

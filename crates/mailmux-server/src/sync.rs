@@ -861,6 +861,7 @@ impl StoreSink {
                 .iter()
                 .filter_map(|a| a.filename.clone())
                 .collect(),
+            files: Some(crate::files::of(parsed)),
             recipient_names: parsed
                 .to
                 .iter()
