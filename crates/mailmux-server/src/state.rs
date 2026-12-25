@@ -58,6 +58,7 @@ pub struct Inner {
     pub ai_turns: &'static tokio::sync::Semaphore,
     pub passkeys: crate::api::passkeys::Passkeys,
     pub sso: crate::api::sso::Sso,
+    pub app_logins: crate::api::app_login::AppLogins,
     pub exports: crate::api::export::Exports,
     pub imports: crate::api::import::Imports,
     pub mcp_auth: crate::api::mcp_auth::McpAuth,

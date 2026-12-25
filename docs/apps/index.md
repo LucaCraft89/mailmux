@@ -26,8 +26,10 @@ actions follow you from one to the next.
 1. Enter the address of your server, such as `https://mail.example.org`.
 2. Enter the address and password that you got from your admin.
 
-Passkeys and single sign-on work in the web app; the others ask for the password
-and the two-factor code.
+Or choose **Sign in with the browser** after the first step. The page of your server opens
+in your browser; sign in there as you always do, also with a passkey or
+[single sign-on](../admin/sso), press **Continue**, and the app is signed in. The server
+must be 0.1.0-beta.2 or newer.
 
 ## Without a connection
 

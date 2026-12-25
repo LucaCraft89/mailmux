@@ -130,10 +130,12 @@ pub struct SetupStatus {
     passkeys: bool,
     /// The provider users can sign in through.
     sso: Option<String>,
+    /// Apps can sign in through the browser.
+    app_login: bool,
 }
 
 pub async fn setup_status(State(st): State<AppState>) -> ApiResult<Json<SetupStatus>> {
-    Ok(Json(SetupStatus { needs_setup: st.store.user_count().await? == 0, passkeys: st.passkeys.available(), sso: super::sso::name(&st).await? }))
+    Ok(Json(SetupStatus { needs_setup: st.store.user_count().await? == 0, passkeys: st.passkeys.available(), sso: super::sso::name(&st).await?, app_login: true }))
 }
 
 #[derive(Deserialize)]

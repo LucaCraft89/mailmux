@@ -1,13 +1,23 @@
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:crypto/crypto.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api/api_client.dart';
 import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
+import '../../core/browser_login/browser_login.dart';
 import '../../core/offline/offline_cache.dart';
 import '../../core/passkeys/passkeys.dart';
 import '../../core/platform/platform_info.dart';
 import '../../core/providers.dart';
 import '../../core/sso/sso.dart';
+
+/// The server is older than signing in through the browser.
+class BrowserLoginTooOld implements Exception {
+  const BrowserLoginTooOld();
+}
 
 enum SessionPhase {
   loading,
@@ -62,6 +72,9 @@ class SessionController extends Notifier<SessionState> {
   static const _kServer = 'server_url';
   static const _kToken = 'session_token';
 
+  /// A sign-in in the browser: Android may end the app meanwhile.
+  static const _kBrowser = 'browser_login';
+
   /// Wait for the server at start when there is saved mail to show.
   static const _patience = Duration(seconds: 5);
 
@@ -98,7 +111,72 @@ class SessionController extends Notifier<SessionState> {
     await _probe(server, await store.read(_kToken));
     final back = ref.read(ssoBrowserProvider).takeReturn();
     if (back != null) await _finishSso(server, back);
+    await _resumeBrowserLogin(server);
   }
+
+  Future<void> _resumeBrowserLogin(Uri server) async {
+    if (state.phase != SessionPhase.loggedOut) return;
+    final back = await ref.read(browserLoginProvider).takeReturn();
+    if (back == null) return;
+    final store = ref.read(credentialStoreProvider);
+    final kept = (await store.read(_kBrowser))?.split(' ');
+    await store.delete(_kBrowser);
+    if (kept?.length != 2 || kept![0] != back.state) return;
+    try {
+      await _loggedIn(
+        server,
+        await _api(server)
+            .finishBrowserLogin(code: back.code, verifier: kept[1]),
+      );
+    } on ApiException {
+      // The login screen is there to try again.
+    }
+  }
+
+  /// Signs in on the server's page in the browser. False when called off.
+  /// Throws [BrowserNotOpened], and [BrowserLoginTooOld] when the server does
+  /// not know this.
+  Future<bool> loginWithBrowser(DonePage done) async {
+    final server = state.server!;
+    final api = _api(server);
+    if (!await api.browserLoginAvailable()) throw const BrowserLoginTooOld();
+    final (key, verifier) = (_random(), _random());
+    final store = ref.read(credentialStoreProvider);
+    await store.write(_kBrowser, '$key $verifier');
+    try {
+      final code = await ref
+          .read(browserLoginProvider)
+          .ask(
+            (to) => server.replace(
+              path: server.path.isEmpty ? '/' : server.path,
+              fragment:
+                  'app?${Uri(
+                    queryParameters: AppRequest(challenge: _challenge(verifier), state: key, to: to, device: deviceName()).toQuery(),
+                  ).query}',
+            ),
+            state: key,
+            done: done,
+          );
+      if (code == null) return false;
+      await _loggedIn(
+        server,
+        await api.finishBrowserLogin(code: code, verifier: verifier),
+      );
+      return true;
+    } finally {
+      await store.delete(_kBrowser);
+    }
+  }
+
+  static String _random() {
+    final r = Random.secure();
+    return _base64([for (var i = 0; i < 32; i++) r.nextInt(256)]);
+  }
+
+  static String _challenge(String verifier) =>
+      _base64(sha256.convert(ascii.encode(verifier)).bytes);
+
+  static String _base64(List<int> b) => base64Url.encode(b).replaceAll('=', '');
 
   /// Leaves for the identity provider; the app starts anew on return.
   Future<void> loginWithSso() async {

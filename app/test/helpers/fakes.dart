@@ -172,7 +172,10 @@ class FakeDevicePush implements DevicePush {
     this.isSupported = true,
     this.enabled = false,
     this.failWith,
+    this.apps = const [],
   });
+  final List<PushApp> apps;
+  PushApp? picked;
 
   @override
   final bool isSupported;
@@ -185,10 +188,14 @@ class FakeDevicePush implements DevicePush {
   Future<bool> isEnabled() async => enabled;
 
   @override
-  Future<void> enable(MailmuxApi api) async {
+  Future<void> enable(MailmuxApi api, {ChoosePushApp? choose}) async {
     enableCalls++;
     final f = failWith;
     if (f != null) throw f;
+    if (apps.length > 1 && choose != null) {
+      picked = await choose(apps);
+      if (picked == null) throw const PushSetupException(PushFailure.cancelled);
+    }
     enabled = true;
   }
 

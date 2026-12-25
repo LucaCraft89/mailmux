@@ -1311,5 +1311,18 @@
   "aboutVersion": "Versione {version}",
   "aboutSource": "Codice sorgente",
   "aboutLicence": "Software libero con licenza AGPL 3.0",
-  "aboutLibraries": "Librerie e relative licenze"
+  "aboutLibraries": "Librerie e relative licenze",
+  "browserLogin": "Accedi con il browser",
+  "browserLoginWaiting": "Continua nel browser. Quando hai finito, l’app accede da sola.",
+  "browserLoginDone": "Accesso effettuato",
+  "browserLoginDoneHint": "Torna a Mailmux. Puoi chiudere questa pagina.",
+  "browserLoginTooOld": "Questo server è troppo vecchio. Usa la password o aggiorna il server.",
+  "browserLoginNoBrowser": "Impossibile aprire un browser. Usa la password.",
+  "browserLoginExpired": "È passato troppo tempo. Riprova.",
+  "browserLoginSubtitle": "Accedi per continuare nell’app",
+  "appRequestTitle": "Accedere nell’app?",
+  "appRequestText": "Mailmux su questo dispositivo avrà accesso a tutta la tua posta come {user}. Continua solo se hai appena scelto «Accedi con il browser» nell’app.",
+  "appRequestAllow": "Continua",
+  "appRequestOpen": "Apri Mailmux",
+  "pushChooseApp": "Quale app deve consegnare le notifiche?"
 }

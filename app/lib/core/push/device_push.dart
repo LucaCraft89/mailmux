@@ -17,9 +17,22 @@ enum PushFailure {
   /// The distributor never answered with an endpoint.
   timeout,
 
+  /// The user picked no app to deliver them.
+  cancelled,
+
   /// Anything else; see [PushSetupException.detail].
   failed,
 }
+
+/// An app that can deliver notifications (a UnifiedPush distributor).
+class PushApp {
+  const PushApp(this.id, this.name);
+  final String id;
+  final String name;
+}
+
+/// Null when the user picked none.
+typedef ChoosePushApp = Future<PushApp?> Function(List<PushApp> apps);
 
 class PushSetupException implements Exception {
   const PushSetupException(this.reason, [this.detail]);
@@ -43,7 +56,9 @@ abstract class DevicePush {
 
   /// Asks for permission, subscribes and registers with the server.
   /// Throws [PushSetupException] (or an `ApiException`).
-  Future<void> enable(MailmuxApi api);
+  /// With several apps to deliver them, [choose] picks one; without it the
+  /// first is taken.
+  Future<void> enable(MailmuxApi api, {ChoosePushApp? choose});
 
   /// Unsubscribes locally and tells the server.
   Future<void> disable(MailmuxApi api);
@@ -62,7 +77,7 @@ class UnsupportedDevicePush implements DevicePush {
   Future<bool> isEnabled() async => false;
 
   @override
-  Future<void> enable(MailmuxApi api) async =>
+  Future<void> enable(MailmuxApi api, {ChoosePushApp? choose}) async =>
       throw const PushSetupException(PushFailure.unsupported);
 
   @override
