@@ -40,6 +40,19 @@ void main() {
     );
   });
 
+  test('follows the colour of the device until one is chosen', () {
+    const t = ThemeSettings(seedColor: 0xFF102030, deviceColor: true);
+    expect(ThemeSettings.fromJson(t.toJson()), t);
+    expect(withDeviceColor(t, 0xFFABCDEF).seedColor, 0xFFABCDEF);
+    expect(withDeviceColor(t, null).seedColor, 0xFF102030);
+    expect(
+      withDeviceColor(const ThemeSettings(), 0xFFABCDEF).seedColor,
+      ThemeSettings.defaultSeed,
+    );
+    expect(t.copyWith(black: true).deviceColor, isTrue);
+    expect(t.copyWith(seedColor: 0xFF102030).deviceColor, isFalse);
+  });
+
   test('a shared theme changes the colours only', () {
     const theirs = ThemeSettings(
       seedColor: 0xFF102030,
@@ -116,6 +129,10 @@ void main() {
     tester.view.physicalSize = const Size(800, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
+    const device = MethodChannel('mailmux/device_color');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(device, (_) async => 0x445566);
+    addTearDown(() => messenger.setMockMethodCallHandler(device, null));
     SharedPreferences.setMockInitialValues({'appearance_sync': false});
     final sp = await SharedPreferences.getInstance();
     final c = ProviderContainer(
@@ -138,6 +155,11 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    await tester.pumpAndSettle();
+    await tap('theme.device');
+    expect(now().deviceColor, isTrue);
+    expect(find.byIcon(Icons.check), findsOneWidget);
+
     await tap('theme.palette.vivid');
     await tap('theme.black');
     await tester.tap(find.text('High'));
@@ -155,6 +177,7 @@ void main() {
     await tester.pump();
     await tap('theme.useColor');
     expect(now().seedColor, 0xFF123456);
+    expect(now().deviceColor, isFalse);
 
     await tester.tap(find.byKey(const Key('theme.copy')));
     await tester.pump();

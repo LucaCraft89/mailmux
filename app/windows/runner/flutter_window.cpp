@@ -1,5 +1,6 @@
 #include "flutter_window.h"
 
+#include <dwmapi.h>
 #include <flutter/standard_method_codec.h>
 #include <shellapi.h>
 
@@ -66,6 +67,21 @@ bool FlutterWindow::OnCreate() {
       &flutter::StandardMethodCodec::GetInstance());
   channel_->SetMethodCallHandler(
       [this](const auto& call, auto result) { OnCall(call, *result); });
+
+  // The accent colour of Windows.
+  device_color_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+      flutter_controller_->engine()->messenger(), "mailmux/device_color",
+      &flutter::StandardMethodCodec::GetInstance());
+  device_color_->SetMethodCallHandler([](const auto&, auto result) {
+    DWORD color = 0;
+    BOOL opaque = FALSE;
+    if (FAILED(DwmGetColorizationColor(&color, &opaque))) {
+      result->Success();
+    } else {
+      result->Success(
+          flutter::EncodableValue(static_cast<int64_t>(color & 0xFFFFFF)));
+    }
+  });
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     if (!background_) this->Show();
@@ -160,6 +176,7 @@ void FlutterWindow::ShowTrayMenu() {
 void FlutterWindow::OnDestroy() {
   RemoveTrayIcon();
   channel_ = nullptr;
+  device_color_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }

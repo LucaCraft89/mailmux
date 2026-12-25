@@ -78,6 +78,7 @@ int? parseHex(String s) {
 class ThemeSettings {
   const ThemeSettings({
     this.seedColor = defaultSeed,
+    this.deviceColor = false,
     this.themeMode = ThemeMode.system,
     this.density = AppDensity.standard,
     this.expressive = true,
@@ -98,6 +99,9 @@ class ThemeSettings {
 
   /// ARGB seed for `ColorScheme.fromSeed`.
   final int seedColor;
+
+  /// Take the colour of the device instead, where it has one.
+  final bool deviceColor;
   final ThemeMode themeMode;
   final AppDensity density;
 
@@ -124,6 +128,7 @@ class ThemeSettings {
 
   ThemeSettings copyWith({
     int? seedColor,
+    bool? deviceColor,
     ThemeMode? themeMode,
     AppDensity? density,
     bool? expressive,
@@ -137,6 +142,8 @@ class ThemeSettings {
     (String, String)? Function()? font,
   }) => ThemeSettings(
     seedColor: seedColor ?? this.seedColor,
+    // Choosing a colour ends following the device.
+    deviceColor: deviceColor ?? (seedColor == null && this.deviceColor),
     themeMode: themeMode ?? this.themeMode,
     density: density ?? this.density,
     expressive: expressive ?? this.expressive,
@@ -155,6 +162,7 @@ class ThemeSettings {
   Map<String, dynamic> toJson() => {
     'version': schemaVersion,
     'seed_color': hexOf(seedColor),
+    'device_color': deviceColor,
     'theme_mode': themeMode.name,
     'density': density.name,
     'expressive': expressive,
@@ -176,6 +184,7 @@ class ThemeSettings {
     String? text(String k) => j[k] is String ? j[k] as String : null;
     return ThemeSettings(
       seedColor: (s is String ? parseHex(s) : null) ?? defaultSeed,
+      deviceColor: j['device_color'] == true,
       themeMode: _named(ThemeMode.values, j['theme_mode'], ThemeMode.system),
       density: _named(AppDensity.values, j['density'], AppDensity.standard),
       expressive: j['expressive'] is bool ? j['expressive'] as bool : true,
@@ -235,6 +244,7 @@ class ThemeSettings {
   bool operator ==(Object other) =>
       other is ThemeSettings &&
       other.seedColor == seedColor &&
+      other.deviceColor == deviceColor &&
       other.themeMode == themeMode &&
       other.density == density &&
       other.expressive == expressive &&
@@ -251,6 +261,7 @@ class ThemeSettings {
   @override
   int get hashCode => Object.hash(
     seedColor,
+    deviceColor,
     themeMode,
     density,
     expressive,
@@ -303,6 +314,10 @@ const seedChoices = <int>[
   0xFF6D4C41,
   0xFF546E7A,
 ];
+
+/// [device] is the device's own colour.
+ThemeSettings withDeviceColor(ThemeSettings s, int? device) =>
+    s.deviceColor && device != null ? s.copyWith(seedColor: device) : s;
 
 ColorScheme buildScheme(ThemeSettings s, Brightness brightness) {
   final c = ColorScheme.fromSeed(

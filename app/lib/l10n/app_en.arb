@@ -199,6 +199,7 @@
   "securityPlain": "None",
   "securityStarttls": "STARTTLS",
   "securityTls": "SSL/TLS",
+  "themeDeviceColor": "Like this device",
   "seedColor": "Colour",
   "send": "Send",
   "sendNotSupported": "This server cannot send mail yet.",

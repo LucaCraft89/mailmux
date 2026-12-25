@@ -46,6 +46,8 @@ class FlutterWindow : public Win32Window {
   void ShowTrayMenu();
 
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel_;
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+      device_color_;
   bool background_;
   // Closing the window hides it.
   bool keep_running_ = false;
