@@ -1,0 +1,15 @@
+{
+  "name": "mailmux-docs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vitepress dev",
+    "build": "vitepress build",
+    "preview": "vitepress preview",
+    "colors": "node .vitepress/theme/colors.mjs"
+  },
+  "devDependencies": {
+    "@material/material-color-utilities": "0.4.0",
+    "vitepress": "1.6.4"
+  }
+}

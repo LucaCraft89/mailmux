@@ -29,7 +29,7 @@ Uri normaliseServerUrl(String input) {
   return u.replace(path: path, query: null, fragment: null);
 }
 
-/// Typed client for the Mailmux HTTP API (docs/API.md).
+/// Typed client for the Mailmux HTTP API (docs/dev/api.md).
 ///
 /// The token is only ever placed in the Authorization header (or the SSE
 /// query string, see [eventsUri]) and never logged.
@@ -598,7 +598,7 @@ class MailmuxApi {
     ),
   );
 
-  /// [config] as in docs/API.md (`JmapConfig`).
+  /// [config] as in docs/dev/api.md (`JmapConfig`).
   Future<Account> addJmapAccount({
     required String email,
     required String displayName,

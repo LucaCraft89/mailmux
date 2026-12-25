@@ -1,0 +1,34 @@
+# Writing and sending
+
+- **Format**: Markdown with a preview, formatted text, or plain text. Settings, Sending
+  picks the one you start with.
+- **From**: the account that was written to, or its alias. You can change it.
+- Paste or drop pictures and files. Large ones upload in pieces and survive a bad
+  connection.
+- Drafts are saved as you type and are there on every device.
+
+<Shot src="compose.webp" dark="compose-dark.webp" alt="Writing a message" />
+
+## Send, and take it back
+
+After **Send** there are ten seconds to undo it; Settings changes the time. The arrow
+next to it offers:
+
+- **Schedule send**: the server sends it, so your devices may be off.
+- **If no answer in 3 days**: brings the conversation back when nobody replied.
+
+If the server of your provider refuses a message, the notice says why, and the message
+stays in the **Outbox** until you decide.
+
+## Less typing
+
+- **Signatures** for each account, one for new messages and one for replies.
+- **Saved texts**: pieces you write often, inserted with a button.
+- **Groups of contacts**: type the name of the group in *To*.
+- **Draft with AI**, if [the admin set it up](../admin/ai): say in a few words what you
+  want. You read and send it yourself.
+
+## Out of office
+
+Settings, **Out of office**: a text, the first and last day, and which accounts answer.
+Each person gets it once. Newsletters and lists get none.

@@ -969,7 +969,7 @@
   "aiWritingIntro": "Lo usano le bozze e l'assistente: spesso un modello più capace. Riassunti, domande e riepilogo restano al modello qui sopra. Se si trova altrove, agli utenti viene chiesto prima che la loro posta vi sia inviata.",
   "aiWritingKeyHelp": "Vuoto per Ollama, o per usare la chiave qui sopra allo stesso indirizzo.",
   "aiWritingOffDone": "Il modello qui sopra torna a occuparsi della scrittura",
-  "protonBridgeHint": "Serve Proton Mail Bridge, configurato accanto a Mailmux (docs/PROTON.md) o su un'altra macchina: in quel caso cambia i nomi dei server. Usa il nome utente e la password mostrati da Bridge, non la password di Proton. Mailmux ti chiederà di fidarti del certificato di Bridge.",
+  "protonBridgeHint": "Serve Proton Mail Bridge, configurato accanto a Mailmux (lucacraft89.github.io/mailmux/accounts/proton) o su un'altra macchina: in quel caso cambia i nomi dei server. Usa il nome utente e la password mostrati da Bridge, non la password di Proton. Mailmux ti chiederà di fidarti del certificato di Bridge.",
   "diskFull": "Il disco del server è pieno. La nuova posta resta presso il provider finché non c'è spazio.",
   "diskFullAdmin": "Il disco del server è pieno ({free} liberi). Mailmux non scarica nuova posta finché non liberi spazio.",
   "diskLow": "Il disco del server si sta riempiendo: {free} liberi. Mailmux smette di scaricare nuova posta prima che sia pieno.",

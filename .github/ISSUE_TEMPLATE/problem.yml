@@ -1,0 +1,46 @@
+name: Something does not work
+description: A problem with the server, an app or the documentation
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Security problems go [here](https://github.com/LucaCraft89/mailmux/security/advisories/new) instead."
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, what you got. Screenshots help; cover names and addresses.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Settings, About
+      placeholder: 0.1.0-beta.1
+    validations:
+      required: true
+  - type: dropdown
+    id: app
+    attributes:
+      label: Where?
+      multiple: true
+      options: [Server, Android, Linux, Windows, Browser on a computer, Browser on a phone, Documentation]
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How is the server installed?
+      options: [Docker, Proxmox script, Without Docker, Built from source, It is not my server]
+  - type: input
+    id: provider
+    attributes:
+      label: Mail provider, if it matters
+      placeholder: Gmail, Outlook, iCloud, my own Dovecot ...
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: "`docker compose logs --tail 100 mailmux` or `journalctl -u mailmux -n 100`. Take addresses out first."
+      render: text

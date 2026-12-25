@@ -125,13 +125,13 @@ pub struct MessageBody {
     attachments: Vec<mailmux_mime::Attachment>,
     list_unsubscribe: Option<mailmux_mime::ListUnsubscribe>,
     has_calendar: bool,
-    /// The event the message is about (docs/API.md, `Invite`).
+    /// The event the message is about (docs/dev/api.md, `Invite`).
     invite: Option<InviteView>,
-    /// Tickets and reservations (docs/API.md, `Booking`); none next to an
+    /// Tickets and reservations (docs/dev/api.md, `Booking`); none next to an
     /// invitation.
     bookings: Vec<mailmux_mime::Booking>,
     parcels: Vec<mailmux_mime::Parcel>,
-    /// Meetings the text talks about (docs/API.md, `Plan`); none next to an
+    /// Meetings the text talks about (docs/dev/api.md, `Plan`); none next to an
     /// invitation or a booking.
     plans: Vec<mailmux_mime::Plan>,
     /// The calendar these events went to on their own.
@@ -139,9 +139,9 @@ pub struct MessageBody {
     /// The user's own spam filter moved it to Spam.
     spam_filtered: bool,
     remote_content_blocked: bool,
-    /// Trust badge and its reasons (docs/API.md, `Trust`).
+    /// Trust badge and its reasons (docs/dev/api.md, `Trust`).
     trust: mailmux_mime::Trust,
-    /// Its S/MIME or OpenPGP signature (docs/API.md, `Signature`).
+    /// Its S/MIME or OpenPGP signature (docs/dev/api.md, `Signature`).
     signature: Option<crate::signatures::SignatureView>,
     /// Whether `/messages/{id}/viruses` checks the attachments.
     virus_scan: bool,

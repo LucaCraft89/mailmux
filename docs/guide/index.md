@@ -1,0 +1,50 @@
+# The inbox
+
+The **unified inbox** shows the mail of all your accounts, newest first. A small
+coloured dot on the sender's picture shows the account.
+
+<Shot src="desktop-light.webp" dark="desktop-dark.webp" alt="The unified inbox and an open conversation" />
+
+- **Tabs** sort new mail: Primary, Promotions, Social, Updates and Forums. Make
+  [your own](./organise#tabs), or turn them off in Settings.
+- The **round button** at the right of the search bar switches between all accounts,
+  one of them or a group. It applies to every folder and to search.
+- Messages that belong together are **one conversation**, even across accounts.
+
+## Handle mail
+
+| | Phone | Computer |
+| --- | --- | --- |
+| Archive, delete | Swipe left or right | Buttons in the row, or `e` and `#` |
+| Several at once | Tap the pictures, then the bar at the top | Tick them, or `x` |
+| Star | The star | The star, or `s` |
+| Everything else | The three dots | The three dots, or the right mouse button |
+
+Every action shows **Undo** for a moment.
+
+## Later
+
+- **Snooze** takes a conversation out of the inbox and brings it back on time, with a
+  notice.
+- **Mute** keeps a busy conversation out of the inbox for good, unless you unmute it.
+- **Remind me**, when you write: if nobody has answered after some days, the message
+  comes up again.
+
+## Attachments
+
+PDF, pictures, Office and text files open in Mailmux, without a download. Search finds
+the words in them, and in [scans](../install/extras#search-in-scans) if the server is
+set up for it.
+
+## Keyboard
+
+| | |
+| --- | --- |
+| `j`, `k` | Next, previous conversation |
+| `x` | Select |
+| `e`, `#`, `!` | Archive, delete, spam |
+| `s`, `b`, `m` | Star, snooze, mute |
+| `c` | Write |
+| `/` | Search |
+| `?` | All of them |
+| `Esc` | Back |

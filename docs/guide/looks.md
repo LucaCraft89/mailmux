@@ -1,0 +1,23 @@
+# Looks and layout
+
+**Settings, Appearance**. Everything here follows you to your other devices, unless you turn
+off *Same appearance on all devices*.
+
+<Shot src="theme-light.webp" dark="theme-dark.webp" alt="Theme settings" />
+
+## Theme
+
+- Light, dark, or like the system. *Black background* saves power on OLED screens.
+- **Colour**: pick one, or enter your own. Mailmux makes a whole
+  [Material 3](https://m3.material.io) scheme from it, as this site does: try the palette
+  at the top of the page.
+- Six palettes, contrast, text size and the shape of corners.
+- Your own background picture and font.
+- **Share this theme**: a theme is a short text or a file that anybody can use.
+
+## Layout
+
+- **Density**: comfortable with two lines of text, standard, compact.
+- **Reading pane**: at the right, below, or off. Drag the gap to resize it.
+- **Customize**: what swiping does, the buttons in rows and in a conversation, and the order
+  of folders.

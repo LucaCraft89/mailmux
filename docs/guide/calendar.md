@@ -1,0 +1,28 @@
+# Calendar and contacts
+
+## Invitations and bookings
+
+An invitation shows its time, place and guests above the message; answer it there. Flights,
+trains, hotels, tables and parcels that shops describe in their mail get a card too, and
+so do plain sentences such as *Dinner on Saturday at 8?*
+
+**Settings, Calendar** connects the calendar they go to:
+
+| | |
+| --- | --- |
+| Nextcloud, iCloud, Fastmail, any CalDAV server | Address, username, app password |
+| Google Calendar | Sign in, if [the admin enabled it](../accounts/gmail#_5-google-calendar-optional) |
+
+**Add to calendar** is then one tap. *Add events automatically* does it by itself, for
+people you know and senders whose address is verified, and keeps up with changes.
+
+Outlook calendars are not supported yet.
+
+## Contacts
+
+Mailmux fills your address book as you send and receive mail. In **Settings, Contacts** you
+can correct names, import a vCard file, join several addresses of one person, merge
+duplicates and make groups.
+
+**CardDAV** (Nextcloud, iCloud, Fastmail) brings in your existing address book every six
+hours. It reads only: changes you make in Mailmux stay in Mailmux.

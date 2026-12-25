@@ -7,7 +7,7 @@
 // It keeps the app's own files only, and uses them only when the server does
 // not answer. Mail is kept by the app itself (lib/core/offline), never here.
 //
-// Payloads are content-free wake-ups (docs/API.md, "Push"):
+// Payloads are content-free wake-ups (docs/dev/api.md, "Push"):
 //   {"type":"new_mail","count":N}, {"type":"snooze_ended","count":N},
 //   {"type":"no_answer","count":N},
 //   {"type":"account_needs_reauth"}, {"type":"approval_needed"},

@@ -1,7 +1,7 @@
 # Mailmux app
 
 Flutter client for Mailmux (Android, Linux, Windows, web) talking to the server's
-HTTP API (`docs/API.md`). The web build is served by the server itself.
+HTTP API (`docs/dev/api.md`). The web build is served by the server itself.
 
 ## Requirements
 
@@ -48,7 +48,7 @@ flutter build apk --release        # or: flutter build appbundle
 
 Release builds are signed with the key in `MAILMUX_KEYSTORE` (a file),
 `MAILMUX_KEYSTORE_PASSWORD` and `MAILMUX_KEY_ALIAS` (default `mailmux`), and
-with the debug key when there is none ([docs/RELEASING.md](../docs/RELEASING.md)).
+with the debug key when there is none ([docs/dev/releasing.md](../docs/dev/releasing.md)).
 `android/smoke.sh app.apk picture.png` starts an APK in an emulator and checks
 that the sign-in screen shows.
 
@@ -82,7 +82,7 @@ flutter build windows --release    # output: build/windows/x64/runner/Release
 lib/
   app.dart, main.dart          MaterialApp, theme, l10n, AuthGate
   core/brand.dart              the logo as a widget, the version
-  core/api/                    models (fromJson per docs/API.md), typed errors, MailmuxApi
+  core/api/                    models (fromJson per docs/dev/api.md), typed errors, MailmuxApi
   core/sse/                    SSE client: EventSource (web) / streamed http (native)
   core/storage/                token + server URL storage (secure storage / localStorage)
   core/files/, core/platform/  downloads and platform info (conditional imports)
