@@ -142,17 +142,7 @@ impl ParsedMessage {
         let Some(domain) = self.from.as_ref().and_then(|f| f.address.rsplit_once('@')).map(|(_, d)| d.trim()) else {
             return false;
         };
-        let Some(top) = self.authentication_results.first() else { return false };
-        strip_comments(top).split(';').any(|entry| {
-            let mut words = entry.split_whitespace();
-            let Some(result) = words.next() else { return false };
-            result.eq_ignore_ascii_case("dmarc=pass")
-                && words.any(|w| {
-                    w.split_once('=').is_some_and(|(k, v)| {
-                        k.eq_ignore_ascii_case("header.from") && v.trim_matches('"').eq_ignore_ascii_case(domain)
-                    })
-                })
-        })
+        self.authentication_results.first().is_some_and(|top| dmarc_passed(top, domain))
     }
 
     /// Lowercased addresses of From, Sender, Reply-To, To, Cc and Bcc.
@@ -168,6 +158,20 @@ impl ParsedMessage {
             .filter(|a| !a.is_empty())
             .collect()
     }
+}
+
+/// Does an `Authentication-Results` value say `dmarc=pass` for the From
+/// domain `domain`?
+pub fn dmarc_passed(results: &str, domain: &str) -> bool {
+    strip_comments(results).split(';').any(|entry| {
+        let mut words = entry.split_whitespace();
+        let Some(result) = words.next() else { return false };
+        result.eq_ignore_ascii_case("dmarc=pass")
+            && words.any(|w| {
+                w.split_once('=')
+                    .is_some_and(|(k, v)| k.eq_ignore_ascii_case("header.from") && v.trim_matches('"').eq_ignore_ascii_case(domain))
+            })
+    })
 }
 
 /// Parse a raw RFC 5322 message. Never panics; on unparseable input the

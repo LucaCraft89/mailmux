@@ -9,14 +9,23 @@
 //! are rotated, so a check months later would fail for no fault of the mail).
 //! A signature counts when its domain shares the From address's
 //! organisational domain, as DMARC's relaxed alignment asks.
+//!
+//! A mailing list or a forward can break those signatures. Large services
+//! then write down what they found when the mail reached them, and sign that
+//! too (ARC, RFC 8617). It counts when one of those we know did it last.
 
 use std::time::Duration;
 
-use mail_auth::{AuthenticatedMessage, DkimOutput, DkimResult, DnsCache, MessageAuthenticator, NoCache, Parameters};
+use mail_auth::{ArcOutput, ArcResult, AuthenticatedMessage, DkimOutput, DkimResult, DnsCache, MessageAuthenticator, NoCache, Parameters};
 use mailmux_core::ProviderKind;
 
 /// Longest a check may take (DNS lookups for the keys).
 const TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Whose word is taken for what a message was when they forwarded it: Gmail
+/// and Google Groups, Microsoft 365 and Fastmail. Anyone can write such a
+/// record, so it only means something from those who don't lie.
+const SEALERS: &[&str] = &["google.com", "microsoft.com", "messagingengine.com"];
 
 /// Verifies DKIM signatures; does nothing when no resolver could be set up.
 #[derive(Clone)]
@@ -35,7 +44,8 @@ impl DkimChecker {
     }
 
     /// The domain of a valid DKIM signature aligned with the From address
-    /// (`from`, an address or a bare domain), if there is one.
+    /// (`from`, an address or a bare domain), if there is one. Otherwise the
+    /// From domain, when a service we know vouches for it.
     pub async fn aligned_pass(&self, raw: &[u8], from: &str) -> Option<String> {
         self.aligned_pass_with::<NoCache>(raw, from, None).await
     }
@@ -47,33 +57,51 @@ impl DkimChecker {
             return None;
         }
         let msg = AuthenticatedMessage::parse(raw)?;
-        if msg.dkim_signatures().is_empty() {
-            return None;
-        }
         // A second From above the signed one would show another name on a
         // signature that still verifies. (Signatures with `l=`, which let
         // text be appended, are already refused by `parse`.)
         if msg.headers().iter().filter(|(n, _)| n.trim_ascii().eq_ignore_ascii_case(b"from")).count() != 1 {
             return None;
         }
-        let out = match cache {
-            Some(c) => tokio::time::timeout(TIMEOUT, auth.verify_dkim(Parameters::new(&msg).with_cache(c))).await,
-            None => tokio::time::timeout(TIMEOUT, auth.verify_dkim(&msg)).await,
-        };
-        let out = match out {
-            Ok(o) => o,
-            Err(_) => {
-                tracing::debug!(domain = %from_domain, "DKIM check timed out");
-                return None;
+        let check = async {
+            if !msg.dkim_signatures().is_empty() {
+                let out = match cache {
+                    Some(c) => auth.verify_dkim(Parameters::new(&msg).with_cache(c)).await,
+                    None => auth.verify_dkim(&msg).await,
+                };
+                if let Some(domain) = aligned(&out, &from_domain) {
+                    return Some(domain);
+                }
             }
+            let arc = match cache {
+                Some(c) => auth.verify_arc(Parameters::new(&msg).with_cache(c)).await,
+                None => auth.verify_arc(&msg).await,
+            };
+            vouched(&arc, &from_domain).then_some(from_domain.clone())
         };
-        aligned(&out, &from_domain)
+        tokio::time::timeout(TIMEOUT, check).await.unwrap_or_else(|_| {
+            tracing::debug!(domain = %from_domain, "DKIM check timed out");
+            None
+        })
     }
 }
 
 fn org(domain: &str) -> String {
     let d = domain.trim_end_matches('.').to_ascii_lowercase();
     psl::domain_str(&d).unwrap_or(&d).to_string()
+}
+
+/// Did the last one to handle the message find DMARC passed for
+/// `from_domain`, and is it one of [`SEALERS`]?
+fn vouched(arc: &ArcOutput<'_>, from_domain: &str) -> bool {
+    let Some(last) = arc.chain().last().filter(|_| matches!(arc.result(), ArcResult::Pass)) else { return false };
+    let (seal, sig) = (&last.seal.header, &last.signature.header);
+    let known = |d: &str| SEALERS.iter().any(|s| d.eq_ignore_ascii_case(s));
+    // What it signed must be the whole text, under this From.
+    if !known(&seal.d) || !known(&sig.d) || sig.l != 0 || !sig.h.iter().any(|h| h.eq_ignore_ascii_case("from")) {
+        return false;
+    }
+    mailmux_mime::dmarc_passed(&String::from_utf8_lossy(last.results.value), from_domain)
 }
 
 fn aligned(out: &[DkimOutput<'_>], from_domain: &str) -> Option<String> {
@@ -111,6 +139,7 @@ pub fn auth_results_trusted(kind: ProviderKind, account_email: &str, authserv_id
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mail_auth::arc::ArcSealer;
     use mail_auth::crypto::Ed25519Key;
     use mail_auth::dkim::{DkimSigner, DomainKey};
     use mail_auth::dns::TxtRecordParser;
@@ -232,6 +261,48 @@ mod tests {
         let (raw, dns) = signed("shop.example", MSG);
         let two = [b"From: Your bank <anna@news.shop.example>\r\n".as_slice(), &raw].concat();
         assert_eq!(checker.aligned_pass_with(&two, "anna@news.shop.example", Some(&dns)).await, None);
+    }
+
+    /// `message` as `sealer` forwarded it after finding `results`.
+    async fn sealed(sealer: &str, results: &str, message: &str) -> (Vec<u8>, Fixed) {
+        let pkcs8 = Ed25519Key::generate_pkcs8().unwrap();
+        let key = Ed25519Key::from_pkcs8_der(&pkcs8).unwrap();
+        let public = base64_public(&key);
+        let msg = AuthenticatedMessage::parse(message.as_bytes()).unwrap();
+        let found = mail_auth::AuthenticationResults::new(results);
+        let set = ArcSealer::from_key(key)
+            .domain(sealer)
+            .selector("arc")
+            .headers(["From", "To", "Subject"])
+            .seal(&msg, &found, &ArcOutput::default())
+            .unwrap();
+        let raw = format!("{}{}", set.to_header(), message).into_bytes();
+        let record = DomainKey::parse(format!("v=DKIM1; k=ed25519; p={public}").as_bytes()).unwrap();
+        let fixed = Fixed { txt: map(), mx: map(), v4: map(), v6: map(), ptr: map() };
+        fixed.txt.insert(format!("arc._domainkey.{sealer}.").into(), TxtRecord::from(record), Instant::now());
+        (raw, fixed)
+    }
+
+    #[tokio::test]
+    async fn a_known_service_vouches_for_forwarded_mail() {
+        let checker = DkimChecker::system();
+        let from = "anna@news.shop.example";
+        let pass = "mx.google.com; dmarc=pass (p=NONE) header.from=news.shop.example";
+        let (raw, dns) = sealed("google.com", pass, MSG).await;
+        assert_eq!(checker.aligned_pass_with(&raw, from, Some(&dns)).await.as_deref(), Some("news.shop.example"));
+        // Changed since.
+        let other = String::from_utf8(raw.clone()).unwrap().replace("shipped", "is held: pay the customs fee");
+        assert_eq!(checker.aligned_pass_with(other.as_bytes(), from, Some(&dns)).await, None);
+        let other = String::from_utf8(raw).unwrap().replace("From: Anna", "From: Your bank");
+        assert_eq!(checker.aligned_pass_with(other.as_bytes(), from, Some(&dns)).await, None);
+        // Anyone else can claim the same.
+        let (raw, dns) = sealed("evil.example", pass, MSG).await;
+        assert_eq!(checker.aligned_pass_with(&raw, from, Some(&dns)).await, None);
+        // It found another sender, or that it failed.
+        for found in ["mx.google.com; dmarc=pass header.from=evil.example", "mx.google.com; dkim=pass header.d=shop.example; dmarc=fail header.from=news.shop.example"] {
+            let (raw, dns) = sealed("google.com", found, MSG).await;
+            assert_eq!(checker.aligned_pass_with(&raw, from, Some(&dns)).await, None, "{found}");
+        }
     }
 
     #[test]
