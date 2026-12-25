@@ -27,7 +27,9 @@ String describeError(AppLocalizations l, Object error) {
     UntrustedCertificateException() => l.certUntrustedTitle,
     BadRequestException(message: 'password_required') => l.passwordRequired,
     BadRequestException(message: 'google_calendar_auth') =>
-      l.calendarErrorGoogle,
+      l.calendarErrorGoogle('Google'),
+    BadRequestException(message: 'outlook_calendar_auth') =>
+      l.calendarErrorGoogle('Outlook'),
     BadRequestException(message: 'sso_unreachable') => l.ssoUnreachable,
     BadRequestException(:final message) =>
       cardDavError(l, message) ??

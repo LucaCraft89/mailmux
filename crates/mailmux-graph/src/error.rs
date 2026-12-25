@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use mailmux_core::ProviderError;
+use mailmux_core::{ProviderError, FOLDER_EXISTS};
 use reqwest::header::{HeaderMap, RETRY_AFTER};
 use reqwest::StatusCode;
 
@@ -118,6 +118,9 @@ pub(crate) fn classify_api(status: StatusCode, headers: &HeaderMap, body: &str) 
         "syncstatenotfound" | "syncstateinvalid" | "resyncrequired" | "errorinvalidsyncstatedata"
     );
 
+    if lc == "errorfolderexists" {
+        return GraphError::Permanent(format!("{FOLDER_EXISTS}: {text}"));
+    }
     match status.as_u16() {
         410 => GraphError::SyncStateGone(text),
         400 | 404 if sync_state => GraphError::SyncStateGone(text),

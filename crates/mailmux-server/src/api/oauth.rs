@@ -65,6 +65,14 @@ impl Idp {
     }
 }
 
+/// Whose calendars a consent is for, in `oauth_states.provider`.
+fn calendar_tag(idp: Idp) -> &'static str {
+    match idp {
+        Idp::Google => "gcal",
+        Idp::Microsoft => "mscal",
+    }
+}
+
 pub(super) const GOOGLE_TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 
 /// The admin-registered OAuth client of an identity provider.
@@ -92,6 +100,10 @@ pub(crate) async fn oauth_client(st: &AppState, idp: Idp) -> ApiResult<Option<OA
 
 pub(crate) async fn google_client(st: &AppState) -> ApiResult<Option<OAuthClient>> {
     oauth_client(st, Idp::Google).await
+}
+
+pub(super) async fn microsoft_client(st: &AppState) -> ApiResult<Option<OAuthClient>> {
+    oauth_client(st, Idp::Microsoft).await
 }
 
 pub(crate) fn redirect_uri(st: &AppState, idp: Idp) -> Option<String> {
@@ -206,17 +218,17 @@ pub async fn start(
     Path(idp): Path<String>,
     Json(req): Json<StartRequest>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    let url = begin(&st, user.id, Idp::parse(&idp)?, None, req.redirect_after, req.login_hint.as_deref()).await?;
+    let url = begin(&st, user.id, Idp::parse(&idp)?, false, req.redirect_after, req.login_hint.as_deref()).await?;
     Ok(Json(json!({ "auth_url": url })))
 }
 
-/// The consent URL, for a mailbox or (`calendar`: its state tag) the
-/// user's Google calendars.
+/// The consent URL, for a mailbox or (`calendar`) the
+/// user's calendars there.
 pub(super) async fn begin(
     st: &AppState,
     user: UserId,
     idp: Idp,
-    calendar: Option<&str>,
+    calendar: bool,
     redirect_after: Option<String>,
     login_hint: Option<&str>,
 ) -> ApiResult<String> {
@@ -233,13 +245,19 @@ pub(super) async fn begin(
     st.store
         .create_oauth_state(
             &state,
-            &OAuthState { user_id: user, provider: calendar.unwrap_or(idp.state_tag()).into(), pkce_verifier: pkce.verifier.clone(), redirect_after },
+            &OAuthState { user_id: user, provider: if calendar { calendar_tag(idp) } else { idp.state_tag() }.into(), pkce_verifier: pkce.verifier.clone(), redirect_after },
         )
         .await?;
-    let scopes = if calendar.is_some() { mailmux_gmail::oauth::CALENDAR_SCOPES } else { mailmux_gmail::oauth::SCOPES };
+    let scopes = match (idp, calendar) {
+        (Idp::Google, false) => mailmux_gmail::oauth::SCOPES,
+        (Idp::Google, true) => mailmux_gmail::oauth::CALENDAR_SCOPES,
+        (Idp::Microsoft, false) => mailmux_graph::oauth::SCOPES,
+        (Idp::Microsoft, true) => mailmux_graph::oauth::CALENDAR_SCOPES,
+    };
     let url = match idp {
         Idp::Google => mailmux_gmail::oauth::authorization_url(scopes, &client.client_id, &redirect_uri, &state, &pkce.challenge),
         Idp::Microsoft => mailmux_graph::oauth::authorization_url(
+            scopes,
             &client.client_id,
             client.tenant.as_deref().unwrap_or("common"),
             &redirect_uri,
@@ -294,7 +312,7 @@ pub async fn callback(State(st): State<AppState>, Path(idp): Path<String>, Query
     match finish(&st, idp, q).await {
         Ok(Done::Mailbox(email, back)) => page(what, &format!("{email} is syncing now. You can close this window."), Some(&back)),
         Ok(Done::Calendar(email)) => {
-            page("Google Calendar connected", &format!("Events can be added to the calendars of {email}. You can close this window."), Some("/"))
+            page(&format!("{} connected", if idp == Idp::Google { "Google Calendar" } else { "Outlook calendar" }), &format!("Events can be added to the calendars of {email}. You can close this window."), Some("/"))
         }
         Err(e) => {
             tracing::warn!(error = %e, provider = idp.slug(), "oauth callback failed");
@@ -317,7 +335,7 @@ async fn finish(st: &AppState, idp: Idp, q: CallbackQuery) -> anyhow::Result<Don
     }
     let (Some(code), Some(state)) = (q.code, q.state) else { anyhow::bail!("missing code or state") };
     let pending = st.store.take_oauth_state(&state).await?.ok_or_else(|| anyhow::anyhow!("this sign-in link expired; start again"))?;
-    let calendar = idp == Idp::Google && pending.provider == super::calendar::GOOGLE_TAG;
+    let calendar = pending.provider == calendar_tag(idp);
     if !calendar && pending.provider != idp.state_tag() {
         anyhow::bail!("this sign-in link belongs to another provider; start again");
     }
@@ -346,6 +364,7 @@ async fn finish(st: &AppState, idp: Idp, q: CallbackQuery) -> anyhow::Result<Don
         Idp::Microsoft => {
             let tenant = client.tenant.as_deref().unwrap_or("common");
             let t = mailmux_graph::oauth::exchange_code(
+                if calendar { mailmux_graph::oauth::CALENDAR_SCOPES } else { mailmux_graph::oauth::SCOPES },
                 &client.client_id,
                 &client.client_secret,
                 &redirect_uri,
@@ -354,6 +373,10 @@ async fn finish(st: &AppState, idp: Idp, q: CallbackQuery) -> anyhow::Result<Don
                 &mailmux_graph::token_url_for_tenant(tenant),
             )
             .await?;
+            if calendar {
+                super::calendar::microsoft_connected(st, &client, pending.user_id, &t.email, &t.refresh_token).await?;
+                return Ok(Done::Calendar(t.email));
+            }
             (t.email, t.refresh_token)
         }
     };

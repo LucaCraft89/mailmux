@@ -25,7 +25,9 @@ pub enum Outcome {
     Absent,
     /// The calendar has a later version.
     Outdated,
-    /// Google put it there from the invitation and keeps it up to date.
+    /// It repeats in a way the calendar cannot hold (Outlook).
+    Unsupported,
+    /// Google or Outlook put it there from the invitation and keeps it up to date.
     Managed,
     /// The mail has nothing for a calendar.
     Nothing,

@@ -21,6 +21,10 @@ use crate::error::{classify_api, GraphError};
 /// account address, and read/write/send mail.
 pub const SCOPES: &str = "offline_access openid email User.Read Mail.ReadWrite Mail.Send";
 
+/// Scopes for adding events to the user's calendars; the mailbox settings name
+/// their time zone.
+pub const CALENDAR_SCOPES: &str = "offline_access openid email User.Read Calendars.ReadWrite MailboxSettings.Read";
+
 /// A PKCE verifier and its S256 challenge.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Pkce {
@@ -72,6 +76,7 @@ pub fn random_state() -> String {
 /// `prompt=select_account` lets the user pick which Microsoft account to add
 /// instead of silently reusing the browser's current sign-in.
 pub fn authorization_url(
+    scopes: &str,
     client_id: &str,
     tenant: &str,
     redirect_uri: &str,
@@ -85,7 +90,7 @@ pub fn authorization_url(
             ("response_type", "code"),
             ("redirect_uri", redirect_uri),
             ("response_mode", "query"),
-            ("scope", SCOPES),
+            ("scope", scopes),
             ("state", state),
             ("prompt", "select_account"),
             ("code_challenge", pkce_challenge),
@@ -127,6 +132,7 @@ impl fmt::Debug for OAuthTokens {
 /// multi-tenant apps the `email` claim is tenant-controlled and unverified.
 /// Without a usable claim, `GET /me` (`mail`, else `userPrincipalName`) is asked.
 pub async fn exchange_code(
+    scopes: &str,
     client_id: &str,
     client_secret: &str,
     redirect_uri: &str,
@@ -135,6 +141,7 @@ pub async fn exchange_code(
     token_url: &str,
 ) -> Result<OAuthTokens, ProviderError> {
     exchange_code_with_api_base(
+        scopes,
         client_id,
         client_secret,
         redirect_uri,
@@ -147,7 +154,9 @@ pub async fn exchange_code(
 }
 
 /// [`exchange_code`] with a custom Graph API base for the `/me` fallback (tests).
+#[allow(clippy::too_many_arguments)]
 pub async fn exchange_code_with_api_base(
+    scopes: &str,
     client_id: &str,
     client_secret: &str,
     redirect_uri: &str,
@@ -167,7 +176,7 @@ pub async fn exchange_code_with_api_base(
             ("code", code),
             ("redirect_uri", redirect_uri),
             ("code_verifier", verifier),
-            ("scope", SCOPES),
+            ("scope", scopes),
         ],
     )
     .await?;

@@ -27,6 +27,7 @@ mod providers;
 mod signatures;
 mod snooze;
 mod caldav;
+mod outlook_calendar;
 mod carddav;
 mod categories;
 mod trust;

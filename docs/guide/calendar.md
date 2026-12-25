@@ -1,6 +1,6 @@
 ---
 title: 'Calendar and contacts from your mail'
-description: 'Invitations, tickets and plans in mail go to Nextcloud, iCloud or Google Calendar. Contacts come from CardDAV.'
+description: 'Invitations, tickets and plans in mail go to Nextcloud, iCloud, Outlook or Google Calendar. Contacts come from CardDAV.'
 ---
 
 # Calendar and contacts
@@ -17,11 +17,15 @@ so do plain sentences such as *Dinner on Saturday at 8?*
 | --- | --- |
 | Nextcloud, iCloud, Fastmail, any CalDAV server | Address, username, app password |
 | Google Calendar | Sign in, if [the admin enabled it](../accounts/gmail#_5-google-calendar-optional) |
+| Outlook.com, Microsoft 365 | Sign in, if [the admin enabled it](../accounts/outlook#_3-calendar-optional) |
 
 **Add to calendar** is then one tap. *Add events automatically* does it by itself, for
 people you know and senders whose address is verified, and keeps up with changes.
 
-Outlook calendars are not supported yet.
+Mailmux never writes guests into Google and Outlook calendars, because both would send them
+an invitation. When the invitation went to that same Google or Outlook address, the event is
+there already and Mailmux leaves it alone. A few rare repetitions (*every month on the 31st*)
+have no counterpart in Outlook; Mailmux says so and adds nothing.
 
 ## Contacts
 

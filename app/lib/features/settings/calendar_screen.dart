@@ -14,9 +14,9 @@ final calendarProvider = FutureProvider.autoDispose<CalendarTarget?>(
   (ref) => ref.watch(apiProvider).calendar(),
 );
 
-/// Whether the admin has set up Google sign-in.
-final _googleProvider = FutureProvider.autoDispose<bool>(
-  (ref) => ref.watch(apiProvider).oauthConfigured(OAuthIdp.google),
+/// Whether the admin has set up signing in there.
+final _signInProvider = FutureProvider.autoDispose.family<bool, OAuthIdp>(
+  (ref, idp) => ref.watch(apiProvider).oauthConfigured(idp),
 );
 
 /// Settings › Calendar: the calendar events from mail go to.
@@ -28,7 +28,7 @@ class CalendarScreen extends ConsumerStatefulWidget {
 }
 
 class _CalendarScreenState extends ConsumerState<CalendarScreen> {
-  /// Back from Google's page in the browser.
+  /// Back from the sign-in page in the browser.
   late final _back = AppLifecycleListener(
     onResume: () => ref.invalidate(calendarProvider),
   );
@@ -45,13 +45,17 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
     super.dispose();
   }
 
-  Future<void> _google(BuildContext context, [CalendarTarget? target]) async {
+  Future<void> _signIn(
+    BuildContext context,
+    OAuthIdp idp, [
+    CalendarTarget? target,
+  ]) async {
     final l = context.l10n;
     final toasts = context.toasts;
     try {
       final url = await ref
           .read(apiProvider)
-          .startGoogleCalendar(loginHint: target?.username);
+          .startCalendarSignIn(idp, loginHint: target?.username);
       if (await launchUrl(url, mode: LaunchMode.externalApplication)) {
         toasts.show(
           l.calendarGoogleContinue,
@@ -156,13 +160,17 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                         spacing: 8,
                         runSpacing: 8,
                         children: [
-                          if (ref.watch(_googleProvider).value ?? false)
-                            FilledButton.icon(
-                              key: const Key('calendar.google'),
-                              onPressed: () => _google(context),
-                              icon: const Icon(Icons.open_in_browser),
-                              label: const Text('Google Calendar'),
-                            ),
+                          for (final (idp, name) in const [
+                            (OAuthIdp.google, 'Google Calendar'),
+                            (OAuthIdp.microsoft, 'Outlook'),
+                          ])
+                            if (ref.watch(_signInProvider(idp)).value ?? false)
+                              FilledButton.icon(
+                                key: Key('calendar.${idp.name}'),
+                                onPressed: () => _signIn(context, idp),
+                                icon: const Icon(Icons.open_in_browser),
+                                label: Text(name),
+                              ),
                           FilledButton.tonalIcon(
                             key: const Key('calendar.connect'),
                             onPressed: () => _connect(context, ref),
@@ -239,9 +247,10 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                         children: [
                           TextButton(
                             key: const Key('calendar.signin'),
-                            onPressed: () => t.google
-                                ? _google(context, t)
-                                : _connect(context, ref, t),
+                            onPressed: () => switch (t.idp) {
+                              final idp? => _signIn(context, idp, t),
+                              null => _connect(context, ref, t),
+                            },
                             child: Text(l.cardDavSignIn),
                           ),
                           TextButton(

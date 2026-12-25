@@ -1482,7 +1482,7 @@
   },
   "calendarTitle": "Calendar",
   "calendarHint": "Add invitations and bookings from your mail to a calendar",
-  "calendarIntro": "Choose where \"Add to calendar\" puts invitations and bookings from your mail: Google Calendar, or a CalDAV server (Nextcloud, iCloud, Fastmail, Radicale and others). Mailmux only touches events that came from your mail. Outlook calendars are not supported yet.",
+  "calendarIntro": "Choose where \"Add to calendar\" puts invitations and bookings from your mail: Google Calendar, Outlook, or a CalDAV server (Nextcloud, iCloud, Fastmail, Radicale and others). Mailmux only touches events that came from your mail.",
   "calendarConnect": "CalDAV server",
   "calendarChoose": "Add events to",
   "calendarDisconnectTitle": "Disconnect {host}?",
@@ -1623,8 +1623,16 @@
   "ssoOff": "Turn off",
   "ssoOffDone": "Single sign-on turned off",
   "calendarGoogleContinue": "Continue in the browser, then come back here.",
-  "calendarErrorGoogle": "Google no longer lets Mailmux use your calendar. Sign in again in Settings, under Calendar.",
-  "calendarManaged": "Google already has this event in {name} and keeps it up to date",
+  "calendarErrorGoogle": "{name} no longer lets Mailmux use your calendar. Sign in again in Settings, under Calendar.",
+  "@calendarErrorGoogle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "calendarUnsupported": "This event repeats in a way Outlook cannot hold. Nothing was changed.",
+  "calendarManaged": "{name} already has this event and keeps it up to date",
   "@calendarManaged": {
     "placeholders": {
       "name": {

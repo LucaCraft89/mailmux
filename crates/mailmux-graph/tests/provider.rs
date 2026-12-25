@@ -6,8 +6,8 @@ use std::time::Duration;
 use async_trait::async_trait;
 use base64::Engine;
 use mailmux_core::{
-    Envelope, Flags, MailProvider, MailboxRole, OutgoingFile, ProviderError, PushRequest, RemoteAction, SyncCursor, SyncEvent,
-    SyncSink,
+    Envelope, Flags, FolderChange, MailProvider, MailboxRole, OutgoingFile, ProviderError, PushRequest, RemoteAction, SyncCursor, SyncEvent,
+    SyncSink, FOLDER_EXISTS, FOLDER_NOT_EMPTY,
 };
 use mailmux_graph::{oauth, GraphConfig, GraphCursor, GraphProvider};
 use serde_json::{json, Value};
@@ -1066,6 +1066,82 @@ async fn apply_set_flags_move_and_delete() {
 }
 
 #[tokio::test]
+async fn destroy_only_from_the_bins() {
+    let server = MockServer::start().await;
+    mount_token(&server).await;
+    mount_well_known(&server, &[("inbox", "F-IN"), ("deleteditems", "F-DEL"), ("junkemail", "F-JUNK")]).await;
+    for (id, folder) in [("m1", "F-DEL"), ("m2", "F-JUNK"), ("m3", "F-IN")] {
+        Mock::given(method("GET"))
+            .and(path(format!("{B}/messages/{id}")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(msg(id, folder, true, false)))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path(format!("{B}/messages/{id}/permanentDelete")))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(u64::from(folder != "F-IN"))
+            .mount(&server)
+            .await;
+    }
+    Mock::given(method("GET")).and(path(format!("{B}/messages/m9"))).respond_with(not_found()).mount(&server).await;
+    let p = provider(&server);
+    let destroy = |id: &str| RemoteAction::Destroy { remote_id: id.into() };
+    for id in ["m1", "m2", "m9"] {
+        p.apply(&destroy(id)).await.unwrap();
+    }
+    assert!(matches!(p.apply(&destroy("m3")).await, Err(ProviderError::Permanent(_))));
+}
+
+#[tokio::test]
+async fn folders_are_made_renamed_and_deleted_when_empty() {
+    let server = MockServer::start().await;
+    mount_token(&server).await;
+    let id = |id: &str| json!({ "id": id, "displayName": "x" });
+    for (verb, at, name, status, answer) in [
+        ("POST", "mailFolders", "Work", 201, id("F1")),
+        ("POST", "mailFolders", "Again", 409, json!({ "error": { "code": "ErrorFolderExists", "message": "x" } })),
+        ("POST", "mailFolders/F1/childFolders", "2026", 201, id("F2")),
+        ("PATCH", "mailFolders/F1", "Job", 200, id("F1")),
+    ] {
+        Mock::given(method(verb))
+            .and(path(format!("{B}/{at}")))
+            .and(body_json(json!({ "displayName": name })))
+            .respond_with(ResponseTemplate::new(status).set_body_json(answer))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    for (id, mails, inner) in [("F1", 0, 1), ("F2", 0, 0), ("F3", 5, 0)] {
+        let f = json!({ "id": id, "displayName": "x", "totalItemCount": mails, "childFolderCount": inner });
+        Mock::given(method("GET")).and(path(format!("{B}/mailFolders/{id}"))).respond_with(ResponseTemplate::new(200).set_body_json(f)).mount(&server).await;
+        Mock::given(method("DELETE"))
+            .and(path(format!("{B}/mailFolders/{id}")))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(u64::from(id == "F2"))
+            .mount(&server)
+            .await;
+    }
+    Mock::given(method("GET")).and(path(format!("{B}/mailFolders/F9"))).respond_with(not_found()).mount(&server).await;
+    let p = provider(&server);
+    let make = |name: &str, parent: Option<&str>| FolderChange::Create { name: name.into(), parent: parent.map(Into::into) };
+    let delete = |id: &str| FolderChange::Delete { remote_id: id.into() };
+    assert_eq!(p.change_folder(&make("Work", None)).await.unwrap().as_deref(), Some("F1"));
+    assert_eq!(p.change_folder(&make("2026", Some("F1"))).await.unwrap().as_deref(), Some("F2"));
+    assert!(matches!(p.change_folder(&make("Again", None)).await, Err(ProviderError::Permanent(m)) if m.contains(FOLDER_EXISTS)));
+    let rename = |id: &str| FolderChange::Rename { remote_id: id.into(), name: "Job".into() };
+    assert_eq!(p.change_folder(&rename("F1")).await.unwrap().as_deref(), Some("F1"));
+    for full in ["F1", "F3"] {
+        assert!(matches!(p.change_folder(&delete(full)).await, Err(ProviderError::Permanent(m)) if m.contains(FOLDER_NOT_EMPTY)));
+    }
+    for gone in ["F2", "F9"] {
+        assert_eq!(p.change_folder(&delete(gone)).await.unwrap(), None);
+    }
+    for c in [rename("category:Red"), delete("category:Red")] {
+        assert!(matches!(p.change_folder(&c).await, Err(ProviderError::Unsupported(_))));
+    }
+}
+
+#[tokio::test]
 async fn move_of_missing_message_is_permanent() {
     let server = MockServer::start().await;
     mount_token(&server).await;
@@ -1295,6 +1371,7 @@ async fn fetch_raw_returns_mime() {
 #[test]
 fn authorization_url_has_expected_params() {
     let u = oauth::authorization_url(
+        mailmux_graph::oauth::SCOPES,
         "11111111-2222-3333-4444-555555555555",
         "organizations",
         "https://mail.example/oauth/cb",
@@ -1350,6 +1427,7 @@ async fn exchange_code_reads_email_from_id_token() {
         .mount(&server)
         .await;
     let t = oauth::exchange_code_with_api_base(
+        mailmux_graph::oauth::SCOPES,
         "cid",
         "csecret",
         "https://mail.example/cb",
@@ -1387,6 +1465,7 @@ async fn exchange_code_falls_back_to_me() {
         .mount(&server)
         .await;
     let t = oauth::exchange_code_with_api_base(
+        mailmux_graph::oauth::SCOPES,
         "cid",
         "csecret",
         "https://mail.example/cb",
@@ -1409,6 +1488,7 @@ async fn exchange_code_without_refresh_token_fails() {
         .mount(&server)
         .await;
     let e = oauth::exchange_code(
+        mailmux_graph::oauth::SCOPES,
         "cid",
         "s",
         "https://x/cb",

@@ -761,7 +761,7 @@ class Away {
 /// The calendar events are added to.
 class CalendarTarget {
   const CalendarTarget({
-    this.google = false,
+    this.kind = 'caldav',
     this.auto = false,
     this.error,
     required this.url,
@@ -770,8 +770,8 @@ class CalendarTarget {
     required this.calendar,
   });
 
-  /// Google Calendar rather than a CalDAV server.
-  final bool google;
+  /// `caldav`, `google` or `microsoft`.
+  final String kind;
   final String url;
   final String username;
   final List<({String url, String name})> calendars;
@@ -785,11 +785,21 @@ class CalendarTarget {
   /// Why that last failed: an API error code.
   final String? error;
 
-  String get host =>
-      google ? 'Google Calendar' : Uri.tryParse(url)?.host ?? url;
+  /// Who one signs in with to use it, if not with a password.
+  OAuthIdp? get idp => switch (kind) {
+    'google' => OAuthIdp.google,
+    'microsoft' => OAuthIdp.microsoft,
+    _ => null,
+  };
+
+  String get host => switch (kind) {
+    'google' => 'Google Calendar',
+    'microsoft' => 'Outlook',
+    _ => Uri.tryParse(url)?.host ?? url,
+  };
 
   factory CalendarTarget.fromJson(Json j) => CalendarTarget(
-    google: jString(j, 'kind') == 'google',
+    kind: jString(j, 'kind'),
     url: jString(j, 'url'),
     username: jString(j, 'username'),
     calendars: [

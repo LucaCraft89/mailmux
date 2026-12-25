@@ -1632,13 +1632,18 @@ class MailmuxApi {
   Future<void> setCalendarAuto(bool on) =>
       _obj('POST', '/calendar/choose', body: {'auto': on});
 
-  /// Google's consent page for adding events to Google Calendar.
-  Future<Uri> startGoogleCalendar({String? loginHint}) async => Uri.parse(
-    jString(
-      await _obj('POST', '/calendar/google', body: {'login_hint': ?loginHint}),
-      'auth_url',
-    ),
-  );
+  /// The consent page for adding events to a Google or Outlook calendar.
+  Future<Uri> startCalendarSignIn(OAuthIdp idp, {String? loginHint}) async =>
+      Uri.parse(
+        jString(
+          await _obj(
+            'POST',
+            '/calendar/${idp.name}',
+            body: {'login_hint': ?loginHint},
+          ),
+          'auth_url',
+        ),
+      );
 
   Future<void> disconnectCalendar() => _obj('DELETE', '/calendar');
 

@@ -14,7 +14,7 @@ use tokio::sync::{Mutex, Semaphore};
 
 use crate::config::GraphConfig;
 use crate::error::{classify_api, classify_token, retry_after, GraphError};
-use crate::oauth::SCOPES;
+use crate::oauth::{CALENDAR_SCOPES, SCOPES};
 
 /// Default per-request timeout.
 pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -108,6 +108,8 @@ pub(crate) enum Body {
 pub(crate) struct Api {
     http: Client,
     cfg: GraphConfig,
+    /// What the consent covers.
+    scopes: &'static str,
     /// Held across a refresh, so concurrent callers wait for one exchange (single flight).
     token: Mutex<Option<CachedToken>>,
     /// The refresh token in use: starts as the configured one, replaced on rotation.
@@ -128,9 +130,14 @@ pub(crate) struct Api {
 
 impl Api {
     pub(crate) fn new(cfg: GraphConfig) -> Result<Self, GraphError> {
+        Self::with_scopes(cfg, SCOPES)
+    }
+
+    pub(crate) fn with_scopes(cfg: GraphConfig, scopes: &'static str) -> Result<Self, GraphError> {
         let rate = f64::from(cfg.requests_per_sec);
         Ok(Api {
             http: http_client()?,
+            scopes,
             refresh_token: StdMutex::new(cfg.refresh_token.clone()),
             rotated: StdMutex::new(None),
             on_rotate: None,
@@ -176,7 +183,7 @@ impl Api {
                 ("grant_type", "refresh_token"),
                 ("refresh_token", &refresh),
                 // Same scopes as the consent; Microsoft rejects a refresh that widens them.
-                ("scope", SCOPES),
+                ("scope", self.scopes),
             ],
         )
         .await?;
@@ -287,6 +294,8 @@ impl Api {
         page_size: Option<u32>,
     ) -> Result<Bytes, GraphError> {
         let prefer = match page_size {
+            // Events are looked up each time; their ids need not last.
+            _ if self.scopes == CALENDAR_SCOPES => "outlook.timezone=\"UTC\"".to_string(),
             Some(n) => format!("{PREFER_IMMUTABLE}, odata.maxpagesize={n}"),
             None => PREFER_IMMUTABLE.to_string(),
         };
