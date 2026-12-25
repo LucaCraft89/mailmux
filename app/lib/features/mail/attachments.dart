@@ -60,7 +60,7 @@ Future<void> downloadAttachment(
       if (!context.mounted) return;
       final sure = await showDialog<bool>(
         context: context,
-        builder: (_) => _InfectedDialog(a.filename ?? l.attachmentUnnamed),
+        builder: (_) => _InfectedDialog(fileName(l, a)),
       );
       if (sure != true) return;
       bytes = await api.attachment(messageId, a.partIndex, infected: true);
@@ -160,7 +160,7 @@ class AttachmentChips extends ConsumerWidget {
                           Text(
                             [
                               for (final (a, virus) in bad)
-                                '${a.filename ?? l.attachmentUnnamed}: $virus',
+                                '${fileName(l, a)}: $virus',
                               l.virusFoundHint,
                             ].join('\n'),
                             style: t.textTheme.bodySmall?.copyWith(
@@ -208,7 +208,7 @@ class AttachmentChips extends ConsumerWidget {
                     color: cs.error,
                   ),
                   label: Text(
-                    '${a.filename ?? l.attachmentUnnamed} · ${fileSize(a.size)}',
+                    '${fileName(l, a)} · ${fileSize(a.size)}',
                     style: TextStyle(color: cs.error),
                   ),
                   side: BorderSide(color: cs.error),
@@ -225,9 +225,7 @@ class AttachmentChips extends ConsumerWidget {
                     PreviewKind.office => Icons.description_outlined,
                     null => Icons.download,
                   }, size: 18),
-                  label: Text(
-                    '${a.filename ?? l.attachmentUnnamed} · ${fileSize(a.size)}',
-                  ),
+                  label: Text('${fileName(l, a)} · ${fileSize(a.size)}'),
                   tooltip: previewKind(a) == null
                       ? l.download
                       : l.attachmentOpen,
@@ -273,7 +271,7 @@ class _PictureTile extends ConsumerWidget {
     final l = context.l10n;
     final t = Theme.of(context);
     final cs = t.colorScheme;
-    final name = file.filename ?? l.attachmentUnnamed;
+    final name = fileName(l, file);
     final bytes = ref
         .watch(thumbnailProvider((messageId, file.partIndex)))
         .value;
@@ -352,3 +350,12 @@ class _InfectedDialog extends StatelessWidget {
     );
   }
 }
+
+/// What to call a file: its name, or what the parts of a bounce are.
+String fileName(AppLocalizations l, AttachmentInfo a) =>
+    a.filename ??
+    switch (a.contentType) {
+      'message/delivery-status' => l.partReport,
+      'message/rfc822' || 'text/rfc822-headers' => l.partMessage,
+      _ => l.attachmentUnnamed,
+    };

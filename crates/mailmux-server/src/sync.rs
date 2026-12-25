@@ -292,6 +292,35 @@ async fn persist_refresh_tokens(
     }
 }
 
+/// Takes over the addresses that the provider lets the account send from,
+/// such as Gmail's "Send mail as", now and then again.
+async fn adopt_aliases(st: AppState, acc: Account, provider: Arc<dyn MailProvider>) {
+    loop {
+        let r: anyhow::Result<bool> = async {
+            let mut named = provider.addresses().await?;
+            named.iter_mut().for_each(|a| a.address = a.address.trim().to_lowercase());
+            named.retain(|a| crate::api::send::valid_addr(&a.address));
+            if named.is_empty() {
+                return Ok(false);
+            }
+            let mut tx = st.store.user_tx(acc.user_id).await?;
+            let new = accounts::adopt_aliases(&mut tx, acc.id, &named).await?;
+            tx.commit().await?;
+            Ok(new)
+        }
+        .await;
+        match r {
+            Ok(true) => {
+                st.threads.invalidate(acc.user_id).await;
+                st.notify(acc.user_id, Event::Changed { seq_hint: None });
+            }
+            Ok(false) => {}
+            Err(e) => tracing::warn!(account = %acc.id, error = %e, "the provider's list of addresses could not be read"),
+        }
+        tokio::time::sleep(Duration::from_secs(6 * 3600)).await;
+    }
+}
+
 fn backoff(failures: u32) -> Duration {
     let base = 5u64.saturating_mul(1 << failures.min(8)).min(30 * 60);
     let jitter = rand::thread_rng().gen_range(0..=base / 4 + 1);
@@ -336,6 +365,7 @@ async fn worker(
         provider.clone(),
         actions,
     )));
+    let _aliases = AbortOnDrop(tokio::spawn(adopt_aliases(st.clone(), acc.clone(), provider.clone())));
     let mut cursor = acc.sync_cursor.clone();
     let mut failures: u32 = 0;
     let mut imported = acc.import_done;
@@ -853,6 +883,7 @@ impl StoreSink {
             snippet: parsed.snippet.clone(),
             body_text: parsed.text_body.clone(),
             has_attachments: parsed.attachments.iter().any(|a| !a.is_inline),
+            code: mailmux_mime::login_code(parsed),
             sender_verified: auth.sender_verified(parsed),
             category: Some(mailmux_mime::classify(parsed).as_str().to_string()),
             automatic: parsed.auto_submitted.as_deref().is_some_and(|v| v != "no"),

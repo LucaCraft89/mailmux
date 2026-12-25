@@ -137,10 +137,17 @@ class Account {
     required this.color,
     this.spamFilter = false,
     this.aliases = const [],
+    this.aliasNames = const {},
   });
 
   /// Further addresses that reach this mailbox, lower case.
   final List<String> aliases;
+
+  /// The names to send with from some of them, by address.
+  final Map<String, String> aliasNames;
+
+  /// Who a message sent from [address] (null: the main one) comes from.
+  String nameOf(String? address) => aliasNames[address] ?? displayName;
 
   bool isMe(String address) {
     final a = address.trim().toLowerCase();
@@ -199,6 +206,7 @@ class Account {
     color: color,
     spamFilter: spamFilter ?? this.spamFilter,
     aliases: aliases,
+    aliasNames: aliasNames,
   );
 
   factory Account.fromJson(Json j) => Account(
@@ -215,6 +223,11 @@ class Account {
     color: jStringOrNull(j, 'color'),
     spamFilter: jBool(j, 'spam_filter'),
     aliases: jStringList(j, 'aliases'),
+    aliasNames: {
+      if (j['alias_names'] case final Map<String, dynamic> names)
+        for (final e in names.entries)
+          if (e.value case final String name) e.key: name,
+    },
   );
 }
 
@@ -912,10 +925,14 @@ class ThreadSummary {
     this.muted = false,
     this.labels = const [],
     this.trust = 'normal',
+    this.code,
   });
 
   final String id;
   final String subject;
+
+  /// The one-time code in the latest message, for a day.
+  final String? code;
 
   /// Ids of the Mailmux labels on any of its messages.
   final List<String> labels;
@@ -977,6 +994,7 @@ class ThreadSummary {
     muted: muted,
     labels: labels ?? this.labels,
     trust: trust,
+    code: code,
   );
 
   factory ThreadSummary.fromJson(Json j) => ThreadSummary(
@@ -998,6 +1016,7 @@ class ThreadSummary {
     muted: jBool(j, 'muted'),
     labels: jStringList(j, 'labels'),
     trust: jString(j, 'trust', 'normal'),
+    code: jStringOrNull(j, 'code'),
   );
 }
 
@@ -1568,7 +1587,11 @@ class AttachmentInfo {
     required this.contentId,
     required this.isInline,
     required this.partIndex,
+    this.inBody = false,
   });
+
+  /// The formatted text shows this picture already.
+  final bool inBody;
   final String? filename;
   final String contentType;
   final int size;
@@ -1583,6 +1606,7 @@ class AttachmentInfo {
     contentId: jStringOrNull(j, 'content_id'),
     isInline: jBool(j, 'is_inline'),
     partIndex: jInt(j, 'part_index'),
+    inBody: jBool(j, 'in_body'),
   );
 }
 
@@ -2068,7 +2092,11 @@ class MessageBody {
     this.virusScan = false,
     this.receiptTo,
     this.readBy = const [],
+    this.code,
   });
+
+  /// A one-time code to copy; only for a day.
+  final String? code;
 
   final MessageRow row;
   final String text;
@@ -2122,6 +2150,7 @@ class MessageBody {
           ? ListUnsubscribe.fromJson(lu)
           : null,
       hasCalendar: jBool(j, 'has_calendar'),
+      code: jStringOrNull(j, 'code'),
       remoteContentBlocked: jBool(j, 'remote_content_blocked'),
       trust: j['trust'] is Map<String, dynamic>
           ? Trust.fromJson(j['trust'] as Json)

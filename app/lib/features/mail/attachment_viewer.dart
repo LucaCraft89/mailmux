@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
 import '../../l10n/l10n.dart';
+import 'attachments.dart' show fileName;
 import '../auth/session_controller.dart';
 
 enum PreviewKind { image, pdf, text, office }
@@ -103,7 +104,7 @@ class _AttachmentViewerState extends ConsumerState<AttachmentViewer> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  file.filename ?? l.attachmentUnnamed,
+                  fileName(l, file),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: t.textTheme.titleMedium,

@@ -7,7 +7,8 @@ description: 'Scheduled send, undo send, aliases, signatures and large attachmen
 
 - **Format**: Markdown with a preview, formatted text, or plain text. Settings, Sending
   picks the one you start with.
-- **From**: the account that was written to, or its alias. You can change it.
+- **From**: the account that was written to, or its alias. You can change it. Gmail's
+  addresses under *Send mail as* are there by themselves, with their names.
 - Paste or drop pictures and files. Large ones upload in pieces and survive a bad
   connection.
 - Drafts are saved as you type and are there on every device.

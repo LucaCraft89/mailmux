@@ -22,7 +22,10 @@ class _AliasDialog extends ConsumerStatefulWidget {
 
 class _AliasDialogState extends ConsumerState<_AliasDialog> {
   late final _text = TextEditingController(
-    text: widget.account.aliases.join('\n'),
+    text: [
+      for (final a in widget.account.aliases)
+        if (widget.account.aliasNames[a] case final name?) '$name <$a>' else a,
+    ].join('\n'),
   );
   List<String> _found = const [];
   bool _busy = false;
@@ -43,8 +46,14 @@ class _AliasDialogState extends ConsumerState<_AliasDialog> {
     }
   }
 
-  List<String> get _typed =>
-      _text.text.split(RegExp(r'[\s,;]+')).where((a) => a.isNotEmpty).toList();
+  /// Each an address, or `Name <address>`.
+  List<String> get _typed => [
+    for (final line in _text.text.split(RegExp(r'[\n,;]')))
+      if (line.contains('<'))
+        line.trim()
+      else
+        ...line.split(RegExp(r'\s+')).where((a) => a.isNotEmpty),
+  ];
 
   @override
   void dispose() {
@@ -55,7 +64,7 @@ class _AliasDialogState extends ConsumerState<_AliasDialog> {
   Future<void> _save() async {
     final l = context.l10n;
     final list = _typed;
-    final bad = list.where((a) => !isValidEmail(a)).firstOrNull;
+    final bad = list.where((a) => !isValidEmail(bareAddress(a))).firstOrNull;
     if (bad != null) {
       setState(() => _error = l.aliasInvalid(bad));
       return;
@@ -82,7 +91,7 @@ class _AliasDialogState extends ConsumerState<_AliasDialog> {
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
-    final typed = _typed.map((a) => a.toLowerCase()).toSet();
+    final typed = _typed.map((a) => bareAddress(a).toLowerCase()).toSet();
     final found = _found.where((a) => !typed.contains(a)).toList();
     return AlertDialog(
       title: Text(l.aliases),

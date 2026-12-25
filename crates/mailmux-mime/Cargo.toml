@@ -6,6 +6,7 @@ license.workspace = true
 description = "MIME parsing for Mailmux: a never-panicking wrapper around mail-parser"
 
 [dependencies]
+regex = "1"
 mail-parser = { version = "0.11", features = ["full_encoding"] }
 serde.workspace = true
 chrono.workspace = true

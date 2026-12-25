@@ -43,8 +43,10 @@ void printDocument(String document) {
 Widget buildHtmlView(
   String document, {
   required String background,
+  required double width,
   required void Function(double height) onHeight,
   required ScrollPosition? Function() scroll,
+  ScrollPosition? Function()? aside,
   required void Function({required bool noWebKit}) onFailed,
 }) {
   return HtmlElementView.fromTagName(
@@ -63,7 +65,7 @@ Widget buildHtmlView(
       f.style.width = '100%';
       f.style.height = '100%';
       f.style.backgroundColor = background;
-      final frame = _Frame(f, onHeight, scroll);
+      final frame = _Frame(f, onHeight, scroll, aside);
       f.addEventListener('load', ((web.Event _) => frame.loaded()).toJS);
       f.srcdoc = document.toJS;
       (el as web.HTMLElement).append(f);
@@ -72,14 +74,19 @@ Widget buildHtmlView(
 }
 
 class _Frame {
-  _Frame(this.frame, this.onHeight, this.scroll);
+  _Frame(this.frame, this.onHeight, this.scroll, this.aside);
   final web.HTMLIFrameElement frame;
   final void Function(double height) onHeight;
   final ScrollPosition? Function() scroll;
 
+  /// Moves a view that is wider than the page sideways.
+  final ScrollPosition? Function()? aside;
+
   int _width = 0;
   Drag? _drag;
   int? _pointer;
+  bool _sideways = false;
+  double _lastX = 0;
   double _lastY = 0;
   VelocityTracker? _speed;
 
@@ -130,7 +137,7 @@ class _Frame {
   void _listen(web.Document doc) {
     (doc.documentElement! as web.HTMLElement).style.setProperty(
       'touch-action',
-      'pan-x pinch-zoom',
+      aside == null ? 'pan-x pinch-zoom' : 'pinch-zoom',
     );
     void on(String type, void Function(JSObject e) f) => doc.addEventListener(
       type,
@@ -139,14 +146,17 @@ class _Frame {
     );
     on('wheel', (o) {
       final e = o as web.WheelEvent;
-      if (e.ctrlKey || e.deltaX.abs() > e.deltaY.abs()) return;
+      final sideways = e.deltaX.abs() > e.deltaY.abs();
+      if (e.ctrlKey || sideways && aside == null) return;
       e.preventDefault();
       final unit = switch (e.deltaMode) {
         1 => 32.0,
         2 => 600.0,
         _ => 1.0,
       };
-      scroll()?.pointerScroll(e.deltaY * unit);
+      (sideways ? aside!() : scroll())?.pointerScroll(
+        (sideways ? e.deltaX : e.deltaY) * unit,
+      );
     });
     // The app's shortcuts go on working after a click in the mail. Keys held
     // with Ctrl, Alt or Cmd are the browser's.
@@ -175,6 +185,7 @@ class _Frame {
       if (e.pointerType == 'mouse') return;
       if (_pointer != null) return _end(cancel: true); // Two fingers.
       _pointer = e.pointerId;
+      _lastX = e.screenX.toDouble();
       _lastY = e.screenY.toDouble();
       _speed = VelocityTracker.withKind(PointerDeviceKind.touch);
       _track(e);
@@ -183,17 +194,21 @@ class _Frame {
       final e = o as web.PointerEvent;
       if (e.pointerId != _pointer) return;
       _track(e);
-      final by = e.screenY - _lastY;
+      final x = e.screenX - _lastX, y = e.screenY - _lastY;
       if (_drag == null) {
-        if (by.abs() < 8) return;
-        _drag = scroll()?.drag(DragStartDetails(), () => _drag = null);
+        _sideways = aside != null && x.abs() > y.abs();
+        if ((_sideways ? x : y).abs() < 8) return;
+        final position = _sideways ? aside!() : scroll();
+        _drag = position?.drag(DragStartDetails(), () => _drag = null);
       }
+      _lastX = e.screenX.toDouble();
       _lastY = e.screenY.toDouble();
+      final by = (_sideways ? x : y).toDouble();
       _drag?.update(
         DragUpdateDetails(
           globalPosition: Offset.zero,
-          delta: Offset(0, by.toDouble()),
-          primaryDelta: by.toDouble(),
+          delta: _sideways ? Offset(by, 0) : Offset(0, by),
+          primaryDelta: by,
         ),
       );
     });
@@ -297,12 +312,13 @@ class _Frame {
 
   void _track(web.PointerEvent e) => _speed?.addPosition(
     Duration(microseconds: (e.timeStamp * 1000).round()),
-    Offset(0, e.screenY.toDouble()),
+    Offset(e.screenX.toDouble(), e.screenY.toDouble()),
   );
 
   void _end({bool cancel = false}) {
     final drag = _drag;
-    final v = _speed?.getVelocity().pixelsPerSecond.dy ?? 0;
+    final speed = _speed?.getVelocity().pixelsPerSecond ?? Offset.zero;
+    final v = _sideways ? speed.dx : speed.dy;
     _drag = null;
     _pointer = null;
     _speed = null;
@@ -311,7 +327,9 @@ class _Frame {
     } else {
       drag?.end(
         DragEndDetails(
-          velocity: Velocity(pixelsPerSecond: Offset(0, v)),
+          velocity: Velocity(
+            pixelsPerSecond: _sideways ? Offset(v, 0) : Offset(0, v),
+          ),
           primaryVelocity: v,
         ),
       );

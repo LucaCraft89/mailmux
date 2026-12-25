@@ -11,6 +11,7 @@ mod category;
 mod delivery;
 pub mod cms;
 mod invite;
+mod code;
 mod parcel;
 mod plain_event;
 mod plans;
@@ -31,6 +32,7 @@ pub use auto_reply::{is_automatic, may_auto_reply};
 pub use category::{classify, Category};
 pub use delivery::{delivery, Delivery};
 pub use booking::{event_file, bookings, Booking};
+pub use code::login_code;
 pub use parcel::{parcels, Parcel};
 pub use plans::{plans, Plan};
 pub use plain_event::{plain_events, Moment, PlainEvent, Repeat};
@@ -62,6 +64,10 @@ pub struct Attachment {
     /// Content-ID without angle brackets.
     pub content_id: Option<String>,
     pub is_inline: bool,
+    /// The formatted text shows this picture. The server says so once it
+    /// has put them together.
+    #[serde(default)]
+    pub in_body: bool,
     /// Index of the part in the parsed MIME tree; pass to
     /// [`extract_part`] to get the decoded bytes later.
     pub part_index: u32,
@@ -418,6 +424,7 @@ fn attachments(msg: &Message<'_>) -> Vec<Attachment> {
                 size,
                 content_id: part.content_id().and_then(normalize_message_id),
                 is_inline,
+                in_body: false,
                 part_index: id,
             })
         })

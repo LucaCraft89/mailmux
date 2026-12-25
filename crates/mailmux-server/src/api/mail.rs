@@ -130,6 +130,9 @@ pub struct MessageBody {
     /// Tickets and reservations (docs/dev/api.md, `Booking`); none next to an
     /// invitation.
     bookings: Vec<mailmux_mime::Booking>,
+    /// A one-time code to copy, for a day.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    code: Option<String>,
     parcels: Vec<mailmux_mime::Parcel>,
     /// Meetings the text talks about (docs/dev/api.md, `Plan`); none next to an
     /// invitation or a booking.
@@ -339,11 +342,11 @@ pub async fn get_message(
         let (html, blocked, remote) = match parsed.html_body.as_deref() {
             Some(h) if p.images => {
                 let (clean, remote) = crate::sanitize::sanitize_with_images(h);
-                (Some(inline_images(&clean, &parsed.attachments, &raw)), false, remote)
+                (Some(inline_images(&clean, &mut parsed.attachments, &raw)), false, remote)
             }
             Some(h) => {
                 let (clean, blocked) = crate::sanitize::sanitize_html(h);
-                (Some(inline_images(&clean, &parsed.attachments, &raw)), blocked, Vec::new())
+                (Some(inline_images(&clean, &mut parsed.attachments, &raw)), blocked, Vec::new())
             }
             None => (None, false, Vec::new()),
         };
@@ -369,6 +372,8 @@ pub async fn get_message(
             Some(got.get(&i).cloned().unwrap_or_else(|| BLANK.to_string()))
         });
     }
+    let fresh = row.date.is_some_and(|d| chrono::Utc::now() - d < chrono::Duration::days(1));
+    let code = fresh.then(|| mailmux_mime::login_code(&parsed)).flatten();
     let mut tx = st.store.user_tx(user.id).await?;
     let invite = match invite {
         Some(invite) => Some(InviteView {
@@ -411,6 +416,7 @@ pub async fn get_message(
         has_calendar: parsed.has_calendar,
         invite,
         bookings,
+        code,
         parcels,
         plans,
         auto_calendar,
@@ -471,23 +477,25 @@ pub async fn unsubscribe(State(st): State<AppState>, user: AuthUser, Path(id): P
 /// Inline images referenced as `cid:` become `data:` URIs: the sandboxed
 /// mail view has no credentials to fetch attachments. Raster types only (no
 /// SVG), with per-image and per-message caps so a huge message stays usable.
-fn inline_images(html: &str, atts: &[mailmux_mime::Attachment], raw: &[u8]) -> String {
+fn inline_images(html: &str, atts: &mut [mailmux_mime::Attachment], raw: &[u8]) -> String {
     use base64::Engine;
     const MAX_IMAGE: usize = 5 << 20;
     const MAX_TOTAL: usize = 15 << 20;
     const TYPES: [&str; 6] = ["image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp", "image/avif"];
     let mut total = 0usize;
     crate::sanitize::inline_cid(html, |id| {
-        let att = atts
+        let at = atts
             .iter()
-            .find(|a| a.content_id.as_deref() == Some(id))
-            .or_else(|| atts.iter().find(|a| a.content_id.as_deref().is_some_and(|c| c.eq_ignore_ascii_case(id))))?;
+            .position(|a| a.content_id.as_deref() == Some(id))
+            .or_else(|| atts.iter().position(|a| a.content_id.as_deref().is_some_and(|c| c.eq_ignore_ascii_case(id))))?;
+        let att = &mut atts[at];
         let ct = if att.content_type == "image/jpg" { "image/jpeg" } else { att.content_type.as_str() };
         if !TYPES.contains(&ct) || att.size > MAX_IMAGE || total + att.size > MAX_TOTAL {
             return None;
         }
         let bytes = mailmux_mime::extract_part(raw, att.part_index)?;
         total += bytes.len();
+        att.in_body = true;
         Some(format!("data:{ct};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
     })
 }

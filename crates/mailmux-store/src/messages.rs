@@ -40,6 +40,8 @@ pub struct NewMessage {
     /// Sent by a machine (`Auto-Submitted`): it does not mean that the user
     /// wrote to anyone.
     pub automatic: bool,
+    /// A one-time code to sign in or confirm with.
+    pub code: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -106,8 +108,8 @@ pub async fn ingest(
             sqlx::query(
                 "INSERT INTO messages (id, user_id, account_id, blob_hash, message_id_hdr, in_reply_to, references_hdr,
                     subject, normalized_subject, from_addr, from_name, to_addrs, cc_addrs, bcc_addrs, date, size,
-                    snippet, has_attachments, attachment_names, sender_verified, category, files, search_tsv)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,lower($10),$11,$12,$13,$14,$15,$16,$17,$18,$19,$21,$22,$23,
+                    snippet, has_attachments, attachment_names, sender_verified, category, files, code, search_tsv)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,lower($10),$11,$12,$13,$14,$15,$16,$17,$18,$19,$21,$22,$23,$24,
                     setweight(to_tsvector('simple', unaccent(coalesce($8,''))), 'A') ||
                     setweight(to_tsvector('simple', unaccent($11 || ' ' || $10)), 'B') ||
                     setweight(to_tsvector('simple', unaccent(array_to_string($19, ' '))), 'C') ||
@@ -136,6 +138,7 @@ pub async fn ingest(
             .bind(msg.sender_verified)
             .bind(&msg.category)
             .bind(&msg.files)
+            .bind(&msg.code)
             .execute(&mut **tx)
             .await?;
             crate::contacts::record(tx, user, msg).await?;
@@ -565,6 +568,9 @@ pub struct ThreadSummary {
     /// Worst trust badge among messages from others when they arrived
     /// (`suspicious`, `caution`, `normal`, `trusted`).
     pub trust: String,
+    /// The one-time code of the latest message, for a day.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
 }
 
 /// Filter for thread listing. `where_sql` comes from mailmux-search and must use
@@ -646,6 +652,7 @@ const AVATAR_ADDR: &str = concat!(
 /// by `t.id`. Costly per message: only for the threads of one page.
 const SUMMARY: &str = "t.id, t.subject, t.last_date, t.snoozed_until, t.muted,
                 (array_agg(m.snippet ORDER BY m.date DESC NULLS LAST))[1] AS snippet,
+                CASE WHEN max(m.date) > now() - interval '1 day' THEN (array_agg(m.code ORDER BY m.date DESC NULLS LAST))[1] END AS code,
                 array_agg(DISTINCT coalesce(nullif(m.from_name, ''), m.from_addr)) AS participants,
                 count(*) AS message_count,
                 count(*) FILTER (WHERE NOT m.is_seen) AS unread_count,
@@ -779,6 +786,7 @@ fn row_to_summary(r: &sqlx::postgres::PgRow) -> ThreadSummary {
         category: r.try_get("category").unwrap_or_else(|_| "primary".into()),
         labels: r.try_get("labels").unwrap_or_default(),
         trust: r.try_get("trust").unwrap_or_else(|_| "normal".into()),
+        code: r.try_get("code").ok().flatten(),
     }
 }
 

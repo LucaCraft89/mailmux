@@ -4,6 +4,7 @@ import '../../core/haptics.dart';
 import '../../core/motion/motion.dart';
 import '../../core/widgets/sender_avatar.dart';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -640,6 +641,14 @@ class _Message extends StatelessWidget {
   }
 }
 
+/// Copies the one-time code of a message.
+Future<void> copyLoginCode(BuildContext context, String code) async {
+  final toasts = context.toasts;
+  final done = context.l10n.codeCopied;
+  await Clipboard.setData(ClipboardData(text: code));
+  toasts.show(done);
+}
+
 /// One row: sender picture, sender, subject, snippet, date and star. Unread
 /// rows are tinted, bold and marked with a dot; read ones are muted.
 class ThreadTile extends ConsumerWidget {
@@ -865,6 +874,14 @@ class ThreadTile extends ConsumerWidget {
       onPressed: onStar,
     );
 
+    final code = thread.risky ? null : thread.code;
+    Widget copyCode(String code) => FilledButton.tonal(
+      key: Key('code.${thread.id}'),
+      style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
+      onPressed: () => copyLoginCode(context, code),
+      child: Text(l.copyCode(code)),
+    );
+
     // Two or three lines in a narrow list; one line across a wide one.
     Widget stacked() {
       final pad = switch (density) {
@@ -919,6 +936,11 @@ class ThreadTile extends ConsumerWidget {
                       overflow: TextOverflow.ellipsis,
                       style: snippetStyle,
                     ),
+                  if (code != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: copyCode(code),
+                    ),
                 ],
               ),
             ),
@@ -971,6 +993,7 @@ class ThreadTile extends ConsumerWidget {
               ),
             ),
             const SizedBox(width: 12),
+            if (code != null) ...[copyCode(code), const SizedBox(width: 12)],
             date,
             star(tight: true),
           ],

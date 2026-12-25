@@ -1186,7 +1186,7 @@
   "awaySavedOff": "Risposte automatiche disattivate",
   "aliases": "Altri indirizzi",
   "aliasesIntro": "Indirizzi la cui posta arriva anche in {email}. I messaggi inviati da questi indirizzi contano come tuoi, le risposte partono da quello a cui ti hanno scritto e puoi sceglierli quando scrivi. Il tuo provider deve permetterti di usarli per inviare.",
-  "aliasesField": "Un indirizzo per riga",
+  "aliasesField": "Uno per riga: indirizzo, o Nome <indirizzo>",
   "aliasesAlso": "Anche {addresses}",
   "aliasInvalid": "{address} non è un indirizzo email",
   "aliasTaken": "Uno di questi appartiene a un altro tuo account.",
@@ -1395,5 +1395,13 @@
   "detailsSignedBy": "Firmato da",
   "detailsSecurity": "Sicurezza",
   "detailsTls": "Crittografato durante il trasporto (TLS)",
-  "detailsNoTls": "Non crittografato durante il trasporto"
+  "detailsNoTls": "Non crittografato durante il trasporto",
+  "mailWide": "Mostra largo, come al computer",
+  "mailFit": "Adatta allo schermo",
+  "wideMail": "Posta larga sul telefono",
+  "wideMailHint": "Mostra i messaggi formattati larghi come al computer, da spostare di lato. Altrimenti si adattano allo schermo. Ogni messaggio ha questa scelta anche nel suo menu.",
+  "copyCode": "Copia codice: {code}",
+  "codeCopied": "Codice copiato",
+  "partReport": "Rapporto di consegna",
+  "partMessage": "Messaggio originale"
 }

@@ -17,6 +17,8 @@ class MessageText extends StatefulWidget {
     this.highlight = const [],
     this.fold = true,
     this.themed = true,
+    this.bleed = false,
+    this.wide = false,
   });
   final String? html;
   final String text;
@@ -27,6 +29,10 @@ class MessageText extends StatefulWidget {
 
   /// See [MailHtmlView.themed].
   final bool themed;
+
+  /// See [MailHtmlView.bleed] and [MailHtmlView.wide].
+  final bool bleed;
+  final bool wide;
 
   @override
   State<MessageText> createState() => _MessageTextState();
@@ -67,30 +73,36 @@ class _MessageTextState extends State<MessageText> {
     final cs = Theme.of(context).colorScheme;
     final html = widget.html;
     final cut = _all ? null : _cut;
+    final side = EdgeInsets.symmetric(horizontal: widget.bleed ? mailSide : 0);
     final Widget body;
     if (html != null) {
       final shown = cut == null ? html : html.substring(0, cut);
       body = MailHtmlView(
         html: shown,
         themed: widget.themed,
+        bleed: widget.bleed,
+        wide: widget.wide,
         text: cut == null ? widget.text : textOfHtml(shown),
       );
     } else {
       final shown = cut == null
           ? widget.text
           : widget.text.substring(0, cut).trimRight();
-      body = PlainTextBody(
-        text: shown,
-        highlight: widget.highlight.isEmpty
-            ? null
-            : highlightSpans(
-                shown,
-                widget.highlight,
-                TextStyle(
-                  backgroundColor: cs.tertiaryContainer,
-                  color: cs.onTertiaryContainer,
+      body = Padding(
+        padding: side,
+        child: PlainTextBody(
+          text: shown,
+          highlight: widget.highlight.isEmpty
+              ? null
+              : highlightSpans(
+                  shown,
+                  widget.highlight,
+                  TextStyle(
+                    backgroundColor: cs.tertiaryContainer,
+                    color: cs.onTertiaryContainer,
+                  ),
                 ),
-              ),
+        ),
       );
     }
     if (_cut == null) return body;
@@ -98,11 +110,14 @@ class _MessageTextState extends State<MessageText> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         body,
-        TextButton.icon(
-          key: const Key('quotedText'),
-          onPressed: () => setState(() => _all = !_all),
-          icon: Icon(_all ? Icons.unfold_less : Icons.unfold_more, size: 18),
-          label: Text(_all ? l.quotedHide : l.quotedShow),
+        Padding(
+          padding: side,
+          child: TextButton.icon(
+            key: const Key('quotedText'),
+            onPressed: () => setState(() => _all = !_all),
+            icon: Icon(_all ? Icons.unfold_less : Icons.unfold_more, size: 18),
+            label: Text(_all ? l.quotedHide : l.quotedShow),
+          ),
         ),
       ],
     );

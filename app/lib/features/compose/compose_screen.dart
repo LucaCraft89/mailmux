@@ -1052,24 +1052,34 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
                   KeyedSubtree(
                     key: ValueKey((
                       _loadGeneration,
-                      [for (final a in accounts) '${a.id}${a.aliases}'].join(),
+                      [
+                        for (final a in accounts)
+                          '${a.id}${a.aliases}${a.aliasNames}',
+                      ].join(),
                     )),
                     child: DropdownButtonFormField<(String, String?)>(
                       key: const Key('compose.from'),
                       initialValue: (_accountId!, _from),
                       isExpanded: true,
                       decoration: InputDecoration(labelText: l.fromLabel),
+                      itemHeight: null,
                       items: [
                         for (final a in accounts)
                           for (final alias in [null, ...a.aliases])
                             DropdownMenuItem(
                               value: (a.id, alias),
-                              child: Text(
-                                a.displayName.isEmpty
-                                    ? alias ?? a.email
-                                    : '${a.displayName} <${alias ?? a.email}>',
-                                overflow: TextOverflow.ellipsis,
-                              ),
+                              child: _FromAddress(a, alias),
+                            ),
+                      ],
+                      selectedItemBuilder: (_) => [
+                        for (final a in accounts)
+                          for (final alias in [null, ...a.aliases])
+                            Text(
+                              a.nameOf(alias).isEmpty
+                                  ? alias ?? a.email
+                                  : '${a.nameOf(alias)} <${alias ?? a.email}>',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
                       ],
                       onChanged: (v) {
@@ -1177,6 +1187,48 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// An address to write from: the name, and the address below it. The further
+/// ones of an account are indented under its main one.
+class _FromAddress extends StatelessWidget {
+  const _FromAddress(this.account, this.alias);
+  final Account account;
+  final String? alias;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final name = account.nameOf(alias);
+    final address = alias ?? account.email;
+    return Padding(
+      padding: EdgeInsetsDirectional.only(
+        start: alias == null ? 0 : 16,
+        top: 8,
+        bottom: 8,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            name.isEmpty ? address : name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          if (name.isNotEmpty)
+            Text(
+              '<$address>',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: t.textTheme.bodyMedium?.copyWith(
+                color: t.colorScheme.onSurfaceVariant,
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

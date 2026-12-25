@@ -363,7 +363,7 @@ class _Row extends StatelessWidget {
         child: SizedBox.square(dimension: 48, child: _Preview(file)),
       ),
       title: Text(
-        file.info.filename ?? l.attachmentUnnamed,
+        fileName(l, file.info),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
@@ -404,7 +404,7 @@ class _GridPicture extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final name = file.info.filename ?? context.l10n.attachmentUnnamed;
+    final name = fileName(context.l10n, file.info);
     return Tooltip(
       message: '$name\n${file.from}',
       // A long press goes to the conversation.

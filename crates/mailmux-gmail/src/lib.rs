@@ -265,13 +265,18 @@ impl MailProvider for GmailProvider {
         true
     }
 
-    async fn addresses(&self) -> Result<Vec<String>, ProviderError> {
+    async fn addresses(&self) -> Result<Vec<mailmux_core::SendAddress>, ProviderError> {
         let r: serde_json::Value =
             self.api.json(reqwest::Method::GET, "settings/sendAs", &[], None, api::REQUEST_TIMEOUT).await.map_err(ProviderError::from)?;
         // One waiting for its confirmation cannot be used yet.
         let usable = |a: &&serde_json::Value| a["isPrimary"] == true || a["verificationStatus"] == "accepted";
         let list = r["sendAs"].as_array().map(Vec::as_slice).unwrap_or_default();
-        Ok(list.iter().filter(usable).filter_map(|a| a["sendAsEmail"].as_str()).map(str::to_string).collect())
+        Ok(list.iter().filter(usable)
+            .filter_map(|a| {
+                let name = a["displayName"].as_str().unwrap_or_default().trim().to_string();
+                Some(mailmux_core::SendAddress { address: a["sendAsEmail"].as_str()?.to_string(), name })
+            })
+            .collect())
     }
 
     /// Gmail has labels; one called `A/B` is shown inside `A`.

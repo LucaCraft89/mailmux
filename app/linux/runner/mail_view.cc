@@ -87,8 +87,14 @@ Job* job = nullptr;
 // Runs in the page after it was laid out. The message's own scripts never
 // do.
 const char kMeasure[] = R"js((() => {
-  const h = Math.max(document.body.offsetHeight,
-      document.body.scrollHeight, document.documentElement.offsetHeight);
+  // What is wider than the view shrinks, down to a third.
+  const root = document.documentElement;
+  let zoom = 1;
+  for (let i = 0; i < 4 && root.scrollWidth > root.clientWidth && zoom > 0.34; i++) {
+    zoom = Math.max(0.34, zoom * root.clientWidth / (root.scrollWidth + 1));
+    document.body.style.zoom = zoom;
+  }
+  const h = Math.ceil(root.getBoundingClientRect().height);
   const links = [];
   for (const a of document.querySelectorAll('a[href]')) {
     const u = a.href;

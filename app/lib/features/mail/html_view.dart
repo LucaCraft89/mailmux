@@ -24,6 +24,8 @@ class MailHtmlView extends ConsumerStatefulWidget {
     required this.html,
     required this.text,
     this.themed = false,
+    this.bleed = false,
+    this.wide = false,
   });
   final String html;
   final String text;
@@ -31,9 +33,21 @@ class MailHtmlView extends ConsumerStatefulWidget {
   /// Plain mail stands on the app's background, in its colours.
   final bool themed;
 
+  /// From edge to edge: the mail keeps its own distance to them.
+  final bool bleed;
+
+  /// As on a computer, to be moved sideways.
+  final bool wide;
+
   @override
   ConsumerState<MailHtmlView> createState() => _MailHtmlViewState();
 }
+
+/// What a computer shows of a message at least.
+const wideMailWidth = 700.0;
+
+/// The text's distance to the edges of a screen it fills.
+const mailSide = 16.0;
 
 /// Heights seen, so that a message scrolled back to does not jump.
 final _heights = <int, double>{};
@@ -43,6 +57,7 @@ class _MailHtmlViewState extends ConsumerState<MailHtmlView> {
   String _background = '#ffffff';
   ColorScheme? _colors;
   Timer? _soon;
+  final _aside = ScrollController();
   late String _text = textOfHtml(widget.html);
   double? _height;
   bool _failed = false;
@@ -73,6 +88,7 @@ class _MailHtmlViewState extends ConsumerState<MailHtmlView> {
   @override
   void dispose() {
     _soon?.cancel();
+    _aside.dispose();
     super.dispose();
   }
 
@@ -83,9 +99,11 @@ class _MailHtmlViewState extends ConsumerState<MailHtmlView> {
         : null;
     _background = plain == null ? '#ffffff' : cssColor(cs.surface);
     _document = plain == null
-        ? buildSandboxedDocument(widget.html)
+        ? buildSandboxedDocument(widget.html, fit: !widget.wide)
         : buildSandboxedDocument(
             plain,
+            fit: !widget.wide,
+            side: widget.bleed ? mailSide : 0,
             colors: (
               background: cs.surface,
               text: cs.onSurface,
@@ -97,7 +115,12 @@ class _MailHtmlViewState extends ConsumerState<MailHtmlView> {
   @override
   void didUpdateWidget(MailHtmlView old) {
     super.didUpdateWidget(old);
-    if (old.html == widget.html && old.themed == widget.themed) return;
+    if (old.html == widget.html &&
+        old.themed == widget.themed &&
+        old.bleed == widget.bleed &&
+        old.wide == widget.wide) {
+      return;
+    }
     _build();
     _text = textOfHtml(widget.html);
     _failed = false;
@@ -112,10 +135,15 @@ class _MailHtmlViewState extends ConsumerState<MailHtmlView> {
     setState(() => _height = height);
   }
 
+  Widget get _plain => Padding(
+    padding: EdgeInsets.symmetric(horizontal: widget.bleed ? mailSide : 0),
+    child: PlainTextBody(text: widget.text),
+  );
+
   @override
   Widget build(BuildContext context) {
     if (!ref.watch(htmlRenderingEnabledProvider) || !impl.htmlViewSupported()) {
-      return PlainTextBody(text: widget.text);
+      return _plain;
     }
     if (_failed) {
       return Column(
@@ -129,38 +157,52 @@ class _MailHtmlViewState extends ConsumerState<MailHtmlView> {
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
-          PlainTextBody(text: widget.text),
+          _plain,
         ],
       );
     }
     final document = _document.hashCode;
     return LayoutBuilder(
-      builder: (_, c) => SizedBox(
-        height:
-            _height ??
-            estimateHtmlHeight(
-              widget.html,
-              _text,
-              c.maxWidth.isFinite ? c.maxWidth : 600,
+      builder: (_, c) {
+        final room = c.maxWidth.isFinite ? c.maxWidth : 600.0;
+        final aside = widget.wide && room < wideMailWidth;
+        final width = aside ? wideMailWidth : room;
+        final view = SizedBox(
+          width: width,
+          height: _height ?? estimateHtmlHeight(widget.html, _text, width),
+          child: ClipRRect(
+            borderRadius: widget.bleed
+                ? BorderRadius.zero
+                : Corners.of(context, 12),
+            child: impl.buildHtmlView(
+              _document,
+              background: _background,
+              width: width,
+              onHeight: (h) => _measured(document, h),
+              onFailed: ({required noWebKit}) {
+                if (!mounted) return;
+                setState(() {
+                  _failed = true;
+                  _noWebKit = noWebKit;
+                });
+              },
+              aside: aside
+                  ? () => _aside.hasClients ? _aside.position : null
+                  : null,
+              scroll: () =>
+                  mounted ? Scrollable.maybeOf(context)?.position : null,
             ),
-        child: ClipRRect(
-          borderRadius: Corners.of(context, 12),
-          child: impl.buildHtmlView(
-            _document,
-            background: _background,
-            onHeight: (h) => _measured(document, h),
-            onFailed: ({required noWebKit}) {
-              if (!mounted) return;
-              setState(() {
-                _failed = true;
-                _noWebKit = noWebKit;
-              });
-            },
-            scroll: () =>
-                mounted ? Scrollable.maybeOf(context)?.position : null,
           ),
-        ),
-      ),
+        );
+        return aside
+            ? SingleChildScrollView(
+                key: const Key('mail.aside'),
+                controller: _aside,
+                scrollDirection: Axis.horizontal,
+                child: view,
+              )
+            : view;
+      },
     );
   }
 }
