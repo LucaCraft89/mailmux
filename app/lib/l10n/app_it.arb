@@ -1345,5 +1345,12 @@
   "filesMedia": "Audio e video",
   "filesOther": "Altro",
   "filesNone": "Nessun file qui.",
-  "filesGoTo": "Vai alla conversazione"
+  "filesGoTo": "Vai alla conversazione",
+  "readAloud": "Leggi ad alta voce",
+  "readAloudPause": "Pausa",
+  "readAloudResume": "Continua",
+  "readAloudBack": "Un po’ indietro",
+  "readAloudNext": "Un po’ avanti",
+  "readAloudStop": "Ferma la lettura",
+  "readAloudNoVoice": "Nessuna voce su questo dispositivo può leggerlo. Installane una nelle impostazioni di sintesi vocale."
 }

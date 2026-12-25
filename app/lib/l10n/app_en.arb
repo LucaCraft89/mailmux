@@ -3230,5 +3230,12 @@
   "filesMedia": "Audio and video",
   "filesOther": "Other",
   "filesNone": "No files here.",
-  "filesGoTo": "Go to the conversation"
+  "filesGoTo": "Go to the conversation",
+  "readAloud": "Read aloud",
+  "readAloudPause": "Pause",
+  "readAloudResume": "Go on",
+  "readAloudBack": "Back a bit",
+  "readAloudNext": "Skip ahead",
+  "readAloudStop": "Stop reading",
+  "readAloudNoVoice": "No voice on this device can read this. Install one in its text-to-speech settings."
 }

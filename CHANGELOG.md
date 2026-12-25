@@ -7,6 +7,7 @@
 - The Linux and Windows apps notify you of new mail, can keep running when their window is
   closed, and can start with the computer. Starting the app twice shows the one that runs
 - **Files**: everything attached to your mail in one list, by kind, with search
+- **Read aloud** in the menu of a message, with a voice of your device
 - The mouse wheel scrolls settings and other pages from beside their column too
 - Android asks which app delivers notifications when there are several
 - The installer without Docker says when another program uses its port, instead of taking it
