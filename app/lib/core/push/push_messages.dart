@@ -100,7 +100,7 @@ class PushNotice {
   String toString() => 'PushNotice($title, $body, $tag, $renotify)';
 }
 
-/// Maps a decoded push payload (docs/API.md, "Push") to a notification, or
+/// Maps a decoded push payload (docs/dev/api.md, "Push") to a notification, or
 /// null for unknown types. Payloads are content-free: never a subject or
 /// sender.
 PushNotice? noticeForPayload(Object? payload, PushStrings s) {

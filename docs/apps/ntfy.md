@@ -1,0 +1,115 @@
+# Notifications with ntfy
+
+[ntfy](https://ntfy.sh) is a free app that waits for news and wakes other apps.
+It works without Google, and you can use the public server or your own.
+
+A notice from Mailmux says **how many** new messages there are, never from whom.
+Its contents are encrypted between your server and your phone, so the ntfy server
+cannot read them either.
+
+## 1. Install ntfy
+
+From [F-Droid](https://f-droid.org/packages/io.heckel.ntfy/),
+[Google Play](https://play.google.com/store/apps/details?id=io.heckel.ntfy) or
+[its releases](https://github.com/binwiederhier/ntfy-android/releases).
+
+Open it once and allow notifications.
+
+## 2. Let it run in the background
+
+ntfy shows a red card: *Battery optimization should be off for the app*. Tap
+**Fix now** and allow it.
+
+::: warning Do not skip this
+Otherwise Android puts ntfy to sleep and notices arrive late or never. In our tests
+this alone decided whether they came. Some phones (Xiaomi, Huawei, Samsung, OnePlus)
+have a second switch for it; [dontkillmyapp.com](https://dontkillmyapp.com) shows
+where.
+:::
+
+<Shot phone src="ntfy-battery.webp" alt="ntfy asks to turn off battery optimisation" caption="Tap “Fix now”." />
+
+## 3. Choose the server (optional)
+
+Skip this to use the public `ntfy.sh`. For [your own](#your-own-ntfy-server): the
+three dots, **Settings, Default server**, enter its address, **Save**. Do it before
+the next step.
+
+<Shot phone src="ntfy-settings.webp" alt="The settings of ntfy" caption="“Default server” is under General." />
+<Shot phone src="ntfy-server.webp" alt="Entering the address of the server" caption="The address of your own server." />
+
+## 4. Turn it on in Mailmux
+
+**Settings, Notifications, Notifications on this device**, and allow them.
+
+<Shot phone src="push-allow.webp" alt="Android asks whether Mailmux may send notifications" caption="Android asks once." />
+<Shot phone src="push-on.webp" alt="Notifications are on" caption="The phone is now in the list of devices." />
+
+## 5. Try it
+
+Tap **Send test notification**. Within a few seconds a notice says *Notifications
+are working*. From now on new mail shows up even while Mailmux is closed.
+
+<Shot phone src="push-notice.webp" alt="A notice about new mail" caption="Tapping it opens the inbox." />
+
+In ntfy you see an entry *io.github.lucacraft89.mailmux (UnifiedPush)*. Leave it
+there: it is Mailmux's line.
+
+## When not to be disturbed
+
+- **Quiet hours**, below the switch: notices wait and come as one at the end.
+- A [rule](../guide/organise#rules) can always notify, or never, for certain mail.
+
+## Your own ntfy server
+
+Next to Mailmux, as `docker-compose.yml` in a folder of its own:
+
+```yaml
+services:
+  ntfy:
+    image: binwiederhier/ntfy
+    command: serve
+    restart: unless-stopped
+    environment:
+      NTFY_BASE_URL: https://ntfy.example.org
+      NTFY_CACHE_FILE: /var/cache/ntfy/cache.db
+      NTFY_BEHIND_PROXY: "true"
+    volumes: ["./cache:/var/cache/ntfy"]
+    ports: ["127.0.0.1:2586:80"]
+```
+
+Put your [reverse proxy](../install/proxy) in front, with a name and a certificate
+of its own. **Websockets on**, and a read timeout of some minutes. The address in
+`NTFY_BASE_URL` must be exactly the one you enter in the app.
+
+::: details With access control
+If the server refuses anonymous visitors, UnifiedPush still needs to be let in:
+senders write to random topics that begin with `up`.
+
+```bash
+docker compose exec ntfy ntfy access '*' 'up*' write-only
+```
+
+Then add your user in the ntfy app under **Settings, Manage users**, so that it may
+read.
+:::
+
+Mailmux calls that address from the server, so it must reach it **with https**
+and a certificate from a public authority.
+
+## Other apps for UnifiedPush
+
+Any distributor works: [NextPush](https://unifiedpush.org/users/distributors/nextpush/)
+for Nextcloud, Conversations, and [others](https://unifiedpush.org/users/distributors/).
+If several are installed, Mailmux takes the first it finds; remove or disable the
+others.
+
+## It does not work
+
+| | |
+| --- | --- |
+| *Install a UnifiedPush distributor app* | ntfy is missing or was never opened |
+| *The push service did not answer* | ntfy cannot reach its server. Open ntfy and look for an error |
+| *Test sent: 0 delivered, 1 failed* | The **Mailmux server** cannot reach the ntfy server, or its address is not https |
+| *1 delivered*, but nothing shows | Battery optimisation: step 2. Opening ntfy brings the waiting notices |
+| It worked, then stopped | Turn the switch in Mailmux off and on again, for instance after you changed the server in ntfy |

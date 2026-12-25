@@ -1,4 +1,4 @@
-// Models mirroring docs/API.md exactly. Field names follow the server's JSON.
+// Models mirroring docs/dev/api.md exactly. Field names follow the server's JSON.
 import 'package:flutter/foundation.dart' show immutable, listEquals;
 
 import 'json.dart';
@@ -294,7 +294,7 @@ class SmtpSettings {
 Security parseSecurity(String s) =>
     Security.values.firstWhere((v) => v.name == s, orElse: () => Security.tls);
 
-/// `ImapConfig` from docs/API.md. `GET /accounts/{id}/config` returns it
+/// `ImapConfig` from docs/dev/api.md. `GET /accounts/{id}/config` returns it
 /// without the password (empty here).
 class ImapConfig {
   const ImapConfig({
@@ -401,7 +401,7 @@ class Mailbox {
   );
 }
 
-/// What a rule does to matching mail (`RuleAction` in docs/API.md).
+/// What a rule does to matching mail (`RuleAction` in docs/dev/api.md).
 @immutable
 class RuleAction {
   const RuleAction(
@@ -988,7 +988,7 @@ class ThreadSummary {
 
 /// A Mailmux label: kept on the server, usable on mail of any account.
 @immutable
-/// A blocked or allowed sender (`SenderEntry` in docs/API.md).
+/// A blocked or allowed sender (`SenderEntry` in docs/dev/api.md).
 @immutable
 class SenderEntry {
   const SenderEntry(this.pattern, this.kind);
@@ -1792,7 +1792,7 @@ class Newsletter {
   );
 }
 
-/// The event a message is about (`Invite` in docs/API.md).
+/// The event a message is about (`Invite` in docs/dev/api.md).
 class Invite {
   const Invite({
     required this.method,
@@ -1862,7 +1862,7 @@ class Invite {
   }
 }
 
-/// A ticket or reservation in a message (`Booking` in docs/API.md).
+/// A ticket or reservation in a message (`Booking` in docs/dev/api.md).
 class Booking {
   const Booking({
     required this.kind,
@@ -2086,7 +2086,7 @@ class FileCheck {
   );
 }
 
-/// An S/MIME or OpenPGP signature (`Signature` in docs/API.md).
+/// An S/MIME or OpenPGP signature (`Signature` in docs/dev/api.md).
 @immutable
 class MessageSignature {
   const MessageSignature({
@@ -2131,7 +2131,7 @@ class MessageSignature {
   );
 }
 
-/// Trust badge of a message (`Trust` in docs/API.md).
+/// Trust badge of a message (`Trust` in docs/dev/api.md).
 @immutable
 class Trust {
   const Trust(this.level, this.reasons);

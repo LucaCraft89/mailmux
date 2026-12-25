@@ -102,7 +102,7 @@ pub(super) async fn google_connected(st: &AppState, user: UserId, email: &str, a
     let client = Client::with_token(base.clone(), access)?;
     let calendars = within(caldav::calendars(&client)).await.map_err(|e| match e {
         DavError::NotFound | DavError::Auth => anyhow::anyhow!(
-            "Google did not show your calendars. Allow access to Google Calendar on its page, and make sure that the CalDAV API is enabled in the Google Cloud project (see docs/GMAIL.md)."
+            "Google did not show your calendars. Allow access to Google Calendar on its page, and make sure that the CalDAV API is enabled in the Google Cloud project (see docs/accounts/gmail.md)."
         ),
         _ => anyhow::anyhow!("Google Calendar could not be reached. Try again later."),
     })?;

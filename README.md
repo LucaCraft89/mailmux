@@ -1,59 +1,90 @@
-# Mailmux
+<p align="center">
+  <a href="https://lucacraft89.github.io/mailmux/"><img src="docs/public/banner.png" alt="Mailmux: every mailbox, one inbox, your server"></a>
+</p>
 
-A self-hosted, multi-user **mail client server**. One Rust server collects every
-mailbox you own (Gmail, Outlook, any IMAP account, ...) and serves them to
-Flutter apps on Android, Windows and the web as one unified inbox.
+<p align="center">
+  <a href="https://lucacraft89.github.io/mailmux/"><b>Website</b></a> ·
+  <a href="https://lucacraft89.github.io/mailmux/install/">Install</a> ·
+  <a href="https://github.com/LucaCraft89/mailmux/releases">Download the apps</a> ·
+  <a href="https://lucacraft89.github.io/mailmux/admin/">Admin guide</a> ·
+  <a href="https://lucacraft89.github.io/mailmux/guide/">User guide</a>
+</p>
 
-It is a client, not a mail server: it never receives mail from the internet,
-so you need no MX record, no PTR record and no open SMTP port.
+<p align="center">
+  <a href="https://github.com/LucaCraft89/mailmux/actions/workflows/ci.yml"><img src="https://github.com/LucaCraft89/mailmux/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://github.com/LucaCraft89/mailmux/releases"><img src="https://img.shields.io/github/v/release/LucaCraft89/mailmux?include_prereleases&label=release&color=228b22" alt="Newest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-AGPL--3.0-228b22" alt="AGPL 3.0"></a>
+</p>
 
-> **Status: works in the browser, no release yet.** Expect changes. The Android and
-> Windows apps share the code but have not been tried on devices.
-> See [docs/ROADMAP.md](docs/ROADMAP.md) and the full plan in [docs/PLAN.md](docs/PLAN.md).
+Mailmux is a mail client that runs on your own server. It collects Gmail, Outlook,
+iCloud, Fastmail, Proton (through its Bridge) and any IMAP, POP3 or JMAP account, and
+shows them as one inbox in native apps for **Android, Linux and Windows** and in the
+**browser**.
 
-## Layout
+It is a client, not a mail server: your mail stays at your providers, and you need no MX
+record, no open port 25 and no fixed address.
 
-| Crate | Purpose |
+> [!NOTE]
+> **Mailmux is in beta.** It works on real mailboxes every day, but expect rough edges, and
+> tell us about them in an [issue](https://github.com/LucaCraft89/mailmux/issues).
+
+## What it does
+
+- **One inbox** for all accounts, with tabs, labels, groups of accounts, snooze, reminders,
+  undo send and scheduled send
+- **Search like in Gmail** (`from:maria has:attachment older_than:1y`), also inside PDF and
+  Office files, and by meaning if you like
+- **Rules** on the server, with import from Gmail and Thunderbird
+- **Sees through fakes**: explains why a sender, a link or a file looks wrong; blocks
+  trackers; checks signatures
+- **Invitations, tickets and plans** in mail go to CalDAV or Google Calendar
+- **Notifications** through UnifiedPush and Web Push, encrypted, without Google
+- **AI only if you want it**, on your own server or at a company you pick; assistants connect
+  through MCP and never send without you
+- **Material 3** in any colour, light and dark, with your own fonts and pictures
+- **Several users**, kept apart by the database itself; two-factor login, passkeys, single
+  sign-on, encrypted backups
+
+| | |
 | --- | --- |
-| `mailmux-core` | Domain ids and the `MailProvider` trait every provider implements |
-| `mailmux-crypto` | Master key, per-user envelope encryption, argon2 passwords, TOTP |
-| `mailmux-mime` | Tolerant MIME parsing (wraps `mail-parser`) |
-| `mailmux-threading` | Cross-account conversation threading engine |
-| `mailmux-search` | Gmail-style query parser and parameterised SQL builder |
-| `mailmux-store` | PostgreSQL schema (row-level security), blob store |
-| `mailmux-imap` | Generic IMAP, POP3 and SMTP provider |
-| `mailmux-gmail` | Gmail API provider and Google OAuth helpers (setup: [docs/GMAIL.md](docs/GMAIL.md)) |
-| `mailmux-graph` | Microsoft Graph provider for Outlook.com and Microsoft 365, with Entra ID OAuth helpers (setup: [docs/OUTLOOK.md](docs/OUTLOOK.md)) |
-| `mailmux-jmap` | JMAP provider (Fastmail, Stalwart) |
-| `mailmux-signature` | Checks S/MIME and OpenPGP signatures |
-| `mailmux-server` | HTTP API, auth, sync engine (`mailmux` binary); serves the web app |
-| `app/` | Flutter client for Android, Windows and web ([app/README.md](app/README.md)) |
+| ![The inbox in the dark theme](docs/public/shots/desktop-dark.webp) | ![Writing a message](docs/public/shots/compose.webp) |
 
-## Security model in one paragraph
+## Install
 
-Raw messages, provider credentials and TOTP secrets are encrypted with a
-per-user data key, which is wrapped by the server master key
-(`MAILMUX_MASTER_KEY_FILE`). Searchable metadata (subjects, addresses,
-snippets, the full-text index with the words of messages and attachments) lives in PostgreSQL **unencrypted** so that
-search works; put the database volume on encrypted storage (LUKS, ZFS native
-encryption, encrypted Proxmox storage). Every per-user table is protected by
-PostgreSQL row-level security, and the server refuses to start as a database
-superuser because superusers bypass it.
+**Docker** (a script asks a few questions):
 
-API reference: [docs/API.md](docs/API.md).
+```bash
+git clone https://github.com/LucaCraft89/mailmux && cd mailmux && deploy/setup.sh
+```
 
-## Running it
+**Proxmox**, in the shell of the node:
 
-See [docs/DEPLOY.md](docs/DEPLOY.md): `deploy/setup.sh https://your-host` then `docker compose up -d`.
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/LucaCraft89/mailmux/main/deploy/proxmox.sh)"
+```
+
+**Debian 13 or Ubuntu 24.04**, without Docker:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/LucaCraft89/mailmux/main/deploy/install.sh && sudo bash install.sh https://mail.example.org
+```
+
+The [guide](https://lucacraft89.github.io/mailmux/install/) explains each way, with
+[NPM and NPMplus](https://lucacraft89.github.io/mailmux/install/npm),
+[Cloudflare Tunnel](https://lucacraft89.github.io/mailmux/install/cloudflare),
+[Caddy, Traefik and nginx](https://lucacraft89.github.io/mailmux/install/other-proxies) and
+[which ports to open](https://lucacraft89.github.io/mailmux/install/ports).
 
 ## Development
 
-```bash
-# Postgres 16 with pgvector, unaccent and pg_trgm; a non-superuser role "mailmux"
-cargo test --workspace
-MAILMUX_TEST_DATABASE_URL=postgres://mailmux:mailmux@localhost/mailmux cargo test --workspace -- --ignored
-```
+A Rust server (`crates/`), one Flutter app for every platform (`app/`) and this
+documentation (`docs/`).
+
+- [How it is built, and how to build it](https://lucacraft89.github.io/mailmux/dev/)
+- [HTTP API](https://lucacraft89.github.io/mailmux/dev/api)
+- [Roadmap](https://lucacraft89.github.io/mailmux/dev/roadmap)
+- [Contributing](CONTRIBUTING.md), [reporting a security problem](SECURITY.md)
 
 ## Licence
 
-AGPL-3.0-only.
+[AGPL-3.0-only](LICENSE)

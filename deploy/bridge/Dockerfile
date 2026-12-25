@@ -1,5 +1,5 @@
 # Proton Mail Bridge from Proton's own package, without its window
-# (docs/PROTON.md). It updates itself in the volume; Proton signs those
+# (docs/accounts/proton.md). It updates itself in the volume; Proton signs those
 # updates and Bridge checks them.
 #
 # The checksum was taken after checking the package's signature

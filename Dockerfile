@@ -26,7 +26,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo build --release -p mailmux-server && cp target/release/mailmux /mailmux \
     && mkdir /var-lib-mailmux
 
-# 3. Optional runtime that also reads scans (docs/DEPLOY.md). Not
+# 3. Optional runtime that also reads scans (docs/install/extras.md). Not
 # distroless: Tesseract and Poppler need Debian's libraries.
 FROM debian:bookworm-slim AS ocr
 ARG OCR_LANGUAGES=eng+ita

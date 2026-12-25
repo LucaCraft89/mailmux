@@ -1,0 +1,282 @@
+/* VitePress in Material 3: the colours of scheme.ts on tonal surfaces. */
+:root {
+  /* The scheme's own is under 4.5:1, too little for paragraphs. */
+  --md-on-tonal: color-mix(in srgb, var(--md-on-secondary-container) 50%, var(--md-on-surface));
+  --vp-c-bg: var(--md-surface);
+  --vp-c-bg-alt: var(--md-surface-container-low);
+  --vp-c-bg-elv: var(--md-surface-container);
+  --vp-c-bg-soft: var(--md-surface-container);
+  --vp-c-border: var(--md-outline-variant);
+  --vp-c-divider: var(--md-outline-variant);
+  --vp-c-gutter: var(--md-surface-container-high);
+  --vp-c-text-1: var(--md-on-surface);
+  --vp-c-text-2: var(--md-on-surface-variant);
+  --vp-c-text-3: var(--md-outline);
+  --vp-c-brand-1: var(--md-primary);
+  --vp-c-brand-2: var(--md-primary);
+  --vp-c-brand-3: var(--md-primary);
+  --vp-c-brand-soft: color-mix(in srgb, var(--md-primary) 14%, transparent);
+  --vp-c-default-soft: var(--md-surface-container-high);
+  --vp-button-brand-bg: var(--md-primary);
+  --vp-button-brand-text: var(--md-on-primary);
+  --vp-button-brand-hover-bg: var(--md-primary);
+  --vp-button-brand-hover-text: var(--md-on-primary);
+  --vp-code-color: var(--md-on-surface);
+  --vp-code-bg: var(--md-surface-container-high);
+  --vp-code-block-bg: var(--md-surface-container);
+  --vp-code-block-divider-color: var(--md-outline-variant);
+  --vp-nav-bg-color: var(--md-surface);
+  --vp-sidebar-bg-color: var(--md-surface-container-low);
+  --vp-local-search-bg: var(--md-surface-container-high);
+  --vp-local-search-result-bg: var(--md-surface-container-low);
+  --vp-local-search-highlight-bg: var(--md-secondary-container);
+  --vp-local-search-highlight-text: var(--md-on-tonal);
+  --vp-nav-logo-height: 28px;
+  --md-easing: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* Navigation */
+.VPNavBarTitle .title {
+  font-size: 18px;
+  font-weight: 600;
+}
+.VPNavBarMenuLink.VPNavBarMenuLink {
+  height: 36px;
+  line-height: 36px;
+  margin: 14px 2px;
+  padding: 0 14px;
+  border-radius: 18px;
+  transition: background 0.2s var(--md-easing);
+}
+.VPNavBarMenuLink.VPNavBarMenuLink:hover {
+  background: color-mix(in srgb, var(--md-on-surface) 8%, transparent);
+  color: var(--md-on-surface);
+}
+.VPNavBarMenuLink.VPNavBarMenuLink.active {
+  background: var(--md-secondary-container);
+  color: var(--md-on-tonal);
+}
+.DocSearch-Button.DocSearch-Button {
+  height: 40px;
+  border-radius: 20px;
+  background: var(--md-surface-container-high);
+}
+@media (max-width: 767px) {
+  .DocSearch-Button.DocSearch-Button {
+    background: none;
+  }
+}
+.VPLocalSearchBox .shell.shell {
+  border-radius: 28px;
+}
+.VPLocalSearchBox .search-bar.search-bar {
+  border-radius: 20px;
+}
+.VPLocalSearchBox .result.result {
+  border-radius: 12px;
+}
+
+/* Drawer: pills like a Material navigation drawer */
+.VPSidebar .group + .group {
+  border-top-color: var(--md-outline-variant);
+}
+.VPSidebarItem.level-0 > .item .text {
+  color: var(--md-on-surface-variant);
+  font-size: 13px;
+  font-weight: 600;
+}
+.VPSidebarItem.level-1 .item {
+  margin: 1px 0 1px -14px;
+  padding: 0 14px;
+  border-radius: 20px;
+  transition: background 0.2s var(--md-easing);
+}
+.VPSidebarItem.level-1 .item:hover {
+  background: color-mix(in srgb, var(--md-on-surface) 8%, transparent);
+}
+.VPSidebarItem.level-1 .item .link .text {
+  padding: 7px 0;
+  font-weight: 500;
+}
+.VPSidebarItem.level-1.is-active > .item {
+  background: var(--md-secondary-container);
+}
+.VPSidebarItem.level-1.is-active > .item .link > .text,
+.VPSidebarItem.level-1.is-active > .item .link:hover > .text {
+  color: var(--md-on-tonal);
+}
+.VPSidebarItem .indicator {
+  display: none;
+}
+
+/* Text */
+.vp-doc h1 {
+  font-size: 40px;
+  font-weight: 500;
+  line-height: 48px;
+  letter-spacing: -0.5px;
+}
+.vp-doc h2 {
+  border-top: 0;
+  margin-top: 40px;
+  padding-top: 0;
+  font-weight: 500;
+}
+.vp-doc h3 {
+  font-weight: 500;
+}
+.vp-doc a {
+  text-underline-offset: 3px;
+}
+.vp-doc div[class*='language-'],
+.vp-block {
+  border-radius: 16px;
+}
+.vp-doc :not(pre) > code {
+  border-radius: 6px;
+}
+.vp-doc .vp-code-group .tabs {
+  border-radius: 16px 16px 0 0;
+}
+.custom-block {
+  border: 0;
+  border-radius: 16px;
+  padding: 16px 20px;
+}
+.custom-block.tip,
+.custom-block.info {
+  background: var(--md-secondary-container);
+  color: var(--md-on-tonal);
+}
+.custom-block.warning {
+  background: color-mix(in srgb, #ffb300 26%, var(--md-surface));
+  color: var(--md-on-surface);
+}
+.custom-block.danger {
+  background: var(--md-error-container);
+  color: var(--md-on-error-container);
+}
+.custom-block a,
+.custom-block code {
+  color: inherit !important;
+}
+.custom-block code {
+  background: color-mix(in srgb, currentColor 12%, transparent) !important;
+}
+.vp-doc table {
+  display: block;
+  width: 100%;
+  overflow-x: auto;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.vp-doc tr,
+.vp-doc tr:nth-child(2n) {
+  background: none;
+  border: 0;
+}
+.vp-doc th,
+.vp-doc td {
+  border: 0;
+  border-bottom: 1px solid var(--md-outline-variant);
+  padding: 10px 16px 10px 0;
+  vertical-align: top;
+}
+.vp-doc th {
+  background: none;
+  color: var(--md-on-surface-variant);
+}
+.pager-link.pager-link {
+  border-radius: 20px;
+  border-color: var(--md-outline-variant);
+}
+.VPButton.VPButton {
+  border-radius: 24px;
+}
+.VPFooter {
+  border-top-color: var(--md-outline-variant) !important;
+}
+:focus-visible {
+  outline: 3px solid var(--md-primary);
+  outline-offset: 2px;
+}
+
+/* Screenshots */
+.shot {
+  margin: 24px 0;
+}
+.shot img {
+  width: 100%;
+  border: 1px solid var(--md-outline-variant);
+  border-radius: 16px;
+}
+.shot.phone {
+  display: inline-block;
+  width: min(280px, 100%);
+  margin: 12px 16px 12px 0;
+  vertical-align: top;
+}
+.shot.phone img {
+  border-radius: 28px;
+}
+.shot figcaption {
+  margin-top: 8px;
+  color: var(--md-on-surface-variant);
+  font-size: 14px;
+  line-height: 20px;
+}
+html:not(.dark) .only-dark,
+html.dark .only-light {
+  display: none !important;
+}
+
+/* Colour picker */
+.seed {
+  position: relative;
+  margin-left: 4px;
+}
+.seed-button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 20px;
+  color: var(--md-on-surface-variant);
+}
+.seed-button:hover {
+  background: color-mix(in srgb, var(--md-on-surface) 8%, transparent);
+}
+.seed-menu {
+  position: absolute;
+  top: 48px;
+  right: 0;
+  display: flex;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 28px;
+  background: var(--md-surface-container-high);
+  box-shadow: 0 2px 6px 2px rgb(0 0 0 / 0.15);
+}
+.seed-menu button {
+  width: 32px;
+  height: 32px;
+  border-radius: 16px;
+  transition: border-radius 0.25s var(--md-easing);
+}
+.seed-menu button[aria-pressed='true'] {
+  border-radius: 10px;
+  box-shadow: 0 0 0 2px var(--md-surface-container-high), 0 0 0 4px var(--md-on-surface);
+}
+.seed.inline {
+  margin: 16px 0;
+}
+.seed.inline .seed-menu {
+  position: static;
+  justify-content: center;
+  box-shadow: none;
+}
+@media (max-width: 767px) {
+  .VPNavBar .seed {
+    display: none;
+  }
+}

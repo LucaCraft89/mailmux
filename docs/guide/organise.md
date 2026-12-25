@@ -1,0 +1,48 @@
+# Rules, labels, order
+
+## Labels
+
+Mailmux labels work on every account, also where the provider has none. A conversation
+can have several, each with a colour. Gmail labels and Outlook categories are shown as
+well and stay with their provider.
+
+## Rules
+
+Settings, **Rules**: *when new mail matches this search, then do that*.
+
+| When | Then |
+| --- | --- |
+| `from:news@shop.com` | Archive, mark as read |
+| `subject:invoice has:attachment` | Label *Bills*, star |
+| `to:info@club.example` | Move to a folder or tab |
+| `from:school.example` | Always notify, even in quiet hours |
+
+- Everything that works in [search](./search) works here, and you see at once what it
+  would catch.
+- **Also apply to matching mail already here** tidies up what is there.
+- **Create a rule** in the menu of a conversation starts with its sender.
+- **Import filters** takes those of Gmail and Thunderbird.
+- A rule can **call a webhook**: Home Assistant, n8n and the like.
+  [What it sends](../install/extras#webhooks).
+
+Rules run on the server, so they work while all your devices are off.
+
+## Tabs
+
+Drag mail to another tab, or **Move to tab** in its menu, and tick *All mail from this
+sender* to keep it that way. Settings, **Your tabs** makes new ones.
+
+## Less mail
+
+- **Unsubscribe** next to the sender of a newsletter does what it says, with one tap
+  where the sender supports it.
+- **Settings, Newsletters** lists who sends them, how much you read, and who still writes
+  after you left.
+- **Block sender** sends their mail to spam, for an address or a whole domain.
+- **Spam filter**, in the menu of an IMAP or POP3 account, learns from what you mark as
+  spam. Off by default.
+
+## Folders and space
+
+**Folders** in the account's menu creates, renames and deletes folders at your provider.
+**Settings, Storage** finds what takes up space.

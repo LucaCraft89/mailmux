@@ -1,0 +1,42 @@
+# Search
+
+Type words, and combine them with operators as in Gmail:
+
+`from:maria invoice has:attachment after:2026/01/01`
+
+| | Finds mail |
+| --- | --- |
+| `invoice march` | with both words, in the text, the subject or an attachment |
+| `"exactly this"` | with these words in this order |
+| `-word` | without it. Works before operators too: `-from:shop.com` |
+| `a OR b`, `(a b)` | with either; brackets group |
+| `from:`, `to:`, `cc:`, `bcc:` | by a name, an address or a domain |
+| `subject:` | by the subject |
+| `has:attachment`, `filename:pdf` | with files |
+| `in:inbox`, `in:sent`, `in:archive`, `in:trash`, `in:spam`, `in:anywhere` | in a folder. The name of your own folder works too |
+| `is:unread`, `is:read`, `is:starred`, `is:important`, `is:muted`, `is:snoozed` | in this state |
+| `label:work` | with a label |
+| `account:`, `group:work` | of an account or a group of accounts |
+| `category:promotions` | in a tab |
+| `trust:suspicious` | with this [badge](./safety#the-badge) |
+| `after:2026/01/31`, `before:` | from a day on, or before it |
+| `newer_than:7d`, `older_than:1y` | by age: `d`, `m`, `y` |
+| `larger:10M`, `smaller:100K` | by size |
+
+An operator applies to several words with brackets: `subject:(train ticket)`.
+
+## Keep a search
+
+**Save search** puts it into the navigation as a smart folder, on every device.
+
+A search is also what makes a [rule](./organise#rules).
+
+## By meaning
+
+If [the admin set it up](../admin/ai#search-by-meaning), the switch **By meaning** also
+finds mail that says the same in other words or another language.
+
+## Ask your mail
+
+*When is my flight to Berlin?* With a [language model](./ai) you get an answer, with
+the messages it comes from.

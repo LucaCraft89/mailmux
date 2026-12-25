@@ -1,6 +1,6 @@
 /// Small, null-tolerant readers for JSON maps decoded from the server.
 ///
-/// The server contract (docs/API.md) is strict, but a client must not crash
+/// The server contract (docs/dev/api.md) is strict, but a client must not crash
 /// when an optional field is null or a newer server adds/removes something.
 typedef Json = Map<String, dynamic>;
 

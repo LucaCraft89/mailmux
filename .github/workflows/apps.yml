@@ -36,7 +36,7 @@ jobs:
             base64 -d <<< "$KEYSTORE" > "$RUNNER_TEMP/release.jks"
             echo "MAILMUX_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
           elif [ "$GITHUB_REF_TYPE" = tag ]; then
-            echo "::error::A release needs the Android signing key: see docs/RELEASING.md"
+            echo "::error::A release needs the Android signing key: see docs/dev/releasing.md"
             exit 1
           fi
       - name: Build

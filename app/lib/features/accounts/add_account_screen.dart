@@ -124,7 +124,7 @@ const imapPresets = <ImapPreset>[
     Security.starttls,
     pop3Host: 'pop.gmx.net',
   ),
-  // The container of docs/PROTON.md.
+  // The container of docs/accounts/proton.md.
   ImapPreset(
     'Proton Mail (Bridge)',
     'bridge',
