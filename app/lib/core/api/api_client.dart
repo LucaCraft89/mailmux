@@ -1773,6 +1773,15 @@ class MailmuxApi {
     await _obj('POST', '/carddav/${Uri.encodeComponent(id)}/sync'),
   );
 
+  Future<CardDavSource> setCardDavWriteBack(String id, bool on) async =>
+      CardDavSource.fromJson(
+        await _obj(
+          'PATCH',
+          '/carddav/${Uri.encodeComponent(id)}',
+          body: {'write_back': on},
+        ),
+      );
+
   Future<void> removeCardDav(String id) =>
       _obj('DELETE', '/carddav/${Uri.encodeComponent(id)}');
 

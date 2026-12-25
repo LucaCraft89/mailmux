@@ -194,8 +194,9 @@ mailboxes: archiving takes it out of the Inbox and leaves the others, moving tak
 | POST | `/calendar/google` | `{"login_hint"?}` | `{"auth_url"}`: Google's consent page, to use Google Calendar instead (the OAuth client of `/admin/oauth/google`) |
 | POST | `/calendar/choose` | `{"calendar"?,"auto"?: bool}` | the `Calendar`. `auto` applies to mail that arrives from then on, from verified senders the user has written to or always allows; an invitation must come from its organizer. Declining one that was added this way takes it out again |
 | DELETE | `/calendar` | | `{"ok":true}`; events stay |
-| GET | `/carddav` | | `[CardDav]`: `{"id","url","username","error"?,"synced_at"?,"contacts"}`; `error` is one of `carddav_auth`, `carddav_unreachable`, `carddav_not_found`, `carddav_too_large`, `carddav_server`, `carddav_url` |
+| GET | `/carddav` | | `[CardDav]`: `{"id","url","username","error"?,"synced_at"?,"contacts","write_back"}`; `error` is one of `carddav_auth`, `carddav_unreachable`, `carddav_not_found`, `carddav_too_large`, `carddav_server`, `carddav_url`, `carddav_refused` (the user may not write there) |
 | POST | `/carddav` | `{"url","username","password"}` (https only; the server's plain address is enough) | the `CardDav`, after its first sync or 12 s, whichever comes first; the same url and username again replaces the password; 400 with one of the codes above when the sign-in or discovery fails |
+| PATCH | `/carddav/{id}` | `{"write_back"}`: also write to the server what changes here: new saved contacts (with a name), names the user chose, joined addresses. Cards are never deleted there; one deleted there is no longer saved here | the `CardDav` after syncing |
 | POST | `/carddav/{id}/sync` | | the `CardDav` after syncing now |
 | DELETE | `/carddav/{id}` | | `{"ok":true}`; contacts saved only because of it are no longer saved |
 | GET | `/contact-groups` | | `[{"id","name","members":[addresses],"updated_at"}]`, by name |

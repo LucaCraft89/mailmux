@@ -41,7 +41,8 @@ refuses to start as a database superuser, for whom that wall does not exist.
   other apps in a view with scripts and network access off.
 - Remote pictures stay blocked until you ask for them. The **server** fetches them
   then, without tracking pixels, so senders do not learn your address or device.
-- Mailmux checks DKIM signatures and shows [a badge](../guide/safety#the-badge)
+- Mailmux checks DKIM signatures, and ARC for mail that Google, Microsoft or Fastmail
+  forwarded, and shows [a badge](../guide/safety#the-badge)
   when something about the sender does not add up.
 - Office and PDF files are read in a separate process with little memory and no
   network.

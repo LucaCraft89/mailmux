@@ -626,7 +626,7 @@ class Contact {
   }
 }
 
-/// A named set of addresses (`/contact-groups`).
+/// Address books on a server (`/carddav`).
 @immutable
 class CardDavSource {
   const CardDavSource({
@@ -636,10 +636,14 @@ class CardDavSource {
     this.error,
     this.syncedAt,
     this.contacts = 0,
+    this.writeBack = false,
   });
   final String id;
   final String url;
   final String username;
+
+  /// Changes made here are written to the server.
+  final bool writeBack;
 
   /// Code of what went wrong last time (`carddav_auth`...), null if fine.
   final String? error;
@@ -655,6 +659,7 @@ class CardDavSource {
     error: j['error'] as String?,
     syncedAt: jDate(j, 'synced_at'),
     contacts: jInt(j, 'contacts'),
+    writeBack: j['write_back'] == true,
   );
 }
 

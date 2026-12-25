@@ -30,4 +30,7 @@ can correct names, import a vCard file, join several addresses of one person, me
 duplicates and make groups.
 
 **CardDAV** (Nextcloud, iCloud, Fastmail) brings in your existing address book every six
-hours. It reads only: changes you make in Mailmux stay in Mailmux.
+hours. Changes you make in Mailmux stay in Mailmux, unless you turn on **Save my changes
+there too**: then new contacts, names you change and addresses you join reach the server
+within seconds. Mailmux never deletes a card there, and leaves phone numbers, photos and
+everything else on it alone. A contact deleted on the server then also leaves Mailmux.

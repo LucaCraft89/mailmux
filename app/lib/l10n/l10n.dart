@@ -46,6 +46,7 @@ String? cardDavError(AppLocalizations l, String code) => switch (code) {
   'carddav_not_found' => l.cardDavErrorNotFound,
   'carddav_too_large' => l.cardDavErrorTooLarge,
   'carddav_server' => l.cardDavErrorServer,
+  'carddav_refused' => l.cardDavErrorRefused,
   'caldav_not_found' => l.calendarErrorNotFound,
   'caldav_refused' => l.calendarErrorRefused,
   'caldav_server' || 'caldav_too_large' => l.calendarErrorServer,
