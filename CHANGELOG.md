@@ -13,6 +13,13 @@
 - Theme colour of the device: the wallpaper on Android, the accent colour on Linux and Windows
 - Outlook calendars: invitations and bookings from mail can go there
 - Outlook: folders can be made, renamed and deleted, and Trash and Spam emptied
+- Adding a Gmail or Outlook.com account offers the sign-in in the browser, and links to its guide
+- Google sign-in is set up by uploading the JSON file that Google offers
+- Administration has one page for all OAuth clients: Google, Microsoft and single sign-on. New
+  guide for single sign-on with Authentik
+- The line under the sender opens the details of a message: everybody it names, with buttons to
+  copy their addresses, which server sent and signed it, and whether it came encrypted
+- IMAP, POP3 and SMTP servers that only know older encryption work (`HandshakeFailure` before)
 - Contacts can be saved back to your CardDAV server
 - Forwarded mail keeps its badge when Google, Microsoft or Fastmail vouch for it (ARC)
 - The mouse wheel scrolls settings and other pages from beside their column too

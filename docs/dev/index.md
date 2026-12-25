@@ -51,7 +51,8 @@ blends in like everything else.
 
 ## Build it
 
-You need Rust, Flutter (stable) and PostgreSQL 16 or newer with pgvector.
+You need Rust, Flutter (stable), PostgreSQL 16 or newer with pgvector, and a C compiler, `make`
+and `perl` (for OpenSSL, which is built in).
 
 ```bash
 createuser mailmux && createdb -O mailmux mailmux && psql -d mailmux -c 'CREATE EXTENSION vector; CREATE EXTENSION unaccent; CREATE EXTENSION pg_trgm'

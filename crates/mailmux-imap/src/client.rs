@@ -23,7 +23,7 @@ use tokio::time::timeout;
 
 use crate::config::{ImapAuth, ImapConfig, Security};
 use crate::error::ImapError;
-use crate::tls::{connect_tcp, is_loopback, tls_wrap, MaybeTls};
+use crate::tls::{connect_tcp, is_loopback, or_old_tls, tls_wrap, MaybeTls, Offer};
 
 type Session = async_imap::Session<MaybeTls>;
 
@@ -293,13 +293,17 @@ fn login_error(e: async_imap::error::Error) -> ImapError {
 impl ImapSession {
     /// Connect, secure and authenticate according to `cfg`.
     pub async fn connect(cfg: &ImapConfig) -> Result<Self, ImapError> {
+        or_old_tls(|offer| Self::connect_with(cfg, offer)).await
+    }
+
+    async fn connect_with(cfg: &ImapConfig, offer: Offer) -> Result<Self, ImapError> {
         let io = cfg.io_timeout();
         let ct = cfg.connect_timeout();
         let tcp = connect_tcp(&cfg.host, cfg.port, ct).await?;
         let pin = cfg.pinned_fingerprint.as_deref();
         let (client, greeting_caps) = match cfg.security {
             Security::Tls => {
-                let mut c = Client::new(tls_wrap(tcp, &cfg.host, pin, ct, "imap").await?);
+                let mut c = Client::new(tls_wrap(tcp, &cfg.host, pin, ct, "imap", offer).await?);
                 let caps = read_greeting(&mut c, io).await?;
                 (c, caps)
             }
@@ -312,7 +316,7 @@ impl ImapSession {
                 let MaybeTls::Plain(tcp) = c.into_inner() else {
                     return Err(ImapError::Protocol("unexpected stream state".into()));
                 };
-                (Client::new(tls_wrap(tcp, &cfg.host, pin, ct, "imap").await?), caps)
+                (Client::new(tls_wrap(tcp, &cfg.host, pin, ct, "imap", offer).await?), caps)
             }
             Security::Plain => {
                 if !is_loopback(&cfg.host) && !cfg.allow_insecure_plaintext {

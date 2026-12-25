@@ -86,9 +86,6 @@
   "folderUnifiedInbox": "Unified inbox",
   "fromLabel": "From",
   "gmailContinueInBrowser": "Continue in the browser. The account appears here once Google confirms.",
-  "googleConfigured": "Google sign-in is configured",
-  "googleNotConfigured": "Google sign-in is not configured",
-  "googleOAuth": "Google OAuth",
   "googleRedirectHelp": "Create an OAuth client of type \"Web application\" in Google Cloud Console and add this authorised redirect URI:",
   "hasAttachments": "Has attachments",
   "hidePassword": "Hide password",
@@ -262,9 +259,6 @@
   "verifyButton": "Verify",
   "addOutlookAccount": "Add Outlook account",
   "outlookContinueInBrowser": "Continue in the browser. The account appears here once Microsoft confirms.",
-  "microsoftConfigured": "Microsoft sign-in is configured",
-  "microsoftNotConfigured": "Microsoft sign-in is not configured",
-  "microsoftOAuth": "Microsoft OAuth",
   "microsoftRedirectHelp": "Register an app in the Microsoft Entra admin center (App registrations), add a \"Web\" platform with this redirect URI, create a client secret, and grant the Mail.ReadWrite, Mail.Send, User.Read and offline_access delegated permissions:",
   "tenant": "Tenant",
   "tenantHelp": "common (work, school and personal accounts), organizations, consumers, or your tenant ID or domain",
@@ -3291,5 +3285,45 @@
         "type": "String"
       }
     }
-  }
+  },
+  "oauthSignIn": "Sign in with {name}",
+  "@oauthSignIn": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "oauthReady": "Recommended: no app password, and Mailmux never sees your password.",
+  "oauthMissing": "Works without an app password, once the admin of this server has set it up.",
+  "oauthMissingAdmin": "Works without an app password. Set it up once for this server under Administration, OAuth clients.",
+  "oauthOutlookOnly": "Outlook.com no longer accepts passwords from mail apps, so the form below will probably be refused.",
+  "oauthGuide": "Setup guide",
+  "googleFileButton": "Upload JSON file",
+  "googleFileHelp": "The file Google offers when you create the client (client_secret_….json). Or fill in the fields yourself:",
+  "googleFileWrong": "This is not the JSON file of a Google OAuth client.",
+  "googleFileNotWeb": "This client is for desktop apps. Create one of type \"Web application\" in Google Cloud Console.",
+  "googleFileRedirect": "Saved, but this file does not list the redirect URI above. Add it to the client in Google Cloud Console, or Google will refuse the sign-in. If you added it after downloading the file, all is well.",
+  "oauthClients": "OAuth clients",
+  "oauthForMail": "Mail and calendars",
+  "oauthForSignIn": "Signing in to Mailmux",
+  "oauthGoogleFor": "Gmail, Google Calendar",
+  "oauthMicrosoftFor": "Mail and calendar",
+  "oauthSet": "Set up",
+  "oauthNotSet": "Not set up",
+  "detailsShow": "Show details",
+  "detailsCopy": "Copy address",
+  "detailsCopyAll": "Copy all",
+  "detailsFrom": "From",
+  "detailsReplyTo": "Reply to",
+  "detailsTo": "To",
+  "detailsCc": "Cc",
+  "detailsBcc": "Bcc",
+  "detailsDate": "Date",
+  "detailsSubject": "Subject",
+  "detailsMailedBy": "Mailed by",
+  "detailsSignedBy": "Signed by",
+  "detailsSecurity": "Security",
+  "detailsTls": "Encrypted on its way here (TLS)",
+  "detailsNoTls": "Not encrypted on its way here"
 }

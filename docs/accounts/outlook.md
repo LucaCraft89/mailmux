@@ -25,14 +25,14 @@ shared with the Mailmux project, and every server admin registers their own app.
    - Your organisation only → your tenant ID or domain.
 3. **Redirect URI**: platform **Web** (not "Single-page application", which
    limits refresh tokens to 24 hours), with the URI shown in Mailmux
-   **Administration → Microsoft OAuth**.
+   **Administration → OAuth clients → Microsoft**.
 4. **Certificates & secrets → New client secret**. Copy the secret's
    **Value** (not its ID). Note its expiry: when it expires, every Outlook
    account stops syncing until you paste a new one.
 5. **API permissions → Add → Microsoft Graph → Delegated**: `Mail.ReadWrite`,
    `Mail.Send`, `User.Read`, `offline_access` (plus `openid`, `email`).
    In an organisation an admin may need to grant consent.
-6. In Mailmux, **Administration → Microsoft OAuth**: paste the **Application (client) ID**,
+6. In Mailmux, **Administration → OAuth clients → Microsoft**: paste the **Application (client) ID**,
    the secret and the tenant.
 
 Users then add accounts from **Accounts → Add Outlook account**.

@@ -8,7 +8,10 @@ import '../../core/api/models.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import 'accounts_controller.dart';
+import 'accounts_screen.dart';
+import 'reconnect.dart';
 import '../../core/toast/toast.dart';
+import '../../core/widgets/guide_link.dart';
 import '../../core/widgets/page_column.dart';
 
 enum _Protocol { imap, pop3, jmap, ews }
@@ -27,6 +30,7 @@ class ImapPreset {
     this.jmapUrl,
     this.excludeFolders = const [],
     this.smtpSavesSent = false,
+    this.idp,
   });
   final String name;
   final String imapHost;
@@ -48,6 +52,9 @@ class ImapPreset {
 
   /// Shown under the form, e.g. "use an app password".
   final String? noteKey;
+
+  /// Can also sign in through the browser, once the server is set up for it.
+  final OAuthIdp? idp;
 }
 
 const imapPresets = <ImapPreset>[
@@ -61,6 +68,7 @@ const imapPresets = <ImapPreset>[
     Security.tls,
     noteKey: 'appPassword',
     pop3Host: 'pop.gmail.com',
+    idp: OAuthIdp.google,
   ),
   ImapPreset(
     'Outlook.com',
@@ -71,6 +79,7 @@ const imapPresets = <ImapPreset>[
     587,
     Security.starttls,
     pop3Host: 'outlook.office365.com',
+    idp: OAuthIdp.microsoft,
   ),
   ImapPreset(
     'iCloud',
@@ -538,6 +547,10 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
                   ),
                 ],
               ),
+              if (_preset?.idp case final idp? when !_oneServer) ...[
+                const SizedBox(height: 12),
+                _OAuthCard(idp, key: ValueKey(idp)),
+              ],
               if (!_oneServer && _preset?.noteKey == 'appPassword') ...[
                 const SizedBox(height: 8),
                 Text(l.appPasswordHint, style: t.textTheme.bodySmall),
@@ -792,6 +805,72 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Signing in through the browser instead of with a password: the button where
+/// the server is set up for it, and always the way to the guide.
+class _OAuthCard extends ConsumerWidget {
+  const _OAuthCard(this.idp, {super.key});
+  final OAuthIdp idp;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ready = ref.watch(oauthConfiguredProvider(idp)).value;
+    if (ready == null) return const SizedBox.shrink();
+    final l = context.l10n;
+    final t = Theme.of(context);
+    final (name, page) = switch (idp) {
+      OAuthIdp.google => ('Google', 'accounts/gmail'),
+      OAuthIdp.microsoft => ('Microsoft', 'accounts/outlook'),
+    };
+    return Card.filled(
+      key: const Key('add.oauth'),
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(l.oauthSignIn(name), style: t.textTheme.titleSmall),
+            const SizedBox(height: 4),
+            Text(
+              ready
+                  ? l.oauthReady
+                  : ref.watch(currentUserProvider)?.isAdmin ?? false
+                  ? l.oauthMissingAdmin
+                  : l.oauthMissing,
+              style: t.textTheme.bodyMedium,
+            ),
+            if (idp == OAuthIdp.microsoft) ...[
+              const SizedBox(height: 4),
+              Text(l.oauthOutlookOnly, style: t.textTheme.bodyMedium),
+            ],
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (ready)
+                  FilledButton.icon(
+                    key: const Key('add.oauth.start'),
+                    onPressed: () async {
+                      final opened = await connectOAuth(context, ref, idp);
+                      // The new account appears in the list behind this page.
+                      if (opened && context.mounted) {
+                        await Navigator.of(context).maybePop();
+                      }
+                    },
+                    icon: const Icon(Icons.open_in_browser),
+                    label: Text(l.oauthSignIn(name)),
+                  ),
+                GuideLink(page, key: const Key('add.oauth.guide')),
+              ],
+            ),
+          ],
         ),
       ),
     );

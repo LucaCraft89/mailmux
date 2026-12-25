@@ -37,6 +37,13 @@ Outlook.com no longer accepts passwords at all: use [Outlook](./outlook).
 If the server's certificate is not from a public authority, Mailmux shows its
 fingerprint and asks once. When it changes, the account stops and asks again.
 
+## Old servers
+
+Some servers, at universities for example, only know encryption that current software no
+longer uses. Mailmux tries the current kind first and then the old one, down to TLS 1.0. The
+certificate is checked either way, and the log names the servers: *server only knows old TLS*.
+Ask their admins for an update.
+
 ## How fast is new mail?
 
 At once if the server supports IDLE, as nearly all do. Otherwise Mailmux looks

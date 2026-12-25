@@ -9,7 +9,7 @@ use tokio::time::timeout;
 use super::config::Pop3Config;
 use crate::config::{ImapAuth, Security};
 use crate::error::ImapError;
-use crate::tls::{connect_tcp, is_loopback, tls_wrap, MaybeTls};
+use crate::tls::{connect_tcp, is_loopback, or_old_tls, tls_wrap, MaybeTls, Offer};
 
 /// Longest line accepted from the server.
 const MAX_LINE: usize = 64 * 1024;
@@ -83,13 +83,17 @@ fn parse_uidl(lines: &[u8]) -> Result<Vec<Listed>, ImapError> {
 impl Pop3Session {
     /// Connect, secure and log in.
     pub(crate) async fn connect(cfg: &Pop3Config) -> Result<Self, ImapError> {
+        or_old_tls(|offer| Self::connect_with(cfg, offer)).await
+    }
+
+    async fn connect_with(cfg: &Pop3Config, offer: Offer) -> Result<Self, ImapError> {
         let ct = cfg.connect_timeout();
         let io = cfg.io_timeout();
         let tcp = connect_tcp(&cfg.host, cfg.port, ct).await?;
         let pin = cfg.pinned_fingerprint.as_deref();
         let mut s = match cfg.security {
             Security::Tls => {
-                let tls = tls_wrap(tcp, &cfg.host, pin, ct, "pop3").await?;
+                let tls = tls_wrap(tcp, &cfg.host, pin, ct, "pop3", offer).await?;
                 let mut s = Pop3Session {
                     stream: BufReader::new(tls),
                     io,
@@ -116,7 +120,7 @@ impl Pop3Session {
                 let MaybeTls::Plain(tcp) = plain.stream.into_inner() else {
                     unreachable!("plain before STLS")
                 };
-                let tls = tls_wrap(tcp, &cfg.host, pin, ct, "pop3").await?;
+                let tls = tls_wrap(tcp, &cfg.host, pin, ct, "pop3", offer).await?;
                 Pop3Session {
                     stream: BufReader::new(tls),
                     io,

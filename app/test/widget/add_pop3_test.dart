@@ -36,6 +36,8 @@ void main() {
       tester,
       stored: {'server_url': 'https://mail.example.com', 'session_token': 't'},
       handler: route,
+      // Every field on screen at once.
+      size: const Size(1000, 1800),
     );
     Navigator.of(
       tester.element(find.byType(HomeShell)),

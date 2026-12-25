@@ -247,7 +247,7 @@ fn domain_of(addr: &str) -> Option<String> {
 
 /// The registrable part of a host, roughly: the last two labels, or three
 /// under a short second-level label of a country code (`co.uk`, `com.au`).
-fn base_domain(host: &str) -> String {
+pub(crate) fn base_domain(host: &str) -> String {
     let labels: Vec<&str> = host.trim_end_matches('.').split('.').filter(|l| !l.is_empty()).collect();
     let n = labels.len();
     let take = if n >= 3 && labels[n - 1].len() == 2 && labels[n - 2].len() <= 3 { 3 } else { 2 };

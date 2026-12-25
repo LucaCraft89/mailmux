@@ -26,9 +26,11 @@ admin registers their own client.
    - Add the scope `https://www.googleapis.com/auth/gmail.modify` (plus `openid`, `email`).
    - Add your own Google addresses as **test users** while setting up.
 4. **Credentials → Create credentials → OAuth client ID**, type **Web application**.
-   Authorised redirect URI: copy it from Mailmux **Administration → Google** (it is shown there),
+   Authorised redirect URI: copy it from Mailmux **Administration → OAuth clients → Google** (it is shown there),
    e.g. `https://mail.example.org/api/v1/oauth/google/callback`.
-5. Paste the client ID and secret into **Administration → Google** in Mailmux.
+5. Google then shows **Download JSON**. Upload that file under **Administration → OAuth clients → Google** in
+   Mailmux, or paste the client ID and secret there yourself. Delete the file afterwards: it
+   holds the secret.
 
 ## 3. Publish the app, or tokens expire every 7 days
 
@@ -42,7 +44,7 @@ their own client.
 
 ## 4. Connect an account
 
-In the app: **Accounts → Add Gmail account**. Consent in the browser window; the
+In the app: **Accounts → Add Gmail account**, or pick *Gmail* under **Add account**. Consent in the browser window; the
 account appears and the first import starts (newest mail first). Large mailboxes
 take hours because of Gmail API quotas; the progress is shown per account.
 

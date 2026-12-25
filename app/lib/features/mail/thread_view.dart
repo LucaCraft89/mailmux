@@ -26,6 +26,7 @@ import 'mail_actions.dart';
 import 'labels.dart';
 import 'tabs.dart';
 import 'mail_controllers.dart';
+import 'message_details.dart';
 import 'mail_view.dart';
 import '../settings/rules_screen.dart';
 import 'senders.dart';
@@ -581,21 +582,17 @@ class MessageCard extends ConsumerWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
-                          Text(
-                            expanded
-                                ? l.toRecipients(
-                                    [
-                                      ...message.toAddrs,
-                                      ...message.ccAddrs,
-                                    ].join(', '),
-                                  )
-                                : message.snippet,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: cs.onSurfaceVariant,
+                          if (expanded)
+                            RecipientsLine(message: message)
+                          else
+                            Text(
+                              message.snippet,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: cs.onSurfaceVariant,
+                              ),
                             ),
-                          ),
                         ],
                       ),
                     ),

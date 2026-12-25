@@ -18,7 +18,7 @@ use tokio::time::timeout;
 
 use crate::config::{ImapAuth, ImapConfig, Security, SmtpConfig};
 use crate::error::ImapError;
-use crate::tls::{connect_tcp, is_loopback, tls_wrap, MaybeTls};
+use crate::tls::{connect_tcp, is_loopback, or_old_tls, tls_wrap, MaybeTls, Offer};
 
 /// Read one (possibly multi-line) SMTP reply byte by byte, so nothing beyond the
 /// reply is consumed before a TLS upgrade.
@@ -161,16 +161,20 @@ impl<'a> From<&'a ImapConfig> for SmtpParams<'a> {
 
 /// Connect, secure and authenticate. Returns a connection ready for MAIL FROM.
 async fn connect(cfg: &SmtpParams<'_>) -> Result<AsyncSmtpConnection, ImapError> {
+    or_old_tls(|offer| connect_with(cfg, offer)).await
+}
+
+async fn connect_with(cfg: &SmtpParams<'_>, offer: Offer) -> Result<AsyncSmtpConnection, ImapError> {
     let s = cfg.smtp;
     let io = cfg.io;
     let ct = cfg.connect;
     let mut tcp = connect_tcp(&s.host, s.port, ct).await?;
     let pin = s.pinned_fingerprint.as_deref();
     let stream: Box<dyn AsyncTokioStream> = match s.security {
-        Security::Tls => Box::new(tls_wrap(tcp, &s.host, pin, ct, "smtp").await?),
+        Security::Tls => Box::new(tls_wrap(tcp, &s.host, pin, ct, "smtp", offer).await?),
         Security::Starttls => {
             manual_starttls(&mut tcp, io).await?;
-            Box::new(Greeted::new(tls_wrap(tcp, &s.host, pin, ct, "smtp").await?))
+            Box::new(Greeted::new(tls_wrap(tcp, &s.host, pin, ct, "smtp", offer).await?))
         }
         Security::Plain => {
             if !is_loopback(&s.host) && !cfg.allow_insecure_plaintext {
