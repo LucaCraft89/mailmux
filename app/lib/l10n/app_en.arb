@@ -3189,5 +3189,24 @@
   },
   "aboutSource": "Source code",
   "aboutLicence": "Free software under the AGPL 3.0",
-  "aboutLibraries": "Libraries and their licences"
+  "aboutLibraries": "Libraries and their licences",
+  "browserLogin": "Sign in with the browser",
+  "browserLoginWaiting": "Continue in the browser. This app signs in when you are done there.",
+  "browserLoginDone": "You are signed in",
+  "browserLoginDoneHint": "Go back to Mailmux. You can close this page.",
+  "browserLoginTooOld": "This server is too old for that. Use your password, or update the server.",
+  "browserLoginNoBrowser": "No browser could be opened. Use your password instead.",
+  "browserLoginExpired": "That took too long. Try again.",
+  "browserLoginSubtitle": "Sign in to continue in the app",
+  "appRequestTitle": "Sign in to the app?",
+  "appRequestText": "Mailmux on this device gets access to all your mail as {user}. Continue only if you just chose “Sign in with the browser” there.",
+  "@appRequestText": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "appRequestAllow": "Continue",
+  "appRequestOpen": "Open Mailmux"
 }

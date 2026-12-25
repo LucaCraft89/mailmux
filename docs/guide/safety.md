@@ -35,8 +35,8 @@ S/MIME and OpenPGP signatures are checked and shown. Encrypted mail is not suppo
 Ente Auth or Google Authenticator, and **save the recovery codes**. Each works once if you
 lose the phone. An admin can also reset it.
 
-**Passkeys** sign you in to the web app with a fingerprint, a face or a security key,
-instead of password and code.
+**Passkeys** sign you in with a fingerprint, a face or a security key, instead of password
+and code. In the apps for Android, Linux and Windows choose **Sign in with the browser**.
 
 ## Devices
 

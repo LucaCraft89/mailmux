@@ -202,6 +202,7 @@ async fn serve() -> anyhow::Result<()> {
         imports: Default::default(),
         passkeys: api::passkeys::Passkeys::new(cfg.public_url.as_deref()),
         sso: Default::default(),
+        app_logins: Default::default(),
         mcp_auth: Default::default(),
         login_limiter: RateLimiter::new(10, Duration::from_secs(15 * 60)),
         agent_limiter: RateLimiter::new(api::mcp::PER_MINUTE, Duration::from_secs(60)),

@@ -339,6 +339,34 @@ class MailmuxApi {
   Future<bool> needsSetup() async =>
       jBool(await _obj('GET', '/setup'), 'needs_setup');
 
+  /// Whether apps can sign in through the browser (servers from 0.1.0-beta.2).
+  Future<bool> browserLoginAvailable() async =>
+      (await _obj('GET', '/setup'))['app_login'] == true;
+
+  /// In the browser: a code that lets an app in as this user.
+  Future<String> allowApp({
+    required String challenge,
+    required String deviceName,
+  }) async => jString(
+    await _obj(
+      'POST',
+      '/auth/app',
+      body: {'challenge': challenge, 'device_name': deviceName},
+    ),
+    'code',
+  );
+
+  Future<LoginResult> finishBrowserLogin({
+    required String code,
+    required String verifier,
+  }) async => LoginResult.fromJson(
+    await _obj(
+      'POST',
+      '/auth/app/finish',
+      body: {'code': code, 'verifier': verifier},
+    ),
+  );
+
   /// Whether the server can take passkeys.
   Future<bool> passkeysAvailable() async =>
       jBool(await _obj('GET', '/setup'), 'passkeys');

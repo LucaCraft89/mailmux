@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app.dart';
 import 'core/assistants/assistant_link.dart';
+import 'core/browser_login/browser_login.dart';
 import 'core/push/device_push.dart';
 import 'core/sso/sso.dart';
 import 'features/theme/theme_controller.dart';
@@ -14,6 +15,7 @@ import 'features/theme/theme_controller.dart';
 Future<void> main(List<String> args) async {
   captureSsoReturn();
   captureAssistantRequest();
+  captureAppRequest();
   WidgetsFlutterBinding.ensureInitialized();
   // Android: the UnifiedPush service may start us headless just to show a
   // notification; then there is no UI to build.

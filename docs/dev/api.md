@@ -25,7 +25,7 @@ Times are RFC 3339 UTC strings. Ids are UUID strings.
 
 | Method | Path | Body | Response |
 | --- | --- | --- | --- |
-| GET | `/setup` | | `{"needs_setup": bool, "passkeys": bool, "sso": string|null}` (`passkeys`: the server can take them; `sso`: the name of the provider users can sign in through; see below) |
+| GET | `/setup` | | `{"needs_setup": bool, "passkeys": bool, "sso": string|null, "app_login": bool}` (`passkeys`: the server can take them; `sso`: the name of the provider users can sign in through; `app_login`: `/auth/app` is there; see below) |
 | POST | `/setup` | `{"email","password","display_name"}` (first admin; password ≥ 12 chars) | `Me` |
 | POST | `/auth/login` | `{"email","password","totp"?,"device_name"}` | `{"token","expires_at","user": Me}` |
 | POST | `/auth/logout` | | `{"ok":true}` |
@@ -40,6 +40,8 @@ Times are RFC 3339 UTC strings. Ids are UUID strings.
 | POST | `/auth/passkeys` | `{"password","code"?}` (`code` when two-factor login is on) | `Challenge` to add one |
 | POST | `/auth/passkeys/confirm` | `{"id","name","credential"}` | the new passkey; 400 `passkey_refused`, 409 when already registered |
 | DELETE | `/auth/passkeys/{id}` | | `{"ok":true}` |
+| POST | `/auth/app` | `{"challenge","device_name"}` | `{"code"}`, good once and for a minute: lets an app in as this user |
+| POST | `/auth/app/finish` | `{"code","verifier"}` | as `/auth/login`; 401 when the code does not hold |
 | GET | `/auth/sso` | | `{"name"\|null,"link":{"name","created_at","last_used_at"}\|null}`: the provider, and the user's account there |
 | POST | `/auth/sso/login` | | `{"url","key"}`; 400 `sso_unreachable` |
 | POST | `/auth/sso/login/finish` | `{"state","code","key","device_name"}` | as `/auth/login`; no second factor, that is up to the provider. 400 `sso_unlinked` when no user has linked that account, else `sso_failed` |
@@ -66,6 +68,8 @@ Times are RFC 3339 UTC strings. Ids are UUID strings.
 | POST | `/admin/users` | (admin) `{"email","password","display_name","admin":bool}` | `Me` |
 
 Passkeys (WebAuthn) need `public_url` to be an `https://` address with a domain name (`http://localhost` also works), and only work on that domain. `Challenge = {"id","options"}`: pass `options` to `navigator.credentials.create` or `.get` as `publicKey` (binary fields are base64url) and send the result back in the shape of its `toJSON()`. A challenge takes one answer, within five minutes.
+
+An app signs in through the browser like this: it makes a random `verifier` and `state` and opens `<server>/#app?challenge=...&state=...&to=...&device=...`, where `challenge` is the base64url SHA-256 of the verifier (PKCE, S256) and `to` a port on 127.0.0.1 where it listens, or `app`. The user signs in there and lets the app in; the browser goes to `http://127.0.0.1:<to>/?code=...&state=...`, or to `io.github.lucacraft89.mailmux://signed-in?code=...&state=...`. The code leads nowhere but to the same device.
 
 Single sign-on (OpenID Connect) needs `public_url`. Open `url` in the browser and keep `key` there; the provider sends the browser back to `<public_url>/#sso?state=...&code=...` (`code` is empty when it refused), and `finish` takes those with the `key`, once, within 15 minutes. Users link their account while signed in: accounts are not matched by e-mail address nor created.
 

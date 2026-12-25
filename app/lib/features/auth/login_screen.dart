@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/api/api_error.dart';
+import '../../core/browser_login/browser_login.dart';
 import '../../core/passkeys/passkeys.dart';
 import '../../core/sso/sso.dart';
 import '../../l10n/l10n.dart';
@@ -19,12 +20,15 @@ class LoginScreen extends ConsumerStatefulWidget {
 
 class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
+  final _serverKey = GlobalKey<FormFieldState<String>>();
+  late final _browser = ref.read(browserLoginProvider);
   final _server = TextEditingController();
   final _email = TextEditingController();
   final _password = TextEditingController();
   final _totp = TextEditingController();
   bool _needTotp = false;
   bool _busy = false;
+  bool _inBrowser = false;
   bool _obscure = true;
   String? _error;
 
@@ -37,6 +41,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   @override
   void dispose() {
+    if (_inBrowser) _browser.cancel();
     for (final c in [_server, _email, _password, _totp]) {
       c.dispose();
     }
@@ -75,6 +80,44 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       if (mounted) setState(() => _error = describeError(l, e));
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _inTheBrowser() async {
+    if (widget.askServer && !_serverKey.currentState!.validate()) return;
+    final l = context.l10n;
+    setState(() {
+      _busy = true;
+      _inBrowser = true;
+      _error = null;
+    });
+    final session = ref.read(sessionProvider.notifier);
+    try {
+      if (widget.askServer) {
+        await session.setServer(_server.text);
+        if (ref.read(sessionProvider).phase == SessionPhase.needsSetup) return;
+      }
+      await session.loginWithBrowser((
+        title: l.browserLoginDone,
+        text: l.browserLoginDoneHint,
+      ));
+    } on FormatException {
+      if (mounted) setState(() => _error = l.serverUrlInvalid);
+    } on BrowserLoginTooOld {
+      if (mounted) setState(() => _error = l.browserLoginTooOld);
+    } on BrowserNotOpened {
+      if (mounted) setState(() => _error = l.browserLoginNoBrowser);
+    } on UnauthorizedException {
+      if (mounted) setState(() => _error = l.browserLoginExpired);
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = describeError(l, e));
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _inBrowser = false;
+        });
+      }
     }
   }
 
@@ -125,7 +168,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         };
     return AuthScaffold(
       title: l.loginTitle,
-      subtitle: _needTotp ? l.loginTotpPrompt : l.loginSubtitle,
+      subtitle: _needTotp
+          ? l.loginTotpPrompt
+          : ref.watch(appRequestProvider).pending != null
+          ? l.browserLoginSubtitle
+          : l.loginSubtitle,
       child: Form(
         key: _formKey,
         child: AutofillGroup(
@@ -133,17 +180,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (widget.askServer) ...[
-                TextFormField(
+                KeyedSubtree(
                   key: const Key('login.server'),
-                  controller: _server,
-                  enabled: !_needTotp,
-                  keyboardType: TextInputType.url,
-                  decoration: InputDecoration(
-                    labelText: l.serverUrlLabel,
-                    hintText: 'https://mail.example.com',
+                  child: TextFormField(
+                    key: _serverKey,
+                    controller: _server,
+                    enabled: !_needTotp,
+                    keyboardType: TextInputType.url,
+                    decoration: InputDecoration(
+                      labelText: l.serverUrlLabel,
+                      hintText: 'https://mail.example.com',
+                    ),
+                    validator: (v) => (v == null || v.trim().isEmpty)
+                        ? l.fieldRequired
+                        : null,
                   ),
-                  validator: (v) =>
-                      (v == null || v.trim().isEmpty) ? l.fieldRequired : null,
                 ),
                 const SizedBox(height: 16),
               ],
@@ -216,6 +267,23 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       )
                     : Text(_needTotp ? l.verifyButton : l.loginButton),
               ),
+              if (!_needTotp && _browser.supported) ...[
+                const SizedBox(height: 12),
+                if (_inBrowser) ...[
+                  Text(l.browserLoginWaiting, textAlign: TextAlign.center),
+                  TextButton(
+                    key: const Key('login.browser.cancel'),
+                    onPressed: _browser.cancel,
+                    child: Text(l.cancel),
+                  ),
+                ] else
+                  OutlinedButton.icon(
+                    key: const Key('login.browser'),
+                    onPressed: _busy ? null : _inTheBrowser,
+                    icon: const Icon(Icons.open_in_browser),
+                    label: Text(l.browserLogin),
+                  ),
+              ],
               if (!_needTotp &&
                   !widget.askServer &&
                   (ref.watch(passkeysUsableProvider).value ?? false)) ...[

@@ -1,3 +1,4 @@
+pub mod app_login;
 pub mod accounts;
 pub mod away;
 pub mod folders;
@@ -77,6 +78,8 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/passkeys/{id}", delete(passkeys::remove))
         .route("/auth/passkeys/login", post(passkeys::login_start))
         .route("/auth/passkeys/login/confirm", post(passkeys::login_finish))
+        .route("/auth/app", post(app_login::allow))
+        .route("/auth/app/finish", post(app_login::finish))
         .route("/auth/sso", get(sso::status))
         .route("/auth/sso/login", post(sso::login_start))
         .route("/auth/sso/login/finish", post(sso::login_finish))

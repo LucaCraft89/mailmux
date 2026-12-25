@@ -4,6 +4,7 @@ import 'package:flutter_localizations/flutter_localizations.dart'
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'features/auth/app_request_host.dart';
 import 'features/auth/login_screen.dart';
 import 'features/auth/session_controller.dart';
 import 'features/auth/setup_screen.dart';
@@ -119,7 +120,9 @@ class AuthGate extends ConsumerWidget {
       SessionPhase.unreachable => const UnreachableScreen(),
       SessionPhase.needsSetup => const SetupScreen(),
       SessionPhase.loggedOut => const LoginScreen(),
-      SessionPhase.loggedIn => const AssistantRequestHost(child: HomeShell()),
+      SessionPhase.loggedIn => const AppRequestHost(
+        child: AssistantRequestHost(child: HomeShell()),
+      ),
     };
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 250),

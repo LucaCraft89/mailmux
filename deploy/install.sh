@@ -27,6 +27,13 @@ elif [[ ! $url =~ ^https://.+\..+ && ! $url =~ ^http://[0-9a-zA-Z.:-]+$ ]]; then
   die "usage: $0 https://your-mailmux-host"
 fi
 
+# Another program there would answer in Mailmux's place.
+port=$(sed -n 's/^MAILMUX_LISTEN=.*:\([0-9]*\)$/\1/p' $conf/mailmux.env 2> /dev/null || true)
+port=${port:-${MAILMUX_PORT:-8080}}
+if ! systemctl -q is-active mailmux && (exec 3<> "/dev/tcp/127.0.0.1/$port") 2> /dev/null; then
+  die "Another program uses port $port. Stop it, or pick another port: MAILMUX_LISTEN in $conf/mailmux.env, or MAILMUX_PORT=8081 in front of this command the first time."
+fi
+
 echo "== Packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
@@ -87,7 +94,7 @@ MAILMUX_PUBLIC_URL=$url
 
 # Where the server listens. 127.0.0.1:8080 if the reverse proxy runs on this
 # machine too.
-MAILMUX_LISTEN=0.0.0.0:8080
+MAILMUX_LISTEN=0.0.0.0:$port
 
 # Reverse proxies that may say who the visitor is: their addresses, or
 # "private" for all in private networks.
