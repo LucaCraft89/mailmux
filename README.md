@@ -17,7 +17,7 @@
 </p>
 
 Mailmux is a self-hosted mail client: a unified inbox on your own server. It collects Gmail, Outlook,
-iCloud, Fastmail, Proton (through its Bridge) and any IMAP, POP3 or JMAP account, and
+iCloud, Fastmail, Proton (through its Bridge) and any IMAP, POP3, JMAP or Exchange account, and
 shows them as one inbox in native apps for **Android, Linux and Windows** and in the
 **browser**.
 

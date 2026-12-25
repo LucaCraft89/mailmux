@@ -117,6 +117,35 @@ void main() {
     },
   );
 
+  testWidgets('an Exchange server is added with a username', (tester) async {
+    final show = await open(tester);
+    await show(find.text('Exchange'));
+    await tester.tap(find.text('Exchange'));
+    await settle(tester);
+    Future<void> enter(String key, String text) async {
+      await show(find.byKey(Key(key)));
+      await tester.enterText(find.byKey(Key(key)), text);
+    }
+
+    await enter('add.email', 'me@corp.example');
+    await enter('add.ewsUrl', 'mail.corp.example');
+    expect(find.byKey(const Key('add.jmapSignIn')), findsNothing);
+    await enter('add.username', r'CORP\me');
+    await enter('add.password', 'pw');
+    expect(find.byKey(const Key('add.smtpHost')), findsNothing);
+    await show(find.byKey(const Key('add.submit')));
+    await tester.tap(find.byKey(const Key('add.submit')));
+    await settle(tester);
+    final (call, body) = sent.single;
+    expect((call, body['provider']), ('POST /accounts', 'ews'));
+    expect(body['config'], {
+      'url': 'mail.corp.example',
+      'email': 'me@corp.example',
+      'username': r'CORP\me',
+      'auth': {'method': 'password', 'password': 'pw'},
+    });
+  });
+
   testWidgets('reconnecting keeps the password at the same server only', (
     tester,
   ) async {

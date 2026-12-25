@@ -123,6 +123,7 @@ export default defineConfig({
           { text: 'Outlook, Microsoft 365', link: '/accounts/outlook' },
           { text: 'IMAP and POP3', link: '/accounts/imap' },
           { text: 'Fastmail, Stalwart (JMAP)', link: '/accounts/jmap' },
+          { text: 'Exchange Server', link: '/accounts/exchange' },
           { text: 'Proton Mail', link: '/accounts/proton' },
         ],
       },

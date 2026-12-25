@@ -25,7 +25,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
       - name: Database tests
-        run: cargo test --workspace --exclude mailmux-imap --exclude mailmux-jmap -- --ignored
+        run: cargo test --workspace --exclude mailmux-imap --exclude mailmux-jmap --exclude mailmux-ews -- --ignored
       - name: IMAP integration tests (GreenMail, Dovecot)
         run: |
           bash crates/mailmux-imap/tests/servers.sh start

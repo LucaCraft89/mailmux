@@ -11,7 +11,7 @@ import 'accounts_controller.dart';
 import '../../core/toast/toast.dart';
 import '../../core/widgets/page_column.dart';
 
-enum _Protocol { imap, pop3, jmap }
+enum _Protocol { imap, pop3, jmap, ews }
 
 class ImapPreset {
   const ImapPreset(
@@ -140,8 +140,8 @@ const imapPresets = <ImapPreset>[
   ),
 ];
 
-/// Add an IMAP, POP3 or JMAP account, or (with [reauthFor]) send new credentials with
-/// `PUT /accounts/{id}/config`.
+/// Add an IMAP, POP3, JMAP or Exchange account, or (with [reauthFor]) send new
+/// credentials with `PUT /accounts/{id}/config`.
 class AddAccountScreen extends ConsumerStatefulWidget {
   const AddAccountScreen({super.key, this.reauthFor});
   final Account? reauthFor;
@@ -171,10 +171,15 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
   _Protocol _protocol = _Protocol.imap;
   bool get _pop3 => _protocol == _Protocol.pop3;
   bool get _jmap => _protocol == _Protocol.jmap;
-  final _jmapUrl = TextEditingController();
+  bool get _ews => _protocol == _Protocol.ews;
+
+  /// One server for everything, known by its address.
+  bool get _oneServer => _jmap || _ews;
+  final _url = TextEditingController();
 
   /// JMAP: an API token instead of a username and password.
-  bool _token = true;
+  bool _wantToken = true;
+  bool get _token => _jmap && _wantToken;
   bool _leaveOnServer = true;
   final _deleteDays = TextEditingController(text: '14');
 
@@ -202,12 +207,12 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
     try {
       final raw = await ref.read(apiProvider).accountConfig(id);
       if (!mounted) return;
-      if (_jmap) {
+      if (_oneServer) {
         setState(() {
           _stored = raw;
-          _jmapUrl.text = jString(raw, 'url');
+          _url.text = jString(raw, 'url');
           _username.text = jString(raw, 'username');
-          _token = _username.text.isEmpty;
+          _wantToken = _username.text.isEmpty;
         });
         return;
       }
@@ -235,9 +240,9 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
   /// stored ones: the server keeps the current password.
   bool get _passwordOptional =>
       _stored != null &&
-      (_jmap
-          ? _jmapUrl.text.trim() == _stored!['url'] &&
-                _token == (_stored!['username'] == '')
+      (_oneServer
+          ? _url.text.trim() == _stored!['url'] &&
+                (_ews || _token == (_stored!['username'] == ''))
           : _imapHost.text.trim() == _stored!['host'] &&
                 _smtpHost.text.trim() ==
                     (_stored!['smtp'] is Map
@@ -256,7 +261,7 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
       _smtpHost,
       _smtpPort,
       _deleteDays,
-      _jmapUrl,
+      _url,
     ]) {
       c.dispose();
     }
@@ -270,11 +275,11 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
       if (protocol == null) {
         if (p.jmapUrl != null) {
           _protocol = _Protocol.jmap;
-        } else if (_jmap) {
+        } else if (_oneServer) {
           _protocol = _Protocol.imap;
         }
       }
-      _jmapUrl.text = p.jmapUrl ?? '';
+      _url.text = p.jmapUrl ?? '';
       if (_pop3) {
         _imapHost.text = p.pop3Host ?? '';
         _imapPort.text = '995';
@@ -311,8 +316,8 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
     smtpSavesSent: !_pop3 && (_preset?.smtpSavesSent ?? false),
   );
 
-  Json _jmapConfig() => {
-    'url': _jmapUrl.text.trim(),
+  Json _serverConfig() => {
+    'url': _url.text.trim(),
     'email': _email.text.trim(),
     'username': _token ? '' : _username.text.trim(),
     'auth': {'method': 'password', 'password': _password.text},
@@ -323,6 +328,10 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
     if (p == _protocol) return;
     _protocol = p;
     _pinnedImap = null;
+    if (_oneServer && _username.text.isEmpty) {
+      _username.text = _email.text.trim();
+    }
+    if (_ews) _preset = null;
     if (_preset != null) return _applyPreset(_preset, protocol: p);
     setState(() {
       final port = int.tryParse(_imapPort.text.trim());
@@ -345,14 +354,15 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
     });
     final api = ref.read(apiProvider);
     try {
-      if (_jmap) {
+      if (_oneServer) {
         final old = widget.reauthFor;
         old != null
-            ? await api.updateJmapAccount(old.id, _jmapConfig())
-            : await api.addJmapAccount(
+            ? await api.updateServerAccount(old.id, _serverConfig())
+            : await api.addServerAccount(
+                provider: _protocol.name,
                 email: _email.text.trim(),
                 displayName: _name.text.trim(),
-                config: _jmapConfig(),
+                config: _serverConfig(),
               );
       } else if (widget.reauthFor != null) {
         await api.updateAccountConfig(
@@ -528,7 +538,7 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
                   ),
                 ],
               ),
-              if (!_jmap && _preset?.noteKey == 'appPassword') ...[
+              if (!_oneServer && _preset?.noteKey == 'appPassword') ...[
                 const SizedBox(height: 8),
                 Text(l.appPasswordHint, style: t.textTheme.bodySmall),
               ],
@@ -546,10 +556,15 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
                 const SizedBox(height: 8),
                 SegmentedButton<_Protocol>(
                   key: const Key('add.protocol'),
+                  showSelectedIcon: false,
                   segments: const [
                     ButtonSegment(value: _Protocol.imap, label: Text('IMAP')),
                     ButtonSegment(value: _Protocol.pop3, label: Text('POP3')),
                     ButtonSegment(value: _Protocol.jmap, label: Text('JMAP')),
+                    ButtonSegment(
+                      value: _Protocol.ews,
+                      label: Text('Exchange'),
+                    ),
                   ],
                   selected: {_protocol},
                   onSelectionChanged: (s) => _setProtocol(s.first),
@@ -574,12 +589,15 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
                 ),
                 const SizedBox(height: 12),
               ],
-              if (_jmap) ...[
-                Text(l.jmapHint, style: t.textTheme.bodySmall),
+              if (_oneServer) ...[
+                Text(
+                  _ews ? l.ewsHint : l.jmapHint,
+                  style: t.textTheme.bodySmall,
+                ),
                 const SizedBox(height: 12),
                 TextFormField(
-                  key: const Key('add.jmapUrl'),
-                  controller: _jmapUrl,
+                  key: Key(_ews ? 'add.ewsUrl' : 'add.jmapUrl'),
+                  controller: _url,
                   keyboardType: TextInputType.url,
                   decoration: InputDecoration(
                     labelText: l.jmapServer,
@@ -588,6 +606,8 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
                   validator: _required,
                 ),
                 const SizedBox(height: 12),
+              ],
+              if (_jmap) ...[
                 SegmentedButton<bool>(
                   key: const Key('add.jmapSignIn'),
                   segments: [
@@ -596,7 +616,7 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
                   ],
                   selected: {_token},
                   onSelectionChanged: (s) => setState(() {
-                    _token = s.first;
+                    _wantToken = s.first;
                     if (_username.text.isEmpty) {
                       _username.text = _email.text.trim();
                     }
@@ -604,12 +624,15 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
                 ),
                 const SizedBox(height: 12),
               ],
-              if (!_jmap || !_token)
+              if (!_token)
                 TextFormField(
                   key: const Key('add.username'),
                   controller: _username,
                   onChanged: (_) => _usernameTouched = true,
-                  decoration: InputDecoration(labelText: l.usernameLabel),
+                  decoration: InputDecoration(
+                    labelText: l.usernameLabel,
+                    helperText: _ews ? l.ewsUsernameHint : null,
+                  ),
                   validator: _required,
                 ),
               const SizedBox(height: 12),
@@ -618,10 +641,10 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
                 controller: _password,
                 obscureText: true,
                 decoration: InputDecoration(
-                  labelText: _jmap && _token ? l.jmapToken : l.passwordLabel,
+                  labelText: _token ? l.jmapToken : l.passwordLabel,
                   helperText: _stored != null
                       ? l.passwordKeepHint
-                      : _jmap && _token
+                      : _token
                       ? l.jmapTokenHint
                       : null,
                   helperMaxLines: 3,
@@ -631,7 +654,7 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
                     : null,
               ),
               const SizedBox(height: 24),
-              if (!_jmap) ...[
+              if (!_oneServer) ...[
                 Text(
                   _pop3 ? l.pop3Server : l.imapServer,
                   style: t.textTheme.titleSmall,

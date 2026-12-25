@@ -21,6 +21,7 @@ mailmux-imap = { path = "crates/mailmux-imap" }
 mailmux-gmail = { path = "crates/mailmux-gmail" }
 mailmux-graph = { path = "crates/mailmux-graph" }
 mailmux-jmap = { path = "crates/mailmux-jmap" }
+mailmux-ews = { path = "crates/mailmux-ews" }
 
 anyhow = "1"
 thiserror = "2"

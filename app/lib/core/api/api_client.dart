@@ -626,8 +626,10 @@ class MailmuxApi {
     ),
   );
 
-  /// [config] as in docs/dev/api.md (`JmapConfig`).
-  Future<Account> addJmapAccount({
+  /// An account at one server, by its address: [provider] is `jmap` or `ews`,
+  /// [config] as in docs/dev/api.md (`JmapConfig`, `EwsConfig`).
+  Future<Account> addServerAccount({
+    required String provider,
     required String email,
     required String displayName,
     required Json config,
@@ -636,7 +638,7 @@ class MailmuxApi {
       'POST',
       '/accounts',
       body: {
-        'provider': 'jmap',
+        'provider': provider,
         'email': email,
         'display_name': displayName,
         'config': config,
@@ -644,7 +646,7 @@ class MailmuxApi {
     ),
   );
 
-  Future<void> updateJmapAccount(String id, Json config) =>
+  Future<void> updateServerAccount(String id, Json config) =>
       _json('PUT', '/accounts/${Uri.encodeComponent(id)}/config', body: config);
 
   Future<void> deleteAccount(String id) =>

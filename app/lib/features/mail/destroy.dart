@@ -14,7 +14,8 @@ import 'thread_actions.dart';
 
 /// Mailmux can delete for good in these; Gmail and Outlook empty Trash and
 /// Spam by themselves.
-bool _able(Account? a) => const {'imap', 'pop3', 'jmap'}.contains(a?.provider);
+bool _able(Account? a) =>
+    const {'imap', 'pop3', 'jmap', 'ews'}.contains(a?.provider);
 
 /// Whether [view] is Trash or Spam and shows an account that can be emptied.
 final canEmptyProvider = Provider.autoDispose.family<bool, MailView>((

@@ -20,10 +20,12 @@ mailmux-imap.workspace = true
 mailmux-gmail.workspace = true
 mailmux-graph.workspace = true
 mailmux-jmap.workspace = true
+mailmux-ews.workspace = true
 web-push-native = { version = "0.6", default-features = false }
 p256 = { version = "0.14", features = ["ecdsa"] }
 http = "1"
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+# The native roots let an admin add the certificate authority of their network.
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "rustls-tls-native-roots"] }
 axum = { version = "0.8", features = ["macros"] }
 tower-http = { version = "0.6", features = ["trace", "cors", "limit", "fs", "set-header", "compression-br", "compression-gzip"] }
 tokio.workspace = true

@@ -23,7 +23,7 @@ One Rust server collects and keeps the mail. Apps written with Flutter show it.
 | Crate | |
 | --- | --- |
 | `mailmux-core` | Ids, and the `MailProvider` trait that every provider implements |
-| `mailmux-imap`, `-gmail`, `-graph`, `-jmap` | The providers: IMAP, POP3 and SMTP; the Gmail API; Microsoft Graph; JMAP |
+| `mailmux-imap`, `-gmail`, `-graph`, `-jmap`, `-ews` | The providers: IMAP, POP3 and SMTP; the Gmail API; Microsoft Graph; JMAP; Exchange Server |
 | `mailmux-store` | The PostgreSQL schema with row-level security, encrypted files, backups |
 | `mailmux-crypto` | Master key, one key for each user, passwords, two-factor codes |
 | `mailmux-mime` | Reads mail, however broken, and judges the sender |

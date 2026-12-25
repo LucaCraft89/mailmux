@@ -322,7 +322,7 @@ pub async fn remove_copy(
         .execute(&mut **tx)
         .await?;
     }
-    // Drop the membership of the folder this copy lived in (IMAP remote ids start with the folder path).
+    // Drop the membership of the folder this copy lived in (IMAP and Exchange remote ids start with the folder).
     if let Some((folder, _)) = remote_id.split_once('\u{1F}') {
         sqlx::query(
             "DELETE FROM message_mailboxes mm USING mailboxes mb

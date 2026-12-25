@@ -38,7 +38,8 @@ Thunderbird is less work.
 ## Which accounts work?
 
 Gmail and Google Workspace, Outlook.com and Microsoft 365, iCloud, Yahoo, Fastmail, Proton
-(through its Bridge), and everything with IMAP, POP3 or JMAP. [Details](../accounts/).
+(through its Bridge), and everything with IMAP, POP3 or JMAP,
+and [Exchange servers](../accounts/exchange) of one's own. [Details](../accounts/).
 
 ## What does it cost?
 

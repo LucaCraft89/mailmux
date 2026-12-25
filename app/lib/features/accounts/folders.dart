@@ -12,7 +12,7 @@ import '../../core/widgets/page_column.dart';
 
 /// Whether folders can be made, renamed and deleted in this account.
 bool hasFolders(Account a) =>
-    const {'imap', 'gmail', 'jmap'}.contains(a.provider);
+    const {'imap', 'gmail', 'jmap', 'ews'}.contains(a.provider);
 
 /// What the server says about a folder it could not change.
 String _refusal(AppLocalizations l, ApiException e) => switch (e.message) {
@@ -44,7 +44,7 @@ class _FolderDialog extends ConsumerStatefulWidget {
 }
 
 class _FolderDialogState extends ConsumerState<_FolderDialog> {
-  // Gmail and JMAP name a folder with those it is in.
+  // Gmail, JMAP and Exchange name a folder with those it is in.
   late final _name = TextEditingController(
     text: widget.folder?.name.split('/').last,
   );
