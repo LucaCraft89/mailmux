@@ -459,7 +459,7 @@ pub(crate) async fn send_receipt(
     let provider = crate::sync::provider_for(st, acc).await?;
     let envelope = Envelope { from: acc.email.clone(), to: vec![to.to_string()] };
     provider.send(&envelope, &raw).await.map_err(|e| ApiError::Upstream(e.to_string()))?;
-    // Not worth a copy in Sent.
+    // Not worth a copy in Sent where the provider makes none.
     sent_now(st, user_id, acc.id, None, 1).await
 }
 

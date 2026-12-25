@@ -100,6 +100,7 @@ mod tests {
     #[test]
     fn reads_a_receipt() {
         let got = read_receipt(&report("manual-action/MDN-sent-manually; displayed")).unwrap();
+        assert!(crate::parse(&report("x; displayed")).attachments.is_empty(), "no paperclip");
         assert_eq!(got, ReadReceipt { message_id: "1@x.example".into(), reader: Some("anna@y.example".into()) });
         assert!(read_receipt(&report("automatic-action/MDN-sent-automatically; displayed/error")).is_some());
         assert!(read_receipt(&report("manual-action/MDN-sent-manually; deleted")).is_none());

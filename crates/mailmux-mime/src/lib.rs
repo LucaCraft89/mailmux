@@ -391,6 +391,10 @@ fn attachments(msg: &Message<'_>) -> Vec<Attachment> {
                 PartType::Multipart(_) => 0,
             };
             let content_type = content_type_of(part);
+            // What a read receipt says to the mail program (`read_receipt`).
+            if content_type == "message/disposition-notification" {
+                return None;
+            }
             let is_inline = matches!(part.body, PartType::InlineBinary(_))
                 || part.content_disposition().is_some_and(|cd| cd.is_inline());
             let filename = part.attachment_name().map(str::to_string).or_else(|| {
