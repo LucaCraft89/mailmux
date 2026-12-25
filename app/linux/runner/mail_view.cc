@@ -18,6 +18,9 @@
 
 namespace {
 
+// The checked cast of the headers would need the library when linking.
+#define AS_WEB_VIEW(p) reinterpret_cast<WebKitWebView*>(p)
+
 // Pictures are cut into strips of this height; graphics cards have limits.
 constexpr int kStrip = 2048;
 // The most that cairo can draw.
@@ -137,7 +140,7 @@ void on_snapshot(GObject* source, GAsyncResult* result, gpointer data) {
   g_autoptr(GError) error = nullptr;
   cairo_surface_t* picture =
       webkit()->webkit_web_view_get_snapshot_finish(
-          WEBKIT_WEB_VIEW(source), result, &error);
+          AS_WEB_VIEW(source), result, &error);
   if (job != data) {  // Too late.
     if (picture != nullptr) cairo_surface_destroy(picture);
     return;
@@ -181,7 +184,7 @@ void on_measured(GObject* source, GAsyncResult* result, gpointer data) {
   g_autoptr(GError) error = nullptr;
   JSCValue* value =
       webkit()->webkit_web_view_evaluate_javascript_finish(
-          WEBKIT_WEB_VIEW(source), result, &error);
+          AS_WEB_VIEW(source), result, &error);
   if (job != data) {
     if (value != nullptr) g_object_unref(value);
     return;
@@ -197,7 +200,7 @@ void on_measured(GObject* source, GAsyncResult* result, gpointer data) {
     return fail("too_long", "taller than can be drawn");
   }
   webkit()->webkit_web_view_get_snapshot(
-      WEBKIT_WEB_VIEW(source), WEBKIT_SNAPSHOT_REGION_FULL_DOCUMENT,
+      AS_WEB_VIEW(source), WEBKIT_SNAPSHOT_REGION_FULL_DOCUMENT,
       WEBKIT_SNAPSHOT_OPTIONS_NONE, nullptr, on_snapshot, job);
 }
 
