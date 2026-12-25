@@ -85,7 +85,7 @@ jobs:
           linux/packaging/appimage.sh "$RUNNER_TEMP/out/mailmux-$VERSION-linux-$(uname -m).AppImage"
           linux/packaging/deb.sh "$VERSION" "$RUNNER_TEMP/out/mailmux-$VERSION-linux-$(dpkg --print-architecture).deb"
       - name: Draw a formatted message
-        run: xvfb-run -a flutter test integration_test -d linux
+        run: xvfb-run -a flutter test integration_test -d linux --reporter expanded
       - name: Start the AppImage and the package
         run: |
           linux/packaging/smoke.sh "$RUNNER_TEMP"/screen-appimage.png "$RUNNER_TEMP"/out/*.AppImage --appimage-extract-and-run
@@ -122,7 +122,7 @@ jobs:
           if ($app.HasExited) { throw "It ended with $($app.ExitCode)" }
           Stop-Process $app
       - name: Draw a formatted message
-        run: flutter test integration_test -d windows
+        run: flutter test integration_test -d windows --reporter expanded
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: windows-screen, path: "${{ runner.temp }}/screen.png", if-no-files-found: ignore }

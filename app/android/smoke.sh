@@ -42,7 +42,7 @@ echo "The sign-in screen shows."
 "$adb" wait-for-device
 cd "$(dirname "$0")/.."
 log=$(mktemp)
-timeout 1200 flutter test integration_test -d emulator-5554 --dart-define=LOSE_RENDERER=true > "$log" 2>&1 &
+timeout 1200 flutter test integration_test -d emulator-5554 --reporter expanded --dart-define=LOSE_RENDERER=true > "$log" 2>&1 &
 test=$!
 while kill -0 $test 2> /dev/null; do
   if grep "MAIL VIEW SHOWS" "$log" > /dev/null; then
@@ -56,7 +56,7 @@ done
 if ! wait $test; then
   tail -60 "$log"
   "$adb" logcat -d -b crash
-  "$adb" logcat -d | grep -i -e mailmux -e chromium -e flutter | tail -80
+  "$adb" logcat -d | grep -i -e chromium -e " flutter " -e "Renderer" | tail -60
   exit 1
 fi
 echo "A formatted message shows, and comes back."

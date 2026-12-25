@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -16,7 +14,8 @@ void main() {
   const lose = bool.fromEnvironment('LOSE_RENDERER');
 
   testWidgets('a formatted message is drawn', (tester) async {
-    final heights = StreamController<double>();
+    final heights = <double>[];
+    var failed = false;
     final document = buildSandboxedDocument(
       '<div style="height:400px;background:#1c871e;color:#fff;font-size:32px">'
       'It works</div><script>document.body.style.height="3000px"</script>',
@@ -31,8 +30,7 @@ void main() {
                 document,
                 background: '#ffffff',
                 onHeight: heights.add,
-                onFailed: ({required noWebKit}) =>
-                    heights.addError('the view failed'),
+                onFailed: ({required noWebKit}) => failed = true,
                 scroll: () => null,
               ),
             ),
@@ -40,21 +38,24 @@ void main() {
         ),
       ),
     );
-    final heard = StreamIterator(heights.stream);
-    Future<void> shows() async {
-      expect(
-        await tester.runAsync(
-          () => heard.moveNext().timeout(const Duration(minutes: 2)),
-        ),
-        isTrue,
-      );
-      expect(heard.current, inInclusiveRange(400, 600));
+    // The view of the system needs frames to come up.
+    Future<void> shows(int times) async {
+      for (var i = 0; i < 600 && heights.length < times && !failed; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      expect(failed, isFalse);
+      expect(heights.length, greaterThanOrEqualTo(times));
+      expect(heights.last, inInclusiveRange(400, 600));
       await tester.pump(const Duration(seconds: 1));
     }
 
-    await shows();
+    await shows(1);
     // ignore: avoid_print
     print('MAIL VIEW SHOWS');
-    if (lose) await shows();
+    if (lose) {
+      // Until the caller has ended the process.
+      final before = heights.length;
+      await shows(before + 1);
+    }
   });
 }
