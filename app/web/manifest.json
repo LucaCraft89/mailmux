@@ -3,10 +3,9 @@
     "short_name": "Mailmux",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
+    "background_color": "#F7FBF1",
+    "theme_color": "#1B5E20",
     "description": "Self-hosted unified mail client",
-    "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
         {

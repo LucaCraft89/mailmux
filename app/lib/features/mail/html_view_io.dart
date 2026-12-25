@@ -4,10 +4,14 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'html_view_linux.dart';
+
 /// flutter_inappwebview covers Android (System WebView) and Windows
 /// (WebView2) with one API, and exposes `javaScriptEnabled: false` on both.
+/// Linux draws a picture with WebKitGTK.
 bool htmlViewSupported() =>
     Platform.isAndroid ||
+    Platform.isLinux ||
     Platform.isWindows ||
     Platform.isIOS ||
     Platform.isMacOS;
@@ -22,7 +26,18 @@ Widget buildHtmlView(
   required String background,
   required void Function(double height) onHeight,
   required ScrollPosition? Function() scroll,
+  required void Function({required bool noWebKit}) onFailed,
 }) {
+  if (Platform.isLinux) {
+    return LinuxHtmlView(
+      document: document,
+      background: Color(
+        0xFF000000 | int.parse(background.substring(1), radix: 16),
+      ),
+      onHeight: onHeight,
+      onFailed: onFailed,
+    );
+  }
   return InAppWebView(
     key: ValueKey(document.hashCode),
     initialData: InAppWebViewInitialData(

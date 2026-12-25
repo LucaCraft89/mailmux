@@ -45,6 +45,7 @@ Widget buildHtmlView(
   required String background,
   required void Function(double height) onHeight,
   required ScrollPosition? Function() scroll,
+  required void Function({required bool noWebKit}) onFailed,
 }) {
   return HtmlElementView.fromTagName(
     key: ValueKey(document.hashCode),

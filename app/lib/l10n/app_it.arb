@@ -1299,5 +1299,12 @@
   "sessionsMore": "Mostra altri {count}",
   "sessionsRevokeOthers": "Disconnetti tutti gli altri dispositivi",
   "sessionsRevokeOthersHint": "Solo questo dispositivo resta connesso. Se pensi che qualcuno conosca la tua password, cambiala.",
-  "actSessionsRevoked": "Tutti gli altri dispositivi sono stati disconnessi"
+  "actSessionsRevoked": "Tutti gli altri dispositivi sono stati disconnessi",
+  "copyLink": "Copia link",
+  "noWebKit": "Per vedere la posta formattata, installa WebKitGTK (pacchetto libwebkit2gtk-4.1-0, webkit2gtk4.1 o webkit2gtk-4.1).",
+  "about": "Informazioni",
+  "aboutVersion": "Versione {version}",
+  "aboutSource": "Codice sorgente",
+  "aboutLicence": "Software libero con licenza AGPL 3.0",
+  "aboutLibraries": "Librerie e relative licenze"
 }

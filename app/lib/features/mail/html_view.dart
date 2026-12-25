@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/providers.dart';
+import '../../l10n/l10n.dart';
 import 'html_document.dart';
 import 'mail_colors.dart';
 import 'quoted.dart';
@@ -15,7 +16,8 @@ import 'html_view_io.dart'
 /// Renders sanitised mail HTML safely:
 /// * web: a sandboxed iframe without scripts;
 /// * Android / Windows: a web view with JavaScript and network loads off;
-/// * elsewhere (tests, Linux): the plain-text part.
+/// * Linux: a picture that WebKitGTK draws, with links that work;
+/// * elsewhere (tests), or when that fails: the plain-text part.
 class MailHtmlView extends ConsumerStatefulWidget {
   const MailHtmlView({
     super.key,
@@ -43,6 +45,10 @@ class _MailHtmlViewState extends ConsumerState<MailHtmlView> {
   Timer? _soon;
   late String _text = textOfHtml(widget.html);
   double? _height;
+  bool _failed = false;
+
+  /// Linux without WebKitGTK.
+  bool _noWebKit = false;
 
   @override
   void didChangeDependencies() {
@@ -94,6 +100,7 @@ class _MailHtmlViewState extends ConsumerState<MailHtmlView> {
     if (old.html == widget.html && old.themed == widget.themed) return;
     _build();
     _text = textOfHtml(widget.html);
+    _failed = false;
     // The last height stays until the new one is known.
     _height = _heights[_document.hashCode] ?? _height;
   }
@@ -109,6 +116,22 @@ class _MailHtmlViewState extends ConsumerState<MailHtmlView> {
   Widget build(BuildContext context) {
     if (!ref.watch(htmlRenderingEnabledProvider) || !impl.htmlViewSupported()) {
       return PlainTextBody(text: widget.text);
+    }
+    if (_failed) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (_noWebKit)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text(
+                context.l10n.noWebKit,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+          PlainTextBody(text: widget.text),
+        ],
+      );
     }
     final document = _document.hashCode;
     return LayoutBuilder(
@@ -126,6 +149,13 @@ class _MailHtmlViewState extends ConsumerState<MailHtmlView> {
             _document,
             background: _background,
             onHeight: (h) => _measured(document, h),
+            onFailed: ({required noWebKit}) {
+              if (!mounted) return;
+              setState(() {
+                _failed = true;
+                _noWebKit = noWebKit;
+              });
+            },
             scroll: () =>
                 mounted ? Scrollable.maybeOf(context)?.position : null,
           ),

@@ -13,7 +13,9 @@ COPY app/pubspec.yaml app/pubspec.lock ./
 RUN flutter pub get
 COPY app/ ./
 # No CDN: CanvasKit and fonts are bundled so the strict CSP holds and nothing leaks to Google.
-RUN flutter build web --release --no-web-resources-cdn
+COPY Cargo.toml /
+RUN flutter build web --release --no-web-resources-cdn \
+    --dart-define=MAILMUX_VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' /Cargo.toml | head -1)"
 
 # 2. Rust server
 FROM rust:1-bookworm AS build

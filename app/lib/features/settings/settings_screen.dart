@@ -20,6 +20,7 @@ import '../theme/theme_controller.dart';
 import '../theme/theme_screen.dart';
 import '../ai/ai.dart';
 import '../ai/digest.dart';
+import 'about.dart';
 import 'activity_screen.dart';
 import 'agents_screen.dart';
 import 'away_screen.dart';
@@ -385,6 +386,7 @@ class SettingsScreen extends ConsumerWidget {
                   label: Text(l.logout),
                 ),
               ),
+              _Section(title: l.about, child: const AboutPanel()),
             ],
           ),
         ),

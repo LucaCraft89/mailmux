@@ -4,9 +4,12 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+val keystore: String? = System.getenv("MAILMUX_KEYSTORE")?.takeIf { it.isNotEmpty() }
+
 android {
     namespace = "io.github.lucacraft89.mailmux"
-    compileSdk = flutter.compileSdkVersion
+    // flutter_local_notifications needs 37.
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
@@ -17,10 +20,7 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "io.github.lucacraft89.mailmux"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
@@ -31,11 +31,22 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (keystore != null) {
+            create("release") {
+                storeFile = file(keystore)
+                storePassword = System.getenv("MAILMUX_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("MAILMUX_KEY_ALIAS") ?: "mailmux"
+                keyPassword = System.getenv("MAILMUX_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // Without a key of one's own (docs: Android app, building), the
+            // debug key: such an app cannot update a released one.
+            signingConfig = signingConfigs.getByName(if (keystore != null) "release" else "debug")
         }
     }
 }
@@ -48,6 +59,12 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+// The push connector brings the desktop flavour of the same library that the
+// credential store brings for Android.
+configurations.all {
+    exclude(group = "com.google.crypto.tink", module = "tink")
 }
 
 dependencies {

@@ -1,0 +1,31 @@
+#!/bin/bash
+# Installs an x86_64 APK in a new emulator and fails unless the sign-in
+# screen shows. Needs KVM and the Android SDK (ANDROID_HOME).
+#   app/android/smoke.sh app.apk picture.png
+set -euo pipefail
+apk=$1 picture=$2
+image="system-images;android-34;default;x86_64"
+tools=$ANDROID_HOME/cmdline-tools/latest/bin
+adb=$ANDROID_HOME/platform-tools/adb
+yes | "$tools/sdkmanager" emulator platform-tools "$image" > /dev/null || true
+echo no | "$tools/avdmanager" create avd -n mailmux -k "$image" -d pixel_6 --force
+"$ANDROID_HOME/emulator/emulator" -avd mailmux -no-window -no-audio -no-boot-anim -no-snapshot \
+  -gpu swiftshader_indirect &
+trap '$adb emu kill || true' EXIT
+timeout 300 "$adb" wait-for-device
+timeout 300 "$adb" shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+"$adb" install "$apk"
+"$adb" logcat -c
+"$adb" shell am start -W -n io.github.lucacraft89.mailmux/.MainActivity
+for _ in $(seq 12); do
+  sleep 5
+  "$adb" shell uiautomator dump /sdcard/ui.xml > /dev/null || continue
+  if "$adb" shell cat /sdcard/ui.xml | grep -q "Welcome to Mailmux"; then
+    "$adb" exec-out screencap -p > "$picture"
+    echo "The sign-in screen shows."
+    exit 0
+  fi
+done
+"$adb" exec-out screencap -p > "$picture"
+"$adb" logcat -d -b crash,main | tail -100
+exit 1

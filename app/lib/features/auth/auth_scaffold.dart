@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/brand.dart';
+
 /// Centered card used by the login, setup and "unreachable" screens.
 class AuthScaffold extends StatelessWidget {
   const AuthScaffold({
@@ -28,10 +30,11 @@ class AuthScaffold extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Icon(
-                        Icons.all_inbox_rounded,
-                        size: 48,
-                        color: t.colorScheme.primary,
+                      Center(
+                        child: MailmuxMark(
+                          size: 56,
+                          color: t.colorScheme.primary,
+                        ),
                       ),
                       const SizedBox(height: 12),
                       Text(

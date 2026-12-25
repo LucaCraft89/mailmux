@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Mailmux
+GenericName=Mail
+GenericName[it]=Posta
+Comment=All your mailboxes in one, from your own server
+Comment[it]=Tutte le tue caselle in una, dal tuo server
+Exec=mailmux
+Icon=io.github.lucacraft89.mailmux
+Terminal=false
+Categories=Network;Email;
+Keywords=mail;email;inbox;posta;
+StartupWMClass=io.github.lucacraft89.mailmux
