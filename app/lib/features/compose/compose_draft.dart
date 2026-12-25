@@ -11,6 +11,7 @@ class ComposeDraft {
     this.accountId,
     this.from,
     this.remindDays,
+    this.askReceipt = false,
     this.to = const [],
     this.cc = const [],
     this.bcc = const [],
@@ -33,6 +34,7 @@ class ComposeDraft {
       accountId: d.accountId,
       from: d.from,
       remindDays: d.remindDays,
+      askReceipt: d.askReceipt,
       to: d.to,
       cc: d.cc,
       bcc: d.bcc,
@@ -53,6 +55,7 @@ class ComposeDraft {
     accountId: d.accountId,
     from: d.from,
     remindDays: d.remindDays,
+    askReceipt: d.askReceipt,
     to: d.to,
     cc: d.cc,
     bcc: d.bcc,
@@ -72,6 +75,7 @@ class ComposeDraft {
     accountId: r.accountId,
     from: r.from,
     remindDays: r.remindDays,
+    askReceipt: r.askReceipt,
     to: r.to,
     cc: r.cc,
     bcc: r.bcc,
@@ -100,6 +104,9 @@ class ComposeDraft {
 
   /// Bring it up again if nobody has answered after this many days.
   final int? remindDays;
+
+  /// Ask the recipients to confirm that they read it.
+  final bool askReceipt;
   final List<String> to;
   final List<String> cc;
   final List<String> bcc;

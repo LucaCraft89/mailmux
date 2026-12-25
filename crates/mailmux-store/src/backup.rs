@@ -33,6 +33,8 @@ pub const TABLES: &[(&str, &str)] = &[
     ("away", "TRUE"),
     ("away_replies", "TRUE"),
     ("follow_ups", "TRUE"),
+    ("read_receipts", "TRUE"),
+    ("receipt_answers", "TRUE"),
     ("unsubscribed", "TRUE"),
     ("rules", "TRUE"),
     ("signing_keys", "TRUE"),

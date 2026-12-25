@@ -162,6 +162,7 @@ mailboxes: archiving takes it out of the Inbox and leaves the others, moving tak
 | GET | `/accounts/{id}/quota` | | `{"quota":{"used","limit"}\|null}` in bytes, asked of the provider (IMAP `QUOTA`, JMAP quotas); null when it does not say or has no limit |
 | GET | `/newsletters` | | `{"days":90,"newsletters":[{"account_id","address","name","messages","read","last_date","message_id","list_unsubscribe","unsubscribed_at"\|null,"accepted"}]}`: senders one can unsubscribe from, the most frequent of the last `days` days first, at most 200. Deleted mail counts; spam and suspicious mail do not. `message_id` is the latest message; `accepted`: the sender took the one-click request |
 | POST | `/newsletters/started` | `{"account_id","address"}` | ok: the user goes on to unsubscribe in a mail or on a web page. One-click requests are noted by themselves |
+| POST | `/messages/{id}/receipt` | `{"send":bool,"subject"?,"text"?}` | `{"ok":true}`: with `send` the read receipt (RFC 8098) went to `receipt_to`, otherwise none ever will. Only the first answer counts. 400 when the message asks for none, 502 when it could not be sent (ask again) |
 | POST | `/messages/{id}/unsubscribe` | | `{"ok":true}` once the sender accepted the one-click request (RFC 8058); 400 when `list_unsubscribe.one_click` is false or has no https address, 502 when the sender refused |
 | POST | `/messages/{id}/invite/answer` | `{"answer":"accepted"\|"tentative"\|"declined","subject"?: string}` | `{"ok":true}` once an iTIP reply was mailed to the organizer from `invite.answer_from`; 400 when that is null |
 | POST | `/messages/{id}/invite/calendar` | | `{"result":"added"\|"updated"\|"removed"\|"absent"\|"outdated"\|"managed","calendar":name}`: brings the calendar in line with the message's event (by UID; a cancellation removes it; `absent`: it was not there; `managed`: Google holds it from the invitation itself and keeps it up to date; `outdated`: the calendar has a later version, nothing changed). A changed occurrence leaves the rest of its series. The user's alarms stay, the sender's are dropped. 400 `no_calendar`, or a `caldav_*` code (`caldav_refused`: read-only) |
@@ -233,7 +234,7 @@ group's accounts (404 for an unknown group).
 
 `MessageRow = {"id","account_id","thread_id","message_id_hdr","subject","from_addr","from_name","to_addrs","cc_addrs","date","snippet","has_attachments","attachment_names","is_seen","is_flagged","is_answered","is_draft","mailboxes":["role:name"]}`
 
-`MessageBody = MessageRow + {"text","html"|null,"attachments":[{"filename","content_type","size","content_id","is_inline","part_index"}],"list_unsubscribe":{"uris","one_click"}|null,"has_calendar","invite":Invite|null,"bookings":[Booking],"parcels":[Parcel],"plans":[Plan],"auto_calendar"|null,"spam_filtered","remote_content_blocked","virus_scan"}`. `virus_scan`: the server has a virus scanner, see `/messages/{id}/viruses`. `spam_filtered`: the user's own spam filter moved it to Spam. `html` is also null when it nests absurdly deep. `auto_calendar` names the calendar the events went to on their own.
+`MessageBody = MessageRow + {"text","html"|null,"attachments":[{"filename","content_type","size","content_id","is_inline","part_index"}],"list_unsubscribe":{"uris","one_click"}|null,"has_calendar","invite":Invite|null,"bookings":[Booking],"parcels":[Parcel],"plans":[Plan],"auto_calendar"|null,"spam_filtered","remote_content_blocked","virus_scan","receipt_to":string|null,"read_by":[{"reader","read_at"}]}`. `receipt_to`: the address that asked for a read receipt, until `/messages/{id}/receipt` settles it. `read_by`: who confirmed to have read this message of the user. `virus_scan`: the server has a virus scanner, see `/messages/{id}/viruses`. `spam_filtered`: the user's own spam filter moved it to Spam. `html` is also null when it nests absurdly deep. `auto_calendar` names the calendar the events went to on their own.
 
 `Booking = {"kind":"flight"|"train"|"bus"|"lodging"|"restaurant"|"car"|"event","title","start","end"|null,"all_day","location"|null,"reference"|null,"cancelled"}`: a ticket or reservation the sender describes with schema.org markup (JSON-LD or microdata) in the HTML. `start` and `end` are like in `Invite`; with an offset they are in the time of the place itself (a flight lands in the time of its destination). Empty when there is an `invite`.
 
@@ -258,7 +259,7 @@ The subject and other headers are not covered. Text that travels inside an S/MIM
 `html` is already sanitised server-side (no scripts, no remote images); still render it in a sandboxed view
 with JavaScript disabled. Inline images referenced as `cid:` are replaced by `data:` URIs (raster types only; at most 5 MB each, 15 MB per message).
 
-`SendRequest = {"remind_days"?: 1–365 (comes up under /follow-ups if nobody has answered this many days after it was sent),"account_id","from"?: one of the account's aliases,"to":[string],"cc":[string],"bcc":[string],"subject","text","html"?,"in_reply_to_message"?: uuid,"attachments"?:[AttachmentRef],"format"?,"source"?}` (each address `a@b.c` or `Name <a@b.c>`)
+`SendRequest = {"ask_receipt"?: bool (asks the recipients for a read receipt),"remind_days"?: 1–365 (comes up under /follow-ups if nobody has answered this many days after it was sent),"account_id","from"?: one of the account's aliases,"to":[string],"cc":[string],"bcc":[string],"subject","text","html"?,"in_reply_to_message"?: uuid,"attachments"?:[AttachmentRef],"format"?,"source"?}` (each address `a@b.c` or `Name <a@b.c>`)
 (`in_reply_to_message` sets In-Reply-To/References from that stored message.)
 
 `AttachmentRef = {"upload_id","filename","content_type","size","inline"}`. Files come from `POST /uploads`
@@ -287,7 +288,7 @@ Each `data:` line is JSON with a `type`:
 
 ## Drafts
 
-`Draft = {"id","account_id"|null,"from"?,"remind_days"?,"revision","created_at","updated_at","to":[],"cc":[],"bcc":[],"subject","text","html"|null,"in_reply_to_message"|null,"attachments":[AttachmentRef],"format"|null,"source"|null}`.
+`Draft = {"id","account_id"|null,"from"?,"remind_days"?,"ask_receipt"?,"revision","created_at","updated_at","to":[],"cc":[],"bcc":[],"subject","text","html"|null,"in_reply_to_message"|null,"attachments":[AttachmentRef],"format"|null,"source"|null}`.
 `DraftSave` is the same without `id` and timestamps (`revision` only on update). Content is
 encrypted with the user's key. Drafts are kept by Mailmux and synced across its clients;
 they are not yet copied to the provider's Drafts folder.

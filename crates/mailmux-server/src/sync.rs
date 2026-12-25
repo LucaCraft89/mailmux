@@ -881,6 +881,11 @@ impl StoreSink {
         )
         .await?;
         if out.created {
+            if let Some(r) = mailmux_mime::read_receipt(raw) {
+                let reader = r.reader.unwrap_or_else(|| new.from_addr.trim().to_lowercase());
+                let at = new.date.unwrap_or_else(chrono::Utc::now).min(chrono::Utc::now());
+                mailmux_store::receipts::add(&mut tx, self.user, &r.message_id, &reader, at).await?;
+            }
             if !check_later {
                 // Before the rules run, so `trust:` can match.
                 let trust = crate::trust::assess(&mut tx, parsed, &auth).await?;

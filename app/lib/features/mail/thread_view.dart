@@ -21,6 +21,7 @@ import 'destroy.dart';
 import 'message_text.dart';
 import 'print_mail.dart';
 import 'read_aloud_bar.dart';
+import 'read_receipt.dart';
 import 'mail_actions.dart';
 import 'labels.dart';
 import 'tabs.dart';
@@ -782,6 +783,9 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
                   from: message.fromAddr,
                 ),
               FollowUpLine(messageId: message.id),
+              if (body.readBy.isNotEmpty) ReadByLine(readers: body.readBy),
+              if (body.receiptTo case final to?)
+                ReceiptRequestCard(message: message, to: to),
               if (body.invite case final invite?)
                 InviteCard(
                   invite: invite,

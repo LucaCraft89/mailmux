@@ -22,6 +22,10 @@ next to it offers:
 - **Schedule send**: the server sends it, so your devices may be off.
 - **If no answer in 3 days**: brings the conversation back when nobody replied.
 
+**Ask for a read receipt**, below the text, asks the recipients to confirm that they
+opened the mail. Who did is shown on your message in *Sent*. Many mail programs ignore the
+request and others let people refuse, so no receipt does not mean unread.
+
 If the server of your provider refuses a message, the notice says why, and the message
 stays in the **Outbox** until you decide.
 

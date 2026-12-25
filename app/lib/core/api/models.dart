@@ -1705,6 +1705,8 @@ class StorageUse {
 }
 
 /// One of the largest conversations.
+typedef ReadBy = ({String reader, DateTime? at});
+
 /// One file attached to a message, in the list of all files.
 class AttachedFile {
   const AttachedFile({
@@ -2048,6 +2050,8 @@ class MessageBody {
     this.spamFiltered = false,
     this.plans = const [],
     this.virusScan = false,
+    this.receiptTo,
+    this.readBy = const [],
   });
 
   final MessageRow row;
@@ -2079,6 +2083,12 @@ class MessageBody {
   /// The server can check the attachments for viruses.
   final bool virusScan;
 
+  /// Asked for a read receipt and has no answer yet.
+  final String? receiptTo;
+
+  /// Who confirmed to have read this message of the user.
+  final List<ReadBy> readBy;
+
   factory MessageBody.fromJson(Json j) {
     final lu = j['list_unsubscribe'];
     final html = jStringOrNull(j, 'html');
@@ -2103,6 +2113,13 @@ class MessageBody {
       autoCalendar: jStringOrNull(j, 'auto_calendar'),
       spamFiltered: jBool(j, 'spam_filtered'),
       virusScan: jBool(j, 'virus_scan'),
+      receiptTo: jStringOrNull(j, 'receipt_to'),
+      readBy: [
+        if (j['read_by'] case final List<dynamic> l)
+          for (final r in l)
+            if (r is Map<String, dynamic>)
+              (reader: jString(r, 'reader'), at: jDate(r, 'read_at')),
+      ],
       plans: asJsonList(j['plans']).map(Plan.fromJson).toList(),
       bookings: asJsonList(j['bookings']).map(Booking.fromJson).toList(),
       parcels: asJsonList(j['parcels']).map(Parcel.fromJson).nonNulls.toList(),
@@ -2297,6 +2314,7 @@ class SendRequest {
     this.html,
     this.from,
     this.remindDays,
+    this.askReceipt = false,
     this.inReplyToMessage,
     this.attachments = const [],
     this.format,
@@ -2315,6 +2333,9 @@ class SendRequest {
 
   /// Bring it up again if nobody has answered this many days after sending.
   final int? remindDays;
+
+  /// Ask the recipients to confirm that they read it.
+  final bool askReceipt;
   final String? inReplyToMessage;
   final List<Attachment> attachments;
 
@@ -2335,6 +2356,7 @@ class SendRequest {
       'attachments': [for (final a in attachments) a.toJson()],
     'from': ?from,
     'remind_days': ?remindDays,
+    if (askReceipt) 'ask_receipt': true,
     'format': ?format,
     'source': ?source,
   };
@@ -2350,6 +2372,7 @@ class SendRequest {
     html: jStringOrNull(j, 'html'),
     from: jStringOrNull(j, 'from'),
     remindDays: jInt(j, 'remind_days') > 0 ? jInt(j, 'remind_days') : null,
+    askReceipt: jBool(j, 'ask_receipt'),
     inReplyToMessage: jStringOrNull(j, 'in_reply_to_message'),
     attachments: Attachment.listFrom(j),
     format: jStringOrNull(j, 'format'),
@@ -2564,6 +2587,7 @@ class Draft {
     this.html,
     this.from,
     this.remindDays,
+    this.askReceipt = false,
     this.inReplyToMessage,
     this.attachments = const [],
     this.format,
@@ -2591,6 +2615,9 @@ class Draft {
 
   /// Bring it up again if nobody has answered this many days after sending.
   final int? remindDays;
+
+  /// Ask the recipients to confirm that they read it.
+  final bool askReceipt;
   final String? inReplyToMessage;
   final List<Attachment> attachments;
   final String? format;
@@ -2616,6 +2643,7 @@ class Draft {
     html: jStringOrNull(j, 'html'),
     from: jStringOrNull(j, 'from'),
     remindDays: jInt(j, 'remind_days') > 0 ? jInt(j, 'remind_days') : null,
+    askReceipt: jBool(j, 'ask_receipt'),
     inReplyToMessage: jStringOrNull(j, 'in_reply_to_message'),
     attachments: Attachment.listFrom(j),
     format: jStringOrNull(j, 'format'),
@@ -2639,6 +2667,7 @@ class Draft {
     'in_reply_to_message': inReplyToMessage,
     'from': ?from,
     'remind_days': ?remindDays,
+    if (askReceipt) 'ask_receipt': true,
     'attachments': [for (final a in attachments) a.toJson()],
     'format': ?format,
     'source': ?source,
@@ -2657,6 +2686,7 @@ class DraftSave {
     this.html,
     this.from,
     this.remindDays,
+    this.askReceipt = false,
     this.inReplyToMessage,
     this.attachments = const [],
     this.format,
@@ -2676,6 +2706,9 @@ class DraftSave {
 
   /// Bring it up again if nobody has answered this many days after sending.
   final int? remindDays;
+
+  /// Ask the recipients to confirm that they read it.
+  final bool askReceipt;
   final String? inReplyToMessage;
   final List<Attachment> attachments;
   final String? format;
@@ -2694,6 +2727,7 @@ class DraftSave {
     'in_reply_to_message': inReplyToMessage,
     'from': ?from,
     'remind_days': ?remindDays,
+    if (askReceipt) 'ask_receipt': true,
     'attachments': [for (final a in attachments) a.toJson()],
     'format': ?format,
     'source': ?source,

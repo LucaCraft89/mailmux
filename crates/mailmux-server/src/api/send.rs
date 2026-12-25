@@ -54,6 +54,9 @@ pub struct SendRequest {
     /// after it was sent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) remind_days: Option<u16>,
+    /// Ask the recipients to confirm that they read it (RFC 8098).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) ask_receipt: bool,
 }
 
 /// When to send: now (neither set), after `delay_secs` ("undo send"), or at
@@ -368,7 +371,8 @@ pub(crate) async fn send_mail(
     // One id for all that is built: answers refer to it.
     let id = new_message_id(&acc.email);
     let build = |files: &[OutFile]| {
-        build_message(
+        let mut raw = if req.ask_receipt { format!("Disposition-Notification-To: <{}>\r\n", acc.email).into_bytes() } else { Vec::new() };
+        raw.extend(build_message(
             &id,
             &acc.display_name,
             &acc.email,
@@ -380,7 +384,8 @@ pub(crate) async fn send_mail(
             req.html.as_deref(),
             reply.clone(),
             files,
-        )
+        ));
+        raw
     };
     let envelope = Envelope {
         from: acc.email.clone(),
@@ -438,6 +443,35 @@ pub(crate) async fn send_invite_reply(
     provider.send(&envelope, &raw).await.map_err(|e| ApiError::Upstream(e.to_string()))?;
     let copy = (!provider.capabilities().saves_sent_copy).then_some(raw);
     sent_now(st, user_id, acc.id, copy, 1).await
+}
+
+/// Confirms that the user read a message (RFC 8098).
+pub(crate) async fn send_receipt(
+    st: &AppState,
+    user_id: mailmux_core::UserId,
+    acc: &accounts::Account,
+    to: &str,
+    subject: &str,
+    text: &str,
+    message_id: &str,
+) -> ApiResult<()> {
+    let raw = receipt(&acc.display_name, &acc.email, to, subject, text, message_id);
+    let provider = crate::sync::provider_for(st, acc).await?;
+    let envelope = Envelope { from: acc.email.clone(), to: vec![to.to_string()] };
+    provider.send(&envelope, &raw).await.map_err(|e| ApiError::Upstream(e.to_string()))?;
+    // Not worth a copy in Sent where the provider makes none.
+    sent_now(st, user_id, acc.id, None, 1).await
+}
+
+fn receipt(from_name: &str, from: &str, to: &str, subject: &str, text: &str, message_id: &str) -> Vec<u8> {
+    let report = format!(
+        "Reporting-UA: Mailmux\r\nFinal-Recipient: rfc822;{from}\r\nOriginal-Message-ID: <{message_id}>\r\nDisposition: manual-action/MDN-sent-manually; displayed\r\n"
+    );
+    let body = MimePart::new(
+        ContentType::new("multipart/report").attribute("report-type", "disposition-notification"),
+        vec![MimePart::new("text/plain", text), MimePart::new("message/disposition-notification", report.as_str())],
+    );
+    build_with(&new_message_id(from), from_name, from, &[to.to_string()], &[], &[], subject, Some((message_id.to_string(), vec![])), body)
 }
 
 /// A reply that goes out on its own (RFC 3834).
@@ -503,6 +537,17 @@ mod tests {
         assert_eq!((p.in_reply_to, p.references.len(), p.to[0].address.as_str()), (vec!["1@x".to_string()], 2, "a@x.example"));
         // Two of us must not answer each other.
         assert!(!mailmux_mime::may_auto_reply(&mailmux_mime::parse(&raw), &raw));
+    }
+
+    #[test]
+    fn a_receipt_reads_back_and_asks_for_none() {
+        let raw = receipt("Me", "me@y.example", "a@x.example", "Read: Città", "Read, è vero", "1@x.example");
+        let got = mailmux_mime::read_receipt(&raw).unwrap();
+        assert_eq!((got.message_id.as_str(), got.reader.as_deref()), ("1@x.example", Some("me@y.example")));
+        let p = mailmux_mime::parse(&raw);
+        assert_eq!((p.subject.as_deref(), p.text_body.trim(), p.in_reply_to[0].as_str()), (Some("Read: Città"), "Read, è vero", "1@x.example"));
+        assert!(mailmux_mime::receipt_to(&p, &raw).is_none());
+        assert!(!mailmux_mime::may_auto_reply(&p, &raw));
     }
 
     #[test]

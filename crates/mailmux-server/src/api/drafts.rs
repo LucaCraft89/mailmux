@@ -49,6 +49,9 @@ pub struct DraftContent {
     /// As in a send request.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remind_days: Option<u16>,
+    /// As in a send request.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ask_receipt: bool,
     /// The assistant that asks to send this. Gone once a client saves over
     /// it: then it is the user's own draft.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -232,6 +235,7 @@ pub async fn send(
         account_id,
         from: c.from,
         remind_days: c.remind_days,
+        ask_receipt: c.ask_receipt,
         to: c.to,
         cc: c.cc,
         bcc: c.bcc,

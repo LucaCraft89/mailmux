@@ -29,6 +29,7 @@ pub mod messages;
 pub mod outbox;
 pub mod push;
 pub mod quiet;
+pub mod receipts;
 pub mod rules;
 pub mod passkeys;
 pub mod sessions;

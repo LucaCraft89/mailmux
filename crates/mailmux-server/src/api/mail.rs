@@ -12,7 +12,7 @@ use chrono::{DateTime, Utc};
 use futures::Stream;
 use mailmux_core::{AccountId, Flags, MailboxId, MessageId, RemoteAction, ThreadId};
 use mailmux_store::messages::{self, ThreadQuery, ThreadSummary};
-use mailmux_store::{accounts, actions, groups, vectors};
+use mailmux_store::{accounts, actions, groups, receipts, vectors};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio_stream::wrappers::{BroadcastStream, WatchStream};
@@ -145,6 +145,10 @@ pub struct MessageBody {
     signature: Option<crate::signatures::SignatureView>,
     /// Whether `/messages/{id}/viruses` checks the attachments.
     virus_scan: bool,
+    /// The address that asked for a read receipt, until the user decided.
+    receipt_to: Option<String>,
+    /// Who confirmed to have read this message of the user.
+    read_by: Vec<mailmux_store::receipts::ReadBy>,
 }
 
 #[derive(Serialize)]
@@ -223,6 +227,53 @@ pub async fn answer_invite(
     Ok(Json(json!({ "ok": true })))
 }
 
+#[derive(Deserialize)]
+pub struct ReceiptRequest {
+    /// False: the sender won't hear anything.
+    send: bool,
+    /// Subject and text of the mail, in the user's language.
+    subject: Option<String>,
+    text: Option<String>,
+}
+
+/// Sends the read receipt a message asks for, or settles that none is sent.
+pub async fn answer_receipt(
+    State(st): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+    Json(req): Json<ReceiptRequest>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let (row, raw) = load_raw(&st, user.id, MessageId(id)).await?;
+    let nothing = || ApiError::BadRequest("this message asks for no read receipt".into());
+    let (parsed, to) = tokio::task::spawn_blocking(move || {
+        let p = mailmux_mime::parse(&raw);
+        let to = mailmux_mime::receipt_to(&p, &raw);
+        (p, to)
+    })
+    .await
+    .map_err(anyhow::Error::from)?;
+    let (Some(to), Some(message_id)) = (to, row.message_id_hdr.clone()) else { return Err(nothing()) };
+    let mut tx = st.store.user_tx(user.id).await?;
+    if accounts::own_addresses(&mut tx).await?.contains(&to) {
+        return Err(nothing());
+    }
+    let acc = accounts::get_account(&mut tx, row.account_id).await?;
+    // Kept only once it is sent: `tx` holds the row until then, so that a
+    // second request waits and sends nothing.
+    let first = receipts::answer(&mut tx, user.id, &message_id, req.send).await?;
+    if first && req.send {
+        // From the address it was written to.
+        let me = parsed.to.iter().chain(&parsed.cc).map(|a| a.address.as_str()).find(|a| acc.is_me(a)).unwrap_or(&acc.email).to_string();
+        let acc = acc.writing_as(&me);
+        let line = |s: String| s.chars().map(|c| if c.is_control() { ' ' } else { c }).take(300).collect::<String>();
+        let subject = line(req.subject.unwrap_or_else(|| format!("Read: {}", row.subject)));
+        let text = req.text.map_or_else(|| format!("Your message \"{}\" was read.", line(row.subject.clone())), |t| t.chars().take(2000).collect());
+        super::send::send_receipt(&st, user.id, &acc, &to, &subject, &text, &message_id).await?;
+    }
+    tx.commit().await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
 /// A message's calendar file, and the user's address and answer to it.
 pub(super) async fn invite_for_calendar(
     st: &AppState,
@@ -268,7 +319,7 @@ pub async fn get_message(
     let (row, raw) = load_raw(&st, user.id, MessageId(id)).await?;
     let raw = std::sync::Arc::new(raw);
     let signature = crate::signatures::check(&st, user.id, &row, &raw).await?;
-    let (parsed, invite, bookings, parcels, plans, mut html, blocked, remote) = tokio::task::spawn_blocking(move || {
+    let (parsed, invite, bookings, parcels, plans, mut html, blocked, remote, receipt_to) = tokio::task::spawn_blocking(move || {
         let mut parsed = mailmux_mime::parse(&raw);
         // Built to stall the server: the text will do.
         parsed.html_body = parsed.html_body.filter(|h| mailmux_mime::html_depth(h) <= mailmux_mime::MAX_HTML_NESTING);
@@ -290,7 +341,8 @@ pub async fn get_message(
         };
         let plans = if invite.is_none() && bookings.is_empty() { mailmux_mime::plans(&parsed) } else { Vec::new() };
         let parcels = mailmux_mime::parcels(&parsed);
-        (parsed, invite, bookings, parcels, plans, html, blocked, remote)
+        let receipt_to = mailmux_mime::receipt_to(&parsed, &raw);
+        (parsed, invite, bookings, parcels, plans, html, blocked, remote, receipt_to)
     })
     .await
     .map_err(anyhow::Error::from)?;
@@ -317,6 +369,21 @@ pub async fn get_message(
     let auth = crate::trust::AuthFacts::load(&mut tx, row.account_id, &parsed, dkim).await?;
     let trust = crate::trust::assess(&mut tx, &parsed, &auth).await?;
     let spam_filtered = mailmux_store::spam::is_filtered(&mut tx, id).await?;
+    let own = accounts::own_addresses(&mut tx).await?.contains(&row.from_addr.trim().to_lowercase());
+    let (mut receipt_to, mut read_by) = (receipt_to, Vec::new());
+    match &row.message_id_hdr {
+        Some(m) if own => read_by = receipts::readers(&mut tx, m).await?,
+        // Likely scams only want to know whether the address is alive.
+        Some(m) if crate::auto_calendar::in_reach(&row.mailboxes) && trust.level != mailmux_mime::TrustLevel::Suspicious => {
+            if receipt_to.is_some() && receipts::is_answered(&mut tx, m).await? {
+                receipt_to = None;
+            }
+        }
+        _ => receipt_to = None,
+    }
+    if own {
+        receipt_to = None;
+    }
     tx.commit().await?;
     Ok(Json(MessageBody {
         meta: row,
@@ -335,6 +402,8 @@ pub async fn get_message(
         trust,
         signature,
         virus_scan: st.virus_scanner.is_some(),
+        receipt_to,
+        read_by,
     }))
 }
 

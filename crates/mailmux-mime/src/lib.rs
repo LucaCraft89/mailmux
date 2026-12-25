@@ -13,6 +13,7 @@ mod invite;
 mod parcel;
 mod plans;
 mod protected;
+mod receipt;
 mod subject;
 mod trust;
 
@@ -29,6 +30,7 @@ pub use category::{classify, Category};
 pub use booking::{event_file, bookings, Booking};
 pub use parcel::{parcels, Parcel};
 pub use plans::{plans, Plan};
+pub use receipt::{read_receipt, receipt_to, ReadReceipt};
 pub use protected::{protected, single_from, Protected};
 pub use invite::{as_cancelled, calendar_change, calendar_file, has_event, invite, invite_reply, invite_uid, organizer, without_people, Attendee, CalendarChange, Invite};
 pub use trust::{assess as assess_trust, AuthSummary, Trust, TrustContext, TrustLevel, TrustReason};
@@ -389,6 +391,10 @@ fn attachments(msg: &Message<'_>) -> Vec<Attachment> {
                 PartType::Multipart(_) => 0,
             };
             let content_type = content_type_of(part);
+            // What a read receipt says to the mail program (`read_receipt`).
+            if content_type == "message/disposition-notification" {
+                return None;
+            }
             let is_inline = matches!(part.body, PartType::InlineBinary(_))
                 || part.content_disposition().is_some_and(|cd| cd.is_inline());
             let filename = part.attachment_name().map(str::to_string).or_else(|| {
