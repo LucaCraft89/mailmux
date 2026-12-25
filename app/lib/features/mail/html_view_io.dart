@@ -76,6 +76,25 @@ class _WebViewState extends State<_WebView> {
     });
   }
 
+  /// Android knows the height only once the page is laid out, which can be
+  /// after it was loaded.
+  Future<void> _measure(InAppWebViewController controller, int losses) async {
+    for (var i = 0; i < 50 && mounted && losses == _losses; i++) {
+      // The Windows plugin has no getContentHeight. What the app runs itself
+      // works although the scripts of the page are off.
+      final height = Platform.isWindows
+          ? await controller.evaluateJavascript(
+              source: 'document.documentElement.scrollHeight',
+            )
+          : await controller.getContentHeight();
+      if (!mounted || losses != _losses) return;
+      if (height is num && height > 0) {
+        return widget.onHeight(height.toDouble());
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+  }
+
   @override
   Widget build(BuildContext context) => InAppWebView(
     key: ValueKey(_losses),
@@ -100,16 +119,9 @@ class _WebViewState extends State<_WebView> {
       thirdPartyCookiesEnabled: false,
     ),
     onRenderProcessGone: (_, _) => _lost(),
-    onLoadStop: (controller, _) async {
+    onLoadStop: (controller, _) {
       _loaded = true;
-      // The Windows plugin has no getContentHeight. What the app runs itself
-      // works although the scripts of the page are off.
-      final height = Platform.isWindows
-          ? await controller.evaluateJavascript(
-              source: 'document.documentElement.scrollHeight',
-            )
-          : await controller.getContentHeight();
-      if (height is num && height > 0) widget.onHeight(height.toDouble());
+      _measure(controller, _losses);
     },
     shouldOverrideUrlLoading: (controller, action) async {
       final url = action.request.url;

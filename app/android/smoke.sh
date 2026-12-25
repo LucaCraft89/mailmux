@@ -49,6 +49,8 @@ while kill -0 $test 2> /dev/null; do
     sleep 2
     "$adb" exec-out screencap -p > "${picture%.png}-mail.png"
     "$adb" shell 'ps -A | grep -i -e webview -e mailmux; kill -9 $(pgrep -f [w]ebview.*sandboxed)' || true
+    sleep 8
+    "$adb" exec-out screencap -p > "${picture%.png}-mail-again.png"
     break
   fi
   sleep 1
