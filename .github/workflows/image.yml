@@ -5,7 +5,8 @@ on:
   push:
     tags: ["v*"]
   pull_request:
-    paths: [Dockerfile, .dockerignore, docker-compose.yml, "deploy/**", .github/workflows/image.yml]
+    # Cargo.lock: a dependency may need a C library or a build tool.
+    paths: [Cargo.lock, Dockerfile, .dockerignore, docker-compose.yml, "deploy/**", .github/workflows/image.yml]
 permissions:
   contents: read
 jobs:
