@@ -373,6 +373,25 @@
   "adminSetPassword": "Set a temporary password",
   "adminSetPasswordBody": "{email} will be signed out of every device. Give them the new password in person or over a channel you trust, and ask them to change it.",
   "adminSetPasswordDone": "Temporary password set",
+  "adminDeleteUser": "Remove user",
+  "adminDeleteUserTitle": "Remove {email}?",
+  "@adminDeleteUserTitle": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
+  },
+  "adminDeleteUserBody": "Their copy of the mail, their rules, contacts and settings are deleted, and they are signed out everywhere. This can't be undone. The mail at their providers stays, except mail that exists only here: sent and archived mail of POP3 accounts.",
+  "adminDeleteUserPassword": "Your own password",
+  "adminDeleteUserDone": "{email} was removed",
+  "@adminDeleteUserDone": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
+  },
   "@passwordTooShort": {
     "placeholders": {
       "min": {

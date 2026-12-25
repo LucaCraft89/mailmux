@@ -103,6 +103,7 @@ pub fn router(state: AppState) -> Router {
         .route("/admin/backups", get(backups::list).post(backups::create))
         .route("/admin/backups/copy", put(backups::put_copy).delete(backups::delete_copy))
         .route("/admin/backups/{name}", get(backups::download))
+        .route("/admin/users/{id}", delete(auth::admin_delete_user))
         .route("/admin/users/{id}/totp/reset", post(auth::admin_reset_totp))
         .route("/admin/users/{id}/password", post(auth::admin_set_password))
         .route("/accounts", get(accounts::list).post(accounts::create))

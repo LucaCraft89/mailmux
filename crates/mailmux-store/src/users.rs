@@ -196,4 +196,13 @@ impl Store {
             .await?;
         Ok(())
     }
+
+    /// Deletes a user with everything in the database that is theirs; their
+    /// files are the blob store's. A large mailbox takes a while.
+    pub async fn delete_user(&self, id: UserId) -> Result<bool> {
+        let mut tx = self.user_tx(id).await?;
+        let gone = sqlx::query("DELETE FROM users WHERE id = $1").bind(id.0).execute(&mut *tx).await?.rows_affected();
+        tx.commit().await?;
+        Ok(gone > 0)
+    }
 }

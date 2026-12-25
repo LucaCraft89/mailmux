@@ -14,6 +14,8 @@ pub trait BlobStore: Send + Sync {
     async fn get(&self, user: UserId, hash: &BlobHash) -> Result<Bytes>;
     async fn exists(&self, user: UserId, hash: &BlobHash) -> Result<bool>;
     async fn delete(&self, user: UserId, hash: &BlobHash) -> Result<()>;
+    /// Everything of a user who is gone.
+    async fn delete_user(&self, user: UserId) -> Result<()>;
 }
 
 /// Hash of a plaintext raw message.
@@ -78,6 +80,13 @@ impl BlobStore for FsBlobStore {
         Ok(tokio::fs::try_exists(self.path(user, hash)?).await?)
     }
 
+    async fn delete_user(&self, user: UserId) -> Result<()> {
+        match tokio::fs::remove_dir_all(self.root.join(user.0.to_string())).await {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+            _ => Ok(()),
+        }
+    }
+
     async fn delete(&self, user: UserId, hash: &BlobHash) -> Result<()> {
         match tokio::fs::remove_file(self.path(user, hash)?).await {
             Ok(()) => Ok(()),
@@ -104,6 +113,13 @@ mod tests {
         store.delete(user, &h).await.unwrap();
         assert!(!store.exists(user, &h).await.unwrap());
         assert!(matches!(store.get(user, &h).await, Err(crate::StoreError::NotFound)));
+        let other = UserId::new();
+        for u in [user, other] {
+            store.put(u, &h, Bytes::from_static(b"cipher")).await.unwrap();
+        }
+        store.delete_user(user).await.unwrap();
+        store.delete_user(user).await.unwrap();
+        assert!(!store.exists(user, &h).await.unwrap() && store.exists(other, &h).await.unwrap());
     }
 
     #[tokio::test]

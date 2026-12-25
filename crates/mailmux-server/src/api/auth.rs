@@ -11,6 +11,7 @@ use base64::Engine;
 use chrono::{Duration, Utc};
 use mailmux_core::UserId;
 use mailmux_crypto::{hash_password, verify_password, TotpSecret};
+use mailmux_store::accounts;
 use mailmux_store::users::{NewUser, Role, User};
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
@@ -476,6 +477,55 @@ pub async fn admin_set_password(
     st.store.audit(Some(admin.id), "admin", "user.password_set", json!({ "user": id }), None).await?;
     st.store.audit(Some(target), "user", "password.set_by_admin", json!({ "admin": admin.id }), None).await?;
     Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+pub struct AdminDeleteUser {
+    /// The admin's own.
+    password: String,
+}
+
+/// Admin: remove a user for good. They are locked out at once; deleting a
+/// large mailbox can outlast the request and goes on without it.
+pub async fn admin_delete_user(
+    State(st): State<AppState>,
+    AdminUser(admin): AdminUser,
+    Path(id): Path<Uuid>,
+    Json(req): Json<AdminDeleteUser>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let target = UserId(id);
+    if target == admin.id {
+        return Err(ApiError::Conflict("own_user".into()));
+    }
+    let me = st.store.user_by_id(admin.id).await?;
+    reauth(&st, &me, &req.password).await?;
+    let user = st.store.user_by_id(target).await?;
+    st.store.set_user_disabled(target, true).await?;
+    st.store.revoke_other_sessions(target, None).await?;
+    st.mcp_auth.forget(target);
+    st.store.remove_agents(target).await?;
+    let mut tx = st.store.user_tx(target).await?;
+    for a in accounts::list_accounts(&mut tx).await? {
+        st.sync.stop(a.id);
+    }
+    tx.commit().await?;
+    st.store.audit(Some(admin.id), "admin", "user.deleted", json!({ "user": id, "email": user.email }), None).await?;
+    let work = tokio::spawn(async move {
+        let gone = async {
+            st.store.delete_user(target).await?;
+            st.blobs.delete_user(target).await
+        };
+        if let Err(e) = gone.await {
+            tracing::error!(user = %id, "deleting a user failed, remove them again: {e}");
+            return Err(e);
+        }
+        Ok(())
+    });
+    match tokio::time::timeout(std::time::Duration::from_secs(20), work).await {
+        Ok(done) => done.map_err(anyhow::Error::from)??,
+        Err(_) => return Ok(Json(json!({ "ok": true, "done": false }))),
+    }
+    Ok(Json(json!({ "ok": true, "done": true })))
 }
 
 async fn set_password(st: &AppState, id: UserId, password: &str) -> ApiResult<()> {

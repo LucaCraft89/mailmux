@@ -196,6 +196,8 @@ void main() {
     );
     await tester.tap(find.text('Administration'));
     await settle(tester);
+    await tester.tap(find.byKey(const Key('admin.user.u2')));
+    await settle(tester);
     await tester.tap(find.byKey(const Key('admin.resetTotp.u2')));
     await settle(tester);
     expect(
@@ -212,7 +214,69 @@ void main() {
       ),
       hasLength(1),
     );
-    expect(find.byKey(const Key('admin.resetTotp.u2')), findsNothing);
+    expect(find.byIcon(Icons.verified_user), findsNothing);
     expect(find.text('Two-step verification reset'), findsOneWidget);
+  });
+
+  testWidgets('admin removes a user after typing their own password', (
+    tester,
+  ) async {
+    var bob = true;
+    final bodies = <String>[];
+    await pumpApp(
+      tester,
+      stored: loggedIn(),
+      handler: (req) => switch ((req.method, req.url.path)) {
+        (_, '/api/v1/setup') => jsonResponse({'needs_setup': false}),
+        (_, '/api/v1/auth/me') => jsonResponse(meJson()),
+        (_, '/api/v1/accounts' || '/api/v1/threads') => jsonResponse([]),
+        (_, '/api/v1/admin/users') => jsonResponse([
+          meJson(),
+          if (bob)
+            {
+              'id': 'u2',
+              'email': 'bob@example.com',
+              'display_name': '',
+              'role': 'user',
+            },
+        ]),
+        ('DELETE', '/api/v1/admin/users/u2') => () {
+          bodies.add(req.body);
+          if (!req.body.contains('right')) {
+            return jsonResponse({'error': 'wrong_password'}, 400);
+          }
+          bob = false;
+          return jsonResponse({'ok': true, 'done': true});
+        }(),
+        _ => jsonResponse({'error': 'not found'}, 404),
+      },
+    );
+    await tester.tap(find.text('Administration'));
+    await settle(tester);
+    // Nobody removes themselves.
+    await tester.tap(find.byKey(Key('admin.user.${meJson()['id']}')));
+    await settle(tester);
+    expect(find.text('Remove user'), findsNothing);
+    await tester.tapAt(const Offset(5, 5));
+    await settle(tester);
+
+    await tester.tap(find.byKey(const Key('admin.user.u2')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('admin.deleteUser.u2')));
+    await settle(tester);
+    final field = find.byKey(const Key('admin.deleteUser.password'));
+    final confirm = find.byKey(const Key('admin.deleteUser.confirm'));
+    await tester.enterText(field, 'a guess');
+    await settle(tester);
+    await tester.tap(confirm);
+    await settle(tester);
+    expect(find.text('Wrong password'), findsOneWidget);
+    await tester.enterText(field, 'the right one');
+    await settle(tester);
+    await tester.tap(confirm);
+    await settle(tester);
+    expect(bodies, hasLength(2));
+    expect(find.text('bob@example.com was removed'), findsOneWidget);
+    expect(find.text('bob@example.com'), findsNothing);
   });
 }
