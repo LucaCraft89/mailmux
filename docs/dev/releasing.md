@@ -1,3 +1,8 @@
+---
+title: 'Releasing'
+description: 'How a release of Mailmux is made: tag, images, apps and the Android signing key.'
+---
+
 # Releasing
 
 A tag `v1.2.3` (or `v1.2.3-beta.1`) publishes everything: the container
@@ -9,6 +14,9 @@ from the same place. Write what is new into `CHANGELOG.md` first, under
 ```bash
 git tag v1.2.3 && git push origin v1.2.3
 ```
+
+Or on the website: **Releases, Draft a new release**, type the new tag, **Publish**. The
+page is empty at first; the workflow fills it after about half an hour.
 
 ## The Android signing key (once)
 

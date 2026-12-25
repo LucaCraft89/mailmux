@@ -1,3 +1,8 @@
+---
+title: 'Single sign-on with Authentik, Authelia, Keycloak'
+description: 'Sign in to Mailmux with OpenID Connect: Authentik, Authelia, Keycloak, Google and other providers, step by step.'
+---
+
 # Single sign-on
 
 People can sign in through Authentik, Keycloak, Authelia, Google or another OpenID Connect provider. `MAILMUX_PUBLIC_URL` must be set.

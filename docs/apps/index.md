@@ -1,3 +1,8 @@
+---
+title: 'Native apps for Android, Linux and Windows'
+description: 'Download the Mailmux apps: APK for Android, AppImage and .deb for Linux, ZIP for Windows, and a web app for iPhone and iPad.'
+---
+
 # The apps
 
 | | |

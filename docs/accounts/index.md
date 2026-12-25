@@ -1,3 +1,8 @@
+---
+title: 'Mail accounts that work with Mailmux'
+description: 'Gmail, Outlook, iCloud, Fastmail, Proton and any IMAP, POP3 or JMAP mailbox in one self-hosted unified inbox: what each needs and how syncing works.'
+---
+
 # Mail accounts
 
 Each user adds their own accounts in **Manage accounts, Add account**. All of

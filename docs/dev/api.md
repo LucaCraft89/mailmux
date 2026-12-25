@@ -1,3 +1,8 @@
+---
+title: 'HTTP API'
+description: 'The HTTP API of a Mailmux server: sign-in, messages, search, rules, events and administration.'
+---
+
 # Mailmux HTTP API (v1)
 
 Base path: `/api/v1`. JSON in and out. Authenticated endpoints take

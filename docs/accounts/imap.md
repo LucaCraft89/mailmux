@@ -1,3 +1,8 @@
+---
+title: 'IMAP and POP3 accounts, app passwords'
+description: 'Add iCloud, Yahoo, GMX, your own mail server or any other IMAP and POP3 account to Mailmux: servers, ports, app passwords and own certificates.'
+---
+
 # IMAP and POP3
 
 In **Manage accounts, Add account** pick your provider: Mailmux knows the servers

@@ -1,3 +1,8 @@
+---
+title: 'Android mail app for your own server'
+description: 'Install the native Mailmux app for Android from an APK and connect it to your own server, with notifications that do not need Google.'
+---
+
 # Android
 
 Android 7 or newer.

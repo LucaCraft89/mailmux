@@ -1,3 +1,8 @@
+---
+title: 'AI summaries, drafts and assistants'
+description: 'Summaries, drafts and answers about your mail from a model you pick, and assistants through MCP that never send without you.'
+---
+
 # AI and assistants
 
 Mailmux works without AI. These appear when [the admin sets up a model](../admin/ai), and

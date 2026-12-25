@@ -16,7 +16,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-AGPL--3.0-228b22" alt="AGPL 3.0"></a>
 </p>
 
-Mailmux is a mail client that runs on your own server. It collects Gmail, Outlook,
+Mailmux is a self-hosted mail client: a unified inbox on your own server. It collects Gmail, Outlook,
 iCloud, Fastmail, Proton (through its Bridge) and any IMAP, POP3 or JMAP account, and
 shows them as one inbox in native apps for **Android, Linux and Windows** and in the
 **browser**.

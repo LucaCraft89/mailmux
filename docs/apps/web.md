@@ -1,3 +1,8 @@
+---
+title: 'Web app for iPhone, iPad and any browser'
+description: 'Use Mailmux in the browser or put it on the home screen of an iPhone or iPad, with notifications.'
+---
+
 # Web and iPhone
 
 Open the address of your server in any current browser. There is nothing to install,

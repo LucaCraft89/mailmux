@@ -1,3 +1,8 @@
+---
+title: 'Health checks and disk space'
+description: 'Monitor a Mailmux server: health endpoints for Uptime Kuma, logs, sync state and disk space.'
+---
+
 # Health and disk space
 
 ## Is it up?

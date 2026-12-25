@@ -1,3 +1,8 @@
+---
+title: 'Proton Mail in a unified inbox with Bridge'
+description: 'Read Proton Mail next to Gmail and your other accounts: how to connect a self-hosted Mailmux server to Proton Mail Bridge.'
+---
+
 # Proton Mail
 
 Proton offers no sign-in for other apps. Mailmux reaches Proton accounts through

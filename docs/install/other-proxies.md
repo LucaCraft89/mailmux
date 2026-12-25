@@ -1,3 +1,8 @@
+---
+title: 'Caddy, Traefik, nginx and HAProxy'
+description: 'Ready reverse proxy configurations for Mailmux: Caddy, Traefik, nginx and HAProxy.'
+---
+
 # Caddy, Traefik, nginx, HAProxy
 
 Replace `mail.example.org` with your name. `127.0.0.1:8080` is right when the

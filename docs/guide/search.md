@@ -1,3 +1,8 @@
+---
+title: 'Search all mail accounts at once'
+description: 'Gmail search operators for every account: from:, has:attachment, older_than: and the words inside PDF and Office files.'
+---
+
 # Search
 
 Type words, and combine them with operators as in Gmail:

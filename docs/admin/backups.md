@@ -1,3 +1,8 @@
+---
+title: 'Backup and restore'
+description: 'What the daily encrypted backups of Mailmux hold, how to copy them elsewhere, and how to restore a server.'
+---
+
 # Backups
 
 The server backs itself up every 24 hours into `/var/lib/mailmux/backups`

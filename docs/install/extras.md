@@ -1,3 +1,8 @@
+---
+title: 'Extras: virus scan, OCR, AI'
+description: 'Optional parts of a Mailmux server: ClamAV virus scan, text recognition in scans, and local language models.'
+---
+
 # Extras
 
 All of these are off by default and can be turned on at any time. The commands

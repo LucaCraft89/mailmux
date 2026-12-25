@@ -123,5 +123,13 @@ jobs:
           (cd files && sha256sum -- * > SHA256SUMS)
           # What CHANGELOG.md says about this version, then the list of changes.
           awk -v version="## ${GITHUB_REF_NAME#v}" '/^## /{on=($0==version);next} on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Mailmux ${GITHUB_REF_NAME#v}" \
-            --notes-file "$RUNNER_TEMP/notes.md" --generate-notes $pre files/*
+          gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$GITHUB_REF_NAME" \
+            --jq .body >> "$RUNNER_TEMP/notes.md"
+          page=(--verify-tag --title "Mailmux ${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md" $pre)
+          # A tag made on GitHub's website comes with an empty page: fill it.
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" "${page[@]}"
+            gh release upload "$GITHUB_REF_NAME" --clobber files/*
+          else
+            gh release create "$GITHUB_REF_NAME" "${page[@]}" files/*
+          fi

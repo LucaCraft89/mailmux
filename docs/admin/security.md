@@ -1,3 +1,8 @@
+---
+title: 'Security and encryption'
+description: 'How a self-hosted Mailmux server protects mail: encryption with a key for each user, what stays readable, separation of users, two-factor login.'
+---
+
 # Security
 
 ## What is encrypted

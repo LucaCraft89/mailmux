@@ -1,3 +1,8 @@
+---
+title: 'Calendar and contacts from your mail'
+description: 'Invitations, tickets and plans in mail go to Nextcloud, iCloud or Google Calendar. Contacts come from CardDAV.'
+---
+
 # Calendar and contacts
 
 ## Invitations and bookings

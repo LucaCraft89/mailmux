@@ -1,3 +1,8 @@
+---
+title: 'Linux mail client: AppImage and .deb'
+description: 'Install the native Mailmux app on Linux as an AppImage or a .deb package, for x86-64 and ARM.'
+---
+
 # Linux
 
 For x86-64 and ARM (64 bit), such as a Raspberry Pi 4 or 5 with a desktop.

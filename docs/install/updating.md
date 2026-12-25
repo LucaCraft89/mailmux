@@ -1,3 +1,8 @@
+---
+title: 'Updating'
+description: 'Update a Mailmux server with Docker, on Proxmox or on Debian, and go back if something is wrong.'
+---
+
 # Updating
 
 [Releases](https://github.com/LucaCraft89/mailmux/releases) say what is new.

@@ -1,3 +1,8 @@
+---
+title: 'How it is built'
+description: 'The architecture of Mailmux: a Rust server with PostgreSQL and Flutter apps, and how to build them.'
+---
+
 # How it is built
 
 One Rust server collects and keeps the mail. Apps written with Flutter show it.

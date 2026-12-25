@@ -1,3 +1,8 @@
+---
+title: 'Themes, fonts and layout'
+description: 'Change how Mailmux looks: Material 3 in any colour, dark and black, fonts, backgrounds, density and layout.'
+---
+
 # Looks and layout
 
 **Settings, Appearance**. Everything here follows you to your other devices, unless you turn

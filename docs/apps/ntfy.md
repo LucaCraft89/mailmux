@@ -1,3 +1,8 @@
+---
+title: 'Email notifications with ntfy and UnifiedPush'
+description: 'Get new mail notifications on Android without Google: set up ntfy or another UnifiedPush app with Mailmux, with screenshots.'
+---
+
 # Notifications with ntfy
 
 [ntfy](https://ntfy.sh) is a free app that waits for news and wakes other apps.

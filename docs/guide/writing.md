@@ -1,3 +1,8 @@
+---
+title: 'Writing and sending'
+description: 'Scheduled send, undo send, aliases, signatures and large attachments in Mailmux.'
+---
+
 # Writing and sending
 
 - **Format**: Markdown with a preview, formatted text, or plain text. Settings, Sending

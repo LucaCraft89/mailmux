@@ -1,3 +1,8 @@
+---
+title: 'Which ports to open'
+description: 'The ports of a Mailmux server: what to forward (usually only 443), what stays inside, and what it connects to.'
+---
+
 # Ports
 
 **In short:** forward nothing for Mailmux itself. Only your reverse proxy needs
