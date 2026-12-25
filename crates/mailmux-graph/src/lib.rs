@@ -27,6 +27,7 @@
 //!   retries of 429/503/504 honouring `Retry-After`.
 
 mod api;
+pub mod calendar;
 pub mod config;
 pub mod error;
 pub mod folders;
@@ -41,13 +42,14 @@ use async_trait::async_trait;
 use base64::Engine;
 use bytes::Bytes;
 use mailmux_core::{
-    Capabilities, Envelope, MailProvider, ProviderError, ProviderKind, RemoteAction, RemoteMailbox,
-    SyncCursor, SyncSink,
+    Capabilities, Envelope, FolderChange, MailProvider, ProviderError, ProviderKind, RemoteAction, RemoteMailbox,
+    SyncCursor, SyncSink, FOLDER_NOT_EMPTY,
 };
 use reqwest::Method;
 use serde_json::json;
 
 pub use config::{token_url_for_tenant, GraphConfig};
+pub use calendar::CalendarClient;
 pub use error::GraphError;
 pub use sync::{FolderState, GraphCursor, ImportState};
 
@@ -152,6 +154,61 @@ impl GraphProvider {
         }
     }
 
+    /// Out of Deleted Items or Junk Email for good.
+    async fn destroy(&self, id: &str) -> Result<(), GraphError> {
+        let state = match self.api.message_state(id).await {
+            Ok(s) => s,
+            Err(GraphError::NotFound(_)) => return Ok(()),
+            Err(e) => return Err(e),
+        };
+        let bins = [self.well_known_id(DELETED_ITEMS).await?, self.well_known_id(folders::JUNK).await?];
+        if state.parent_folder_id.is_none() || !bins.contains(&state.parent_folder_id) {
+            return Err(GraphError::Permanent("the message is no longer in Deleted Items or Junk Email".into()));
+        }
+        let path = format!("me/messages/{}/permanentDelete", seg(id)?);
+        match self.api.send_json::<serde_json::Value>(Method::POST, &path, Body::None, REQUEST_TIMEOUT).await {
+            Ok(_) | Err(GraphError::NotFound(_)) => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+
+    async fn change_folder_inner(&self, change: &FolderChange) -> Result<Option<String>, GraphError> {
+        if let FolderChange::Rename { remote_id, .. } | FolderChange::Delete { remote_id } = change {
+            if folders::category_name(remote_id).is_some() {
+                return Err(GraphError::Sink(ProviderError::Unsupported("changing categories")));
+            }
+        }
+        let named = |name: &str| Body::Json(json!({ "displayName": name }));
+        let (method, path, body) = match change {
+            FolderChange::Create { name, parent: None } => (Method::POST, "me/mailFolders".to_string(), named(name)),
+            FolderChange::Create { name, parent: Some(p) } => (Method::POST, format!("me/mailFolders/{}/childFolders", seg(p)?), named(name)),
+            FolderChange::Rename { remote_id, name } => (Method::PATCH, format!("me/mailFolders/{}", seg(remote_id)?), named(name)),
+            FolderChange::Delete { remote_id } => {
+                let path = format!("me/mailFolders/{}", seg(remote_id)?);
+                // Graph deletes what is in it, too.
+                let f: api::Folder = match self.api.get(&path, &[("$select", folders::FOLDER_SELECT.into())], None).await {
+                    Err(GraphError::NotFound(_)) => return Ok(None),
+                    r => r?,
+                };
+                if f.total_item_count != Some(0) || f.child_folder_count != Some(0) {
+                    return Err(GraphError::Permanent(FOLDER_NOT_EMPTY.into()));
+                }
+                (Method::DELETE, path, Body::None)
+            }
+        };
+        let r = self.api.send_json::<serde_json::Value>(method, &path, body, REQUEST_TIMEOUT).await;
+        match change {
+            FolderChange::Delete { .. } => match r {
+                Ok(_) | Err(GraphError::NotFound(_)) => Ok(None),
+                Err(e) => Err(e),
+            },
+            _ => match r?["id"].as_str() {
+                Some(id) => Ok(Some(id.to_string())),
+                None => Err(GraphError::Permanent("Microsoft Graph did not name the folder".into())),
+            },
+        }
+    }
+
     /// Add or remove one category: Graph replaces the whole list, so it is
     /// read first and written back only when it changes.
     async fn set_category(&self, remote_id: &str, mailbox: &str, on: bool) -> Result<(), GraphError> {
@@ -202,9 +259,7 @@ impl GraphProvider {
                 to_mailbox,
             } => self.move_to(remote_id, to_mailbox).await,
             RemoteAction::Delete { remote_id } => self.delete(remote_id).await,
-            RemoteAction::Destroy { .. } => {
-                Err(GraphError::Sink(ProviderError::Unsupported("deleting for good")))
-            },
+            RemoteAction::Destroy { remote_id } => self.destroy(remote_id).await,
             RemoteAction::AddLabel { remote_id, mailbox } => {
                 self.set_category(remote_id, mailbox, true).await
             }
@@ -290,6 +345,10 @@ impl MailProvider for GraphProvider {
             }
         }
         Ok(self.apply_inner(action).await?)
+    }
+
+    async fn change_folder(&self, change: &FolderChange) -> Result<Option<String>, ProviderError> {
+        Ok(self.change_folder_inner(change).await?)
     }
 
     /// Graph's MIME send: the raw message, base64-encoded, as a `text/plain`

@@ -10,6 +10,8 @@
 - **Read aloud** in the menu of a message, with a voice of your device
 - Read receipts: ask for one when you write, and decide for each mail whether to send one
 - Exchange servers of your own (EWS, experimental)
+- Outlook calendars: invitations and bookings from mail can go there
+- Outlook: folders can be made, renamed and deleted, and Trash and Spam emptied
 - Contacts can be saved back to your CardDAV server
 - Forwarded mail keeps its badge when Google, Microsoft or Fastmail vouch for it (ARC)
 - The mouse wheel scrolls settings and other pages from beside their column too

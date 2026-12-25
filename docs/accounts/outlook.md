@@ -37,6 +37,15 @@ shared with the Mailmux project, and every server admin registers their own app.
 
 Users then add accounts from **Accounts → Add Outlook account**.
 
+## 3. Calendar (optional)
+
+To add invitations and bookings from mail to an Outlook calendar:
+
+1. **API permissions → Add → Microsoft Graph → Delegated**: `Calendars.ReadWrite`, and
+   `MailboxSettings.Read` for the mailbox's time zone.
+2. In the app: **Settings → Calendar → Outlook**. This is a separate consent: accounts
+   connected for mail keep working as they are and need not sign in again.
+
 ## How it syncs
 
 - Each folder is synced with Graph delta queries, so after the first import only
@@ -61,6 +70,10 @@ Users then add accounts from **Accounts → Add Outlook account**.
   category and use "Remove label" to take it off. Categories are created and
   coloured in Outlook. After upgrading, each folder is re-listed once (no
   bodies are downloaded) so existing messages get their categories.
+- Folders can be made, renamed and (when empty) deleted from Mailmux, and Trash and
+  Spam emptied: that mail then cannot be brought back in Outlook either.
+- Mail cannot be added from a file: Microsoft Graph files every message put in this way as
+  a draft. It does not tell how full a mailbox is either.
 - Microsoft issues a new refresh token on most refreshes; Mailmux stores each
   one, encrypted, as it arrives.
 - Sending goes through Graph (`sendMail`), which keeps a copy in Sent Items.

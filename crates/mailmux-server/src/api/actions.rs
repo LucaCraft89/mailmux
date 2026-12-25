@@ -285,7 +285,7 @@ fn in_folder(kind: ProviderKind) -> bool {
 /// Why mail of this provider cannot be deleted for good from here.
 fn cannot_destroy(kind: ProviderKind) -> Option<&'static str> {
     match kind {
-        ProviderKind::Imap | ProviderKind::Pop3 | ProviderKind::Jmap | ProviderKind::Ews => None,
+        ProviderKind::Imap | ProviderKind::Pop3 | ProviderKind::Jmap | ProviderKind::Ews | ProviderKind::Graph => None,
         ProviderKind::Gmail => Some("Gmail deletes mail in Trash and Spam by itself after 30 days"),
         _ => Some("the provider empties this folder by itself"),
     }
@@ -442,6 +442,12 @@ pub(crate) fn plan_copy(
         if kind == ProviderKind::Pop3 {
             let remove = boxes.iter().filter(binned).map(|m| m.id).collect();
             return Ok(CopyPlan { action: None, remove, add: None });
+        }
+        if kind == ProviderKind::Graph {
+            // One folder; the categories go with the message.
+            let binned = boxes.iter().any(|m| binned(&m) && !is_category(m));
+            let remove = boxes.iter().filter(|m| binned && member(m)).map(|m| m.id).collect();
+            return Ok(CopyPlan { action: binned.then_some(RemoteAction::Destroy { remote_id: rid }), remove, add: None });
         }
         if kind == ProviderKind::Jmap {
             let at: Vec<MailboxId> = boxes.iter().filter(|b| member(b)).map(|b| b.id).collect();
@@ -802,6 +808,8 @@ mod tests {
         assert_eq!(plan(ProviderKind::Pop3, "u", &[trash]), Ok(CopyPlan { action: None, remove: vec![trash], add: None }));
         assert_eq!(plan(ProviderKind::Pop3, "u", &[inbox]), Ok(CopyPlan::default()));
         assert!(plan(ProviderKind::Gmail, "g", &[trash]).is_err());
+        assert_eq!(plan(ProviderKind::Graph, "m", &[trash]), Ok(destroy("m")));
+        assert_eq!(plan(ProviderKind::Graph, "m", &[inbox]), Ok(CopyPlan::default()));
     }
 
     #[test]

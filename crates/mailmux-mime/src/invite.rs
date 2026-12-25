@@ -125,12 +125,27 @@ pub fn as_cancelled(ics: &str) -> Option<String> {
     std::panic::catch_unwind(cancel).ok().flatten()
 }
 
+/// Whether the event `uid` in a calendar file is a series.
+pub fn repeats(ics: &str, uid: &str) -> bool {
+    let has = || matches!(Parser::new(ics).entry(), Entry::ICalendar(c) if events_of(&c, uid).iter().any(|e| e.0.property(&P::Rrule).is_some()));
+    std::panic::catch_unwind(has).unwrap_or(false)
+}
+
 /// The calendar file without its organizers and guests.
 pub fn without_people(ics: &str) -> Option<String> {
+    without(ics, &[P::Organizer, P::Attendee])
+}
+
+/// The calendar file without its guests and texts, which can be long.
+pub fn without_details(ics: &str) -> Option<String> {
+    without(ics, &[P::Attendee, P::Description, P::Comment, P::Attach, P::StyledDescription])
+}
+
+fn without(ics: &str, names: &[P]) -> Option<String> {
     let strip = || {
         let Entry::ICalendar(mut cal) = Parser::new(ics).entry() else { return None };
         for c in &mut cal.components {
-            c.entries.retain(|e| !matches!(e.name, P::Organizer | P::Attendee));
+            c.entries.retain(|e| !names.contains(&e.name));
         }
         Some(cal.to_string())
     };

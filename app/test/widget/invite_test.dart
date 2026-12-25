@@ -134,6 +134,7 @@ void main() {
     late String level;
     Map<String, dynamic>? calendar;
     var googleStarts = 0;
+    var outlookStarts = 0;
     String? autoCalendar;
     Object? chosen;
     var plans = <Object>[];
@@ -170,8 +171,15 @@ void main() {
                 ? jsonResponse({'error': 'no_calendar'}, 400)
                 : jsonResponse({'result': 'added', 'calendar': 'Work'});
           }
-          if (req.url.path == '/api/v1/oauth/google/status') {
+          if (const {
+            '/api/v1/oauth/google/status',
+            '/api/v1/oauth/microsoft/status',
+          }.contains(req.url.path)) {
             return jsonResponse({'configured': true});
+          }
+          if (req.url.path == '/api/v1/calendar/microsoft') {
+            outlookStarts++;
+            return jsonResponse({'auth_url': 'https://login.example/'});
           }
           if (req.url.path == '/api/v1/calendar/google') {
             googleStarts++;
@@ -324,6 +332,41 @@ void main() {
       await tester.tap(find.byKey(const Key('calendar.auto')));
       await settle(tester);
       expect(chosen, {'auto': false});
+    });
+
+    testWidgets('sends to Microsoft for an Outlook calendar', (tester) async {
+      calendar = null;
+      await open(tester);
+      await tester.tap(find.byKey(const Key('invite.calendar')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('calendar.microsoft')));
+      await settle(tester);
+      expect(outlookStarts, 1);
+      calendar = {
+        'kind': 'microsoft',
+        'url': 'https://outlook.live.com/calendar/',
+        'username': 'me@outlook.example',
+        'calendars': [
+          {'url': 'AQ=', 'name': 'Me'},
+        ],
+        'calendar': 'AQ=',
+        'auto': true,
+        'error': 'outlook_calendar_auth',
+      };
+      for (final s in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(s);
+      }
+      await settle(tester);
+      expect(find.text('Outlook'), findsOneWidget);
+      expect(textContaining('Outlook no longer lets'), findsWidgets);
+      await tester.tap(find.byKey(const Key('calendar.signin')));
+      await settle(tester);
+      expect(outlookStarts, 2);
     });
 
     testWidgets('completes a plan from the text', (tester) async {

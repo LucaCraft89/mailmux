@@ -12,10 +12,9 @@ use mailmux_store::calendar::{self as store, Target};
 use mailmux_store::{messages, senders, Tx};
 use tokio::sync::watch;
 
-use crate::api::calendar::{apply, name, sign_in};
+use crate::api::calendar::{apply, name, sign_in, Session};
 use crate::api::mail::answering;
 use crate::caldav::Outcome;
-use crate::carddav::Client;
 use crate::error::ApiError;
 use crate::state::{AppState, Event};
 
@@ -43,7 +42,7 @@ async fn batch(st: &AppState) -> anyhow::Result<()> {
     let mut tx = st.store.system_tx().await?;
     let due = store::due(&mut tx, BATCH).await?;
     tx.commit().await?;
-    let mut clients: HashMap<UserId, Client> = HashMap::new();
+    let mut clients: HashMap<UserId, Session> = HashMap::new();
     // A calendar that just failed is not asked again for the next message.
     let mut failed = BTreeSet::new();
     for (user, id) in due {
@@ -81,7 +80,7 @@ async fn batch(st: &AppState) -> anyhow::Result<()> {
 }
 
 /// Whether the message changed the calendar.
-async fn one(st: &AppState, user: UserId, id: MessageId, t: &Target, clients: &mut HashMap<UserId, Client>) -> Result<bool, ApiError> {
+async fn one(st: &AppState, user: UserId, id: MessageId, t: &Target, clients: &mut HashMap<UserId, Session>) -> Result<bool, ApiError> {
     let mut tx = st.store.user_tx(user).await?;
     let row = messages::get_message(&mut tx, id).await?;
     let again = store::auto_calendar(&mut tx, id).await?;

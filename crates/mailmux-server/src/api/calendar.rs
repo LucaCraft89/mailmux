@@ -1,5 +1,5 @@
 //! The calendar that events from mail are added to: on a CalDAV server,
-//! which Google has too (signed in to with OAuth).
+//! which Google has too (signed in to with OAuth), or in Outlook.
 
 use std::future::Future;
 use std::time::Duration;
@@ -7,6 +7,7 @@ use std::time::Duration;
 use axum::extract::{Path, State};
 use axum::Json;
 use mailmux_core::{MessageId, ProviderError, UserId};
+use mailmux_graph::CalendarClient;
 use mailmux_store::calendar::{self as store, Target};
 use reqwest::Url;
 use serde::Deserialize;
@@ -14,16 +15,22 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::api::auth::AuthUser;
-use crate::api::oauth::{self, Idp};
+use crate::api::oauth::{self, Idp, OAuthClient};
 use crate::caldav::{self, Outcome};
 use crate::carddav::{parse_url, Client, DavError};
 use crate::error::{ApiError, ApiResult};
 use crate::keys::caldav_aad;
 use crate::state::AppState;
 
-/// Value in `oauth_states.provider` for a calendar's consent.
-pub(super) const GOOGLE_TAG: &str = "gcal";
 const WAIT: Duration = Duration::from_secs(20);
+/// A series with changed dates takes many requests.
+const OUTLOOK_WAIT: Duration = Duration::from_secs(50);
+
+/// A calendar signed in to.
+pub(crate) enum Session {
+    Dav(Client),
+    Outlook(Box<CalendarClient>),
+}
 
 fn bad(e: DavError) -> ApiError {
     ApiError::BadRequest(e.to_string().replacen("carddav", "caldav", 1))
@@ -34,6 +41,15 @@ fn bad_google(e: DavError) -> ApiError {
     match e {
         DavError::Auth => ApiError::BadRequest("google_calendar_auth".into()),
         e => bad(e),
+    }
+}
+
+fn bad_outlook(e: ProviderError) -> ApiError {
+    tracing::info!(error = %e, "Outlook calendar failed");
+    match e {
+        ProviderError::Auth(_) => ApiError::BadRequest("outlook_calendar_auth".into()),
+        ProviderError::RateLimited { .. } | ProviderError::Transient(_) => bad(DavError::Unreachable),
+        _ => bad(DavError::Server),
     }
 }
 
@@ -79,7 +95,7 @@ pub async fn connect(State(st): State<AppState>, user: AuthUser, Json(req): Json
 }
 
 #[derive(Deserialize)]
-pub struct GoogleStart {
+pub struct Start {
     #[serde(default)]
     login_hint: Option<String>,
 }
@@ -89,10 +105,51 @@ pub struct GoogleStart {
 pub async fn google_start(
     State(st): State<AppState>,
     user: AuthUser,
-    Json(req): Json<GoogleStart>,
+    Json(req): Json<Start>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    let url = oauth::begin(&st, user.id, Idp::Google, Some(GOOGLE_TAG), None, req.login_hint.as_deref()).await?;
+    let url = oauth::begin(&st, user.id, Idp::Google, true, None, req.login_hint.as_deref()).await?;
     Ok(Json(json!({ "auth_url": url })))
+}
+
+/// The same for Outlook; its callback calls [`microsoft_connected`].
+pub async fn microsoft_start(State(st): State<AppState>, user: AuthUser, Json(req): Json<Start>) -> ApiResult<Json<serde_json::Value>> {
+    let url = oauth::begin(&st, user.id, Idp::Microsoft, true, None, req.login_hint.as_deref()).await?;
+    Ok(Json(json!({ "auth_url": url })))
+}
+
+fn outlook(app: &OAuthClient, email: &str, refresh: &str) -> Result<CalendarClient, ProviderError> {
+    let cfg = mailmux_graph::GraphConfig::new(email, &app.client_id, &app.client_secret, refresh);
+    CalendarClient::new(cfg.with_tenant(app.tenant.as_deref().unwrap_or("common")))
+}
+
+/// The user agreed: finds the calendars and keeps the consent.
+pub(super) async fn microsoft_connected(st: &AppState, app: &OAuthClient, user: UserId, email: &str, refresh: &str) -> anyhow::Result<()> {
+    let client = outlook(app, email, refresh)?;
+    let newer = client.sign_in().await?;
+    let found = client.calendars().await.map_err(|e| match e {
+        ProviderError::Auth(_) => anyhow::anyhow!(
+            "Microsoft did not show your calendars. Allow access to them on its page (see docs/accounts/outlook.md)."
+        ),
+        e => {
+            tracing::warn!(error = %e, "cannot list Outlook calendars");
+            anyhow::anyhow!("Outlook could not be reached. Try again later.")
+        }
+    })?;
+    let calendars: Vec<_> = found.into_iter().map(|c| store::Calendar { url: c.id, name: c.name.chars().take(200).collect() }).collect();
+    let dek = st.keys.dek(&st.store, user).await?;
+    let password_enc = dek.encrypt(newer.as_deref().unwrap_or(refresh).as_bytes(), &caldav_aad(user))?;
+    let mut tx = st.store.user_tx(user).await?;
+    let before = store::get(&mut tx, user).await?;
+    let auto = before.as_ref().is_some_and(|t| t.auto);
+    let kept = before.map(|t| t.calendar).filter(|b| calendars.iter().any(|c| c.url == *b));
+    let calendar = kept
+        .or_else(|| calendars.first().map(|c| c.url.clone()))
+        .ok_or_else(|| anyhow::anyhow!("This Outlook account has no calendar you can add events to."))?;
+    let url = "https://outlook.live.com/calendar/".into();
+    let t = Target { kind: "microsoft".into(), url, username: email.into(), password_enc, calendars, calendar, auto, error: None };
+    store::put(&mut tx, user, &t).await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 /// The user agreed: finds the calendars and keeps the consent.
@@ -123,13 +180,24 @@ pub(super) async fn google_connected(st: &AppState, user: UserId, email: &str, a
 }
 
 /// Signs in to the calendar's server.
-pub(crate) async fn sign_in(st: &AppState, user: UserId, t: &Target) -> ApiResult<Client> {
+pub(crate) async fn sign_in(st: &AppState, user: UserId, t: &Target) -> ApiResult<Session> {
     let dek = st.keys.dek(&st.store, user).await?;
     let secret = dek.decrypt(&t.password_enc, &caldav_aad(user)).map_err(anyhow::Error::from)?;
     let secret = String::from_utf8(secret).map_err(anyhow::Error::from)?;
+    if t.kind == "microsoft" {
+        let app = oauth::microsoft_client(st).await?.ok_or_else(|| ApiError::BadRequest("outlook_calendar_auth".into()))?;
+        let client = outlook(&app, &t.username, &secret).map_err(bad_outlook)?;
+        if let Some(newer) = client.sign_in().await.map_err(bad_outlook)? {
+            let enc = dek.encrypt(newer.as_bytes(), &caldav_aad(user)).map_err(anyhow::Error::from)?;
+            let mut tx = st.store.user_tx(user).await?;
+            store::set_secret(&mut tx, user, t, &enc).await?;
+            tx.commit().await?;
+        }
+        return Ok(Session::Outlook(Box::new(client)));
+    }
     let url = parse_url(&t.url).map_err(bad)?;
     if t.kind != "google" {
-        return Client::new(url, &t.username, &secret).map_err(bad);
+        return Client::new(url, &t.username, &secret).map(Session::Dav).map_err(bad);
     }
     let app = oauth::google_client(st).await?.ok_or_else(|| bad_google(DavError::Auth))?;
     let token = mailmux_gmail::oauth::refresh_access_token(&app.client_id, &app.client_secret, &secret, oauth::GOOGLE_TOKEN_URL)
@@ -138,7 +206,7 @@ pub(crate) async fn sign_in(st: &AppState, user: UserId, t: &Target) -> ApiResul
             tracing::info!(error = %e, "Google Calendar sign-in failed");
             bad_google(if matches!(e, ProviderError::Auth(_)) { DavError::Auth } else { DavError::Unreachable })
         })?;
-    Client::with_token(url, token).map_err(bad)
+    Client::with_token(url, token).map(Session::Dav).map_err(bad)
 }
 
 #[derive(Deserialize)]
@@ -234,6 +302,7 @@ async fn to_calendar(
         Outcome::Absent => "absent",
         Outcome::Outdated => "outdated",
         Outcome::Managed => "managed",
+        Outcome::Unsupported => "unsupported",
         Outcome::Nothing => return Err(nothing()),
     };
     Ok(Json(json!({ "result": result, "calendar": name(&t) })))
@@ -244,8 +313,16 @@ pub(crate) fn name(t: &Target) -> Option<&str> {
     t.calendars.iter().find(|c| c.url == t.calendar).map(|c| c.name.as_str())
 }
 
-/// [`caldav::apply`] on the chosen calendar.
-pub(crate) async fn apply(client: &Client, t: &Target, ics: &str, me: Option<(&str, &str)>, only_from: Option<&str>) -> ApiResult<Outcome> {
+/// [`caldav::apply`] on the chosen calendar, or its like for Outlook.
+pub(crate) async fn apply(client: &Session, t: &Target, ics: &str, me: Option<(&str, &str)>, only_from: Option<&str>) -> ApiResult<Outcome> {
+    let client = match client {
+        Session::Dav(c) => c,
+        Session::Outlook(c) => {
+            let work = crate::outlook_calendar::apply(c, &t.calendar, ics, me, only_from);
+            let slow = || Err(ProviderError::Transient("timed out".into()));
+            return tokio::time::timeout(OUTLOOK_WAIT, work).await.unwrap_or_else(|_| slow()).map_err(bad_outlook);
+        }
+    };
     let google = t.kind == "google";
     let calendar = Url::parse(&t.calendar).map_err(anyhow::Error::from)?;
     within(caldav::apply(client, &calendar, ics, me, google, only_from)).await.map_err(if google { bad_google } else { bad })

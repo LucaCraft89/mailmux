@@ -16,15 +16,15 @@ pub struct Calendar {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Target {
-    /// `caldav` or `google`.
+    /// `caldav`, `google` or `microsoft`.
     pub kind: String,
     pub url: String,
     pub username: String,
     #[serde(skip)]
-    /// Google: the refresh token.
+    /// Google, Microsoft: the refresh token.
     pub password_enc: Vec<u8>,
     pub calendars: Vec<Calendar>,
-    /// The chosen one's `url`.
+    /// The chosen one's `url` (Microsoft: its id).
     pub calendar: String,
     /// Events in new mail are added without being asked.
     pub auto: bool,
@@ -67,6 +67,18 @@ pub async fn put(tx: &mut Tx, user: UserId, t: &Target) -> Result<()> {
     .execute(&mut **tx)
     .await?;
     sqlx::query("UPDATE calendar_queue SET next_at = least(next_at, now()) WHERE user_id = $1").bind(user.0).execute(&mut **tx).await?;
+    Ok(())
+}
+
+/// Keeps a newer refresh token for the same sign-in as `t`.
+pub async fn set_secret(tx: &mut Tx, user: UserId, t: &Target, enc: &[u8]) -> Result<()> {
+    sqlx::query("UPDATE calendar_targets SET password_enc = $4 WHERE user_id = $1 AND kind = $2 AND username = $3")
+        .bind(user.0)
+        .bind(&t.kind)
+        .bind(&t.username)
+        .bind(enc)
+        .execute(&mut **tx)
+        .await?;
     Ok(())
 }
 
@@ -173,10 +185,11 @@ mod tests {
         let mut tx = store.user_tx(users[0]).await.unwrap();
         put(&mut tx, users[0], &t).await.unwrap();
         t.calendar = cal("work").url;
-        t.kind = "google".into();
+        t.kind = "microsoft".into();
         t.auto = true;
         t.error = None;
         put(&mut tx, users[0], &t).await.unwrap();
+        set_secret(&mut tx, users[0], &t, &[7]).await.unwrap();
         tx.commit().await.unwrap();
         // Nobody else's, whatever they ask for.
         let mut tx = store.user_tx(users[1]).await.unwrap();
@@ -185,6 +198,7 @@ mod tests {
         tx.commit().await.unwrap();
         let mut tx = store.user_tx(users[0]).await.unwrap();
         let got = get(&mut tx, users[0]).await.unwrap().unwrap();
+        assert_eq!(got.password_enc, [7]);
         assert_eq!((got.calendar, got.calendars, got.kind, got.auto, got.error), (t.calendar, t.calendars, t.kind, true, None));
         delete(&mut tx, users[0]).await.unwrap();
         assert!(get(&mut tx, users[0]).await.unwrap().is_none());

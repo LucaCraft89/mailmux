@@ -27,9 +27,9 @@ pub(crate) const WELL_KNOWN: &[&str] = &[
 ];
 
 pub(crate) const DELETED_ITEMS: &str = "deleteditems";
-const JUNK: &str = "junkemail";
+pub(crate) const JUNK: &str = "junkemail";
 
-const FOLDER_SELECT: &str = "id,displayName,childFolderCount,totalItemCount";
+pub(crate) const FOLDER_SELECT: &str = "id,displayName,childFolderCount,totalItemCount";
 
 /// Role of a well-known folder name.
 pub fn role_for_well_known(name: &str) -> Option<MailboxRole> {

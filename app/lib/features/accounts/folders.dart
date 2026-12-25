@@ -8,11 +8,12 @@ import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import '../mail/mail_controllers.dart';
 import '../mail/mail_view.dart';
+import '../mail/thread_actions.dart' show outlookCategoryPrefix;
 import '../../core/widgets/page_column.dart';
 
 /// Whether folders can be made, renamed and deleted in this account.
 bool hasFolders(Account a) =>
-    const {'imap', 'gmail', 'jmap', 'ews'}.contains(a.provider);
+    const {'imap', 'gmail', 'jmap', 'ews', 'graph'}.contains(a.provider);
 
 /// What the server says about a folder it could not change.
 String _refusal(AppLocalizations l, ApiException e) => switch (e.message) {
@@ -144,7 +145,10 @@ class _FolderDialogState extends ConsumerState<_FolderDialog> {
 
 List<Mailbox> _ownFolders(WidgetRef ref, Account a) => [
   for (final m in ref.watch(mailboxesProvider).value ?? const <Mailbox>[])
-    if (m.accountId == a.id && m.role == 'custom') m,
+    if (m.accountId == a.id &&
+        m.role == 'custom' &&
+        !m.remoteId.startsWith(outlookCategoryPrefix))
+      m,
 ];
 
 /// The user's own folders of an account, to make, rename or delete.

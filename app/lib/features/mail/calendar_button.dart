@@ -51,6 +51,7 @@ class _CalendarButtonState extends ConsumerState<CalendarButton> {
         'updated' => l.calendarUpdated(name),
         'removed' => l.calendarRemoved(name),
         'outdated' => l.calendarOutdated(name),
+        'unsupported' => l.calendarUnsupported,
         'managed' => l.calendarManaged(name),
         _ => l.calendarAbsent(name),
       });
