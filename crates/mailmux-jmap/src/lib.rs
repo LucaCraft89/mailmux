@@ -281,11 +281,15 @@ impl MailProvider for JmapProvider {
         Ok(self.apply_inner(action).await?)
     }
 
-    async fn addresses(&self) -> Result<Vec<String>, ProviderError> {
+    async fn addresses(&self) -> Result<Vec<mailmux_core::SendAddress>, ProviderError> {
         let submission = self.submission().await?;
         let list = self.identities(&submission).await?;
         // `*@domain` stands for a whole domain.
-        Ok(list.iter().filter_map(|i| i["email"].as_str()).filter(|e| !e.starts_with('*')).map(str::to_string).collect())
+        let of = |i: &Value| {
+            let address = i["email"].as_str().filter(|e| !e.starts_with('*'))?.to_string();
+            Some(mailmux_core::SendAddress { address, name: i["name"].as_str().unwrap_or_default().trim().to_string() })
+        };
+        Ok(list.iter().filter_map(of).collect())
     }
 
     async fn quota(&self) -> Result<Option<Quota>, ProviderError> {

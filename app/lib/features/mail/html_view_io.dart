@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
@@ -24,8 +25,10 @@ void printDocument(String document) {}
 Widget buildHtmlView(
   String document, {
   required String background,
+  required double width,
   required void Function(double height) onHeight,
   required ScrollPosition? Function() scroll,
+  ScrollPosition? Function()? aside,
   required void Function({required bool noWebKit}) onFailed,
 }) {
   if (Platform.isLinux) {
@@ -41,19 +44,38 @@ Widget buildHtmlView(
   return _WebView(
     key: ValueKey(document.hashCode),
     document: document,
+    width: width,
     onHeight: onHeight,
     onFailed: onFailed,
   );
 }
 
+/// Shrinks what is wider than the view, down to a third, and answers with the
+/// height that the message then takes.
+const _fit = '''
+(function () {
+  var root = document.documentElement, body = document.body, zoom = 1;
+  body.style.zoom = 1;
+  if (root.dataset.fit) root.classList.add('fit');
+  if (root.scrollWidth > root.clientWidth) root.classList.remove('fit');
+  for (var i = 0; i < 4 && root.scrollWidth > root.clientWidth && zoom > 0.34; i++) {
+    zoom = Math.max(0.34, zoom * root.clientWidth / (root.scrollWidth + 1));
+    body.style.zoom = zoom;
+  }
+  return root.clientWidth + ' ' + Math.ceil(root.getBoundingClientRect().height);
+})()
+''';
+
 class _WebView extends StatefulWidget {
   const _WebView({
     super.key,
     required this.document,
+    required this.width,
     required this.onHeight,
     required this.onFailed,
   });
   final String document;
+  final double width;
   final void Function(double height) onHeight;
   final void Function({required bool noWebKit}) onFailed;
 
@@ -63,7 +85,18 @@ class _WebView extends StatefulWidget {
 
 class _WebViewState extends State<_WebView> {
   int _losses = 0;
+  int _runs = 0;
   bool _loaded = false;
+  InAppWebViewController? _controller;
+
+  @override
+  void didUpdateWidget(_WebView old) {
+    super.didUpdateWidget(old);
+    final controller = _controller;
+    if (old.width != widget.width && _loaded && controller != null) {
+      unawaited(_measure(controller, _losses));
+    }
+  }
 
   /// The process that draws is gone: Android ends it when memory is short,
   /// and would end the app as well if nobody took notice.
@@ -76,24 +109,61 @@ class _WebViewState extends State<_WebView> {
     });
   }
 
-  /// Android knows the height only once the page is laid out, which can be
-  /// after it was loaded.
+  /// The page is laid out some time after it was loaded or got another width.
   Future<void> _measure(InAppWebViewController controller, int losses) async {
-    for (var i = 0; i < 50 && mounted && losses == _losses; i++) {
-      // The Windows plugin has no getContentHeight. What the app runs itself
-      // works although the scripts of the page are off.
-      final height = Platform.isWindows
-          ? await controller.evaluateJavascript(
-              source: 'document.documentElement.scrollHeight',
-            )
-          : await controller.getContentHeight();
-      if (!mounted || losses != _losses) return;
-      if (height is num && height > 0) {
-        return widget.onHeight(height.toDouble());
+    final width = widget.width;
+    final run = ++_runs;
+    bool current() =>
+        mounted && losses == _losses && run == _runs && width == widget.width;
+    double? height;
+    // What the app runs itself works on Windows although the scripts of the
+    // page are off. Android needs them on: the message is read by then, and
+    // its policy allows none.
+    if (Platform.isAndroid) await _scripts(controller, on: true);
+    try {
+      for (var i = 0; i < 50 && height == null && current(); i++) {
+        final got = await controller.evaluateJavascript(source: _fit);
+        final parts = '$got'.split(' ').map(double.tryParse).toList();
+        if (parts case [final laidOut?, final h?]
+            when h > 0 && (laidOut - width).abs() <= 2) {
+          height = h;
+        } else {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        }
       }
-      await Future<void>.delayed(const Duration(milliseconds: 100));
+    } finally {
+      // A later run needs them, and turns them off itself.
+      if (Platform.isAndroid && mounted && losses == _losses && run == _runs) {
+        await _scripts(controller, on: false);
+      }
     }
+    if (!current()) return;
+    height ??= (await controller.getContentHeight())?.toDouble();
+    if (height != null && height > 0 && current()) widget.onHeight(height);
   }
+
+  Future<void> _scripts(InAppWebViewController c, {required bool on}) =>
+      c.setSettings(settings: _settings..javaScriptEnabled = on);
+
+  final _settings = InAppWebViewSettings(
+    javaScriptEnabled: false,
+    javaScriptCanOpenWindowsAutomatically: false,
+    blockNetworkLoads: true, // Android: no remote fetches at all
+    allowFileAccess: false,
+    allowContentAccess: false,
+    geolocationEnabled: false,
+    supportZoom: true,
+    transparentBackground: false,
+    disableContextMenu: false,
+    useShouldOverrideUrlLoading: true,
+    incognito: true,
+    cacheEnabled: false,
+    thirdPartyCookiesEnabled: false,
+    verticalScrollBarEnabled: false,
+    horizontalScrollBarEnabled: false,
+    // The page around it scrolls.
+    overScrollMode: OverScrollMode.NEVER,
+  );
 
   @override
   Widget build(BuildContext context) => InAppWebView(
@@ -103,24 +173,11 @@ class _WebViewState extends State<_WebView> {
       mimeType: 'text/html',
       encoding: 'utf-8',
     ),
-    initialSettings: InAppWebViewSettings(
-      javaScriptEnabled: false,
-      javaScriptCanOpenWindowsAutomatically: false,
-      blockNetworkLoads: true, // Android: no remote fetches at all
-      allowFileAccess: false,
-      allowContentAccess: false,
-      geolocationEnabled: false,
-      supportZoom: true,
-      transparentBackground: false,
-      disableContextMenu: false,
-      useShouldOverrideUrlLoading: true,
-      incognito: true,
-      cacheEnabled: false,
-      thirdPartyCookiesEnabled: false,
-    ),
+    initialSettings: _settings,
     onRenderProcessGone: (_, _) => _lost(),
     onLoadStop: (controller, _) {
       _loaded = true;
+      _controller = controller;
       _measure(controller, _losses);
     },
     shouldOverrideUrlLoading: (controller, action) async {

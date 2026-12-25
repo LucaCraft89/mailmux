@@ -331,12 +331,14 @@ async fn names_the_addresses_it_may_send_from() {
         .and(path(format!("{B}/settings/sendAs")))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"sendAs": [
             {"sendAsEmail": "me@gmail.com", "isPrimary": true},
-            {"sendAsEmail": "shop@x.example", "verificationStatus": "accepted"},
+            {"sendAsEmail": "shop@x.example", "displayName": "The Shop", "verificationStatus": "accepted"},
             {"sendAsEmail": "new@x.example", "verificationStatus": "pending"}
         ]})))
         .mount(&server)
         .await;
-    assert_eq!(provider(&server).await.addresses().await.unwrap(), ["me@gmail.com", "shop@x.example"]);
+    let got = provider(&server).await.addresses().await.unwrap();
+    let got: Vec<_> = got.iter().map(|a| (a.address.as_str(), a.name.as_str())).collect();
+    assert_eq!(got, [("me@gmail.com", ""), ("shop@x.example", "The Shop")]);
 }
 
 #[tokio::test]

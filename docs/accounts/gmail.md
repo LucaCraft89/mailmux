@@ -52,13 +52,25 @@ take hours because of Gmail API quotas; the progress is shown per account.
 
 To add invitations and bookings from mail to Google Calendar:
 
-1. **APIs & Services → Library**: enable **CalDAV API** (not only "Google Calendar API").
+1. **APIs & Services → Library**: enable **CalDAV API**. It is free, needs no Workspace, and
+   is a switch of its own next to "Google Calendar API"; Mailmux uses it because the same
+   code then serves Nextcloud, iCloud and the others.
 2. On the consent screen, add the scope `https://www.googleapis.com/auth/calendar`.
-3. In the app: **Settings → Calendar → Google Calendar**. This is a separate
+3. In the app: **Accounts → Calendar → Google Calendar** (also in the settings). This is a separate
    consent: the Gmail account keeps its own, and any Google account will do.
 
 Mailmux adds events without their guests, because Google would write to them.
 Events that Google itself added from an invitation are left alone.
+
+## Other addresses (Send mail as)
+
+The addresses you have in Gmail under **Settings → Accounts → Send mail as** appear in *From*
+by themselves, with their names. Mailmux asks for them at the start and every few hours; one
+you remove under **Accounts → ••• → Other addresses** stays away.
+
+If a mail from such an address comes back with *535 Username and Password not accepted*, the
+password Gmail keeps for its server is out of date. Correct it in Gmail: **Send mail as →
+edit info**. It has nothing to do with Mailmux.
 
 ## Notes
 

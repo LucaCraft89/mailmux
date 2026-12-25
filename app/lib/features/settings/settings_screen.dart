@@ -141,23 +141,9 @@ class SettingsScreen extends ConsumerWidget {
                 child: AwayTile(),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Card.outlined(
-                clipBehavior: Clip.antiAlias,
-                child: ListTile(
-                  key: const Key('settings.calendar'),
-                  leading: const Icon(Icons.calendar_month_outlined),
-                  title: Text(l.calendarTitle),
-                  subtitle: Text(l.calendarHint),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const CalendarScreen(),
-                    ),
-                  ),
-                ),
-              ),
+            const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: CalendarTile(key: Key('settings.calendar')),
             ),
             Padding(
               padding: const EdgeInsets.only(top: 8),
@@ -527,6 +513,14 @@ class ThemeSettingsPanel extends ConsumerWidget {
               ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
         ),
         const SizedBox(height: 8),
+        SwitchListTile(
+          key: const Key('settings.wideMail'),
+          contentPadding: EdgeInsets.zero,
+          title: Text(l.wideMail),
+          subtitle: Text(l.wideMailHint),
+          value: ref.watch(wideMailProvider),
+          onChanged: (v) => ref.read(wideMailProvider.notifier).set(v),
+        ),
         SwitchListTile(
           key: const Key('settings.inboxTabs'),
           contentPadding: EdgeInsets.zero,

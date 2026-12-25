@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use axum::extract::{Path, State};
 use axum::Json;
 use mailmux_core::{AccountId, ProviderKind};
@@ -175,7 +177,7 @@ pub async fn find_aliases(State(st): State<AppState>, user: AuthUser, Path(id): 
     tx.commit().await?;
     let ask = async { anyhow::Ok(crate::sync::provider_for(&st, &acc).await?.addresses().await?) };
     let named = match tokio::time::timeout(std::time::Duration::from_secs(10), ask).await {
-        Ok(Ok(l)) => l,
+        Ok(Ok(l)) => l.into_iter().map(|a| a.address).collect(),
         // Only suggestions: the user can type them.
         Ok(Err(e)) => {
             tracing::warn!(account = %acc.id, error = %e, "the provider's list of addresses could not be read");
@@ -200,10 +202,9 @@ fn suggested(named: Vec<String>, sent: Vec<String>, own: &[String]) -> Vec<Strin
 
 #[derive(Deserialize)]
 pub struct SetAliases {
+    /// Each `a@b.c` or `Name <a@b.c>`.
     aliases: Vec<String>,
 }
-
-const MAX_ALIASES: usize = 50;
 
 /// The account's further addresses: mail from them is the user's own, and
 /// they can be written from.
@@ -217,23 +218,24 @@ pub async fn set_aliases(
     let mut tx = st.store.user_tx(user.id).await?;
     let others: Vec<Account> = accounts::list_accounts(&mut tx).await?;
     let acc = others.iter().find(|a| a.id == id).ok_or(ApiError::NotFound)?;
-    let mut list = Vec::new();
-    for a in &req.aliases {
+    let (mut list, mut names) = (Vec::new(), BTreeMap::new());
+    for given in &req.aliases {
+        let (name, a) = super::send::parse_recipient(given).ok_or_else(|| ApiError::BadRequest(format!("invalid address: {given}")))?;
         let a = a.trim().to_lowercase();
-        if !super::send::valid_addr(&a) {
-            return Err(ApiError::BadRequest(format!("invalid address: {a}")));
-        }
         if others.iter().any(|o| o.id != id && o.is_me(&a)) {
             return Err(ApiError::BadRequest("alias_taken".into()));
         }
         if !acc.email.eq_ignore_ascii_case(&a) && !list.contains(&a) {
+            if let Some(name) = name.filter(|n| !n.is_empty()) {
+                names.insert(a.clone(), name.chars().take(200).collect());
+            }
             list.push(a);
         }
     }
-    if list.len() > MAX_ALIASES {
+    if list.len() > accounts::MAX_ALIASES {
         return Err(ApiError::BadRequest("too many addresses".into()));
     }
-    accounts::set_aliases(&mut tx, id, &list).await?;
+    accounts::set_aliases(&mut tx, id, &list, &names).await?;
     let acc = accounts::get_account(&mut tx, id).await?;
     tx.commit().await?;
     st.threads.invalidate(user.id).await;

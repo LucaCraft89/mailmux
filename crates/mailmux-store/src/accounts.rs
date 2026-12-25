@@ -1,5 +1,7 @@
+use std::collections::BTreeMap;
+
 use chrono::{DateTime, Utc};
-use mailmux_core::{AccountId, MailboxId, ProviderKind, RemoteMailbox, SyncCursor, UserId};
+use mailmux_core::{AccountId, MailboxId, ProviderKind, RemoteMailbox, SendAddress, SyncCursor, UserId};
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
 
@@ -54,6 +56,8 @@ pub struct Account {
     pub spam_filter: bool,
     /// Further addresses that reach this mailbox, lower case.
     pub aliases: Vec<String>,
+    /// The names to send with from some of them, by address.
+    pub alias_names: BTreeMap<String, String>,
 }
 
 impl Account {
@@ -66,6 +70,9 @@ impl Account {
     pub fn writing_as(mut self, address: &str) -> Self {
         if let Some(a) = self.aliases.iter().find(|x| x.eq_ignore_ascii_case(address.trim())) {
             self.email = a.clone();
+            if let Some(name) = self.alias_names.get(a) {
+                self.display_name = name.clone();
+            }
         }
         self
     }
@@ -89,12 +96,55 @@ fn row_to_account(r: &sqlx::postgres::PgRow) -> Account {
         color: r.get("color"),
         spam_filter: r.get("spam_filter"),
         aliases: r.get::<Option<Vec<String>>, _>("aliases").unwrap_or_default(),
+        alias_names: serde_json::from_value(r.get("alias_names")).unwrap_or_default(),
     }
 }
 
-pub async fn set_aliases(tx: &mut Tx, id: AccountId, aliases: &[String]) -> Result<()> {
-    sqlx::query("UPDATE accounts SET aliases = $2 WHERE id = $1").bind(id.0).bind(aliases).execute(&mut **tx).await?;
+pub const MAX_ALIASES: usize = 50;
+
+pub async fn set_aliases(tx: &mut Tx, id: AccountId, aliases: &[String], names: &BTreeMap<String, String>) -> Result<()> {
+    sqlx::query("UPDATE accounts SET aliases = $2, alias_names = $3 WHERE id = $1")
+        .bind(id.0)
+        .bind(aliases)
+        .bind(sqlx::types::Json(names))
+        .execute(&mut **tx)
+        .await?;
     Ok(())
+}
+
+/// Adds the addresses the provider names to the account, each only once: one
+/// the user took out stays out. Says whether there were any.
+pub async fn adopt_aliases(tx: &mut Tx, id: AccountId, named: &[SendAddress]) -> Result<bool> {
+    let row = sqlx::query("SELECT aliases, aliases_offered, alias_names FROM accounts WHERE id = $1 FOR UPDATE").bind(id.0).fetch_one(&mut **tx).await?;
+    let mut aliases: Vec<String> = row.get::<Option<_>, _>("aliases").unwrap_or_default();
+    let mut offered: Vec<String> = row.get("aliases_offered");
+    let mut names: BTreeMap<String, String> = serde_json::from_value(row.get("alias_names")).unwrap_or_default();
+    let own = own_addresses(tx).await?;
+    let before = offered.len();
+    let mut changed = false;
+    for SendAddress { address: a, name } in named {
+        if offered.contains(a) || aliases.len() >= MAX_ALIASES {
+            continue;
+        }
+        offered.push(a.clone());
+        if !own.contains(a) {
+            aliases.push(a.clone());
+            changed = true;
+        }
+        if aliases.contains(a) && !name.is_empty() && !names.contains_key(a) {
+            names.insert(a.clone(), name.clone());
+            changed = true;
+        }
+    }
+    if offered.len() != before {
+        sqlx::query("UPDATE accounts SET aliases = $2, aliases_offered = $3, alias_names = $4 WHERE id = $1")
+            .bind(id.0)
+            .bind(&aliases)
+            .bind(&offered)
+            .bind(sqlx::types::Json(&names))
+            .execute(&mut **tx).await?;
+    }
+    Ok(changed)
 }
 
 /// Addresses that mail in the account's Sent folder came from and that mail
@@ -140,6 +190,11 @@ pub async fn create_account(
     display_name: &str,
     config_enc: &[u8],
 ) -> Result<Account> {
+    // An address with an account of its own is no longer another's alias.
+    sqlx::query("UPDATE accounts SET aliases = array_remove(aliases, lower($1)), alias_names = alias_names - lower($1) WHERE lower($1) = ANY(aliases)")
+        .bind(email)
+        .execute(&mut **tx)
+        .await?;
     let row = sqlx::query(
         "INSERT INTO accounts (id, user_id, provider, email, display_name, config_enc)
          VALUES ($1,$2,$3,$4,$5,$6) RETURNING *",
@@ -347,10 +402,21 @@ mod alias_tests {
         let acc = create_account(&mut tx, u, ProviderKind::Imap, &format!("Me{n}@example.com"), "", b"c").await.unwrap();
         assert_eq!(own_addresses(&mut tx).await.unwrap(), [format!("me{n}@example.com")]);
         let alias = format!("shop{n}@example.com");
-        set_aliases(&mut tx, acc.id, std::slice::from_ref(&alias)).await.unwrap();
+        set_aliases(&mut tx, acc.id, std::slice::from_ref(&alias), &BTreeMap::new()).await.unwrap();
         let acc = get_account(&mut tx, acc.id).await.unwrap();
         assert!(acc.is_me(&format!(" SHOP{n}@example.com")) && !acc.is_me("x@example.com"));
         assert_eq!(own_addresses(&mut tx).await.unwrap().len(), 2);
+
+        // What the provider names comes by itself, but not twice.
+        let (me, new) = (format!("me{n}@example.com"), format!("new{n}@example.com"));
+        let named = [&me, &alias, &new].map(|a| SendAddress { address: a.clone(), name: format!("N {a}") });
+        assert!(adopt_aliases(&mut tx, acc.id, &named).await.unwrap());
+        let got = get_account(&mut tx, acc.id).await.unwrap();
+        assert_eq!(got.aliases, [alias.clone(), new.clone()]);
+        assert_eq!(got.writing_as(&new).display_name, format!("N {new}"));
+        set_aliases(&mut tx, acc.id, std::slice::from_ref(&alias), &BTreeMap::new()).await.unwrap();
+        assert!(!adopt_aliases(&mut tx, acc.id, &named).await.unwrap());
+        assert_eq!(get_account(&mut tx, acc.id).await.unwrap().aliases, std::slice::from_ref(&alias));
 
         let inbox = RemoteMailbox { remote_id: "INBOX".into(), name: "INBOX".into(), role: MailboxRole::Inbox, delimiter: None, selectable: true };
         sync_mailboxes(&mut tx, u, acc.id, &[inbox]).await.unwrap();

@@ -51,7 +51,11 @@ class MailmuxApp extends ConsumerWidget {
       builder: (context, child) => _TextSize(
         factor: theme.textSize.factor,
         child: AnnotatedRegion<SystemUiOverlayStyle>(
-          value: _systemBars(Theme.of(context).brightness),
+          value: _systemBars(
+            Theme.of(context).brightness,
+            // The three buttons take more room than the gesture bar.
+            buttons: MediaQuery.viewPaddingOf(context).bottom > 40,
+          ),
           child: ToastHost(child: FileIntake.wrap(child!)),
         ),
       ),
@@ -61,7 +65,7 @@ class MailmuxApp extends ConsumerWidget {
 }
 
 /// Android's status and navigation bars show the app behind them.
-SystemUiOverlayStyle _systemBars(Brightness theme) {
+SystemUiOverlayStyle _systemBars(Brightness theme, {required bool buttons}) {
   final icons = theme == Brightness.dark ? Brightness.light : Brightness.dark;
   return SystemUiOverlayStyle(
     statusBarColor: Colors.transparent,
@@ -69,8 +73,9 @@ SystemUiOverlayStyle _systemBars(Brightness theme) {
     statusBarBrightness: theme,
     systemNavigationBarColor: Colors.transparent,
     systemNavigationBarIconBrightness: icons,
-    // A veil behind the three buttons; nothing behind the gesture bar.
-    systemNavigationBarContrastEnforced: true,
+    // A veil behind the three buttons. Some phones also put one, a light one,
+    // behind the gesture bar.
+    systemNavigationBarContrastEnforced: buttons,
   );
 }
 

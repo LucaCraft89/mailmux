@@ -6,6 +6,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::mailbox::{Flags, RemoteMailbox};
 
+/// An address an account may send from, and the name to send with (may be
+/// empty).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SendAddress {
+    pub address: String,
+    pub name: String,
+}
+
 /// Which built-in module handles an account.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -242,7 +250,7 @@ pub trait MailProvider: Send + Sync {
     async fn send(&self, envelope: &Envelope, raw: &[u8]) -> Result<(), ProviderError>;
 
     /// Addresses the provider lets this sign-in send from, where it says so.
-    async fn addresses(&self) -> Result<Vec<String>, ProviderError> {
+    async fn addresses(&self) -> Result<Vec<SendAddress>, ProviderError> {
         Ok(Vec::new())
     }
 

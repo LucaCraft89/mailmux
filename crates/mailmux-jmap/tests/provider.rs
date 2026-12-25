@@ -206,7 +206,8 @@ async fn names_the_addresses_it_may_send_from() {
     };
     Mock::given(path("/api")).respond_with(answer).mount(&server).await;
     let p = JmapProvider::new(config(&server.uri(), "", "tok")).unwrap();
-    assert_eq!(p.addresses().await.unwrap(), ["me@demo.example", "shop@demo.example"]);
+    let got: Vec<_> = p.addresses().await.unwrap().into_iter().map(|a| a.address).collect();
+    assert_eq!(got, ["me@demo.example", "shop@demo.example"]);
 }
 
 #[tokio::test]

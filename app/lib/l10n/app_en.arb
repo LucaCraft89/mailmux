@@ -2801,7 +2801,7 @@
       }
     }
   },
-  "aliasesField": "One address per line",
+  "aliasesField": "One per line: address, or Name <address>",
   "aliasesAlso": "Also {addresses}",
   "@aliasesAlso": {
     "placeholders": {
@@ -3325,5 +3325,20 @@
   "detailsSignedBy": "Signed by",
   "detailsSecurity": "Security",
   "detailsTls": "Encrypted on its way here (TLS)",
-  "detailsNoTls": "Not encrypted on its way here"
+  "detailsNoTls": "Not encrypted on its way here",
+  "mailWide": "Show wide, as on a computer",
+  "mailFit": "Fit to the screen",
+  "wideMail": "Wide mail on phones",
+  "wideMailHint": "Shows formatted mail as wide as a computer does, to be moved sideways. Otherwise it fits the screen. Each message has this in its menu too.",
+  "copyCode": "Copy code: {code}",
+  "@copyCode": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "codeCopied": "Code copied",
+  "partReport": "Delivery report",
+  "partMessage": "Original message"
 }

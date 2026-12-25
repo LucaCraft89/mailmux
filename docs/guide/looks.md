@@ -26,5 +26,8 @@ off *Same appearance on all devices*.
 
 - **Density**: comfortable with two lines of text, standard, compact.
 - **Reading pane**: at the right, below, or off. Drag the gap to resize it.
+- On a phone, mail takes the whole width and fits it. **Wide mail on phones** shows it as a
+  computer does instead, to be moved sideways. *Show wide* in the menu of a message (•••)
+  does it for this one.
 - **Customize**: what swiping does, the buttons in rows and in a conversation, and the order
   of folders.

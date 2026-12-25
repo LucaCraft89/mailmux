@@ -18,6 +18,7 @@ import '../auth/session_controller.dart';
 import 'attachments.dart';
 import 'compose_actions.dart';
 import 'destroy.dart';
+import 'html_view.dart' show mailSide;
 import 'message_text.dart';
 import 'print_mail.dart';
 import 'read_aloud_bar.dart';
@@ -36,6 +37,7 @@ import 'arrange.dart';
 import 'mute.dart';
 import 'snooze.dart';
 import 'thread_actions.dart';
+import 'thread_list.dart' show copyLoginCode;
 import 'signed_mail.dart';
 import 'trust_badge.dart';
 import 'booking_card.dart';
@@ -46,6 +48,7 @@ import 'invite_card.dart';
 import 'unsubscribe.dart';
 import '../../core/speech/speaker.dart';
 import '../../core/toast/toast.dart';
+import '../shell/layout_prefs.dart';
 import '../theme/theme_settings.dart';
 
 /// Phone layout: the thread as its own route.
@@ -60,11 +63,6 @@ class ThreadScreen extends ConsumerWidget {
     final starred = msgs?.any((m) => m.isFlagged) ?? false;
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          subject ?? '',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
         actions: [
           if (msgs != null && msgs.isNotEmpty)
             ThreadToolbar(
@@ -92,7 +90,7 @@ class ThreadScreen extends ConsumerWidget {
             ),
         ],
       ),
-      body: ThreadView(threadId: threadId, showHeader: false),
+      body: ThreadView(threadId: threadId, showHeader: false, subject: subject),
     );
   }
 }
@@ -103,11 +101,15 @@ class ThreadView extends ConsumerStatefulWidget {
     super.key,
     required this.threadId,
     this.showHeader = true,
+    this.subject,
     this.onClose,
     this.closeIcon = Icons.close,
   });
   final String threadId;
   final bool showHeader;
+
+  /// Known before the messages are.
+  final String? subject;
   final VoidCallback? onClose;
 
   /// A back arrow when the conversation took the list's place.
@@ -188,7 +190,8 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) unawaited(_markRead(msgs));
         });
-        final subject = msgs.isEmpty ? '' : msgs.last.subject;
+        final subject = msgs.isEmpty ? widget.subject ?? '' : msgs.last.subject;
+        final phone = isPhoneWidth(context);
         final anyFlagged = msgs.any((m) => m.isFlagged);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -244,16 +247,40 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
               ),
             Expanded(
               child: ListView.builder(
-                padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
+                padding: phone
+                    ? EdgeInsets.only(
+                        bottom: 24 + MediaQuery.viewPaddingOf(context).bottom,
+                      )
+                    : const EdgeInsets.fromLTRB(12, 4, 12, 24),
                 itemCount: msgs.length + 1,
                 itemBuilder: (context, i) {
                   if (i == 0) {
-                    return msgs.every((m) => m.isDraft)
+                    final summary = msgs.every((m) => m.isDraft)
                         ? const SizedBox.shrink()
                         : SummaryCard(
                             threadId: widget.threadId,
                             newest: newestMessage(msgs)!.id,
                           );
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (!widget.showHeader)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                            child: SelectableText(
+                              subject.isEmpty ? l.noSubject : subject,
+                              key: const Key('thread.subject'),
+                              style: Theme.of(context).textTheme.titleLarge,
+                            ),
+                          ),
+                        Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: phone ? 12 : 0,
+                          ),
+                          child: summary,
+                        ),
+                      ],
+                    );
                   }
                   final m = msgs[i - 1];
                   final open = _expanded.contains(m.id);
@@ -544,8 +571,11 @@ class MessageCard extends ConsumerWidget {
         ? '?'
         : message.fromLabel.characters.first.toUpperCase();
 
+    final phone = isPhoneWidth(context);
     return Card.outlined(
-      margin: const EdgeInsets.symmetric(vertical: 4),
+      margin: phone ? EdgeInsets.zero : const EdgeInsets.symmetric(vertical: 4),
+      // The mail gets the whole width of a phone.
+      shape: phone ? Border(top: BorderSide(color: cs.outlineVariant)) : null,
       clipBehavior: Clip.antiAlias,
       child: AnimatedSize(
         duration: const Duration(milliseconds: 250),
@@ -654,6 +684,9 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
   /// Shown on a white sheet, in the colours it was written in.
   bool _ownColors = false;
 
+  /// As wide as on a computer; null: as the settings say.
+  bool? _wide;
+
   Future<void> _saveOriginal() async {
     final l = context.l10n;
     final toasts = context.toasts;
@@ -708,8 +741,12 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
           .select((s) => s.highlight),
     );
 
+    final phone = isPhoneWidth(context);
+    final bool wide = _wide ?? ref.watch(wideMailProvider);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      padding: phone
+          ? const EdgeInsets.only(bottom: 12)
+          : const EdgeInsets.fromLTRB(16, 0, 16, 12),
       child: async.when(
         loading: () => const Padding(
           padding: EdgeInsets.all(24),
@@ -724,7 +761,7 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
           final loadingImages = withImages?.isLoading ?? false;
           final flat = TextButton.styleFrom(padding: EdgeInsets.zero);
           final files = body.attachments
-              .where((a) => !a.isInline || a.filename != null)
+              .where((a) => !a.inBody && (!a.isInline || a.filename != null))
               .toList();
           final ownAddress = (ref.watch(accountsProvider).value ?? const [])
               .any((a) => a.isMe(message.fromAddr));
@@ -735,7 +772,8 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
               : unsubscribeWay(body.listUnsubscribe);
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
+            // Everything but the mail itself keeps its distance to the edges.
+            children: _besides(phone, [
               if (inSpam && body.spamFiltered)
                 Padding(
                   key: Key('spamFiltered.${message.id}'),
@@ -778,6 +816,22 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
                   signature: signature,
                   messageId: message.id,
                   from: message.fromAddr,
+                ),
+              if (body.code case final code?
+                  when !inSpam &&
+                      body.trust?.level != 'suspicious' &&
+                      body.trust?.level != 'caution')
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: FilledButton.tonalIcon(
+                      key: Key('messageCode.${message.id}'),
+                      onPressed: () => copyLoginCode(context, code),
+                      icon: const Icon(Icons.content_copy, size: 18),
+                      label: Text(l.copyCode(code)),
+                    ),
+                  ),
                 ),
               FollowUpLine(messageId: message.id),
               if (body.readBy.isNotEmpty) ReadByLine(readers: body.readBy),
@@ -917,6 +971,8 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
                 highlight: highlight,
                 fold: !isForwardSubject(message.subject),
                 themed: !_ownColors,
+                bleed: phone,
+                wide: wide,
               ),
               if (files.isNotEmpty) ...[
                 const SizedBox(height: 12),
@@ -1018,6 +1074,17 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
                         ),
                         child: Text(l.viewSource),
                       ),
+                      if (body.html != null && phone)
+                        MenuItemButton(
+                          key: Key('wide.${message.id}'),
+                          leadingIcon: Icon(
+                            wide
+                                ? Icons.fit_screen_outlined
+                                : Icons.open_in_full,
+                          ),
+                          onPressed: () => setState(() => _wide = !wide),
+                          child: Text(wide ? l.mailFit : l.mailWide),
+                        ),
                       if (body.html != null &&
                           Theme.of(context).brightness == Brightness.dark)
                         MenuItemButton(
@@ -1089,10 +1156,22 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
                   ),
                 ],
               ),
-            ],
+            ]),
           );
         },
       ),
     );
   }
+
+  static List<Widget> _besides(bool phone, List<Widget> children) => !phone
+      ? children
+      : [
+          for (final c in children)
+            c is MessageText
+                ? c
+                : Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: mailSide),
+                    child: c,
+                  ),
+        ];
 }

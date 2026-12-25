@@ -19,7 +19,35 @@ final _signInProvider = FutureProvider.autoDispose.family<bool, OAuthIdp>(
   (ref, idp) => ref.watch(apiProvider).oauthConfigured(idp),
 );
 
-/// Settings › Calendar: the calendar events from mail go to.
+/// Opens [CalendarScreen], and says which calendar is connected.
+class CalendarTile extends ConsumerWidget {
+  const CalendarTile({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = context.l10n;
+    final t = ref.watch(calendarProvider).value;
+    return Card.outlined(
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        leading: const Icon(Icons.calendar_month_outlined),
+        title: Text(l.calendarTitle),
+        subtitle: Text(
+          t == null ? l.calendarHint : '${t.host} · ${t.username}',
+        ),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () async {
+          await Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => const CalendarScreen()),
+          );
+          if (context.mounted) ref.invalidate(calendarProvider);
+        },
+      ),
+    );
+  }
+}
+
+/// Settings › Calendar, and Manage accounts: the calendar events from mail go to.
 class CalendarScreen extends ConsumerStatefulWidget {
   const CalendarScreen({super.key});
 

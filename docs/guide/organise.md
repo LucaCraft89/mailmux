@@ -37,6 +37,11 @@ Rules run on the server, so they work while all your devices are off.
 Drag mail to another tab, or **Move to tab** in its menu, and tick *All mail from this
 sender* to keep it that way. Settings, **Your tabs** makes new ones.
 
+## Sign-in codes
+
+When a message brings a code to sign in or confirm with, **Copy code** stands in the list
+and in the message, for a day. Mail with a warning badge does not get the button.
+
 ## Less mail
 
 - **Unsubscribe** next to the sender of a newsletter does what it says, with one tap

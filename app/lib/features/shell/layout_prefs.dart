@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/prefs/ui_prefs.dart';
@@ -36,6 +37,28 @@ class ReadingPaneController extends Notifier<ReadingPane> {
   Future<void> set(ReadingPane mode) async {
     state = mode;
     await ref.read(uiPrefsProvider.notifier).set(_path, mode.name);
+  }
+}
+
+/// Whether the window is as narrow as a phone's.
+bool isPhoneWidth(BuildContext context) =>
+    MediaQuery.sizeOf(context).width < 600;
+
+/// Phones show formatted mail as wide as a computer does, to be moved
+/// sideways, instead of fitting it to the screen (`layout.wide_mail`, synced).
+final wideMailProvider = NotifierProvider<WideMailController, bool>(
+  WideMailController.new,
+);
+
+class WideMailController extends Notifier<bool> {
+  static const _path = ['layout', 'wide_mail'];
+
+  @override
+  bool build() => ref.watch(uiPrefsProvider.select((p) => p.at(_path))) == true;
+
+  Future<void> set(bool on) async {
+    state = on;
+    await ref.read(uiPrefsProvider.notifier).set(_path, on ? true : null);
   }
 }
 
