@@ -731,7 +731,10 @@ pub async fn changes(
 }
 
 /// Server-sent events: content-free change notifications for this user.
-pub async fn events(State(st): State<AppState>, user: AuthUser) -> Sse<impl Stream<Item = Result<SseEvent, Infallible>>> {
+pub async fn events(
+    State(st): State<AppState>,
+    user: AuthUser,
+) -> ([(header::HeaderName, &'static str); 1], Sse<impl Stream<Item = Result<SseEvent, Infallible>>>) {
     let uid = user.id;
     let admin = user.role == mailmux_store::users::Role::Admin;
     // Sent on connecting too, so a client that missed the change catches up.
@@ -767,5 +770,6 @@ pub async fn events(State(st): State<AppState>, user: AuthUser) -> Sse<impl Stre
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     };
     let live = futures::StreamExt::take_until(stream.merge(disk).merge(clock).merge(backups), Box::pin(stop));
-    Sse::new(live).keep_alive(KeepAlive::default())
+    // nginx would otherwise hold the events back.
+    ([(header::HeaderName::from_static("x-accel-buffering"), "no")], Sse::new(live).keep_alive(KeepAlive::default()))
 }

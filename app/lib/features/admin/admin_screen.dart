@@ -97,34 +97,37 @@ class _UsersTab extends ConsumerWidget {
                 subtitle: Text(u.email),
                 trailing: Wrap(
                   spacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     if (u.isAdmin) Chip(label: Text(l.roleAdmin)),
-                    IconButton(
-                      key: Key('admin.setPassword.${u.id}'),
-                      tooltip: l.adminSetPassword,
-                      icon: const Icon(Icons.password),
-                      onPressed: () async {
-                        final ok = await showDialog<bool>(
-                          context: context,
-                          builder: (_) => _SetPasswordDialog(user: u),
-                        );
-                        if (ok == true && context.mounted) {
-                          context.toasts.show(l.adminSetPasswordDone);
-                        }
-                      },
+                    if (u.totpEnabled)
+                      Tooltip(
+                        message: l.totpTitle,
+                        child: const Icon(Icons.verified_user, size: 20),
+                      ),
+                    PopupMenuButton<VoidCallback>(
+                      key: Key('admin.user.${u.id}'),
+                      onSelected: (f) => f(),
+                      itemBuilder: (_) => [
+                        PopupMenuItem(
+                          key: Key('admin.setPassword.${u.id}'),
+                          value: () => _setPassword(context, u),
+                          child: Text(l.adminSetPassword),
+                        ),
+                        if (u.totpEnabled)
+                          PopupMenuItem(
+                            key: Key('admin.resetTotp.${u.id}'),
+                            value: () => _resetTotp(context, ref, u),
+                            child: Text(l.adminResetTotp),
+                          ),
+                        if (u.id != ref.read(currentUserProvider)?.id)
+                          PopupMenuItem(
+                            key: Key('admin.deleteUser.${u.id}'),
+                            value: () => _deleteUser(context, ref, u),
+                            child: Text(l.adminDeleteUser),
+                          ),
+                      ],
                     ),
-                    if (u.totpEnabled) ...[
-                      Chip(
-                        avatar: const Icon(Icons.verified_user, size: 16),
-                        label: Text(l.totpTitle),
-                      ),
-                      IconButton(
-                        key: Key('admin.resetTotp.${u.id}'),
-                        tooltip: l.adminResetTotp,
-                        icon: const Icon(Icons.lock_reset),
-                        onPressed: () => _resetTotp(context, ref, u),
-                      ),
-                    ],
                   ],
                 ),
               ),
@@ -391,6 +394,115 @@ class _OAuthTabState extends ConsumerState<_OAuthTab> {
           ),
         );
       },
+    );
+  }
+}
+
+Future<void> _setPassword(BuildContext context, Me u) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (_) => _SetPasswordDialog(user: u),
+  );
+  if (ok == true && context.mounted) {
+    context.toasts.show(context.l10n.adminSetPasswordDone);
+  }
+}
+
+Future<void> _deleteUser(BuildContext context, WidgetRef ref, Me u) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (_) => _DeleteUserDialog(user: u),
+  );
+  if (ok != true) return;
+  ref.invalidate(adminUsersProvider);
+  if (context.mounted) {
+    context.toasts.show(context.l10n.adminDeleteUserDone(u.email));
+  }
+}
+
+class _DeleteUserDialog extends ConsumerStatefulWidget {
+  const _DeleteUserDialog({required this.user});
+  final Me user;
+
+  @override
+  ConsumerState<_DeleteUserDialog> createState() => _DeleteUserDialogState();
+}
+
+class _DeleteUserDialogState extends ConsumerState<_DeleteUserDialog> {
+  final _password = TextEditingController();
+  String? _error;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _password.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final l = context.l10n;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await ref
+          .read(apiProvider)
+          .adminDeleteUser(widget.user.id, _password.text);
+      if (mounted) Navigator.pop(context, true);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(
+        () => _error = e is BadRequestException && e.message == 'wrong_password'
+            ? l.wrongPassword
+            : describeError(l, e),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    final cs = Theme.of(context).colorScheme;
+    return AlertDialog(
+      title: Text(l.adminDeleteUserTitle(widget.user.email)),
+      content: SizedBox(
+        width: 360,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(l.adminDeleteUserBody),
+            const SizedBox(height: 16),
+            TextField(
+              key: const Key('admin.deleteUser.password'),
+              controller: _password,
+              obscureText: true,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                labelText: l.adminDeleteUserPassword,
+                errorText: _error,
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(l.cancel),
+        ),
+        FilledButton(
+          key: const Key('admin.deleteUser.confirm'),
+          style: FilledButton.styleFrom(
+            backgroundColor: cs.error,
+            foregroundColor: cs.onError,
+          ),
+          onPressed: _busy || _password.text.isEmpty ? null : _submit,
+          child: Text(l.adminDeleteUser),
+        ),
+      ],
     );
   }
 }

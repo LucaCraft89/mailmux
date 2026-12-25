@@ -44,6 +44,15 @@ ${stroke(OUTER, outer)}${stroke(INNER, inner)}    </group>
 </vector>\n`;
 write(`${res}/drawable/ic_launcher_foreground.xml`, vector('#FFFFFF', '#A5D6A7'));
 write(`${res}/drawable/ic_launcher_monochrome.xml`, vector('#FFFFFF', '#99FFFFFF'));
+// Android draws it in one colour, small, next to a notification.
+write(`${res}/drawable/ic_notification.xml`, `${xml}<vector ${ns}
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="400" android:viewportHeight="400">
+    <group android:translateX="-56" android:translateY="-66">
+${stroke(OUTER, '#FFFFFF')}${stroke(INNER, '#FFFFFF')}    </group>
+</vector>\n`);
+// Named only from Dart, where the build does not look.
+write(`${res}/raw/keep.xml`, `${xml}<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@drawable/ic_notification" />\n`);
 write(`${res}/drawable/ic_launcher_background.xml`, `${xml}<shape ${ns}>
     <gradient android:type="linear" android:angle="315" android:startColor="${FROM}" android:endColor="${TO}" />
 </shape>\n`);

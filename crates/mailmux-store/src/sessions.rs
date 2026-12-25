@@ -79,21 +79,65 @@ impl Store {
     }
 
     /// Revoke every session of `user` except `keep`. Returns how many.
+    /// Also stops the notifications of those devices, and of ones that
+    /// registered before their sign-in was kept.
     pub async fn revoke_other_sessions(&self, user: UserId, keep: Option<Uuid>) -> Result<u64> {
+        let mut tx = self.user_tx(user).await?;
         let r = sqlx::query("UPDATE sessions SET revoked = true WHERE user_id = $1 AND NOT revoked AND id IS DISTINCT FROM $2")
             .bind(user.0)
             .bind(keep)
-            .execute(self.pool())
+            .execute(&mut *tx)
             .await?;
+        sqlx::query("DELETE FROM push_subscriptions WHERE session_id IS DISTINCT FROM $1").bind(keep).execute(&mut *tx).await?;
+        tx.commit().await?;
         Ok(r.rows_affected())
     }
 
+    /// Also stops the notifications of that device.
     pub async fn revoke_session(&self, user: UserId, id: Uuid) -> Result<bool> {
+        let mut tx = self.user_tx(user).await?;
         let r = sqlx::query("UPDATE sessions SET revoked = true WHERE id = $1 AND user_id = $2")
             .bind(id)
             .bind(user.0)
-            .execute(self.pool())
+            .execute(&mut *tx)
             .await?;
+        sqlx::query("DELETE FROM push_subscriptions WHERE session_id = $1").bind(id).execute(&mut *tx).await?;
+        tx.commit().await?;
         Ok(r.rows_affected() > 0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use mailmux_core::UserId;
+
+    use super::*;
+    use crate::push::{self, NewSubscription};
+    use crate::users::{NewUser, Role};
+
+    #[tokio::test]
+    #[ignore = "needs postgres"]
+    async fn signing_a_device_out_stops_its_notifications() {
+        let store = crate::testutil::store().await;
+        let n = Uuid::new_v4().simple().to_string();
+        let new = NewUser { id: UserId::new(), email: &format!("s{n}@example.com"), display_name: "", password_hash: None, role: Role::User, wrapped_dek: b"k" };
+        let u = store.create_user(new).await.unwrap().id;
+        let mut sessions = Vec::new();
+        for name in ["phone", "tablet", "laptop"] {
+            let s = store.create_session(u, format!("{n}{name}").as_bytes(), name, Utc::now() + chrono::TimeDelta::days(1)).await.unwrap();
+            let mut tx = store.user_tx(u).await.unwrap();
+            let sub = NewSubscription { kind: "webpush", endpoint: &format!("https://push.example/{n}{name}"), p256dh: "k", auth: "a", device_name: name, session: s };
+            push::upsert(&mut tx, u, &sub).await.unwrap();
+            tx.commit().await.unwrap();
+            sessions.push(s);
+        }
+        let left = async || {
+            let mut tx = store.user_tx(u).await.unwrap();
+            push::list(&mut tx).await.unwrap().into_iter().map(|s| s.device_name).collect::<Vec<_>>()
+        };
+        assert!(store.revoke_session(u, sessions[0]).await.unwrap());
+        assert_eq!(left().await, ["tablet", "laptop"]);
+        assert_eq!(store.revoke_other_sessions(u, Some(sessions[2])).await.unwrap(), 1);
+        assert_eq!(left().await, ["laptop"]);
     }
 }

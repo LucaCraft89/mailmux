@@ -29,6 +29,7 @@ import '../mail/offline_download.dart';
 import '../mail/smart_folders.dart';
 import '../mail/thread_list.dart';
 import '../mail/thread_view.dart';
+import '../settings/push_settings.dart';
 import '../settings/quiet_hours.dart';
 import '../settings/settings_screen.dart';
 import 'layout_prefs.dart';
@@ -84,6 +85,7 @@ class HomeShell extends ConsumerWidget {
     final width = MediaQuery.sizeOf(context).width;
     ref.watch(offlineDownloadProvider);
     ref.watch(quietHoursProvider); // follows this device's clock
+    ref.watch(pushFollowsUserProvider);
     final view = ref.watch(selectedViewProvider);
     final selectedThread = ref.watch(selectedThreadProvider);
     final twoPane = width >= kMediumWidth;

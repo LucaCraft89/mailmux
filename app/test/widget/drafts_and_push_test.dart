@@ -98,7 +98,11 @@ void main() {
       return jsonResponse({'error': 'not found'}, 404);
     }
 
-    Future<void> openSettings(WidgetTester tester, DevicePush push) async {
+    Future<void> openSettings(
+      WidgetTester tester,
+      DevicePush push, {
+      Map<String, Object> prefs = const {},
+    }) async {
       reqs = [];
       devices = [
         {
@@ -116,6 +120,7 @@ void main() {
         requests: reqs,
         handler: handler,
         size: const Size(1400, 4000),
+        initialPrefs: prefs,
         overrides: [devicePushProvider.overrideWithValue(push)],
       );
       await tester.tap(find.text('Settings'));
@@ -166,6 +171,19 @@ void main() {
 
       await tester.tap(find.byKey(const Key('push.toggle')));
       await settle(tester);
+      expect(push.disableCalls, 1);
+    });
+
+    testWidgets('registers again for the same user, stops for another', (
+      tester,
+    ) async {
+      final push = FakeDevicePush(enabled: true);
+      await openSettings(tester, push);
+      expect(push.enableCalls, 1);
+
+      await tester.pumpWidget(const SizedBox());
+      await openSettings(tester, push, prefs: {'push_user': 'someone else'});
+      expect(push.enableCalls, 1);
       expect(push.disableCalls, 1);
     });
 

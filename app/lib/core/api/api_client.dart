@@ -545,6 +545,13 @@ class MailmuxApi {
     body: {'new_password': newPassword},
   );
 
+  /// [password] is the admin's own.
+  Future<void> adminDeleteUser(String userId, String password) => _json(
+    'DELETE',
+    '/admin/users/${Uri.encodeComponent(userId)}',
+    body: {'password': password},
+  );
+
   Future<void> adminResetTotp(String userId) =>
       _json('POST', '/admin/users/${Uri.encodeComponent(userId)}/totp/reset');
 

@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:ui' show Locale, PlatformDispatcher;
+import 'dart:ui' show Color, Locale, PlatformDispatcher;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -98,7 +98,7 @@ Future<void> _ensureNotifications() async {
   if (_notificationsReady) return;
   await _notifications.initialize(
     settings: const InitializationSettings(
-      android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+      android: AndroidInitializationSettings('ic_notification'),
     ),
   );
   _notificationsReady = true;
@@ -207,6 +207,7 @@ void _onMessage(PushMessage message, String instance) {
             channelDescription: l.pushChannelDescription,
             tag: notice.tag,
             onlyAlertOnce: !notice.renotify,
+            color: const Color(0xFF228B22),
             category: AndroidNotificationCategory.email,
           ),
         ),

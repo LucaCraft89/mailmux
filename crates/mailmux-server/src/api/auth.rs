@@ -1,7 +1,7 @@
 //! First-run setup, login (password + optional TOTP), sessions.
 //! Passkeys are in `passkeys.rs`, single sign-on in `sso.rs`.
 
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 
 use axum::extract::{ConnectInfo, FromRequestParts, Path, State};
 use axum::http::request::Parts;
@@ -11,6 +11,7 @@ use base64::Engine;
 use chrono::{Duration, Utc};
 use mailmux_core::UserId;
 use mailmux_crypto::{hash_password, verify_password, TotpSecret};
+use mailmux_store::accounts;
 use mailmux_store::users::{NewUser, Role, User};
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
@@ -81,18 +82,23 @@ pub(super) fn new_token() -> String {
 
 /// Client IP, honouring X-Forwarded-For only from configured trusted proxies.
 pub fn client_ip(state: &AppState, peer: SocketAddr, headers: &HeaderMap) -> String {
-    let peer_ip = peer.ip().to_string();
-    if state.config.trusted_proxies.iter().any(|p| p == &peer_ip) {
-        if let Some(xff) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
-            // Right-most entry not belonging to a trusted proxy is the client.
-            for hop in xff.rsplit(',').map(str::trim) {
-                if !state.config.trusted_proxies.iter().any(|p| p == hop) {
-                    return hop.to_string();
-                }
-            }
+    let forwarded = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok());
+    behind_proxies(&state.trusted, peer.ip(), forwarded).to_string()
+}
+
+fn behind_proxies(trusted: &[ipnet::IpNet], peer: IpAddr, forwarded: Option<&str>) -> IpAddr {
+    let trusts = |ip: IpAddr| trusted.iter().any(|n| n.contains(&ip));
+    let mut ip = peer.to_canonical();
+    // Each proxy adds the address it was called from on the right. Go left
+    // for as long as a trusted one says who called it.
+    for hop in forwarded.into_iter().flat_map(|f| f.rsplit(',')).map(str::trim) {
+        if !trusts(ip) {
+            break;
         }
+        let Some(next) = hop.parse().ok().or_else(|| hop.parse::<SocketAddr>().ok().map(|a| a.ip())) else { break };
+        ip = IpAddr::to_canonical(&next);
     }
-    peer_ip
+    ip
 }
 
 #[derive(Serialize)]
@@ -473,6 +479,55 @@ pub async fn admin_set_password(
     Ok(Json(json!({ "ok": true })))
 }
 
+#[derive(Deserialize)]
+pub struct AdminDeleteUser {
+    /// The admin's own.
+    password: String,
+}
+
+/// Admin: remove a user for good. They are locked out at once; deleting a
+/// large mailbox can outlast the request and goes on without it.
+pub async fn admin_delete_user(
+    State(st): State<AppState>,
+    AdminUser(admin): AdminUser,
+    Path(id): Path<Uuid>,
+    Json(req): Json<AdminDeleteUser>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let target = UserId(id);
+    if target == admin.id {
+        return Err(ApiError::Conflict("own_user".into()));
+    }
+    let me = st.store.user_by_id(admin.id).await?;
+    reauth(&st, &me, &req.password).await?;
+    let user = st.store.user_by_id(target).await?;
+    st.store.set_user_disabled(target, true).await?;
+    st.store.revoke_other_sessions(target, None).await?;
+    st.mcp_auth.forget(target);
+    st.store.remove_agents(target).await?;
+    let mut tx = st.store.user_tx(target).await?;
+    for a in accounts::list_accounts(&mut tx).await? {
+        st.sync.stop(a.id);
+    }
+    tx.commit().await?;
+    st.store.audit(Some(admin.id), "admin", "user.deleted", json!({ "user": id, "email": user.email }), None).await?;
+    let work = tokio::spawn(async move {
+        let gone = async {
+            st.store.delete_user(target).await?;
+            st.blobs.delete_user(target).await
+        };
+        if let Err(e) = gone.await {
+            tracing::error!(user = %id, "deleting a user failed, remove them again: {e}");
+            return Err(e);
+        }
+        Ok(())
+    });
+    match tokio::time::timeout(std::time::Duration::from_secs(20), work).await {
+        Ok(done) => done.map_err(anyhow::Error::from)??,
+        Err(_) => return Ok(Json(json!({ "ok": true, "done": false }))),
+    }
+    Ok(Json(json!({ "ok": true, "done": true })))
+}
+
 async fn set_password(st: &AppState, id: UserId, password: &str) -> ApiResult<()> {
     check_password_policy(password)?;
     let pw = password.to_string();
@@ -619,6 +674,22 @@ mod tests {
         assert!(normalize_recovery("abcde-fghi0").is_none()); // 0 not in alphabet
         let u = UserId::new();
         assert_ne!(recovery_hash(u, "abcdefghjk"), recovery_hash(UserId::new(), "abcdefghjk"));
+    }
+
+    #[test]
+    fn the_client_is_whoever_called_the_outermost_trusted_proxy() {
+        let nets = |l: &[&str]| l.iter().map(|n| n.parse().unwrap()).collect::<Vec<ipnet::IpNet>>();
+        let ip = |t: &[&str], peer: &str, fwd: Option<&str>| behind_proxies(&nets(t), peer.parse().unwrap(), fwd).to_string();
+        // Nobody is trusted, or a stranger calls: the header is made up.
+        assert_eq!(ip(&[], "172.18.0.1", Some("1.2.3.4")), "172.18.0.1");
+        assert_eq!(ip(&["10.0.0.0/8"], "203.0.113.9", Some("1.2.3.4")), "203.0.113.9");
+        // What stands left of the first stranger is their own claim.
+        assert_eq!(ip(&["10.0.0.0/8"], "10.0.0.2", Some("1.2.3.4, 203.0.113.9")), "203.0.113.9");
+        assert_eq!(ip(&["10.0.0.0/8"], "::ffff:10.0.0.2", Some("203.0.113.9:4711, 10.0.0.3")), "203.0.113.9");
+        // Someone at home, and a header that is no address.
+        assert_eq!(ip(&["10.0.0.0/8"], "10.0.0.2", Some("10.0.0.77")), "10.0.0.77");
+        assert_eq!(ip(&["10.0.0.0/8"], "10.0.0.2", Some("unknown")), "10.0.0.2");
+        assert_eq!(ip(&["10.0.0.0/8"], "10.0.0.2", None), "10.0.0.2");
     }
 
     #[test]

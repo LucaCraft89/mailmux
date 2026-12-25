@@ -49,6 +49,8 @@ dependencies:
   pdfrx: ^3.8.2
 
 dev_dependencies:
+  integration_test:
+    sdk: flutter
   flutter_test:
     sdk: flutter
   fake_async: any

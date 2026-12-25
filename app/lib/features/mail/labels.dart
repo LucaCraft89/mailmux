@@ -51,7 +51,12 @@ Color labelColor(ColorScheme cs, String? color) {
 
   if (color != null && color.length == 7 && color.startsWith('#')) {
     final v = int.tryParse(color.substring(1), radix: 16);
-    if (v != null) return Color(0xFF000000 | v);
+    if (v != null) {
+      final c = HSLColor.fromColor(Color(0xFF000000 | v));
+      return c
+          .withLightness(c.lightness.clamp(dark ? 0.7 : 0.0, dark ? 1.0 : 0.4))
+          .toColor();
+    }
   }
   return cs.secondary;
 }
