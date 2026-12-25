@@ -81,6 +81,8 @@ struct Rec {
     events: Vec<SyncEvent>,
     checkpoints: Vec<SyncCursor>,
     fail_after_checkpoints: Option<usize>,
+    /// Arrives in the Inbox after the first import progress.
+    arrives: Option<ImapConfig>,
 }
 
 #[async_trait]
@@ -91,6 +93,11 @@ impl SyncSink for Rec {
     }
     async fn checkpoint(&mut self, cursor: &SyncCursor) -> Result<(), ProviderError> {
         self.checkpoints.push(cursor.clone());
+        if self.checkpoints.len() == 3 {
+            if let Some(cfg) = self.arrives.take() {
+                seed(&cfg, "INBOX", &["just-in".into()]).await;
+            }
+        }
         if self.fail_after_checkpoints.is_some_and(|n| self.checkpoints.len() >= n) {
             return Err(ProviderError::Transient("simulated crash".into()));
         }
@@ -279,6 +286,43 @@ async fn resume_import(server: Server) {
     all.sort();
     all.dedup();
     assert_eq!(all.len(), 30);
+}
+
+async fn new_mail_during_import(server: Server) {
+    let user = unique_user("live");
+    let cfg = config(server, &user);
+    let subjects = |p: &str| (0..35).map(|i| format!("{p}{i}")).collect::<Vec<_>>();
+    seed(&cfg, "INBOX", &subjects("in")).await;
+    let mut s = session(&cfg).await;
+    s.create_mailbox("Old").await.unwrap();
+    drop(s);
+    seed(&cfg, "Old", &subjects("old")).await;
+    let p = ImapProvider::new(cfg.clone()).with_live_interval(Duration::ZERO);
+    let mut rec = Rec { arrives: Some(cfg), ..Default::default() };
+    let c = p.sync(None, &mut rec).await.unwrap();
+    let got: Vec<String> = rec.upserts().into_iter().map(|u| u.1).collect();
+    assert_eq!(got.len(), 71, "{got:?}");
+    let at = got.iter().position(|s| s == "just-in").unwrap();
+    assert!(at < 35, "{server:?}: came at {at}");
+    // It is said to be new.
+    let live = |i: usize| rec.events[..i].iter().rev().find_map(|e| if let SyncEvent::Live(on) = e { Some(*on) } else { None });
+    let i = rec.events.iter().position(|e| matches!(e, SyncEvent::Upsert { raw: Some(r), .. } if String::from_utf8_lossy(r).contains("Body of just-in"))).unwrap();
+    assert_eq!(live(i), Some(true));
+    let (again, _) = sync(&p, Some(c)).await;
+    assert!(again.upserts().is_empty());
+}
+
+#[tokio::test]
+#[ignore = "needs tests/servers.sh start"]
+async fn greenmail_new_mail_during_import() {
+    new_mail_during_import(Server::GreenMail).await;
+}
+
+#[tokio::test]
+#[ignore = "needs tests/servers.sh start"]
+async fn dovecot_new_mail_during_import() {
+    new_mail_during_import(Server::Dovecot).await;
+    new_mail_during_import(Server::DovecotPlain).await;
 }
 
 async fn uidvalidity_reset(server: Server) {

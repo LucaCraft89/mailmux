@@ -14,6 +14,11 @@ struct Mirror {
     boxes: Vec<RemoteMailbox>,
     mail: BTreeMap<String, (RemoteMessageRef, Option<Bytes>)>,
     resets: usize,
+    /// A message that comes into this Inbox while this other folder is read.
+    arrives: Option<(EwsProvider, String, String)>,
+    live: bool,
+    /// Messages that came while `live`.
+    news: Vec<String>,
 }
 
 #[async_trait::async_trait]
@@ -21,7 +26,15 @@ impl SyncSink for Mirror {
     async fn event(&mut self, e: SyncEvent) -> Result<(), ProviderError> {
         match e {
             SyncEvent::Mailboxes(l) => self.boxes = l,
+            SyncEvent::Live(on) => self.live = on,
             SyncEvent::Upsert { message, raw } => {
+                if let Some((p, inbox, _)) = self.arrives.take_if(|a| message.mailboxes.contains(&a.2)) {
+                    let raw = "From: Zoe <zoe@out.example>\r\nSubject: just in\r\nMessage-ID: <just-in@out.example>\r\n\r\nHi\r\n";
+                    p.import(&inbox, raw.as_bytes(), &Flags::default(), None).await?;
+                }
+                if self.live {
+                    self.news.push(String::from_utf8_lossy(raw.as_deref().unwrap_or_default()).into_owned());
+                }
                 let old = self.mail.remove(&message.remote_id).and_then(|o| o.1);
                 self.mail.insert(message.remote_id.clone(), (message, raw.or(old)));
             }
@@ -67,6 +80,24 @@ fn config(password: Option<&str>) -> EwsConfig {
 async fn wrong_password() {
     let p = EwsProvider::new(config(Some("not this"))).unwrap();
     assert!(matches!(p.check().await, Err(ProviderError::Auth(_))));
+}
+
+#[tokio::test]
+#[ignore = "needs a server"]
+async fn new_mail_does_not_wait_for_the_end_of_an_import() {
+    let p = EwsProvider::new(config(None)).unwrap().with_live_interval(Duration::ZERO);
+    let boxes = p.list_mailboxes().await.unwrap();
+    let id = |r: MailboxRole| boxes.iter().find(|b| b.role == r).unwrap().remote_id.clone();
+    let (inbox, sent) = (id(MailboxRole::Inbox), id(MailboxRole::Sent));
+    // More than a page.
+    for n in 0..60 {
+        let raw = format!("From: ann@ex.example\r\nSubject: old {n}\r\nMessage-ID: <old{n}@ex.example>\r\n\r\nHi\r\n");
+        p.import(&sent, raw.as_bytes(), &Flags::default(), None).await.unwrap();
+    }
+    let other = EwsProvider::new(config(None)).unwrap();
+    let mut m = Mirror { arrives: Some((other, inbox, sent)), ..Default::default() };
+    p.sync(None, &mut m).await.unwrap();
+    assert!(m.news.iter().any(|r| r.contains("just in")), "{:?}", m.news.len());
 }
 
 #[tokio::test]

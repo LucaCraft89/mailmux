@@ -7,6 +7,13 @@ import '../compose/outgoing.dart';
 /// [html] is what the server cleaned, so its tags are lower case, closed and
 /// without `<` in attributes.
 int? quoteStartHtml(String html) {
+  final q = quoteInHtml(html);
+  return q == null || q.end < html.length ? null : q.start;
+}
+
+/// The older mail that [html] quotes. It ends before the end of [html] where
+/// more follows: a disclaimer, a picture, or words of the sender.
+({int start, int end})? quoteInHtml(String html) {
   var tried = 0;
   for (final m in _candidate.allMatches(html)) {
     if (++tried > 40) return null;
@@ -35,15 +42,16 @@ int? quoteStartHtml(String html) {
       }
     }
     final below = html.substring(end);
-    if (!_nothing(_text(below, 0, below.length)) ||
-        below.contains('<img') && !below.contains('gmail_signature')) {
-      continue;
-    }
+    final more =
+        !_nothing(_text(below, 0, below.length)) ||
+        below.contains('<img') && !below.contains('gmail_signature');
+    // Answers between the lines of the quote need the quote.
+    if (more && below.contains('<blockquote')) return null;
     if (_text(html, 0, start).isEmpty &&
         !html.substring(0, start).contains('<img')) {
       return null; // Nothing else to show.
     }
-    return start;
+    return (start: start, end: more ? end : html.length);
   }
   return null;
 }

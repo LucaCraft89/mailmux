@@ -10,7 +10,7 @@ void main() {
     var devices = 9;
     await pumpApp(
       tester,
-      size: const Size(1400, 4000),
+      size: const Size(1400, 4800),
       stored: {'server_url': 'https://mail.example.com', 'session_token': 't'},
       handler: (http.Request req) {
         final path = req.url.path.replaceFirst('/api/v1', '');

@@ -40,6 +40,27 @@ void main() {
     );
   });
 
+  test('what follows the quote stays', () {
+    String? shown(String s) {
+      final q = quoteInHtml(s);
+      return q == null ? null : s.replaceRange(q.start, q.end, '');
+    }
+
+    const q =
+        '<div class="gmail_quote"><div class="gmail_attr">Il Mer 25 Nov 2026, 14:36 Anna &lt;a@b.example&gt; ha scritto:<br></div><blockquote><div>Va bene?</div><blockquote>older</blockquote></blockquote></div>';
+    expect(
+      shown('$own$q<p>Sent to you alone.</p>'),
+      '$own<p>Sent to you alone.</p>',
+    );
+    expect(shown('$own$q<img src="data:x">'), '$own<img src="data:x">');
+    // Answers between the lines, or only below.
+    expect(
+      shown('$own$q<p>Yes</p><blockquote>b</blockquote><p>No</p>'),
+      isNull,
+    );
+    expect(shown('$q<p>Yes</p>'), isNull);
+  });
+
   test('Apple Mail, Thunderbird, Outlook and Yahoo', () {
     expect(
       html(

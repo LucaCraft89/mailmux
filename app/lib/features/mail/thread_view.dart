@@ -681,8 +681,8 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
   /// The user asked for this message's remote images.
   bool _images = false;
 
-  /// Shown on a white sheet, in the colours it was written in.
-  bool _ownColors = false;
+  /// In its own colours on a dark screen; null: as the settings say.
+  bool? _ownColors;
 
   /// As wide as on a computer; null: as the settings say.
   bool? _wide;
@@ -724,14 +724,15 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
     final inSpam = message.mailboxes.any((m) => m.startsWith('spam:'));
     final always =
         ref.watch(uiPrefsProvider.select((p) => p.at(_alwaysPath))) == true;
-    // Not where the sender may be forged: the user can still ask.
+    final askImages = ref.watch(askImagesProvider);
+    // A scammer would learn that the address is in use, and a forged sender is
+    // not the one always allowed: the user can still ask.
     final level = async.value?.trust?.level;
     final auto =
-        always &&
-        !inSpam &&
-        (async.value?.remoteContentBlocked ?? false) &&
+        (askImages ? always && level != 'caution' : level != 'suspicious') &&
         level != 'suspicious' &&
-        level != 'caution';
+        !inSpam &&
+        (async.value?.remoteContentBlocked ?? false);
     // The message stays on screen while its images load.
     final withImages = _images || auto
         ? ref.watch(messageWithImagesProvider(message.id))
@@ -742,6 +743,8 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
     );
 
     final phone = isPhoneWidth(context);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final own = _ownColors ?? (dark && !ref.watch(darkMailProvider));
     final bool wide = _wide ?? ref.watch(wideMailProvider);
     return Padding(
       padding: phone
@@ -886,7 +889,8 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
                     label: Text(l.unsubscribe),
                   ),
                 ),
-              if (body.remoteContentBlocked)
+              if (body.remoteContentBlocked &&
+                  (!auto || (withImages?.hasError ?? false)))
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: Material(
@@ -934,7 +938,8 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
                                                   ),
                                       child: Text(l.showImages),
                                     ),
-                                    if (!always &&
+                                    if (askImages &&
+                                        !always &&
                                         !inSpam &&
                                         body.trust?.level != 'suspicious' &&
                                         message.fromAddr.contains('@'))
@@ -970,7 +975,7 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
                 text: body.text,
                 highlight: highlight,
                 fold: !isForwardSubject(message.subject),
-                themed: !_ownColors,
+                themed: !own,
                 bleed: phone,
                 wide: wide,
               ),
@@ -1027,6 +1032,17 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
                       label: Text(l.forward),
                     ),
                   ),
+                  if (dark && body.html != null)
+                    IconButton(
+                      key: Key('ownColors.${message.id}'),
+                      tooltip: own ? l.mailThemeColors : l.mailOwnColors,
+                      icon: Icon(
+                        own
+                            ? Icons.dark_mode_outlined
+                            : Icons.light_mode_outlined,
+                      ),
+                      onPressed: () => setState(() => _ownColors = !own),
+                    ),
                   MenuAnchor(
                     menuChildren: [
                       MenuItemButton(
@@ -1085,21 +1101,6 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
                           onPressed: () => setState(() => _wide = !wide),
                           child: Text(wide ? l.mailFit : l.mailWide),
                         ),
-                      if (body.html != null &&
-                          Theme.of(context).brightness == Brightness.dark)
-                        MenuItemButton(
-                          key: Key('ownColors.${message.id}'),
-                          leadingIcon: Icon(
-                            _ownColors
-                                ? Icons.dark_mode_outlined
-                                : Icons.light_mode_outlined,
-                          ),
-                          onPressed: () =>
-                              setState(() => _ownColors = !_ownColors),
-                          child: Text(
-                            _ownColors ? l.mailThemeColors : l.mailOwnColors,
-                          ),
-                        ),
                       if (widget.onSplit case final split?)
                         MenuItemButton(
                           key: Key('split.${message.id}'),
@@ -1119,7 +1120,7 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
                           ),
                           child: Text(l.addToContacts),
                         ),
-                      if (always)
+                      if (always && askImages)
                         MenuItemButton(
                           key: Key('stopImages.${message.id}'),
                           leadingIcon: const Icon(

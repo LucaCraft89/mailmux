@@ -42,6 +42,7 @@
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
+                <!-- The older name: servers of any version send browsers here. -->
                 <data android:scheme="io.github.lucacraft89.mailmux" android:host="signed-in"/>
             </intent-filter>
         </activity>

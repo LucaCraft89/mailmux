@@ -19,7 +19,7 @@ timeout 300 "$adb" wait-for-device
 timeout 300 "$adb" shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
 "$adb" install "$apk"
 "$adb" logcat -c
-"$adb" shell am start -W -n io.github.lucacraft89.mailmux/.MainActivity
+"$adb" shell am start -W -n com.lucacraft89.mailmux/.MainActivity
 shows=
 for _ in $(seq 12); do
   sleep 5
@@ -37,7 +37,7 @@ fi
 echo "The sign-in screen shows."
 
 # A formatted message, whose render process ends once as if memory was short.
-"$adb" uninstall io.github.lucacraft89.mailmux
+"$adb" uninstall com.lucacraft89.mailmux
 "$adb" root
 "$adb" wait-for-device
 cd "$(dirname "$0")/.."

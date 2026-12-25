@@ -6,6 +6,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'html_view_linux.dart';
+import 'mail_zoom.dart';
 
 /// flutter_inappwebview covers Android (System WebView) and Windows
 /// (WebView2) with one API, and exposes `javaScriptEnabled: false` on both.
@@ -22,6 +23,8 @@ const canPrint = false;
 void printDocument(String document) {}
 
 /// The view gets no touches that scroll: the page around it takes them.
+/// It is drawn [zoom] times as big, null while that changes. A view that
+/// keeps the fingers to itself tells [pinch] of them.
 Widget buildHtmlView(
   String document, {
   required String background,
@@ -30,6 +33,8 @@ Widget buildHtmlView(
   required ScrollPosition? Function() scroll,
   ScrollPosition? Function()? aside,
   required void Function({required bool noWebKit}) onFailed,
+  double? zoom,
+  ZoomHandle? pinch,
 }) {
   if (Platform.isLinux) {
     return LinuxHtmlView(
@@ -39,6 +44,7 @@ Widget buildHtmlView(
       ),
       onHeight: onHeight,
       onFailed: onFailed,
+      zoom: zoom,
     );
   }
   return _WebView(

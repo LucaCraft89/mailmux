@@ -7,7 +7,7 @@ plugins {
 val keystore: String? = System.getenv("MAILMUX_KEYSTORE")?.takeIf { it.isNotEmpty() }
 
 android {
-    namespace = "io.github.lucacraft89.mailmux"
+    namespace = "com.lucacraft89.mailmux"
     // flutter_local_notifications needs 37.
     compileSdk = 37
     ndkVersion = flutter.ndkVersion
@@ -20,7 +20,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "io.github.lucacraft89.mailmux"
+        applicationId = "com.lucacraft89.mailmux"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION

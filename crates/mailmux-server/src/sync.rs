@@ -407,6 +407,8 @@ async fn worker(
             last_cursor: None,
             recover: (failures > 0 || acc.status != AccountStatus::Active).then(|| acc.clone()),
             no_room: false,
+            live: false,
+            news: false,
         };
         let res = provider.sync(cursor.clone(), &mut sink).await;
         match res {
@@ -567,6 +569,12 @@ async fn worker(
                 }
                 tokio::select! {
                     _ = tokio::time::sleep(wait) => {}
+                    // The user asked: try right away, unless the provider said when.
+                    cmd = cmds.recv(), if !matches!(e, ProviderError::RateLimited { .. }) => match cmd {
+                        Some(WorkerCmd::SyncNow) => {}
+                        Some(WorkerCmd::StoreSent(raw)) => pending_sent.push(raw),
+                        None => return,
+                    },
                     _ = shutdown.changed() => return,
                 }
                 continue;
@@ -755,6 +763,10 @@ struct StoreSink {
     recover: Option<Account>,
     /// Stopped at a new message: no room on the disk.
     no_room: bool,
+    /// See [`SyncEvent::Live`].
+    live: bool,
+    /// The message at hand has just arrived.
+    news: bool,
 }
 
 fn store_err(e: impl std::fmt::Display) -> ProviderError {
@@ -806,6 +818,9 @@ impl StoreSink {
             tx.commit().await?;
             return Ok(());
         }
+        // During an import, a message without its text is an old one whose
+        // labels changed before its turn.
+        self.news = self.run_rules || self.live && raw.is_some();
         // A sent message kept only here goes in: there is no other copy.
         if self.st.disk.full() && !message.remote_id.starts_with(LOCAL_SENT_PREFIX) {
             self.no_room = true;
@@ -848,7 +863,7 @@ impl StoreSink {
         // Before the blob lock: DNS lookups may take a while. A first import
         // leaves its mail to the background job instead of waiting on DNS.
         let mut auth = crate::trust::AuthFacts::load(&mut tx, self.account, parsed, None).await?;
-        let check_later = auth.needs_own_check(parsed) && !self.run_rules;
+        let check_later = auth.needs_own_check(parsed) && !self.news;
         if auth.needs_own_check(parsed) && !check_later {
             let from = parsed.from.as_ref().map(|f| f.address.as_str()).unwrap_or_default();
             auth.dkim_domain = self.st.dkim.aligned_pass(raw, from).await;
@@ -944,7 +959,7 @@ impl StoreSink {
             mailmux_store::tabs::assign(&mut tx, self.user, out.message_id).await?;
             self.new_messages += 1;
             // Mail the user added from a file is not news.
-            if self.run_rules && !self.st.imports.has(self.account, parsed) {
+            if self.news && !self.st.imports.has(self.account, parsed) {
                 self.rule_queue.push(out.message_id);
                 if mailmux_mime::may_auto_reply(parsed, raw) {
                     mailmux_store::away::enqueue(&mut tx, self.user, out.message_id).await?;
@@ -1054,6 +1069,7 @@ impl StoreSink {
                     "full re-list started; unseen copies are removed at the end"
                 );
             }
+            SyncEvent::Live(on) => self.live = on,
             SyncEvent::RescanEnd => {
                 let mut tx = self.st.store.user_tx(self.user).await?;
                 let gone = messages::unseen_after_rescan(&mut tx, self.account).await?;
@@ -1127,6 +1143,11 @@ impl SyncSink for StoreSink {
                 tracing::warn!(error = %e, "running rules failed");
                 self.to_notify += due.len() as u64;
             }
+        }
+        if self.live {
+            // The import may take hours yet.
+            let (n, loud) = (std::mem::take(&mut self.to_notify), std::mem::take(&mut self.to_notify_loud));
+            self.st.push.new_mail(self.user, n, loud);
         }
         Ok(())
     }

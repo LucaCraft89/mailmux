@@ -41,13 +41,20 @@ pub struct JmapProvider {
     boxes: Mutex<Option<Vec<RemoteMailbox>>>,
     /// The list last given to the sink, which gets it when it changes.
     emitted: Mutex<Option<Vec<RemoteMailbox>>>,
+    live_interval: Duration,
 }
 
 impl JmapProvider {
     /// No network traffic happens until the first call.
     pub fn new(cfg: JmapConfig) -> Result<Self, ProviderError> {
         cfg.session_url()?;
-        Ok(JmapProvider { api: Api::new(cfg)?, boxes: Mutex::new(None), emitted: Mutex::new(None) })
+        Ok(JmapProvider { api: Api::new(cfg)?, boxes: Mutex::new(None), emitted: Mutex::new(None), live_interval: mailmux_core::LIVE_INTERVAL })
+    }
+
+    /// How often an import looks for new mail (tests).
+    pub fn with_live_interval(mut self, every: Duration) -> Self {
+        self.live_interval = every;
+        self
     }
 
     async fn role(&self, role: MailboxRole) -> Result<Option<String>, JmapError> {

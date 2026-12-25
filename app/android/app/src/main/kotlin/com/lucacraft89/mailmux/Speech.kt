@@ -1,4 +1,4 @@
-package io.github.lucacraft89.mailmux
+package com.lucacraft89.mailmux
 
 import android.content.Context
 import android.os.Handler

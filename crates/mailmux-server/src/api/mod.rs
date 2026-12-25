@@ -44,6 +44,7 @@ mod rules_import;
 pub mod send;
 pub mod hooks;
 pub mod theme_files;
+mod updates;
 pub mod uploads;
 
 use axum::extract::State;
@@ -103,6 +104,8 @@ pub fn router(state: AppState) -> Router {
         .route("/ai/digest/daily", put(digest::daily).delete(digest::daily_off))
         .route("/admin/sso", get(sso::admin_get).put(sso::admin_put).delete(sso::admin_delete))
         .route("/auth/totp/recovery-codes", post(auth::recovery_codes_regenerate))
+        .route("/admin/update", get(updates::get).post(updates::start))
+        .route("/admin/update/check", post(updates::check))
         .route("/admin/users", get(auth::admin_list_users).post(auth::admin_create_user))
         .route("/admin/backups", get(backups::list).post(backups::create))
         .route("/admin/backups/copy", put(backups::put_copy).delete(backups::delete_copy))

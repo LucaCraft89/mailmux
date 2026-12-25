@@ -269,6 +269,7 @@ fn summary(events: &[SyncEvent]) -> Vec<String> {
             SyncEvent::MailboxReset { mailbox } => format!("reset:{mailbox}"),
             SyncEvent::RescanStart => "rescan-start".to_string(),
             SyncEvent::RescanEnd => "rescan-end".to_string(),
+            SyncEvent::Live(on) => format!("live:{on}"),
             SyncEvent::Progress { done, total } => format!(
                 "progress:{done}/{}",
                 total.map(|t| t.to_string()).unwrap_or_default()
@@ -648,6 +649,56 @@ async fn first_import_pages_with_progress_checkpoints_and_resume() {
         assert!(st.next_link.is_none());
     }
     assert_eq!(rec.checkpoints.last().unwrap(), &cur.0);
+}
+
+#[tokio::test]
+async fn new_mail_does_not_wait_for_the_end_of_an_import() {
+    let server = MockServer::start().await;
+    mount_token(&server).await;
+    mount_standard_folders(&server).await;
+    mount_empty_deltas(&server, &["F-IN", "F-WORK", "F-SUB"]).await;
+    mount_initial_delta(
+        &server,
+        "F-SENT",
+        json!({"value": [msg("s2", "F-SENT", true, false)], "@odata.nextLink": link(&server, "delta/F-SENT/p2")}),
+        1,
+    )
+    .await;
+    mount_link(
+        &server,
+        "delta/F-SENT/p2",
+        ResponseTemplate::new(200).set_body_json(json!({
+            "value": [msg("s1", "F-SENT", true, false)], "@odata.deltaLink": link(&server, "delta/F-SENT/d1"),
+        })),
+        1,
+    )
+    .await;
+    let d2 = link(&server, "delta/F-IN/d2");
+    mount_link(
+        &server,
+        "delta/F-IN/d1",
+        ResponseTemplate::new(200)
+            .set_body_json(json!({"value": [msg("new", "F-IN", false, false)], "@odata.deltaLink": d2})),
+        1,
+    )
+    .await;
+    Mock::given(path("/v1.0/delta/F-IN/d2"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"value": [], "@odata.deltaLink": d2})))
+        .mount(&server)
+        .await;
+    for id in ["new", "s1", "s2"] {
+        mount_mime(&server, id, 1).await;
+    }
+    let mut rec = Rec::default();
+    provider(&server).with_live_interval(Duration::ZERO).sync(None, &mut rec).await.unwrap();
+    let got: Vec<String> = summary(&rec.events)
+        .into_iter()
+        .filter(|e| e.starts_with("upsert") || e.starts_with("live"))
+        .collect();
+    assert_eq!(
+        got[..5],
+        ["upsert:s2@F-SENT:raw", "live:true", "upsert:new@F-IN:raw", "live:false", "upsert:s1@F-SENT:raw"]
+    );
 }
 
 fn synced_cursor(server: &MockServer, folders: &[&str]) -> SyncCursor {

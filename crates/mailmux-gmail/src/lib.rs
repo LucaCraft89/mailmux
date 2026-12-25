@@ -51,6 +51,7 @@ pub struct GmailProvider {
     api: Api,
     labels: StdMutex<Option<LabelCache>>,
     poll_interval: Duration,
+    live_interval: Duration,
 }
 
 impl GmailProvider {
@@ -60,12 +61,19 @@ impl GmailProvider {
             api: Api::new(cfg)?,
             labels: StdMutex::new(None),
             poll_interval: DEFAULT_POLL_INTERVAL,
+            live_interval: mailmux_core::LIVE_INTERVAL,
         })
     }
 
     /// Override the history-id poll interval used by `wait_for_change` (tests, tuning).
     pub fn with_poll_interval(mut self, every: Duration) -> Self {
         self.poll_interval = every.max(Duration::from_millis(10));
+        self
+    }
+
+    /// How often an import looks for new mail (tests).
+    pub fn with_live_interval(mut self, every: Duration) -> Self {
+        self.live_interval = every;
         self
     }
 
@@ -206,7 +214,7 @@ impl MailProvider for GmailProvider {
         timeout: Duration,
     ) -> Result<(), ProviderError> {
         let deadline = tokio::time::Instant::now() + timeout;
-        let Some(known) = GmailCursor::from_sync(cursor).map(|c| c.history_id) else {
+        let Some(known) = GmailCursor::from_sync(cursor).map(|c| c.reached().to_string()) else {
             tokio::time::sleep_until(deadline).await;
             return Ok(());
         };

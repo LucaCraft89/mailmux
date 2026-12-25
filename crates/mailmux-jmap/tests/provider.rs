@@ -71,6 +71,8 @@ struct Fake {
     log: Vec<String>,
     /// Deleted right after this many queries.
     vanish: Option<(usize, u32)>,
+    /// Said to be new, once.
+    arrives: Option<u32>,
 }
 
 #[derive(Clone)]
@@ -123,6 +125,11 @@ impl Respond for Answer {
                     f.lose_state = false;
                     out.push(json!(["error", { "type": "cannotCalculateChanges" }, c[2]]));
                     continue;
+                }
+                "Email/changes" if f.arrives.is_some() => {
+                    let n = f.arrives.take().unwrap();
+                    f.mail.insert(0, n);
+                    json!({ "newState": "s2", "created": [format!("m{n}")], "updated": [], "destroyed": [], "hasMoreChanges": false })
                 }
                 "Email/changes" => json!({ "newState": "s1", "created": [], "updated": [], "destroyed": [], "hasMoreChanges": false }),
                 n => panic!("{n}"),
@@ -178,6 +185,20 @@ async fn imports_all_resumes_and_survives_a_vanished_anchor() {
     p.sync(Some(cur), &mut m).await.unwrap();
     assert_eq!(m.mail.len(), 59);
     assert_eq!(raws(&server.received_requests().await.unwrap()), before);
+}
+
+#[tokio::test]
+async fn new_mail_does_not_wait_for_the_end_of_an_import() {
+    let (server, f) = fake((0..45).rev().collect()).await;
+    f.lock().unwrap().arrives = Some(99);
+    // Start and first page only.
+    let mut m = Mirror { stop_after: Some(2), ..Default::default() };
+    let p = JmapProvider::new(config(&server.uri(), "", "tok")).unwrap().with_live_interval(Duration::ZERO);
+    assert!(p.sync(None, &mut m).await.is_err());
+    assert!(m.mail.contains_key("m99"));
+    m.stop_after = None;
+    p.sync(m.checkpoints.last().cloned(), &mut m).await.unwrap();
+    assert_eq!(m.mail.len(), 46);
 }
 
 #[tokio::test]

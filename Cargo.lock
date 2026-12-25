@@ -3216,7 +3216,7 @@ dependencies = [
 
 [[package]]
 name = "mailmux-core"
-version = "0.1.0-beta.2"
+version = "0.1.0-beta.3"
 dependencies = [
  "async-trait",
  "bytes",
@@ -3231,7 +3231,7 @@ dependencies = [
 
 [[package]]
 name = "mailmux-crypto"
-version = "0.1.0-beta.2"
+version = "0.1.0-beta.3"
 dependencies = [
  "argon2 0.5.3",
  "base64 0.22.1",
@@ -3248,7 +3248,7 @@ dependencies = [
 
 [[package]]
 name = "mailmux-ews"
-version = "0.1.0-beta.2"
+version = "0.1.0-beta.3"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -3275,7 +3275,7 @@ dependencies = [
 
 [[package]]
 name = "mailmux-gmail"
-version = "0.1.0-beta.2"
+version = "0.1.0-beta.3"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -3297,7 +3297,7 @@ dependencies = [
 
 [[package]]
 name = "mailmux-graph"
-version = "0.1.0-beta.2"
+version = "0.1.0-beta.3"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -3319,7 +3319,7 @@ dependencies = [
 
 [[package]]
 name = "mailmux-imap"
-version = "0.1.0-beta.2"
+version = "0.1.0-beta.3"
 dependencies = [
  "async-imap",
  "async-trait",
@@ -3345,7 +3345,7 @@ dependencies = [
 
 [[package]]
 name = "mailmux-jmap"
-version = "0.1.0-beta.2"
+version = "0.1.0-beta.3"
 dependencies = [
  "async-trait",
  "bytes",
@@ -3364,7 +3364,7 @@ dependencies = [
 
 [[package]]
 name = "mailmux-mime"
-version = "0.1.0-beta.2"
+version = "0.1.0-beta.3"
 dependencies = [
  "calcard",
  "chrono",
@@ -3379,7 +3379,7 @@ dependencies = [
 
 [[package]]
 name = "mailmux-search"
-version = "0.1.0-beta.2"
+version = "0.1.0-beta.3"
 dependencies = [
  "chrono",
  "sqlx",
@@ -3390,7 +3390,7 @@ dependencies = [
 
 [[package]]
 name = "mailmux-server"
-version = "0.1.0-beta.2"
+version = "0.1.0-beta.3"
 dependencies = [
  "ammonia",
  "anyhow",
@@ -3433,6 +3433,7 @@ dependencies = [
  "resvg",
  "roxmltree",
  "rustix",
+ "semver",
  "serde",
  "serde_json",
  "sha1 0.10.7",
@@ -3455,7 +3456,7 @@ dependencies = [
 
 [[package]]
 name = "mailmux-signature"
-version = "0.1.0-beta.2"
+version = "0.1.0-beta.3"
 dependencies = [
  "chrono",
  "hex",
@@ -3469,7 +3470,7 @@ dependencies = [
 
 [[package]]
 name = "mailmux-store"
-version = "0.1.0-beta.2"
+version = "0.1.0-beta.3"
 dependencies = [
  "async-trait",
  "bytes",
@@ -3489,7 +3490,7 @@ dependencies = [
 
 [[package]]
 name = "mailmux-threading"
-version = "0.1.0-beta.2"
+version = "0.1.0-beta.3"
 dependencies = [
  "chrono",
  "mailmux-core",

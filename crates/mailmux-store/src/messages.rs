@@ -571,6 +571,48 @@ pub struct ThreadSummary {
     /// The one-time code of the latest message, for a day.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
+    /// The first files of the latest messages with any, for the row.
+    pub files: Vec<ThreadFile>,
+    /// All of them; one that was sent back and forth counts once.
+    pub file_count: usize,
+}
+
+/// A file in a [`ThreadSummary`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ThreadFile {
+    pub message_id: Uuid,
+    pub part_index: i64,
+    pub filename: Option<String>,
+    pub content_type: String,
+    pub size: i64,
+    pub kind: String,
+}
+
+/// How many files a [`ThreadSummary`] names.
+const SHOWN_FILES: usize = 2;
+
+/// From `[{"m": message, "f": messages.files}]`, the latest message first.
+fn thread_files(messages: &[serde_json::Value]) -> (Vec<ThreadFile>, usize) {
+    let mut seen = std::collections::HashSet::new();
+    let mut shown = Vec::new();
+    for m in messages {
+        let Some(message_id) = m["m"].as_str().and_then(|s| s.parse().ok()) else { continue };
+        for f in m["f"].as_array().into_iter().flatten() {
+            let (name, size) = (f["name"].as_str(), f["size"].as_i64().unwrap_or(0));
+            if !seen.insert((name, size)) || shown.len() == SHOWN_FILES {
+                continue;
+            }
+            shown.push(ThreadFile {
+                message_id,
+                part_index: f["part"].as_i64().unwrap_or(0),
+                filename: name.map(str::to_owned),
+                content_type: f["type"].as_str().unwrap_or_default().to_owned(),
+                size,
+                kind: f["kind"].as_str().unwrap_or("other").to_owned(),
+            });
+        }
+    }
+    (shown, seen.len())
 }
 
 /// Filter for thread listing. `where_sql` comes from mailmux-search and must use
@@ -658,6 +700,8 @@ const SUMMARY: &str = "t.id, t.subject, t.last_date, t.snoozed_until, t.muted,
                 count(*) FILTER (WHERE NOT m.is_seen) AS unread_count,
                 bool_or(m.is_flagged) AS flagged,
                 bool_or(m.has_attachments) AS has_attachments,
+                array_agg(jsonb_build_object('m', m.id, 'f', m.files) ORDER BY m.date DESC NULLS LAST)
+                    FILTER (WHERE m.has_attachments AND m.files IS NOT NULL) AS files,
                 array_agg(DISTINCT m.account_id) AS account_ids";
 
 /// The query behind [`list_threads`]. It first picks the page's threads, newest
@@ -767,6 +811,7 @@ pub async fn list_threads(tx: &mut Tx, q: &ThreadQuery<'_>) -> Result<Vec<Thread
 }
 
 fn row_to_summary(r: &sqlx::postgres::PgRow) -> ThreadSummary {
+    let (files, file_count) = thread_files(&r.get::<Option<Vec<serde_json::Value>>, _>("files").unwrap_or_default());
     ThreadSummary {
         id: ThreadId(r.get("id")),
         subject: r.get("subject"),
@@ -787,6 +832,8 @@ fn row_to_summary(r: &sqlx::postgres::PgRow) -> ThreadSummary {
         labels: r.try_get("labels").unwrap_or_default(),
         trust: r.try_get("trust").unwrap_or_else(|_| "normal".into()),
         code: r.try_get("code").ok().flatten(),
+        files,
+        file_count,
     }
 }
 
@@ -1547,6 +1594,24 @@ pub(crate) mod tests {
     use super::*;
     use crate::{accounts, testutil, users::{NewUser, Role}};
     use mailmux_core::{MailboxRole, ProviderKind, RemoteMailbox};
+
+    #[test]
+    fn a_row_names_two_files_and_counts_each_once() {
+        use serde_json::json;
+        let (a, b) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let f = |part: i64, name: &str| json!({"part": part, "name": name, "type": "application/pdf", "size": 9, "kind": "pdf"});
+        let (shown, n) = thread_files(&[
+            json!({"m": a, "f": [f(1, "offer.pdf")]}),
+            json!({"m": b, "f": [f(1, "offer.pdf"), f(2, "plan.pdf"), f(3, "terms.pdf")]}),
+        ]);
+        assert_eq!(n, 3);
+        assert_eq!(
+            shown.iter().map(|f| (f.message_id, f.filename.as_deref().unwrap())).collect::<Vec<_>>(),
+            [(a, "offer.pdf"), (b, "plan.pdf")]
+        );
+        assert_eq!(thread_files(&[]), (vec![], 0));
+        assert_eq!(thread_files(&[json!({"m": a, "f": []})]), (vec![], 0));
+    }
 
     pub(crate) fn sample(mid: &str, hash: &str) -> NewMessage {
         NewMessage {

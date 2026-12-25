@@ -39,8 +39,9 @@ refuses to start as a database superuser, for whom that wall does not exist.
 
 - Scripts in mail never run. The web app shows mail in a sandboxed frame, the
   other apps in a view with scripts and network access off.
-- Remote pictures stay blocked until you ask for them. The **server** fetches them
-  then, without tracking pixels, so senders do not learn your address or device.
+- The **server** fetches remote pictures, without tracking pixels, so senders do not
+  learn your address or device, only that a mail was opened. Each user can have
+  Mailmux [ask first](../guide/safety#pictures); Spam and likely scams always ask.
 - Mailmux checks DKIM signatures, and ARC for mail that Google, Microsoft or Fastmail
   forwarded, and shows [a badge](../guide/safety#the-badge)
   when something about the sender does not add up.
@@ -55,6 +56,7 @@ Your mail providers, plus:
 | --- | --- |
 | Gravatar, and the web sites of senders for logos | `MAILMUX_AVATARS=off` |
 | `time.cloudflare.com`, for the time | `MAILMUX_TIME_SERVER=off` |
+| `api.github.com`, once a day, whether there is a new version. It learns the address of your server, nothing else | `MAILMUX_UPDATE_CHECK=off` |
 | The push services of your devices. They learn that there is news, not from whom: contents are encrypted and name no sender or subject | Leave notifications off |
 | What you set up: calendars, address books, a language model, webhooks, backup copies | |
 

@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.1.0-beta.3
+
+- **Android: uninstall the old app first, then install this one and sign in.** It is called
+  `com.lucacraft89.mailmux` now, so it cannot update the old one in place
+- Pictures in mail show at once, fetched by your server without tracking pixels. *Ask before
+  showing pictures* in the settings brings the question back; Spam and likely scams always ask
+- The mail list names the first two files of a conversation; tap one to open it. A setting
+  brings the paperclip back
+- Two fingers make a mail bigger and smaller, and plain text too; on a computer, a trackpad or
+  Ctrl and the wheel. A label shows the size and says when it is back at the default
+- The settings have a search
+- **Administration, Updates** says when there is a new version. In a Proxmox container, on
+  Debian or Ubuntu it installs it too, and goes back by itself if it does not start. Run
+  `mailmux-update` by hand this once: the button works from the next version on
+- The older mail below an answer folds away also where a footer or a picture follows it
+- Fixed: new mail waited until the first import of an account was done, which takes hours for
+  a big mailbox. It now comes in within half a minute, with a notification
+- Fixed: "Sync now" did nothing while an account waited after an error
+- Fixed: in the web app, menus, dialogs and notices over a mail did not react to taps
+- With a dark theme, mail made for a white page turns dark too. The sun button below a message
+  shows it as it was made; *Dark mail* in the settings turns it off
+
 ## 0.1.0-beta.2
 
 - The apps for Android, Linux and Windows can sign in through the browser, with a passkey or

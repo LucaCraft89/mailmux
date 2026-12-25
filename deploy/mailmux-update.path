@@ -1,0 +1,8 @@
+[Unit]
+Description=Mailmux asks for an update
+
+[Path]
+PathExists=/run/mailmux-update/request
+
+[Install]
+WantedBy=multi-user.target

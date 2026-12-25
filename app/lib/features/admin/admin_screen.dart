@@ -5,6 +5,7 @@ import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
+import '../live/live_events.dart';
 import '../../core/toast/toast.dart';
 import '../../core/files/file_saver.dart';
 import '../../core/util/dates.dart';
@@ -12,6 +13,7 @@ import '../ai/ai.dart';
 import '../../core/widgets/page_column.dart';
 import 'backup_copy_card.dart';
 import 'oauth_clients_tab.dart';
+import 'updates_tab.dart';
 
 final adminUsersProvider = FutureProvider.autoDispose<List<Me>>(
   (ref) => ref.watch(apiProvider).adminUsers(),
@@ -21,13 +23,20 @@ final adminBackupsProvider = FutureProvider.autoDispose<BackupStatus>(
 );
 
 class AdminScreen extends ConsumerWidget {
-  const AdminScreen({super.key});
+  const AdminScreen({super.key, this.tab = 0});
+
+  /// The tab to begin with.
+  final int tab;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
+    final news = ref.watch(
+      liveEventsProvider.select((s) => s.update.version != null),
+    );
     return DefaultTabController(
-      length: 4,
+      length: 5,
+      initialIndex: tab,
       child: Scaffold(
         appBar: AppBar(
           title: Text(l.admin),
@@ -39,11 +48,21 @@ class AdminScreen extends ConsumerWidget {
               Tab(key: const Key('admin.tab.oauth'), text: l.oauthClients),
               Tab(key: const Key('admin.tab.ai'), text: l.aiTitle),
               Tab(key: const Key('admin.tab.backups'), text: l.backups),
+              Tab(
+                key: const Key('admin.tab.updates'),
+                child: Badge(isLabelVisible: news, child: Text(l.updates)),
+              ),
             ],
           ),
         ),
         body: const TabBarView(
-          children: [_UsersTab(), OAuthClientsTab(), AiTab(), _BackupsTab()],
+          children: [
+            _UsersTab(),
+            OAuthClientsTab(),
+            AiTab(),
+            _BackupsTab(),
+            UpdatesTab(),
+          ],
         ),
       ),
     );

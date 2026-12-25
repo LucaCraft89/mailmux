@@ -31,6 +31,7 @@ mod outlook_calendar;
 mod carddav;
 mod categories;
 mod trust;
+mod updates;
 mod push;
 mod ratelimit;
 mod refetch;
@@ -76,6 +77,11 @@ async fn run() -> anyhow::Result<()> {
         "gen-key" => gen_key(),
         "version" | "--version" => {
             println!("{}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
+        // For install.sh: whether this version changes the database.
+        "schema-version" => {
+            println!("{}", Store::latest_migration());
             Ok(())
         }
         "healthcheck" => healthcheck().await,
@@ -216,6 +222,7 @@ async fn serve() -> anyhow::Result<()> {
         dkim: dkim::DkimChecker::system(),
         disk: disk::Disk::new(&cfg.data_dir, cfg.disk_reserve_mb),
         clock: Default::default(),
+        updates: Default::default(),
         threads: Default::default(),
         backups: Default::default(),
         embedder: cfg.ai_url.as_deref().map(|u| meaning::Embedder::new(u, &cfg.embed_model)).transpose()?,
@@ -230,6 +237,7 @@ async fn serve() -> anyhow::Result<()> {
     tokio::spawn(push_worker.run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(disk::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(backup_copy::run(state.clone(), shutdown_rx.clone()));
+    tokio::spawn(updates::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(clock::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(outbox::run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(webhooks::run(state.clone(), shutdown_rx.clone()));

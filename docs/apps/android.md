@@ -41,6 +41,13 @@ long as Mailmux is in beta.
 
 Or install the new file over the old one: your sign-in stays.
 
+::: warning From 0.1.0-beta.2 or older
+Since 0.1.0-beta.3 the app is called `com.lucacraft89.mailmux`, and Android takes it for
+another app. Uninstall the old one, install the new one, sign in and turn on
+notifications again. Your mail is on the server and stays; only letters written offline
+and not sent yet are lost. In Obtainium, remove Mailmux and add it again.
+:::
+
 ## Good to know
 
 - Swiping a conversation archives or deletes it. **Settings, Customize** changes

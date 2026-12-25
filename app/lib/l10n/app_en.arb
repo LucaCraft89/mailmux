@@ -3340,5 +3340,136 @@
   },
   "codeCopied": "Code copied",
   "partReport": "Delivery report",
-  "partMessage": "Original message"
+  "partMessage": "Original message",
+  "darkMail": "Dark mail",
+  "darkMailHint": "With a dark theme, mail made for a white page turns dark too. The sun button below a message shows it as it was made.",
+  "settingsSearch": "Search settings",
+  "settingsSearchNone": "No setting matches.",
+  "askImages": "Ask before showing pictures",
+  "askImagesHint": "Off, pictures from the web show at once. The server fetches them without tracking pixels, but senders can tell that you opened the mail. Spam and likely scams always ask.",
+  "updates": "Updates",
+  "updateAvailable": "Mailmux {version} is available",
+  "@updateAvailable": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateCurrent": "This server runs {version}",
+  "@updateCurrent": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateNewest": "This is the newest version",
+  "updateCheckFailed": "Could not look for a new version",
+  "updateChecked": "Last looked {date}",
+  "@updateChecked": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "updateCheckOff": "The daily look is off on this server",
+  "updateCheckNow": "Check now",
+  "updateInstall": "Install",
+  "updateInstallTitle": "Install Mailmux {version}?",
+  "@updateInstallTitle": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateInstallBody": "Mailmux is away for a minute or two, longer if the database is large. No mail is lost: it waits at your providers.\n\nIf the new version does not start, the server goes back to this one by itself.",
+  "updateNotes": "What is new",
+  "updateDocker": "This server runs in Docker, which Mailmux cannot update from inside. Run this in the Mailmux folder on the server:",
+  "updateNative": "Run this on the server once. From the next version on there is a button here:",
+  "updateOther": "Update it the way you installed it.",
+  "updateRunning": "An update is running already",
+  "updateRunningHint": "You can leave this page. The update goes on.",
+  "updateNothing": "There is nothing newer to install",
+  "updateStepDownload": "Downloading",
+  "updateStepCopy": "Copying the database, to be able to go back",
+  "updateStepInstall": "Installing",
+  "updateStepStart": "Waiting for the server to start",
+  "updateStepBack": "Going back to the version before",
+  "updateDone": "Updated to {version}",
+  "@updateDone": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateReload": "Reload this page to get the new web app.",
+  "updateWentBack": "Back to {version}",
+  "@updateWentBack": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateRolledBack": "{version} did not start. The server runs {old} again",
+  "@updateRolledBack": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      },
+      "old": {
+        "type": "String"
+      }
+    }
+  },
+  "updateRolledBackHint": "Nothing is lost. The server’s log says why: journalctl -u mailmux",
+  "updateFailed": "The update did not work",
+  "updateWhyDownload": "The new version could not be downloaded. If it is brand new, its files may still be being built: try again in half an hour.",
+  "updateWhyChecksum": "The download was damaged. Try again.",
+  "updateWhySpace": "There is not enough free space for a copy of the database, which going back would need. Nothing was changed.",
+  "updateWhyDatabase": "The database is on another machine, so there is no copy to go back to. Take a backup, then run mailmux-update on the server.",
+  "updateWhyStart": "The server did not start in time. Its log says why: journalctl -u mailmux",
+  "updateWhyOther": "The log says why: journalctl -u mailmux-update",
+  "updateBack": "Go back",
+  "updateBackTo": "Mailmux {version} is still here",
+  "@updateBackTo": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateBackHint": "Kept for a week after the update",
+  "updateBackTitle": "Go back to {version}?",
+  "@updateBackTitle": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateBackBody": "What was changed in Mailmux since the update is lost: settings, labels, drafts and mail waiting to be sent. Mail at your providers stays and is fetched again.",
+  "filePills": "Attachments in the mail list",
+  "filePillsHint": "Shows the first two files of a conversation in the list. Tap one to open it.",
+  "moreFiles": "{count, plural, =1{1 more file} other{{count} more files}}",
+  "@moreFiles": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "zoomDefault": "Default size",
+  "zoomPercent": "{percent}%",
+  "@zoomPercent": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  }
 }

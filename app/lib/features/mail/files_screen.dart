@@ -13,6 +13,7 @@ import '../auth/session_controller.dart';
 import '../theme/theme_settings.dart' show Corners;
 import 'attachment_viewer.dart';
 import 'attachments.dart';
+import 'file_pills.dart';
 import 'thread_view.dart';
 
 /// All files of the user's mail, the newest first.
@@ -99,24 +100,8 @@ class _FilesScreenState extends ConsumerState<FilesScreen> {
     }
   }
 
-  void _open(AttachedFile f) {
-    if (previewKind(f.info) == null) {
-      unawaited(downloadAttachment(context, ref, f.messageId, f.info));
-      return;
-    }
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        fullscreenDialog: true,
-        builder: (_) => AttachmentViewer(
-          messageId: f.messageId,
-          files: [f.info],
-          start: 0,
-          onDownload: (context, file) =>
-              downloadAttachment(context, ref, f.messageId, file),
-        ),
-      ),
-    );
-  }
+  void _open(AttachedFile f) =>
+      openAttachedFile(context, ref, f.messageId, f.info);
 
   void _goTo(AttachedFile f) => Navigator.of(context).push(
     MaterialPageRoute<void>(
@@ -298,17 +283,6 @@ class _Middle extends StatelessWidget {
   );
 }
 
-IconData _icon(String kind) => switch (kind) {
-  'image' => Icons.image_outlined,
-  'pdf' => Icons.picture_as_pdf_outlined,
-  'document' => Icons.description_outlined,
-  'sheet' => Icons.table_chart_outlined,
-  'slides' => Icons.slideshow_outlined,
-  'archive' => Icons.folder_zip_outlined,
-  'media' => Icons.play_circle_outline,
-  _ => Icons.insert_drive_file_outlined,
-};
-
 /// The picture itself where the server makes a small copy, or an icon.
 class _Preview extends ConsumerWidget {
   const _Preview(this.file);
@@ -317,7 +291,7 @@ class _Preview extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final cs = Theme.of(context).colorScheme;
-    final icon = Icon(_icon(file.kind), color: cs.onSecondaryContainer);
+    final icon = Icon(fileKindIcon(file.kind), color: cs.onSecondaryContainer);
     final bytes = previewKind(file.info) == PreviewKind.image
         ? ref
               .watch(thumbnailProvider((file.messageId, file.info.partIndex)))
