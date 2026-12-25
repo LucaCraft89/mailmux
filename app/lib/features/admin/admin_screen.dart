@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -12,7 +11,7 @@ import '../../core/util/dates.dart';
 import '../ai/ai.dart';
 import '../../core/widgets/page_column.dart';
 import 'backup_copy_card.dart';
-import 'sso_tab.dart';
+import 'oauth_clients_tab.dart';
 
 final adminUsersProvider = FutureProvider.autoDispose<List<Me>>(
   (ref) => ref.watch(apiProvider).adminUsers(),
@@ -20,10 +19,6 @@ final adminUsersProvider = FutureProvider.autoDispose<List<Me>>(
 final adminBackupsProvider = FutureProvider.autoDispose<BackupStatus>(
   (ref) => ref.watch(apiProvider).adminBackups(),
 );
-final adminOAuthProvider = FutureProvider.autoDispose
-    .family<OAuthAdminConfig, OAuthIdp>(
-      (ref, idp) => ref.watch(apiProvider).adminOAuth(idp),
-    );
 
 class AdminScreen extends ConsumerWidget {
   const AdminScreen({super.key});
@@ -32,7 +27,7 @@ class AdminScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
     return DefaultTabController(
-      length: 6,
+      length: 4,
       child: Scaffold(
         appBar: AppBar(
           title: Text(l.admin),
@@ -41,23 +36,14 @@ class AdminScreen extends ConsumerWidget {
             tabAlignment: TabAlignment.start,
             tabs: [
               Tab(text: l.users),
-              Tab(text: l.googleOAuth),
-              Tab(text: l.microsoftOAuth),
-              Tab(key: const Key('admin.tab.sso'), text: l.ssoTitle),
+              Tab(key: const Key('admin.tab.oauth'), text: l.oauthClients),
               Tab(key: const Key('admin.tab.ai'), text: l.aiTitle),
               Tab(key: const Key('admin.tab.backups'), text: l.backups),
             ],
           ),
         ),
         body: const TabBarView(
-          children: [
-            _UsersTab(),
-            _OAuthTab(OAuthIdp.google),
-            _OAuthTab(OAuthIdp.microsoft),
-            SsoTab(),
-            AiTab(),
-            _BackupsTab(),
-          ],
+          children: [_UsersTab(), OAuthClientsTab(), AiTab(), _BackupsTab()],
         ),
       ),
     );
@@ -239,160 +225,6 @@ class _CreateUserDialogState extends ConsumerState<_CreateUserDialog> {
         ),
         FilledButton(onPressed: _busy ? null : _submit, child: Text(l.create)),
       ],
-    );
-  }
-}
-
-/// Admin settings of one OAuth identity provider (Google or Microsoft).
-class _OAuthTab extends ConsumerStatefulWidget {
-  const _OAuthTab(this.idp);
-  final OAuthIdp idp;
-
-  @override
-  ConsumerState<_OAuthTab> createState() => _OAuthTabState();
-}
-
-class _OAuthTabState extends ConsumerState<_OAuthTab> {
-  final _clientId = TextEditingController();
-  final _secret = TextEditingController();
-  final _tenant = TextEditingController();
-  bool get _ms => widget.idp == OAuthIdp.microsoft;
-  bool _loaded = false;
-  bool _busy = false;
-
-  @override
-  void dispose() {
-    _clientId.dispose();
-    _secret.dispose();
-    _tenant.dispose();
-    super.dispose();
-  }
-
-  Future<void> _save() async {
-    final l = context.l10n;
-    setState(() => _busy = true);
-    try {
-      await ref
-          .read(apiProvider)
-          .adminSetOAuth(
-            widget.idp,
-            clientId: _clientId.text.trim(),
-            clientSecret: _secret.text.trim(),
-            tenant: _ms ? _tenant.text.trim() : null,
-          );
-      _secret.clear();
-      ref.invalidate(adminOAuthProvider(widget.idp));
-      if (mounted) {
-        context.toasts.show(l.saved);
-      }
-    } on ApiException catch (e) {
-      if (mounted) {
-        context.toasts.error(describeError(l, e));
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l = context.l10n;
-    final async = ref.watch(adminOAuthProvider(widget.idp));
-    return async.when(
-      loading: () => const Center(child: LoadingIndicator()),
-      error: (e, _) => Center(
-        child: Text(
-          e is NotFoundException ? l.featureNotOnServer : describeError(l, e),
-          textAlign: TextAlign.center,
-        ),
-      ),
-      data: (cfg) {
-        if (!_loaded) {
-          _loaded = true;
-          _clientId.text = cfg.clientId;
-          _tenant.text = cfg.tenant ?? 'common';
-        }
-        return PageColumn(
-          maxWidth: 720,
-          child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              ListTile(
-                leading: Icon(
-                  cfg.configured
-                      ? Icons.check_circle
-                      : Icons.radio_button_unchecked,
-                  color: cfg.configured
-                      ? Theme.of(context).colorScheme.primary
-                      : null,
-                ),
-                title: Text(switch ((_ms, cfg.configured)) {
-                  (false, true) => l.googleConfigured,
-                  (false, false) => l.googleNotConfigured,
-                  (true, true) => l.microsoftConfigured,
-                  (true, false) => l.microsoftNotConfigured,
-                }),
-              ),
-              const SizedBox(height: 8),
-              Text(_ms ? l.microsoftRedirectHelp : l.googleRedirectHelp),
-              const SizedBox(height: 8),
-              Card.filled(
-                child: ListTile(
-                  title: Text(l.redirectUri),
-                  subtitle: SelectableText(
-                    cfg.redirectUri.isEmpty
-                        ? l.redirectUriMissing
-                        : cfg.redirectUri,
-                    key: Key('admin.redirectUri.${widget.idp.slug}'),
-                    style: const TextStyle(fontFamily: 'monospace'),
-                  ),
-                  trailing: cfg.redirectUri.isEmpty
-                      ? null
-                      : IconButton(
-                          tooltip: l.copy,
-                          icon: const Icon(Icons.copy),
-                          onPressed: () => Clipboard.setData(
-                            ClipboardData(text: cfg.redirectUri),
-                          ),
-                        ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: _clientId,
-                decoration: InputDecoration(labelText: l.clientId),
-              ),
-              if (_ms) ...[
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _tenant,
-                  decoration: InputDecoration(
-                    labelText: l.tenant,
-                    helperText: l.tenantHelp,
-                  ),
-                ),
-              ],
-              const SizedBox(height: 12),
-              TextField(
-                controller: _secret,
-                obscureText: true,
-                decoration: InputDecoration(
-                  labelText: l.clientSecret,
-                  helperText: l.clientSecretHelp,
-                ),
-              ),
-              const SizedBox(height: 16),
-              Align(
-                alignment: Alignment.centerRight,
-                child: FilledButton(
-                  onPressed: _busy ? null : _save,
-                  child: Text(l.save),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
     );
   }
 }

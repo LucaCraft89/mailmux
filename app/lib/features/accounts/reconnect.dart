@@ -19,8 +19,8 @@ OAuthIdp? idpFor(String provider) => switch (provider) {
 };
 
 /// Opens the provider's consent page in the browser. With [loginHint] (when
-/// reconnecting) the provider preselects that account.
-Future<void> connectOAuth(
+/// reconnecting) the provider preselects that account. False: it did not open.
+Future<bool> connectOAuth(
   BuildContext context,
   WidgetRef ref,
   OAuthIdp idp, {
@@ -35,7 +35,7 @@ Future<void> connectOAuth(
     final ok = await launchUrl(url, mode: LaunchMode.externalApplication);
     if (!ok) {
       toasts.error(l.errorUnexpected);
-      return;
+      return false;
     }
     toasts.show(
       idp == OAuthIdp.google
@@ -44,8 +44,10 @@ Future<void> connectOAuth(
       icon: Icons.open_in_browser,
       duration: const Duration(seconds: 8),
     );
+    return true;
   } on ApiException catch (e) {
     toasts.error(describeError(l, e));
+    return false;
   }
 }
 
@@ -58,7 +60,8 @@ Future<void> reconnectAccount(
 ) async {
   final idp = idpFor(account.provider);
   if (idp != null) {
-    return connectOAuth(context, ref, idp, loginHint: account.email);
+    await connectOAuth(context, ref, idp, loginHint: account.email);
+    return;
   }
   await Navigator.of(context).push(
     MaterialPageRoute<void>(

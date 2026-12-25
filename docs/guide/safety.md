@@ -19,6 +19,19 @@ someone you know, where do links really lead, can an attachment run programs?
 
 Tap it to see why. It is advice, not a verdict: mail without a badge can be bad too.
 
+## Details of a message
+
+Tap the line under the sender, *to you and others*, to see everybody the message names, with
+buttons to copy their addresses. Below it stands how the message arrived:
+
+| | |
+| --- | --- |
+| Mailed by | The domain whose server sent it, confirmed by SPF |
+| Signed by | The domain that signed it, confirmed by DKIM |
+| Security | Whether it reached your provider encrypted |
+
+A line is missing where nobody confirmed it. Mailmux does not show what only the sender claims.
+
 ## Pictures
 
 Pictures from the web tell senders that and where you opened a mail. Mailmux blocks them.

@@ -2057,6 +2057,7 @@ class MessageBody {
     required this.hasCalendar,
     required this.remoteContentBlocked,
     this.trust,
+    this.details,
     this.signature,
     this.invite,
     this.bookings = const [],
@@ -2081,6 +2082,9 @@ class MessageBody {
 
   /// Null from a server without trust scores.
   final Trust? trust;
+
+  /// Null from a server before 0.1.0-beta.2.
+  final MailDetails? details;
 
   /// Null for mail that is not signed or encrypted.
   final MessageSignature? signature;
@@ -2122,6 +2126,9 @@ class MessageBody {
       trust: j['trust'] is Map<String, dynamic>
           ? Trust.fromJson(j['trust'] as Json)
           : null,
+      details: j['details'] is Map<String, dynamic>
+          ? MailDetails.fromJson(j['details'] as Json)
+          : null,
       signature: j['signature'] is Map<String, dynamic>
           ? MessageSignature.fromJson(j['signature'] as Json)
           : null,
@@ -2141,6 +2148,62 @@ class MessageBody {
       invite: j['invite'] is Map<String, dynamic>
           ? Invite.fromJson(j['invite'] as Json)
           : null,
+    );
+  }
+}
+
+/// Somebody named in a message.
+@immutable
+class Person {
+  const Person(this.address, [this.name = '']);
+  final String address;
+  final String name;
+
+  factory Person.fromJson(Json j) =>
+      Person(jString(j, 'address'), jStringOrNull(j, 'name') ?? '');
+}
+
+/// Everybody a message names, and how it arrived (`Details` in
+/// docs/dev/api.md).
+@immutable
+class MailDetails {
+  const MailDetails({
+    this.from,
+    this.replyTo = const [],
+    this.to = const [],
+    this.cc = const [],
+    this.bcc = const [],
+    this.mailedBy,
+    this.signedBy,
+    this.tls,
+  });
+  final Person? from;
+  final List<Person> replyTo;
+  final List<Person> to;
+  final List<Person> cc;
+  final List<Person> bcc;
+
+  /// Domains the receiving server confirmed; null when it did not.
+  final String? mailedBy;
+  final String? signedBy;
+
+  /// Whether it arrived encrypted; null if unknown.
+  final bool? tls;
+
+  factory MailDetails.fromJson(Json j) {
+    List<Person> people(String k) =>
+        asJsonList(j[k]).map(Person.fromJson).toList();
+    return MailDetails(
+      from: j['from'] is Map<String, dynamic>
+          ? Person.fromJson(j['from'] as Json)
+          : null,
+      replyTo: people('reply_to'),
+      to: people('to'),
+      cc: people('cc'),
+      bcc: people('bcc'),
+      mailedBy: jStringOrNull(j, 'mailed_by'),
+      signedBy: jStringOrNull(j, 'signed_by'),
+      tls: j['tls'] is bool ? j['tls'] as bool : null,
     );
   }
 }

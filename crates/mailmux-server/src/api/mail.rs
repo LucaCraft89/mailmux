@@ -141,6 +141,8 @@ pub struct MessageBody {
     remote_content_blocked: bool,
     /// Trust badge and its reasons (docs/dev/api.md, `Trust`).
     trust: mailmux_mime::Trust,
+    /// Everybody it names, and how it arrived (docs/dev/api.md, `Details`).
+    details: Details,
     /// Its S/MIME or OpenPGP signature (docs/dev/api.md, `Signature`).
     signature: Option<crate::signatures::SignatureView>,
     /// Whether `/messages/{id}/viruses` checks the attachments.
@@ -149,6 +151,17 @@ pub struct MessageBody {
     receipt_to: Option<String>,
     /// Who confirmed to have read this message of the user.
     read_by: Vec<mailmux_store::receipts::ReadBy>,
+}
+
+#[derive(Serialize)]
+pub struct Details {
+    from: Option<mailmux_mime::EmailAddress>,
+    reply_to: Vec<mailmux_mime::EmailAddress>,
+    to: Vec<mailmux_mime::EmailAddress>,
+    cc: Vec<mailmux_mime::EmailAddress>,
+    bcc: Vec<mailmux_mime::EmailAddress>,
+    #[serde(flatten)]
+    delivery: mailmux_mime::Delivery,
 }
 
 #[derive(Serialize)]
@@ -319,7 +332,7 @@ pub async fn get_message(
     let (row, raw) = load_raw(&st, user.id, MessageId(id)).await?;
     let raw = std::sync::Arc::new(raw);
     let signature = crate::signatures::check(&st, user.id, &row, &raw).await?;
-    let (parsed, invite, bookings, parcels, plans, mut html, blocked, remote, receipt_to) = tokio::task::spawn_blocking(move || {
+    let (parsed, invite, bookings, parcels, plans, mut html, blocked, remote, receipt_to, delivery) = tokio::task::spawn_blocking(move || {
         let mut parsed = mailmux_mime::parse(&raw);
         // Built to stall the server: the text will do.
         parsed.html_body = parsed.html_body.filter(|h| mailmux_mime::html_depth(h) <= mailmux_mime::MAX_HTML_NESTING);
@@ -342,7 +355,8 @@ pub async fn get_message(
         let plans = if invite.is_none() && bookings.is_empty() { mailmux_mime::plans(&parsed) } else { Vec::new() };
         let parcels = mailmux_mime::parcels(&parsed);
         let receipt_to = mailmux_mime::receipt_to(&parsed, &raw);
-        (parsed, invite, bookings, parcels, plans, html, blocked, remote, receipt_to)
+        let delivery = mailmux_mime::delivery(&parsed, &raw);
+        (parsed, invite, bookings, parcels, plans, html, blocked, remote, receipt_to, delivery)
     })
     .await
     .map_err(anyhow::Error::from)?;
@@ -368,6 +382,9 @@ pub async fn get_message(
     let dkim = messages::dkim_domain(&mut tx, MessageId(id)).await?;
     let auth = crate::trust::AuthFacts::load(&mut tx, row.account_id, &parsed, dkim).await?;
     let trust = crate::trust::assess(&mut tx, &parsed, &auth).await?;
+    // Headers the sender may have written prove nothing.
+    let mut delivery = if auth.auth_results_trusted { delivery } else { mailmux_mime::Delivery::default() };
+    delivery.signed_by = delivery.signed_by.or(auth.dkim_domain);
     let spam_filtered = mailmux_store::spam::is_filtered(&mut tx, id).await?;
     let own = accounts::own_addresses(&mut tx).await?.contains(&row.from_addr.trim().to_lowercase());
     let (mut receipt_to, mut read_by) = (receipt_to, Vec::new());
@@ -400,6 +417,14 @@ pub async fn get_message(
         spam_filtered,
         remote_content_blocked: blocked,
         trust,
+        details: Details {
+            from: parsed.from,
+            reply_to: parsed.reply_to,
+            to: parsed.to,
+            cc: parsed.cc,
+            bcc: parsed.bcc,
+            delivery,
+        },
         signature,
         virus_scan: st.virus_scanner.is_some(),
         receipt_to,

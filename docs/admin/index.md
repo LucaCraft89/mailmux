@@ -28,8 +28,7 @@ user who also sees **Administration** at the bottom of the navigation.
 | | |
 | --- | --- |
 | Users | [Create users, reset a password or two-factor login](./users) |
-| Google, Microsoft OAuth | The client ID and secret for Gmail, Google Calendar and Outlook |
-| Single sign-on | [Sign in through Authentik, Authelia, Keycloak, Google ...](./sso) |
+| OAuth clients | [Google](../accounts/gmail) and [Microsoft](../accounts/outlook) for mail and calendars, and [single sign-on](./sso) through Authentik, Authelia, Keycloak, Google ... |
 | AI | [The language model for summaries, drafts and the assistant](./ai) |
 | Backups | [See, make, download and copy backups](./backups) |
 

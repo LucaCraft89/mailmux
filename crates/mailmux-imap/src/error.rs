@@ -12,6 +12,9 @@ pub const UNTRUSTED_CERT_MARKER: &str = "untrusted certificate";
 pub enum ImapError {
     #[error("connection failed: {0}")]
     Connect(String),
+    /// The TLS handshake failed, for another reason than the certificate.
+    #[error("connection failed: {0}")]
+    Handshake(String),
     #[error("timed out: {0}")]
     Timeout(String),
     #[error("i/o error: {0}")]
@@ -62,6 +65,7 @@ impl ImapError {
         matches!(
             self,
             ImapError::Connect(_)
+                | ImapError::Handshake(_)
                 | ImapError::Timeout(_)
                 | ImapError::Io(_)
                 | ImapError::ConnectionLost
@@ -99,6 +103,7 @@ impl From<ImapError> for ProviderError {
                 retry_after: Some(Duration::from_secs(60)),
             },
             ImapError::Connect(_)
+            | ImapError::Handshake(_)
             | ImapError::Timeout(_)
             | ImapError::Io(_)
             | ImapError::ConnectionLost
