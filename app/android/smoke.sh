@@ -48,14 +48,15 @@ while kill -0 $test 2> /dev/null; do
   if grep "MAIL VIEW SHOWS" "$log" > /dev/null; then
     sleep 2
     "$adb" exec-out screencap -p > "${picture%.png}-mail.png"
-    "$adb" shell 'kill -9 $(pgrep -f [w]ebview.*sandboxed)'
+    "$adb" shell 'ps -A | grep -i -e webview -e mailmux; kill -9 $(pgrep -f [w]ebview.*sandboxed)' || true
     break
   fi
   sleep 1
 done
 if ! wait $test; then
   tail -60 "$log"
-  "$adb" logcat -d -b crash,main | tail -100
+  "$adb" logcat -d -b crash
+  "$adb" logcat -d | grep -i -e mailmux -e chromium -e flutter | tail -80
   exit 1
 fi
 echo "A formatted message shows, and comes back."

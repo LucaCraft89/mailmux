@@ -102,8 +102,14 @@ class _WebViewState extends State<_WebView> {
     onRenderProcessGone: (_, _) => _lost(),
     onLoadStop: (controller, _) async {
       _loaded = true;
-      final height = await controller.getContentHeight();
-      if (height != null && height > 0) widget.onHeight(height.toDouble());
+      // The Windows plugin has no getContentHeight. What the app runs itself
+      // works although the scripts of the page are off.
+      final height = Platform.isWindows
+          ? await controller.evaluateJavascript(
+              source: 'document.documentElement.scrollHeight',
+            )
+          : await controller.getContentHeight();
+      if (height is num && height > 0) widget.onHeight(height.toDouble());
     },
     shouldOverrideUrlLoading: (controller, action) async {
       final url = action.request.url;
