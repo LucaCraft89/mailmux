@@ -21,7 +21,7 @@ final virusScanProvider = FutureProvider.autoDispose
 
 /// Small copies of attached pictures, by message and part; kept for a while
 /// so that going back and forth between conversations loads them once.
-final _thumbnailProvider = FutureProvider.autoDispose
+final thumbnailProvider = FutureProvider.autoDispose
     .family<Uint8List, (String, int)>((ref, p) async {
       final bytes = await ref
           .watch(apiProvider)
@@ -41,6 +41,39 @@ String fileSize(int bytes) {
   return '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';
 }
 
+/// Saves a file of a message; asks first when the scanner finds a virus.
+Future<void> downloadAttachment(
+  BuildContext context,
+  WidgetRef ref,
+  String messageId,
+  AttachmentInfo a,
+) async {
+  final l = context.l10n;
+  final toasts = context.toasts;
+  final api = ref.read(apiProvider);
+  try {
+    Uint8List bytes;
+    try {
+      bytes = await api.attachment(messageId, a.partIndex);
+    } on ConflictException {
+      // The server checks again: it may know more viruses by now.
+      if (!context.mounted) return;
+      final sure = await showDialog<bool>(
+        context: context,
+        builder: (_) => _InfectedDialog(a.filename ?? l.attachmentUnnamed),
+      );
+      if (sure != true) return;
+      bytes = await api.attachment(messageId, a.partIndex, infected: true);
+    }
+    final path = await saveBytes(a.filename ?? 'attachment', bytes);
+    toasts.show(path == null ? l.downloadStarted : l.savedTo(path));
+  } on ApiException catch (e) {
+    toasts.error(describeError(l, e));
+  } catch (_) {
+    toasts.error(l.errorUnexpected);
+  }
+}
+
 /// The files of a message, to look at or download, and whether they hold a virus.
 class AttachmentChips extends ConsumerWidget {
   const AttachmentChips({
@@ -56,37 +89,6 @@ class AttachmentChips extends ConsumerWidget {
   /// Whether the server has a virus scanner.
   final bool scanned;
 
-  Future<void> _download(
-    BuildContext context,
-    WidgetRef ref,
-    AttachmentInfo a,
-  ) async {
-    final l = context.l10n;
-    final toasts = context.toasts;
-    final api = ref.read(apiProvider);
-    try {
-      Uint8List bytes;
-      try {
-        bytes = await api.attachment(messageId, a.partIndex);
-      } on ConflictException {
-        // The server checks again: it may know more viruses by now.
-        if (!context.mounted) return;
-        final sure = await showDialog<bool>(
-          context: context,
-          builder: (_) => _InfectedDialog(a.filename ?? l.attachmentUnnamed),
-        );
-        if (sure != true) return;
-        bytes = await api.attachment(messageId, a.partIndex, infected: true);
-      }
-      final path = await saveBytes(a.filename ?? 'attachment', bytes);
-      toasts.show(path == null ? l.downloadStarted : l.savedTo(path));
-    } on ApiException catch (e) {
-      toasts.error(describeError(l, e));
-    } catch (_) {
-      toasts.error(l.errorUnexpected);
-    }
-  }
-
   void _open(BuildContext context, WidgetRef ref, AttachmentInfo a) {
     final shown = files.where((f) => previewKind(f) != null).toList();
     Navigator.of(context).push(
@@ -96,7 +98,8 @@ class AttachmentChips extends ConsumerWidget {
           messageId: messageId,
           files: shown,
           start: shown.indexOf(a),
-          onDownload: (context, file) => _download(context, ref, file),
+          onDownload: (context, file) =>
+              downloadAttachment(context, ref, messageId, file),
         ),
       ),
     );
@@ -210,7 +213,8 @@ class AttachmentChips extends ConsumerWidget {
                   ),
                   side: BorderSide(color: cs.error),
                   tooltip: l.virusFound,
-                  onPressed: () => _download(context, ref, a),
+                  onPressed: () =>
+                      downloadAttachment(context, ref, messageId, a),
                 )
               else
                 ActionChip(
@@ -228,7 +232,7 @@ class AttachmentChips extends ConsumerWidget {
                       ? l.download
                       : l.attachmentOpen,
                   onPressed: () => previewKind(a) == null
-                      ? _download(context, ref, a)
+                      ? downloadAttachment(context, ref, messageId, a)
                       : _open(context, ref, a),
                 ),
           ],
@@ -271,7 +275,7 @@ class _PictureTile extends ConsumerWidget {
     final cs = t.colorScheme;
     final name = file.filename ?? l.attachmentUnnamed;
     final bytes = ref
-        .watch(_thumbnailProvider((messageId, file.partIndex)))
+        .watch(thumbnailProvider((messageId, file.partIndex)))
         .value;
     final icon = Icon(Icons.image_outlined, color: cs.onSurfaceVariant);
     return Tooltip(

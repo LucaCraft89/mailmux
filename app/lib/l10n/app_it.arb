@@ -1332,5 +1332,18 @@
   "desktopAutostart": "Avvia con il computer",
   "desktopAutostartHint": "In background, senza finestra.",
   "desktopQuit": "Esci da Mailmux",
-  "desktopChangeFailed": "Non è stato possibile cambiarlo su questo computer."
+  "desktopChangeFailed": "Non è stato possibile cambiarlo su questo computer.",
+  "files": "File",
+  "filesSearch": "Cerca file: nome, mittente, testo",
+  "filesAll": "Tutti",
+  "filesImages": "Immagini",
+  "filesPdf": "PDF",
+  "filesDocuments": "Documenti",
+  "filesSheets": "Fogli",
+  "filesSlides": "Presentazioni",
+  "filesArchives": "Archivi",
+  "filesMedia": "Audio e video",
+  "filesOther": "Altro",
+  "filesNone": "Nessun file qui.",
+  "filesGoTo": "Vai alla conversazione"
 }

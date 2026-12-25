@@ -41,6 +41,11 @@ PDF, pictures, Office and text files open in Mailmux, without a download. Search
 the words in them, and in [scans](../install/extras#search-in-scans) if the server is
 set up for it.
 
+**Files** in the navigation lists what is attached to all your mail, the newest
+first. Pick a kind, such as pictures or PDF, or search as you do for mail:
+`from:anna invoice`. The menu of a file leads to its conversation; in the grid of
+pictures a long press does.
+
 ## Keyboard
 
 | | |

@@ -672,7 +672,7 @@ const MAX_BY_MEANING: i64 = 50;
 
 /// The filter within `accounts`. Like Gmail, trash and spam are excluded
 /// unless the query names a location.
-fn scoped(filter: &str, node: &mailmux_search::Node, accounts: Option<Vec<Uuid>>) -> String {
+pub(super) fn scoped(filter: &str, node: &mailmux_search::Node, accounts: Option<Vec<Uuid>>) -> String {
     let mut sql = filter.to_string();
     if !mailmux_search::has_location_filter(node) {
         sql.push_str(
