@@ -33,6 +33,7 @@ pub struct NewSubscription<'a> {
     pub p256dh: &'a str,
     pub auth: &'a str,
     pub device_name: &'a str,
+    pub session: Uuid,
 }
 
 const COLS: &str = "id, user_id, kind, endpoint, p256dh, auth, device_name, created_at, last_success_at, failures";
@@ -55,11 +56,11 @@ fn row(r: &sqlx::postgres::PgRow) -> PushSubscription {
 /// Register (or refresh, if the endpoint is known) a subscription.
 pub async fn upsert(tx: &mut Tx, user: UserId, s: &NewSubscription<'_>) -> Result<PushSubscription> {
     let r = sqlx::query(&format!(
-        "INSERT INTO push_subscriptions (id, user_id, kind, endpoint, p256dh, auth, device_name)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
+        "INSERT INTO push_subscriptions (id, user_id, kind, endpoint, p256dh, auth, device_name, session_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          ON CONFLICT (user_id, endpoint) DO UPDATE
            SET kind = EXCLUDED.kind, p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth,
-               device_name = EXCLUDED.device_name, failures = 0
+               device_name = EXCLUDED.device_name, session_id = EXCLUDED.session_id, failures = 0
          RETURNING {COLS}"
     ))
     .bind(Uuid::now_v7())
@@ -69,6 +70,7 @@ pub async fn upsert(tx: &mut Tx, user: UserId, s: &NewSubscription<'_>) -> Resul
     .bind(s.p256dh)
     .bind(s.auth)
     .bind(s.device_name)
+    .bind(s.session)
     .fetch_one(&mut **tx)
     .await?;
     Ok(row(&r))

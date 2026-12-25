@@ -1,5 +1,5 @@
 //! `mailmux` binary: `serve` (default), `gen-key`, `migrate`, `healthcheck`,
-//! `backup` and `restore <file>`.
+//! `backup`, `restore <file>` and `version`.
 
 mod api;
 mod auto_calendar;
@@ -72,6 +72,10 @@ async fn run() -> anyhow::Result<()> {
     match std::env::args().nth(1).as_deref().unwrap_or("serve") {
         "serve" => serve().await,
         "gen-key" => gen_key(),
+        "version" | "--version" => {
+            println!("{}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
         "healthcheck" => healthcheck().await,
         "migrate" => {
             let cfg = Config::load()?;
@@ -84,7 +88,7 @@ async fn run() -> anyhow::Result<()> {
             let file = std::env::args().nth(2).context("usage: mailmux restore <file>")?;
             restore(file.into()).await
         }
-        other => anyhow::bail!("unknown command {other:?}; use serve, gen-key, migrate, healthcheck, backup or restore"),
+        other => anyhow::bail!("unknown command {other:?}; use serve, gen-key, migrate, healthcheck, backup, restore or version"),
     }
 }
 
@@ -176,7 +180,11 @@ async fn serve() -> anyhow::Result<()> {
         tracing::info!(name = %b.name, "backup written before upgrading the database");
     }
     store.migrate().await.context("running migrations")?;
-    if cfg.trusted_proxies.is_empty() {
+    let (trusted, wrong) = cfg.trusted_networks();
+    for w in wrong {
+        tracing::warn!("MAILMUX_TRUSTED_PROXIES: {w:?} is neither an address, a network nor `private`; it is ignored");
+    }
+    if trusted.is_empty() {
         tracing::warn!("MAILMUX_TRUSTED_PROXIES is empty: client IPs will be the reverse proxy's address");
     }
 
@@ -185,6 +193,7 @@ async fn serve() -> anyhow::Result<()> {
     let (pusher, push_worker) = push::channel();
     let state = AppState(Arc::new(Inner {
         config: cfg.clone(),
+        trusted,
         store,
         blobs,
         keys,

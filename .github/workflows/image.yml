@@ -27,7 +27,7 @@ jobs:
         run: |
           docker buildx build --load -t mailmux:standard --target standard .
           docker buildx build --load -t mailmux:ocr --target ocr .
-      - name: Set up and start as in docs/DEPLOY.md
+      - name: Set up and start with Docker
         run: |
           for variant in standard ocr; do
             rm -rf .env secrets
@@ -37,6 +37,25 @@ jobs:
             curl -fsS localhost:8080/ | grep -q flutter_bootstrap.js
             docker compose down -v
           done
+      - name: The server without Docker
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          mkdir -p pack/mailmux server
+          c=$(docker create mailmux:standard)
+          docker cp "$c:/usr/local/bin/mailmux" pack/mailmux/
+          docker cp "$c:/usr/share/mailmux/web" pack/mailmux/
+          docker rm "$c"
+          cp deploy/install.sh deploy/mailmux.service LICENSE pack/mailmux/
+          tar -czf "server/mailmux-$version-server-linux-$(uname -m).tar.gz" --owner=0 --group=0 -C pack mailmux
+          # Once to install, once to update.
+          sudo MAILMUX_TARBALL="$(ls "$PWD"/server/*.tar.gz)" deploy/install.sh http://localhost:8080
+          sudo MAILMUX_TARBALL="$(ls "$PWD"/server/*.tar.gz)" mailmux-update
+          curl -fsS localhost:8080/api/v1/setup | grep '"needs_setup":true'
+          curl -fsS localhost:8080/ | grep -q flutter_bootstrap.js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-server-${{ matrix.runner }}
+          path: server
       - name: Publish this architecture
         if: github.ref_type == 'tag'
         env:
@@ -88,7 +107,8 @@ jobs:
           for variant in standard ocr; do
             suffix=$([ "$variant" = ocr ] && echo -ocr || true)
             tags=(-t "$image:${GITHUB_REF_NAME#v}$suffix")
-            # v1.2.0-beta.1 is not what `latest` should give.
+            # `beta` is always the newest; `latest` is never v1.2.0-beta.1.
+            tags+=(-t "$image:beta$suffix")
             [[ "$GITHUB_REF_NAME" == *-* ]] || tags+=(-t "$image:latest$suffix")
             (cd "digests/$variant" && docker buildx imagetools create "${tags[@]}" $(printf "$image@sha256:%s " *))
           done

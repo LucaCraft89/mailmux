@@ -57,7 +57,7 @@ jobs:
           android/smoke.sh "$RUNNER_TEMP/out/mailmux-$VERSION-android-x86_64.apk" "$RUNNER_TEMP/screen.png"
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: android-screen, path: "${{ runner.temp }}/screen.png", if-no-files-found: ignore }
+        with: { name: android-screen, path: "${{ runner.temp }}/screen*.png", if-no-files-found: ignore }
       - uses: actions/upload-artifact@v4
         with: { name: app-android, path: "${{ runner.temp }}/out" }
   linux:
@@ -84,6 +84,8 @@ jobs:
           mkdir "$RUNNER_TEMP/out"
           linux/packaging/appimage.sh "$RUNNER_TEMP/out/mailmux-$VERSION-linux-$(uname -m).AppImage"
           linux/packaging/deb.sh "$VERSION" "$RUNNER_TEMP/out/mailmux-$VERSION-linux-$(dpkg --print-architecture).deb"
+      - name: Draw a formatted message
+        run: xvfb-run -a flutter test integration_test -d linux
       - name: Start the AppImage and the package
         run: |
           linux/packaging/smoke.sh "$RUNNER_TEMP"/screen-appimage.png "$RUNNER_TEMP"/out/*.AppImage --appimage-extract-and-run
@@ -107,5 +109,22 @@ jobs:
           mv build/windows/x64/runner/Release build/windows/x64/runner/Mailmux
           cd build/windows/x64/runner
           7z a "$RUNNER_TEMP/out/mailmux-$VERSION-windows-x64.zip" Mailmux
+      - name: Start it and look
+        shell: pwsh
+        run: |
+          $app = Start-Process build/windows/x64/runner/Mailmux/mailmux.exe -PassThru
+          Start-Sleep 20
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $screen = [System.Windows.Forms.SystemInformation]::VirtualScreen
+          $picture = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
+          [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen($screen.Location, [System.Drawing.Point]::Empty, $screen.Size)
+          $picture.Save("$env:RUNNER_TEMP/screen.png")
+          if ($app.HasExited) { throw "It ended with $($app.ExitCode)" }
+          Stop-Process $app
+      - name: Draw a formatted message
+        run: flutter test integration_test -d windows
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: windows-screen, path: "${{ runner.temp }}/screen.png", if-no-files-found: ignore }
       - uses: actions/upload-artifact@v4
         with: { name: app-windows, path: "${{ runner.temp }}/out" }

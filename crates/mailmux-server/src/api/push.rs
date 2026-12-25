@@ -49,7 +49,7 @@ pub async fn subscribe(State(st): State<AppState>, user: AuthUser, Json(req): Js
     let sub = push::upsert(
         &mut tx,
         user.id,
-        &NewSubscription { kind: &req.kind, endpoint: &req.endpoint, p256dh: &req.keys.p256dh, auth: &req.keys.auth, device_name: &name },
+        &NewSubscription { kind: &req.kind, endpoint: &req.endpoint, p256dh: &req.keys.p256dh, auth: &req.keys.auth, device_name: &name, session: user.session_id },
     )
     .await?;
     tx.commit().await?;

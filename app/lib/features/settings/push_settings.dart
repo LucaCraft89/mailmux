@@ -8,6 +8,7 @@ import '../../core/push/device_push.dart';
 import '../../core/util/dates.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
+import '../theme/theme_controller.dart';
 import '../../core/toast/toast.dart';
 import 'quiet_hours.dart';
 
@@ -15,6 +16,30 @@ import 'quiet_hours.dart';
 final pushEnabledProvider = FutureProvider.autoDispose<bool>(
   (ref) => ref.watch(devicePushProvider).isEnabled(),
 );
+
+const _kPushUser = 'push_user';
+
+/// Notifications end on the server when the device is signed out there. Once
+/// the same user is back this registers the device again; for anybody else
+/// they stay off until they turn them on.
+final pushFollowsUserProvider = FutureProvider.autoDispose<void>((ref) async {
+  final me = ref.watch(sessionProvider.select((s) => s.user?.id));
+  final push = ref.watch(devicePushProvider);
+  final api = ref.watch(apiProvider);
+  final prefs = ref.watch(sharedPreferencesProvider);
+  if (me == null || !push.isSupported) return;
+  try {
+    if (!await push.isEnabled()) return;
+    if ((prefs.getString(_kPushUser) ?? me) == me) {
+      await push.enable(api);
+      await prefs.setString(_kPushUser, me);
+    } else {
+      await push.disable(api);
+    }
+  } catch (_) {
+    // Offline, or the permission is gone: the next start tries again.
+  }
+});
 
 /// All of this user's devices that receive notifications.
 final pushDevicesProvider = FutureProvider.autoDispose<List<PushDevice>>(
@@ -57,6 +82,10 @@ class _NotificationsPanelState extends ConsumerState<NotificationsPanel> {
     try {
       if (on) {
         await push.enable(api);
+        final me = ref.read(sessionProvider).user?.id;
+        if (me != null) {
+          await ref.read(sharedPreferencesProvider).setString(_kPushUser, me);
+        }
       } else {
         await push.disable(api);
       }

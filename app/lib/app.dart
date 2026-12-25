@@ -64,7 +64,8 @@ SystemUiOverlayStyle _systemBars(Brightness theme) {
     statusBarBrightness: theme,
     systemNavigationBarColor: Colors.transparent,
     systemNavigationBarIconBrightness: icons,
-    systemNavigationBarContrastEnforced: false,
+    // A veil behind the three buttons; nothing behind the gesture bar.
+    systemNavigationBarContrastEnforced: true,
   );
 }
 

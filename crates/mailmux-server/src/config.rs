@@ -1,6 +1,7 @@
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 
+use ipnet::IpNet;
 use serde::Deserialize;
 
 /// Server configuration. Loaded from an optional TOML file
@@ -19,7 +20,9 @@ pub struct Config {
     pub data_dir: PathBuf,
     /// Public URL as seen by clients (for OAuth redirects and links).
     pub public_url: Option<String>,
-    /// Reverse proxies whose X-Forwarded-For header is trusted. Empty = trust none.
+    /// Reverse proxies whose X-Forwarded-For header is trusted: addresses,
+    /// networks (`10.0.0.0/8`) or `private` for every private network.
+    /// Empty = trust none.
     pub trusted_proxies: Vec<String>,
     pub session_days: i64,
     /// Seconds between polls for providers without push.
@@ -64,6 +67,8 @@ pub struct Config {
     pub clamav: Option<String>,
 }
 
+const PRIVATE: [&str; 7] = ["127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "::1/128", "fc00::/7"];
+
 impl Default for Config {
     fn default() -> Self {
         Self {
@@ -95,6 +100,24 @@ impl Default for Config {
 }
 
 impl Config {
+    /// The networks of `trusted_proxies`; what is neither an address nor a
+    /// network is returned as an error text and trusts nobody.
+    pub fn trusted_networks(&self) -> (Vec<IpNet>, Vec<String>) {
+        let (mut nets, mut wrong) = (Vec::new(), Vec::new());
+        for p in &self.trusted_proxies {
+            if p == "private" {
+                nets.extend(PRIVATE.iter().map(|n| n.parse::<IpNet>().expect("a constant")));
+            } else if let Ok(net) = p.parse::<IpNet>() {
+                nets.push(net);
+            } else if let Ok(ip) = p.parse::<IpAddr>() {
+                nets.push(ip.into());
+            } else {
+                wrong.push(p.clone());
+            }
+        }
+        (nets, wrong)
+    }
+
     pub fn backup_dir(&self) -> PathBuf {
         self.backup_dir.clone().unwrap_or_else(|| self.data_dir.join("backups"))
     }
@@ -181,5 +204,23 @@ impl Config {
             cfg.poll_interval_secs = v.parse()?;
         }
         Ok(cfg)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trusted_proxies_are_addresses_networks_or_private() {
+        let cfg = Config {
+            trusted_proxies: ["203.0.113.7", "2001:db8::/32", "private", "npm"].map(String::from).to_vec(),
+            ..Config::default()
+        };
+        let (nets, wrong) = cfg.trusted_networks();
+        let trusts = |ip: &str| nets.iter().any(|n| n.contains(&ip.parse::<IpAddr>().unwrap()));
+        assert!(trusts("203.0.113.7") && trusts("2001:db8::9") && trusts("172.18.0.1") && trusts("::1"));
+        assert!(!trusts("203.0.113.8") && !trusts("172.32.0.1") && !trusts("2001:db9::1"));
+        assert_eq!(wrong, ["npm"]);
     }
 }

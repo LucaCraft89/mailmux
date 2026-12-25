@@ -38,10 +38,49 @@ Widget buildHtmlView(
       onFailed: onFailed,
     );
   }
-  return InAppWebView(
+  return _WebView(
     key: ValueKey(document.hashCode),
+    document: document,
+    onHeight: onHeight,
+    onFailed: onFailed,
+  );
+}
+
+class _WebView extends StatefulWidget {
+  const _WebView({
+    super.key,
+    required this.document,
+    required this.onHeight,
+    required this.onFailed,
+  });
+  final String document;
+  final void Function(double height) onHeight;
+  final void Function({required bool noWebKit}) onFailed;
+
+  @override
+  State<_WebView> createState() => _WebViewState();
+}
+
+class _WebViewState extends State<_WebView> {
+  int _losses = 0;
+  bool _loaded = false;
+
+  /// The process that draws is gone: Android ends it when memory is short,
+  /// and would end the app as well if nobody took notice.
+  void _lost() {
+    if (!mounted) return;
+    if (!_loaded || _losses == 3) return widget.onFailed(noWebKit: false);
+    setState(() {
+      _losses++;
+      _loaded = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => InAppWebView(
+    key: ValueKey(_losses),
     initialData: InAppWebViewInitialData(
-      data: document,
+      data: widget.document,
       mimeType: 'text/html',
       encoding: 'utf-8',
     ),
@@ -60,9 +99,11 @@ Widget buildHtmlView(
       cacheEnabled: false,
       thirdPartyCookiesEnabled: false,
     ),
+    onRenderProcessGone: (_, _) => _lost(),
     onLoadStop: (controller, _) async {
+      _loaded = true;
       final height = await controller.getContentHeight();
-      if (height != null && height > 0) onHeight(height.toDouble());
+      if (height != null && height > 0) widget.onHeight(height.toDouble());
     },
     shouldOverrideUrlLoading: (controller, action) async {
       final url = action.request.url;

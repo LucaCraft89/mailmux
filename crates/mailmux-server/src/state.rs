@@ -44,6 +44,8 @@ pub struct AppState(pub Arc<Inner>);
 
 pub struct Inner {
     pub config: Config,
+    /// `Config::trusted_networks`
+    pub trusted: Vec<ipnet::IpNet>,
     pub store: Store,
     pub blobs: Arc<dyn BlobStore>,
     pub keys: Keys,
