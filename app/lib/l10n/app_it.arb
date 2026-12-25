@@ -1352,5 +1352,14 @@
   "readAloudBack": "Un po’ indietro",
   "readAloudNext": "Un po’ avanti",
   "readAloudStop": "Ferma la lettura",
-  "readAloudNoVoice": "Nessuna voce su questo dispositivo può leggerlo. Installane una nelle impostazioni di sintesi vocale."
+  "readAloudNoVoice": "Nessuna voce su questo dispositivo può leggerlo. Installane una nelle impostazioni di sintesi vocale.",
+  "receiptAsk": "Chiedi conferma di lettura",
+  "receiptWillAsk": "Conferma di lettura richiesta",
+  "receiptAsked": "{address} vorrebbe sapere che lo hai letto.",
+  "receiptSend": "Invia conferma",
+  "receiptIgnore": "Non dirlo",
+  "receiptSent": "Conferma di lettura inviata",
+  "receiptSubject": "Letto: {subject}",
+  "receiptText": "Il tuo messaggio “{subject}” è stato aperto. Questo non dice che sia stato compreso.",
+  "readBy": "Letto da {address}, {date}"
 }

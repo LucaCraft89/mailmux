@@ -1375,6 +1375,18 @@ class MailmuxApi {
     body: {'answer': answer, 'subject': subject},
   );
 
+  /// Sends the read receipt that a message asks for, or settles that none is.
+  Future<void> answerReceipt(
+    String messageId, {
+    required bool send,
+    required String subject,
+    required String text,
+  }) => _obj(
+    'POST',
+    '/messages/${Uri.encodeComponent(messageId)}/receipt',
+    body: {'send': send, 'subject': subject, 'text': text},
+  );
+
   /// Uploads a file for a draft: an attachment or an inline image.
   Future<Attachment> upload(
     Uint8List bytes, {

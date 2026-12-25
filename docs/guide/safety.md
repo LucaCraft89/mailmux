@@ -25,6 +25,11 @@ Pictures from the web tell senders that and where you opened a mail. Mailmux blo
 **Show images** loads them through the server, without tracking pixels, for this message or
 always for this sender.
 
+## Read receipts
+
+When a sender asks for a read receipt, Mailmux shows who would get it and asks you.
+Nothing is sent unless you press **Send receipt**. Likely scams and mail in Spam can't ask.
+
 ## Signed mail
 
 S/MIME and OpenPGP signatures are checked and shown. Encrypted mail is not supported yet.

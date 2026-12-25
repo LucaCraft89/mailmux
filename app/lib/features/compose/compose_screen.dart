@@ -114,6 +114,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
 
   /// Days to wait for an answer before the message comes up again.
   late int? _remindDays = widget.draft.remindDays;
+  late bool _askReceipt = widget.draft.askReceipt;
 
   /// The account, with the address that is written from.
   Account? get _account {
@@ -336,6 +337,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
       accountId: _accountId,
       from: _from,
       remindDays: _remindDays,
+      askReceipt: _askReceipt,
       to: _recipients(_to),
       cc: _recipients(_cc),
       bcc: _recipients(_bcc),
@@ -538,6 +540,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
       if (d.accountId != null) _accountId = d.accountId;
       _from = d.from;
       _remindDays = d.remindDays;
+      _askReceipt = d.askReceipt;
       if (d.cc.isNotEmpty || d.bcc.isNotEmpty) _showCc = true;
       _revision = d.revision;
       _savedSnapshot = _snapshot(_content());
@@ -717,6 +720,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
             accountId: _accountId!,
             from: _from,
             remindDays: _remindDays,
+            askReceipt: _askReceipt,
             to: _to.addresses,
             cc: _cc.addresses,
             bcc: _bcc.addresses,
@@ -892,6 +896,19 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
               ? null
               : () => menu.isOpen ? menu.close() : menu.open(),
         ),
+      ),
+      OutlinedButton.icon(
+        key: const Key('compose.receipt'),
+        icon: Icon(
+          _askReceipt ? Icons.mark_email_read : Icons.mark_email_read_outlined,
+        ),
+        label: Text(_askReceipt ? l.receiptWillAsk : l.receiptAsk),
+        onPressed: _sending
+            ? null
+            : () {
+                setState(() => _askReceipt = !_askReceipt);
+                _onEdit();
+              },
       ),
     ];
     ref.listen(liveEventsProvider.select((s) => s.connected), (_, up) {

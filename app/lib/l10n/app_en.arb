@@ -3237,5 +3237,45 @@
   "readAloudBack": "Back a bit",
   "readAloudNext": "Skip ahead",
   "readAloudStop": "Stop reading",
-  "readAloudNoVoice": "No voice on this device can read this. Install one in its text-to-speech settings."
+  "readAloudNoVoice": "No voice on this device can read this. Install one in its text-to-speech settings.",
+  "receiptAsk": "Ask for a read receipt",
+  "receiptWillAsk": "Asks for a read receipt",
+  "receiptAsked": "{address} would like to know that you read this.",
+  "@receiptAsked": {
+    "placeholders": {
+      "address": {
+        "type": "String"
+      }
+    }
+  },
+  "receiptSend": "Send receipt",
+  "receiptIgnore": "Don’t tell",
+  "receiptSent": "Read receipt sent",
+  "receiptSubject": "Read: {subject}",
+  "@receiptSubject": {
+    "placeholders": {
+      "subject": {
+        "type": "String"
+      }
+    }
+  },
+  "receiptText": "Your message “{subject}” was opened. This does not say that it was understood.",
+  "@receiptText": {
+    "placeholders": {
+      "subject": {
+        "type": "String"
+      }
+    }
+  },
+  "readBy": "Read by {address}, {date}",
+  "@readBy": {
+    "placeholders": {
+      "address": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  }
 }
