@@ -1,3 +1,8 @@
+---
+title: 'First steps for admins'
+description: 'What to do after installing Mailmux: save the master key, set the address, connect Google and Microsoft, invite people.'
+---
+
 # First steps for admins
 
 Whoever opens a new server first creates its **administrator**. That is a normal

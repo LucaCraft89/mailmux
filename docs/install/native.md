@@ -1,3 +1,8 @@
+---
+title: 'Install on Debian and Ubuntu without Docker'
+description: 'Install Mailmux on Debian 13 or Ubuntu 24.04 as a system service with PostgreSQL, with one script.'
+---
+
 # Without Docker
 
 For Debian 13 and Ubuntu 24.04: a virtual machine, a server, or a container you

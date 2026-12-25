@@ -1,3 +1,8 @@
+---
+title: 'Connect Outlook.com and Microsoft 365'
+description: 'Connect Outlook.com, Hotmail and Microsoft 365 to a self-hosted mail client with your own Microsoft Entra app registration, step by step.'
+---
+
 # Outlook and Microsoft 365
 
 Mailmux talks to Outlook.com and Microsoft 365 mailboxes through Microsoft

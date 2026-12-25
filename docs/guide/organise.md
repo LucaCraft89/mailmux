@@ -1,3 +1,8 @@
+---
+title: 'Rules, labels and filters for all accounts'
+description: 'One set of mail rules and labels for Gmail, Outlook and IMAP together, working on the server. Import filters from Gmail and Thunderbird.'
+---
+
 # Rules, labels, order
 
 ## Labels

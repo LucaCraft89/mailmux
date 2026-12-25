@@ -1,3 +1,8 @@
+---
+title: 'Install a self-hosted mail client'
+description: 'What Mailmux needs and three ways to install it: Docker Compose, a Proxmox LXC container, or Debian and Ubuntu without Docker.'
+---
+
 # Install Mailmux
 
 Mailmux is one server that you run, and apps that sign in to it. The server

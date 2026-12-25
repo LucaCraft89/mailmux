@@ -1,3 +1,8 @@
+---
+title: 'Windows mail client'
+description: 'Install the native Mailmux app on Windows 10 and 11 and connect it to your own server.'
+---
+
 # Windows
 
 Windows 10 or 11, 64 bit.

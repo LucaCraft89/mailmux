@@ -1,3 +1,8 @@
+---
+title: 'Users: add, help, remove'
+description: 'Several people on one Mailmux server: create users, help with a lost password, remove them.'
+---
+
 # Users
 
 Every person has a user of their own. Nobody can sign up by themselves: you create

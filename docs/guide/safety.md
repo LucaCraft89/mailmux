@@ -1,3 +1,8 @@
+---
+title: 'Phishing warnings and tracker blocking'
+description: 'How Mailmux checks senders, links and attachments, blocks trackers and verifies S/MIME and OpenPGP signatures.'
+---
+
 # Safety and privacy
 
 ## The badge

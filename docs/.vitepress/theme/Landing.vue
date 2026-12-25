@@ -55,7 +55,7 @@ const apps = [
       <div class="words">
         <h1>Every mailbox.<br />One inbox.<br />Your server.</h1>
         <p>
-          Mailmux collects Gmail, Outlook, iCloud, Proton and any IMAP account on a machine you own, and shows them in
+          Mailmux is a self-hosted mail client. It collects Gmail, Outlook, iCloud, Proton and any IMAP account on a machine you own, and shows them in
           fast, native apps.
         </p>
         <div class="actions">
@@ -121,6 +121,21 @@ const apps = [
           <h3>{{ title }}</h3>
           <p>{{ text }}</p>
         </a>
+      </div>
+    </section>
+
+    <section class="pair">
+      <div class="card primary">
+        <h2>Gmail stops collecting</h2>
+        <p>
+          “Check mail from other accounts” ends in January 2027. What you can do about it, with Mailmux and without.
+        </p>
+        <a :href="withBase('/accounts/gmail-other-accounts')">Your options</a>
+      </div>
+      <div class="card inverse">
+        <h2>Is it for you?</h2>
+        <p>How it compares with Gmail, Roundcube and Thunderbird, where it runs and what it costs.</p>
+        <a :href="withBase('/guide/questions')">Questions and answers</a>
       </div>
     </section>
 

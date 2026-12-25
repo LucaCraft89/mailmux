@@ -1,3 +1,8 @@
+---
+title: 'Self-hosted AI for email: search, summaries, MCP'
+description: 'Optional AI for your mail that can run on your own server: search by meaning, summaries, drafts and assistants through MCP. Off until you turn it on.'
+---
+
 # AI features
 
 Optional, and off until you set them up. Everything here can run on your own

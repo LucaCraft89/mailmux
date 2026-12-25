@@ -1,3 +1,8 @@
+---
+title: 'Nginx Proxy Manager and NPMplus'
+description: 'Put Mailmux behind Nginx Proxy Manager or NPMplus: which address to enter, the settings to change, and fixes for common errors.'
+---
+
 # NPM and NPMplus
 
 For [Nginx Proxy Manager](https://nginxproxymanager.com) and

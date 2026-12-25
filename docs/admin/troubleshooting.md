@@ -1,3 +1,8 @@
+---
+title: 'Troubleshooting'
+description: 'Mailmux does not start, shows 502 Bad Gateway, or new mail comes late? What the messages in the log mean and what to do.'
+---
+
 # Troubleshooting
 
 Start with the log: `docker compose logs --tail 100 mailmux`, or without Docker

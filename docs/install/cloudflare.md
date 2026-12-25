@@ -1,3 +1,8 @@
+---
+title: 'Cloudflare Tunnel for a self-hosted mail client'
+description: 'Reach Mailmux through a Cloudflare Tunnel, without port forwarding and behind CGNAT, and what you give up for it.'
+---
+
 # Cloudflare Tunnel
 
 A small program next to Mailmux keeps a connection to Cloudflare open, and

@@ -1,3 +1,8 @@
+---
+title: 'Install with Docker Compose'
+description: 'Install the self-hosted mail client Mailmux with Docker Compose: a setup script asks a few questions, HTTPS included if you like.'
+---
+
 # Docker
 
 You need [Docker](https://docs.docker.com/engine/install/) with the Compose

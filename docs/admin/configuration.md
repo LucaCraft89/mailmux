@@ -1,3 +1,8 @@
+---
+title: 'Configuration and environment variables'
+description: 'All settings of a Mailmux server: environment variables for Docker, Proxmox and Debian, with their default values.'
+---
+
 # Configuration
 
 The server reads its settings from environment variables. Everything else, such

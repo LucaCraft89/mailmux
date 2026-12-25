@@ -1,3 +1,8 @@
+---
+title: 'JMAP client for Fastmail and Stalwart'
+description: 'Connect Fastmail, Stalwart and other JMAP servers to Mailmux with a token, for mail that arrives at once.'
+---
+
 # Fastmail and Stalwart (JMAP)
 
 JMAP is a newer way to talk to mail servers. New mail and changes arrive at once,

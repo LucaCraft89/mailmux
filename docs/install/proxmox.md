@@ -1,3 +1,8 @@
+---
+title: 'Install in a Proxmox LXC container'
+description: 'One command makes a Debian LXC container on Proxmox VE and installs the self-hosted mail client Mailmux in it.'
+---
+
 # Proxmox container
 
 One command makes a small Debian container (LXC) and installs Mailmux in it,

@@ -1,3 +1,8 @@
+---
+title: 'Connect Gmail with your own OAuth client'
+description: 'Connect Gmail and Google Workspace to a self-hosted mail client: create your own Google Cloud OAuth client, step by step, without weekly sign-ins.'
+---
+
 # Gmail
 
 Mailmux talks to Gmail through the Gmail API with your **own** Google Cloud

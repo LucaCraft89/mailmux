@@ -1,3 +1,8 @@
+---
+title: 'The unified inbox'
+description: 'One inbox for all mail accounts: tabs, snooze, reminders, groups of accounts, swipes and keyboard shortcuts.'
+---
+
 # The inbox
 
 The **unified inbox** shows the mail of all your accounts, newest first. A small

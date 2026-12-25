@@ -1,3 +1,8 @@
+---
+title: 'Roadmap'
+description: 'What works in Mailmux today and what comes next.'
+---
+
 # Mailmux roadmap
 
 The full product plan lives in [the plan](https://github.com/LucaCraft89/mailmux/blob/main/docs/dev/plan.md) . This file tracks phases and gates.

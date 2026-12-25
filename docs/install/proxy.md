@@ -1,3 +1,8 @@
+---
+title: 'Reverse proxy: what it needs'
+description: 'What a reverse proxy in front of Mailmux must do: HTTPS, live updates, long connections and the right headers.'
+---
+
 # What the reverse proxy needs
 
 Mailmux speaks plain HTTP on port 8080. A reverse proxy in front of it holds the
