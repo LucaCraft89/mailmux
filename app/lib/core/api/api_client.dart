@@ -480,6 +480,9 @@ class MailmuxApi {
   Future<List<SessionInfo>> sessions() async =>
       (await _list('/auth/sessions')).map(SessionInfo.fromJson).toList();
 
+  /// Signs out every device but this one.
+  Future<void> revokeOtherSessions() => _json('DELETE', '/auth/sessions');
+
   Future<void> revokeSession(String id) =>
       _json('DELETE', '/auth/sessions/${Uri.encodeComponent(id)}');
 
@@ -2111,6 +2114,16 @@ class MailmuxApi {
   /// Removes this device's subscription when only its endpoint is known.
   Future<void> unsubscribePush(String endpoint) =>
       _json('POST', '/push/unsubscribe', body: {'endpoint': endpoint});
+
+  /// The user's own log, newest first, from before the entry [before].
+  /// [kind]: `security`, `assistants` or null for everything.
+  Future<List<ActivityEntry>> activity({String? kind, int? before}) async {
+    final l = await _list(
+      '/activity',
+      query: {'kind': kind, 'before': before?.toString()},
+    );
+    return [for (final x in l) ActivityEntry.fromJson(x)];
+  }
 
   /// Null until they are set.
   Future<QuietHours?> quietHours() async {

@@ -3,6 +3,7 @@ pub mod away;
 pub mod folders;
 pub mod follow_ups;
 pub(crate) mod actions;
+pub mod activity;
 mod arrange;
 mod agents;
 pub mod auth;
@@ -64,7 +65,8 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/login", post(auth::login))
         .route("/auth/logout", post(auth::logout))
         .route("/auth/me", get(auth::me))
-        .route("/auth/sessions", get(auth::list_sessions))
+        .route("/auth/sessions", get(auth::list_sessions).delete(auth::revoke_others))
+        .route("/activity", get(activity::list))
         .route("/auth/sessions/{id}", delete(auth::revoke_session))
         .route("/auth/totp", post(auth::totp_begin))
         .route("/auth/totp/confirm", post(auth::totp_confirm))

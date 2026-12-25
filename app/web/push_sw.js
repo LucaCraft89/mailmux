@@ -12,7 +12,7 @@
 //   {"type":"no_answer","count":N},
 //   {"type":"account_needs_reauth"}, {"type":"approval_needed"},
 //   {"type":"digest_ready"}, {"type":"not_sent"},
-//   {"type":"disk_space","full":bool}, {"type":"test"}
+//   {"type":"disk_space","full":bool}, {"type":"new_login"}, {"type":"test"}
 //
 // A service worker cannot use the app's Dart localisations, so these strings
 // are English only. Keep them in sync with PushStrings.english in
@@ -65,6 +65,12 @@ function noticeFor(data) {
           ? "The server's disk is full: no new mail"
           : "The server's disk is filling up",
         tag: 'mailmux-disk',
+        renotify: true,
+      };
+    case 'new_login':
+      return {
+        body: 'New sign-in to your Mailmux account',
+        tag: 'mailmux-login',
         renotify: true,
       };
     case 'test':

@@ -19,6 +19,7 @@ class PushStrings {
     required this.notSent,
     required this.diskLow,
     required this.diskFull,
+    required this.newLogin,
   });
 
   final String title;
@@ -32,6 +33,7 @@ class PushStrings {
   final String notSent;
   final String diskLow;
   final String diskFull;
+  final String newLogin;
 
   /// Keep in sync with `web/push_sw.js`.
   static final english = PushStrings(
@@ -50,6 +52,7 @@ class PushStrings {
     notSent: 'A message was not sent',
     diskLow: "The server's disk is filling up",
     diskFull: "The server's disk is full: no new mail",
+    newLogin: 'New sign-in to your Mailmux account',
   );
 }
 
@@ -80,6 +83,7 @@ class PushNotice {
   static const digestTag = 'mailmux-digest';
   static const notSentTag = 'mailmux-not-sent';
   static const diskTag = 'mailmux-disk';
+  static const loginTag = 'mailmux-login';
 
   @override
   bool operator ==(Object other) =>
@@ -159,6 +163,13 @@ PushNotice? noticeForPayload(Object? payload, PushStrings s) {
         title: s.title,
         body: s.approvalNeeded,
         tag: PushNotice.approvalTag,
+        renotify: true,
+      );
+    case 'new_login':
+      return PushNotice(
+        title: s.title,
+        body: s.newLogin,
+        tag: PushNotice.loginTag,
         renotify: true,
       );
     case 'test':
