@@ -90,6 +90,7 @@ PushStrings _pushStrings() {
     notSent: l.pushNotSent,
     diskLow: l.pushDiskLow,
     diskFull: l.pushDiskFull,
+    newLogin: l.pushNewLogin,
   );
 }
 

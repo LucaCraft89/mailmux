@@ -249,6 +249,7 @@ pub(crate) async fn open_session(
     detail["session"] = json!(sid);
     detail["device"] = json!(device);
     st.store.audit(Some(user), "user", "login.success", detail, Some(ip)).await?;
+    st.push.send(user, crate::push::PushEvent::NewLogin);
     // Read now, so recovery_codes_left reflects a code just used.
     let user = st.store.user_by_id(user).await?;
     Ok(LoginResponse { token, expires_at, user: me_of(&user) })
@@ -289,6 +290,13 @@ pub async fn list_sessions(State(st): State<AppState>, user: AuthUser) -> ApiRes
             })
             .collect(),
     ))
+}
+
+/// Signs out every device but this one. Assistants stay.
+pub async fn revoke_others(State(st): State<AppState>, user: AuthUser) -> ApiResult<Json<serde_json::Value>> {
+    let n = st.store.revoke_other_sessions(user.id, Some(user.session_id)).await?;
+    st.store.audit(Some(user.id), "user", "session.others_revoked", json!({ "sessions_revoked": n }), None).await?;
+    Ok(Json(json!({ "revoked": n })))
 }
 
 pub async fn revoke_session(State(st): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> ApiResult<Json<serde_json::Value>> {

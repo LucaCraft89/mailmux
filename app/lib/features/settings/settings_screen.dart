@@ -20,6 +20,7 @@ import '../theme/theme_controller.dart';
 import '../theme/theme_screen.dart';
 import '../ai/ai.dart';
 import '../ai/digest.dart';
+import 'activity_screen.dart';
 import 'agents_screen.dart';
 import 'away_screen.dart';
 import 'ai_private_screen.dart';
@@ -345,7 +346,27 @@ class SettingsScreen extends ConsumerWidget {
                   ],
                 ),
               ),
-              _Section(title: l.sessions, child: const _SessionsPanel()),
+              _Section(
+                title: l.sessions,
+                child: Column(
+                  children: [
+                    const _SessionsPanel(),
+                    ListTile(
+                      key: const Key('settings.activity'),
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.history),
+                      title: Text(l.activity),
+                      subtitle: Text(l.activityHint),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const ActivityScreen(),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
               const SizedBox(height: 16),
               Center(
                 child: FilledButton.tonalIcon(
@@ -556,11 +577,49 @@ class ThemeSettingsPanel extends ConsumerWidget {
   }
 }
 
-class _SessionsPanel extends ConsumerWidget {
+class _SessionsPanel extends ConsumerStatefulWidget {
   const _SessionsPanel();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_SessionsPanel> createState() => _SessionsPanelState();
+}
+
+class _SessionsPanelState extends ConsumerState<_SessionsPanel> {
+  /// How many devices are listed until the user wants all.
+  static const _few = 4;
+  bool _all = false;
+
+  Future<void> _signOutOthers() async {
+    final l = context.l10n;
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(l.sessionsRevokeOthers),
+        content: Text(l.sessionsRevokeOthersHint),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: Text(l.cancel),
+          ),
+          FilledButton(
+            key: const Key('sessions.revokeOthers.confirm'),
+            onPressed: () => Navigator.pop(c, true),
+            child: Text(l.logout),
+          ),
+        ],
+      ),
+    );
+    if (sure != true || !mounted) return;
+    try {
+      await ref.read(apiProvider).revokeOtherSessions();
+      ref.invalidate(sessionsProvider);
+    } on ApiException catch (e) {
+      if (mounted) context.toasts.error(describeError(l, e));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l = context.l10n;
     final locale = Localizations.localeOf(context).toLanguageTag();
     final async = ref.watch(sessionsProvider);
@@ -568,8 +627,12 @@ class _SessionsPanel extends ConsumerWidget {
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (e, _) => Text(describeError(l, e)),
       data: (list) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          for (final s in list)
+          for (final s in [
+            ...list.where((s) => s.current),
+            ...list.where((s) => !s.current),
+          ].take(_all ? list.length : _few))
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: Icon(s.current ? Icons.smartphone : Icons.devices_other),
@@ -597,6 +660,20 @@ class _SessionsPanel extends ConsumerWidget {
                 },
                 child: Text(l.revoke),
               ),
+            ),
+          if (list.length > _few)
+            TextButton(
+              key: const Key('sessions.all'),
+              onPressed: () => setState(() => _all = !_all),
+              child: Text(
+                _all ? l.showLess : l.sessionsMore(list.length - _few),
+              ),
+            ),
+          if (list.length > 1)
+            TextButton(
+              key: const Key('sessions.revokeOthers'),
+              onPressed: _signOutOthers,
+              child: Text(l.sessionsRevokeOthers),
             ),
         ],
       ),

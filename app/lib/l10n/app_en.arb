@@ -3009,5 +3009,152 @@
   "quietFrom": "From",
   "quietTo": "To",
   "quietWeekends": "All day on Saturday and Sunday",
-  "quietSame": "Choose two different times"
+  "quietSame": "Choose two different times",
+  "activity": "Recent activity",
+  "activityHint": "Sign-ins, changes to your account and what assistants did",
+  "activitySecurity": "Security",
+  "activityAssistants": "Assistants",
+  "activityAll": "All",
+  "activityFrom": "from {ip}",
+  "@activityFrom": {
+    "placeholders": {
+      "ip": {
+        "type": "String"
+      }
+    }
+  },
+  "activityTimes": "{count} times",
+  "@activityTimes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "activityNone": "Nothing yet",
+  "pushNewLogin": "New sign-in to your Mailmux account",
+  "actLogin": "Signed in: {device}",
+  "@actLogin": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "actLoginRecovery": "Signed in with a recovery code: {device}",
+  "@actLoginRecovery": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "actLoginFailed": "Failed sign-in: wrong password",
+  "actLoginBlocked": "Sign-ins blocked for a while after too many attempts",
+  "actLoginCode": "Failed sign-in: right password, wrong code",
+  "actSessionRevoked": "A device was signed out",
+  "actPassword": "Password changed",
+  "actPasswordAdmin": "An admin set a new password",
+  "actReauthFailed": "Wrong password when confirming a change",
+  "actTotpOn": "Two-factor login turned on",
+  "actTotpOff": "Two-factor login turned off",
+  "actTotpReset": "An admin turned two-factor login off",
+  "actRecoveryNew": "New recovery codes made",
+  "actRecoveryUsed": "A recovery code was used",
+  "actPasskeyAdded": "Passkey added: {name}",
+  "@actPasskeyAdded": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "actPasskeyRemoved": "Passkey removed",
+  "actSsoOn": "Single sign-on linked",
+  "actSsoOff": "Single sign-on unlinked",
+  "actAccountAdded": "Mail account added: {account}",
+  "@actAccountAdded": {
+    "placeholders": {
+      "account": {
+        "type": "String"
+      }
+    }
+  },
+  "actAccountRemoved": "A mail account was removed",
+  "actAccountReauth": "The mail provider refused the sign-in: {account}",
+  "@actAccountReauth": {
+    "placeholders": {
+      "account": {
+        "type": "String"
+      }
+    }
+  },
+  "actAccountCert": "The mail server’s certificate is not trusted: {account}",
+  "@actAccountCert": {
+    "placeholders": {
+      "account": {
+        "type": "String"
+      }
+    }
+  },
+  "actAgentAdded": "Assistant allowed in: {agent}",
+  "@actAgentAdded": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "actAgentChanged": "Assistant’s permissions changed: {agent}",
+  "@actAgentChanged": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "actAgentRemoved": "An assistant was removed",
+  "actAgentReused": "An assistant’s old key was used again; it was signed out",
+  "actAgentDid": "{agent}: {what}",
+  "@actAgentDid": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      },
+      "what": {
+        "type": "String"
+      }
+    }
+  },
+  "actExport": "Mail exported: {account}",
+  "@actExport": {
+    "placeholders": {
+      "account": {
+        "type": "String"
+      }
+    }
+  },
+  "actSent": "{count, plural, one{Message sent to 1 person} other{Message sent to {count} people}}",
+  "@actSent": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "actAway": "Out of office reply sent",
+  "actRefused": "The mail provider refused a change",
+  "actUnknownDevice": "unknown device",
+  "actOther": "another account",
+  "sessionsMore": "Show {count} more",
+  "@sessionsMore": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "sessionsRevokeOthers": "Sign out all other devices",
+  "sessionsRevokeOthersHint": "Only this device stays signed in. If you think someone knows your password, change it too.",
+  "actSessionsRevoked": "All other devices were signed out"
 }

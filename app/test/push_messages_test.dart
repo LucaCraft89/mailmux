@@ -59,6 +59,7 @@ void main() {
       notSent: it.pushNotSent,
       diskLow: it.pushDiskLow,
       diskFull: it.pushDiskFull,
+      newLogin: it.pushNewLogin,
     );
     expect(
       noticeForPayload({'type': 'new_mail', 'count': 2}, s)!.body,
@@ -82,6 +83,8 @@ void main() {
     expect(noticeForPayload({'type': 'not_sent'}, s)!.body, it.pushNotSent);
     expect(enL.pushDiskLow, en.diskLow);
     expect(enL.pushDiskFull, en.diskFull);
+    expect(enL.pushNewLogin, en.newLogin);
+    expect(noticeForPayload({'type': 'new_login'}, s)!.body, s.newLogin);
     expect(
       noticeForPayload({'type': 'disk_space', 'full': true}, s)!.body,
       it.pushDiskFull,

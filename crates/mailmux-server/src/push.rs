@@ -53,6 +53,8 @@ pub enum PushEvent {
     NotSent,
     /// To admins: the server's disk is running out, or did (`full`).
     DiskSpace { full: bool },
+    /// Someone signed in to the user's account.
+    NewLogin,
     Test,
 }
 
@@ -142,7 +144,7 @@ impl Pusher {
         let body = serde_json::to_vec(event)?;
         let urgency = match event {
             PushEvent::NewMail { .. } | PushEvent::SnoozeEnded { .. } | PushEvent::NoAnswer { .. } | PushEvent::DigestReady | PushEvent::Test => "normal",
-            PushEvent::AccountNeedsReauth { .. } | PushEvent::ApprovalNeeded | PushEvent::NotSent | PushEvent::DiskSpace { .. } => "high",
+            PushEvent::AccountNeedsReauth { .. } | PushEvent::ApprovalNeeded | PushEvent::NotSent | PushEvent::DiskSpace { .. } | PushEvent::NewLogin => "high",
         };
         let (mut ok, mut failed) = (0, 0);
         for sub in subs {
@@ -324,6 +326,7 @@ fn can_wait(ev: &PushEvent, loud: u64) -> Option<Held> {
         | PushEvent::DigestReady
         | PushEvent::NotSent
         | PushEvent::DiskSpace { .. }
+        | PushEvent::NewLogin
         | PushEvent::Test => None,
     }
 }

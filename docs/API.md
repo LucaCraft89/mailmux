@@ -26,7 +26,9 @@ Times are RFC 3339 UTC strings. Ids are UUID strings.
 | POST | `/auth/logout` | | `{"ok":true}` |
 | GET | `/auth/me` | | `Me` |
 | GET | `/auth/sessions` | | `[{"id","device_name","created_at","last_seen","current"}]` |
+| DELETE | `/auth/sessions` | | signs out every other device: `{"revoked": n}` |
 | DELETE | `/auth/sessions/{id}` | | `{"ok":true}` |
+| GET | `/activity` | `kind`: `security` (sign-ins, passwords, accounts) or `assistants`; everything by default. `before`: the `id` of the last entry of the page before | the user's own audit log, newest first, 50 at a time: `[{"id","at","action","agent"\|null,"account"\|null,"detail","ip"\|null}]`. Failed logins with the user's address are in it. Entries are kept for a year |
 | POST | `/auth/passkeys/login` | | `Challenge` |
 | POST | `/auth/passkeys/login/confirm` | `{"id","credential","device_name"}` | as `/auth/login`; no password or second factor, the device has checked its owner. 401 when it does not hold |
 | GET | `/auth/passkeys` | | `[{"id","name","created_at","last_used_at"}]` |
@@ -299,6 +301,7 @@ conversations came back), `{"type":"account_needs_reauth","account_id"}`,
 `{"type":"digest_ready"}` (the daily overview of new mail is there),
 `{"type":"not_sent"}` (a queued message was marked `failed`),
 `{"type":"disk_space","full"}` (to admins: the server's disk is running out, or did),
+`{"type":"new_login"}` (someone signed in to the user's account),
 `{"type":"test"}`. Endpoints must be https (http only for localhost). A subscription the
 push service reports gone (404/410) is removed; one that fails 10 times in a row is dropped.
 

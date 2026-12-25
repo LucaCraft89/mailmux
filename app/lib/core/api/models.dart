@@ -1582,6 +1582,42 @@ class ListUnsubscribe {
   );
 }
 
+/// A line of the user's own log (`GET /activity`).
+class ActivityEntry {
+  const ActivityEntry({
+    required this.id,
+    required this.action,
+    this.at,
+    this.agent,
+    this.account,
+    this.detail = const {},
+    this.ip,
+  });
+  final int id;
+
+  /// Such as `login.success`.
+  final String action;
+  final DateTime? at;
+
+  /// The assistant that did it or that it is about.
+  final String? agent;
+
+  /// Address of the mail account it is about.
+  final String? account;
+  final Json detail;
+  final String? ip;
+
+  factory ActivityEntry.fromJson(Json j) => ActivityEntry(
+    id: jInt(j, 'id'),
+    action: jString(j, 'action'),
+    at: jDate(j, 'at'),
+    agent: j['agent'] as String?,
+    account: j['account'] as String?,
+    detail: j['detail'] is Json ? j['detail'] as Json : const {},
+    ip: j['ip'] as String?,
+  );
+}
+
 /// When notifications wait.
 class QuietHours {
   const QuietHours({
