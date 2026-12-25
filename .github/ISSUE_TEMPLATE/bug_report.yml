@@ -1,5 +1,5 @@
-name: Something does not work
-description: A problem with the server, an app or the documentation
+name: Bug report
+description: An error, a crash or anything else that does not work
 labels: [bug]
 body:
   - type: markdown
@@ -9,9 +9,17 @@ body:
     id: what
     attributes:
       label: What happened?
-      description: What you did, what you expected, what you got. Screenshots help; cover names and addresses.
+      description: What you expected and what you got, with the exact error text. Screenshots help; cover names and addresses.
     validations:
       required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can it be repeated?
+      placeholder: |
+        1. Open ...
+        2. Press ...
+        3. See the error
   - type: input
     id: version
     attributes:
