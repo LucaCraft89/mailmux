@@ -639,7 +639,7 @@ async fn action_loop(
                 let retry = match &outcome {
                     Ok(()) => {
                         tracing::debug!(action = ?p.action, n = batch.len(), "provider action applied");
-                        if acc.provider == ProviderKind::Imap
+                        if matches!(acc.provider, ProviderKind::Imap | ProviderKind::Ews)
                             && !matches!(p.action, RemoteAction::SetFlags { .. })
                         {
                             refs_moved = true;

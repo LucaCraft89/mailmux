@@ -88,7 +88,7 @@ Users then add accounts from **Accounts → Add Outlook account**.
 - **`invalid_grant`** on an account: the user changed their password, revoked
   access, or did not use the account for 90 days. Reconnect it from Accounts.
 - **`MailboxNotEnabledForRESTAPI`**: the mailbox is on-premises Exchange or
-  otherwise not reachable through Graph; add it as an IMAP account instead.
+  otherwise not reachable through Graph; add it as an [Exchange](./exchange) or IMAP account instead.
 
 Mailmux's Graph support is tested against a mock server and was checked live
 against a personal outlook.com account (sync, send, read/star, archive,

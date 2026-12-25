@@ -1,6 +1,6 @@
 ---
 title: 'Mail accounts that work with Mailmux'
-description: 'Gmail, Outlook, iCloud, Fastmail, Proton and any IMAP, POP3 or JMAP mailbox in one self-hosted unified inbox: what each needs and how syncing works.'
+description: 'Gmail, Outlook, iCloud, Fastmail, Proton and any Exchange, IMAP, POP3 or JMAP mailbox in one self-hosted unified inbox: what each needs and how syncing works.'
 ---
 
 # Mail accounts
@@ -15,6 +15,7 @@ them meet in the unified inbox.
 | iCloud, Yahoo, GMX, Libero, your own server, nearly everybody else | [IMAP](./imap) | Nothing |
 | Fastmail, Stalwart | [JMAP](./jmap), or IMAP | A token |
 | Proton Mail | [Proton Bridge](./proton) | A paid Proton plan |
+| Your company's own Exchange server | [Exchange](./exchange) | Nothing |
 | Something with only POP3 | [POP3](./imap#pop3) | Nothing |
 
 ## What happens to your mail

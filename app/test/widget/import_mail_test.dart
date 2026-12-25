@@ -125,7 +125,10 @@ void main() {
       (_) => jsonResponse({'error': 'import_unsupported'}, 400),
     );
     expect(got, hasLength(1));
-    expect(find.textContaining('IMAP, Gmail and JMAP'), findsOneWidget);
+    expect(
+      find.textContaining('IMAP, Gmail, JMAP and Exchange'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('says when a file has no mail', (tester) async {

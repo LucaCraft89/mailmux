@@ -86,7 +86,7 @@ wrong code with `400 wrong_code` (not 401, so clients do not treat it as a dead 
 | Method | Path | Body | Response |
 | --- | --- | --- | --- |
 | GET | `/accounts` | | `[Account]` |
-| POST | `/accounts` | `{"provider":"imap"\|"pop3"\|"jmap","email","display_name","config": ImapConfig\|Pop3Config\|JmapConfig}` | `Account` |
+| POST | `/accounts` | `{"provider":"imap"\|"pop3"\|"jmap"\|"ews","email","display_name","config": ImapConfig\|Pop3Config\|JmapConfig\|EwsConfig}` | `Account` |
 | DELETE | `/accounts/{id}` | | `{"ok":true}` |
 | GET | `/accounts/{id}/config` | | stored `ImapConfig` without credentials (`auth` keeps only `method`) |
 | PUT | `/accounts/{id}/config` | `ImapConfig` (reconnect). An empty or missing password keeps the stored one while `host` and `smtp.host` are unchanged, else `400 password_required` | `{"ok":true}` |
@@ -97,7 +97,7 @@ wrong code with `400 wrong_code` (not 401, so clients do not treat it as a dead 
 | PUT | `/accounts/{id}/aliases` | `{"aliases":[address]}`: all of them, at most 50 | the `Account` with its `aliases`: further addresses that reach its mailbox. Mail from them is the user's own, and `from` can name one when sending; the provider has to allow it. 400 `alias_taken`: an address of another account |
 | POST | `/accounts/{id}/export` | `{"mailbox_id"?}`: one folder, or all mail of the account | `{"ticket","messages"}` |
 | GET | `/export/{ticket}` | without a session, for 5 minutes | the mail as an mbox file (mboxrd). Read and starred are in `Status` and `X-Status`, the folders in `X-Gmail-Labels`. Messages whose file is lost are listed in a last message. 429 while three exports are being written |
-| POST | `/accounts/{id}/import?mailbox_id=…` | one message (up to 50 MB): an eml file, or a message of an mbox file with its `From ` line, whose `Status`, `X-Status`, `X-Mozilla-Status` and `X-Gmail-Labels` headers give its state | `{"result":"added"\|"present"\|"deleted"}`: filed in that folder at the provider, without sending it; there already, in any folder; or only marked as deleted (Thunderbird). It comes in with the next sync, without a notification, rules or an automatic reply. 400 `not_mail`, `import_unsupported` (POP3, Outlook) or `refused: …`; 429 while the same message is still being added. IMAP, Gmail and JMAP |
+| POST | `/accounts/{id}/import?mailbox_id=…` | one message (up to 50 MB): an eml file, or a message of an mbox file with its `From ` line, whose `Status`, `X-Status`, `X-Mozilla-Status` and `X-Gmail-Labels` headers give its state | `{"result":"added"\|"present"\|"deleted"}`: filed in that folder at the provider, without sending it; there already, in any folder; or only marked as deleted (Thunderbird). It comes in with the next sync, without a notification, rules or an automatic reply. 400 `not_mail`, `import_unsupported` (POP3, Outlook) or `refused: …`; 429 while the same message is still being added. IMAP, Gmail, JMAP and Exchange |
 | PUT | `/accounts/{id}/spam-filter` | `{"enabled"}`: the filter that learns from the user's own mail; IMAP and POP3 only, off by default. `400 no_spam_folder` | `SpamFilter` |
 | GET | `/spam-filter` | | `SpamFilter = {"spam","other","spam_needed","other_needed","ready"}`: examples in the user's mail now (mail in Spam; other mail that was read and kept). Nothing is moved before there are enough of both |
 | GET | `/oauth/{idp}/status` | | `{"configured": bool}` (admin has set up that OAuth client) |
@@ -123,6 +123,10 @@ server's name, address (`/.well-known/jmap` is asked) or session address; only `
 this machine. An empty `username` means that `password` is an API token (Fastmail), which needs access
 to Email and Email submission. A self-signed certificate cannot be accepted. A message can be in several
 mailboxes: archiving takes it out of the Inbox and leaves the others, moving takes it out of all.
+
+`EwsConfig` (Exchange Server): the same fields. `url` is the server's name, the address of its web
+mail, or that of EWS itself. `username` is `DOMAIN\name` or an address; empty means `email`. The server
+says whether it wants NTLM or Basic.
 
 ## Mail
 
@@ -150,10 +154,10 @@ mailboxes: archiving takes it out of the Inbox and leaves the others, moving tak
 | POST | `/labels` | `{"name","color"?}` | `Label` (409 if the name exists, ignoring case) |
 | PATCH | `/labels/{id}` | `{"name"?,"color"?}` (`"color": null` clears it) | `Label` |
 | DELETE | `/labels/{id}` | | `{"ok":true}` (comes off every conversation; the mail stays) |
-| POST | `/accounts/{id}/folders` | `{"name","parent_id"?}` | the new mailbox. Made at the provider (IMAP, Gmail as a label, JMAP), in another folder with `parent_id`. 400 `folder_bad_name` (also a `/` or the server's own separator) or `folders_unsupported`; 409 `folder_exists` |
+| POST | `/accounts/{id}/folders` | `{"name","parent_id"?}` | the new mailbox. Made at the provider (IMAP, Gmail as a label, JMAP, Exchange), in another folder with `parent_id`. 400 `folder_bad_name` (also a `/` or the server's own separator) or `folders_unsupported`; 409 `folder_exists` |
 | PUT | `/mailboxes/{id}` | `{"name"}` | the mailbox, with the same `id`; it stays in the folder it is in. 400 `folder_fixed`: not a folder of the user's own (role `custom`) |
 | DELETE | `/mailboxes/{id}` | | `{"ok":true}`. 409 `folder_not_empty` (mail or folders in it; a Gmail label can always go, its mail stays) or `folder_in_rule` |
-| POST | `/mailboxes/empty` | `{"role":"trash"\|"spam","account"?,"group"?}`: deletes for good all mail there, on the server too (IMAP, POP3 and JMAP; other accounts are skipped with a reason) | as `/threads/actions`, plus `"more":true` when the call must be repeated for the rest |
+| POST | `/mailboxes/empty` | `{"role":"trash"\|"spam","account"?,"group"?}`: deletes for good all mail there, on the server too (IMAP, POP3, JMAP and Exchange; other accounts are skipped with a reason) | as `/threads/actions`, plus `"more":true` when the call must be repeated for the rest |
 | POST | `/threads/actions` | `{"thread_ids":[...≤500],"op":"archive"\|"trash"\|"spam"\|"inbox"\|"move"\|"label"\|"unlabel"\|"destroy","mailbox_id"?}` | `{"changed":n,"skipped":[{"account_id","reason"}]}` |
 | GET | `/messages/{id}` | `images=true` fetches remote images through the server and inlines them (public addresses only, tracking pixels skipped, 100 images, 5 MiB each, 20 MiB and 15 s in all). If the stored file is missing or damaged it is fetched from the provider again; 502 with `mail_file_missing` if that fails | `MessageBody` |
 | POST | `/messages/{id}/signature/key` | | `{"found":bool,"signature":Signature}`: looks up the OpenPGP key of the sender at their domain (Web Key Directory), then at keys.openpgp.org, keeps it and checks again. Only on the user's request: whoever publishes the key learns that the mail is read. 400 without an OpenPGP signature |
@@ -450,7 +454,7 @@ With `public_url` below a path, the proxy must pass these two on.
 | `inbox` | back to the inbox from Trash, Spam or archive (sent mail stays out) | moves Archive/Trash/Spam copies to the inbox |
 | `move` | adds the label and takes it out of the inbox | moves to `mailbox_id`; copies in other accounts are skipped |
 | `label` | adds the label and leaves the inbox (what rules do) | same as `move`: a folder account can only move. An Outlook category is added and the folder kept |
-| `destroy` | not possible (Gmail empties Trash and Spam itself) | IMAP, POP3 and JMAP: deletes for good the copies in Trash or Spam, on the server too; other copies stay. Not possible on Outlook |
+| `destroy` | not possible (Gmail empties Trash and Spam itself) | IMAP, POP3, JMAP and Exchange: deletes for good the copies in Trash or Spam, on the server too; other copies stay. Not possible on Outlook |
 
 `/threads/actions`, `/threads/{id}/flags`, `/threads/mute` and `/threads/snooze` take an optional `as_of` (RFC 3339), for changes chosen
 offline: the client knew the mail up to then, so messages stored later are left alone (a conversation that has any is

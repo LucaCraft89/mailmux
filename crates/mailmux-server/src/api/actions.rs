@@ -276,10 +276,16 @@ async fn plan_empty(tx: &mut mailmux_store::Tx, req: &EmptyRequest) -> ApiResult
     Ok(out)
 }
 
+/// Whether a copy's remote id starts with the folder it is in, and so changes
+/// when it moves.
+fn in_folder(kind: ProviderKind) -> bool {
+    matches!(kind, ProviderKind::Imap | ProviderKind::Ews)
+}
+
 /// Why mail of this provider cannot be deleted for good from here.
 fn cannot_destroy(kind: ProviderKind) -> Option<&'static str> {
     match kind {
-        ProviderKind::Imap | ProviderKind::Pop3 | ProviderKind::Jmap => None,
+        ProviderKind::Imap | ProviderKind::Pop3 | ProviderKind::Jmap | ProviderKind::Ews => None,
         ProviderKind::Gmail => Some("Gmail deletes mail in Trash and Spam by itself after 30 days"),
         _ => Some("the provider empties this folder by itself"),
     }
@@ -309,7 +315,7 @@ pub(crate) async fn plan_messages(
                 // IMAP: a sync has seen it leave one folder, not yet arrive in
                 // the other.
                 let account = messages::message_account(tx, msg_id).await?;
-                out.stale.extend(account.filter(|a| kinds.get(a) == Some(&ProviderKind::Imap)));
+                out.stale.extend(account.filter(|a| kinds.get(a).is_some_and(|k| in_folder(*k))));
             }
             for (account, remote_id, copy_boxes) in copies {
                 let Some(kind) = kinds.get(&account) else { continue };
@@ -587,7 +593,7 @@ pub(crate) fn plan_copy(
     }
 
     // Folders: each copy sits in exactly one mailbox.
-    let current = if kind == ProviderKind::Imap {
+    let current = if in_folder(kind) {
         let folder = remote_id.split('\u{1F}').next().unwrap_or("");
         boxes.iter().find(|m| m.remote_id == folder)
     } else {
@@ -595,9 +601,9 @@ pub(crate) fn plan_copy(
         boxes.iter().find(|m| member(m) && !is_category(m))
     };
     let Some(current) = current else { return Ok(CopyPlan::default()) };
-    // IMAP: the reference names the folder; if the message already left it
+    // The reference names the folder; if the message already left it
     // locally, an earlier move has not been synced back yet.
-    if kind == ProviderKind::Imap && !member(current) {
+    if in_folder(kind) && !member(current) {
         return Err(STALE);
     }
     let move_to = |to: &Mailbox| CopyPlan {
@@ -765,7 +771,9 @@ mod tests {
     fn imap_reference_left_behind_by_an_unsynced_move_is_stale() {
         let a = imap(true);
         // archived locally (now in Archive), but the copy still names INBOX
-        assert_eq!(plan_copy(ThreadOp::Inbox, ProviderKind::Imap, &rid("INBOX"), &a.boxes, &at(&a, "Archive"), None), Err(STALE));
+        for kind in [ProviderKind::Imap, ProviderKind::Ews] {
+            assert_eq!(plan_copy(ThreadOp::Inbox, kind, &rid("INBOX"), &a.boxes, &at(&a, "Archive"), None), Err(STALE));
+        }
     }
 
     #[test]
