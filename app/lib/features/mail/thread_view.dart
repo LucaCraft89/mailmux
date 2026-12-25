@@ -20,6 +20,7 @@ import 'compose_actions.dart';
 import 'destroy.dart';
 import 'message_text.dart';
 import 'print_mail.dart';
+import 'read_aloud_bar.dart';
 import 'mail_actions.dart';
 import 'labels.dart';
 import 'tabs.dart';
@@ -41,6 +42,7 @@ import 'plan_card.dart';
 import 'follow_ups.dart';
 import 'invite_card.dart';
 import 'unsubscribe.dart';
+import '../../core/speech/speaker.dart';
 import '../../core/toast/toast.dart';
 import '../theme/theme_settings.dart';
 
@@ -907,6 +909,7 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
                     ),
                   ),
                 ),
+              ReadAloudBar(messageId: message.id),
               MessageText(
                 html: body.html,
                 text: body.text,
@@ -980,6 +983,14 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
                         ),
                         child: Text(l.forwardAsAttachment),
                       ),
+                      if (ref.watch(speakerProvider) != null)
+                        MenuItemButton(
+                          key: Key('readAloud.${message.id}'),
+                          leadingIcon: const Icon(Icons.volume_up_outlined),
+                          onPressed: () =>
+                              readAloud(context, ref, message, body),
+                          child: Text(l.readAloud),
+                        ),
                       if (canPrintMail)
                         MenuItemButton(
                           key: Key('print.${message.id}'),

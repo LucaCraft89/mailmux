@@ -46,6 +46,22 @@ first. Pick a kind, such as pictures or PDF, or search as you do for mail:
 `from:anna invoice`. The menu of a file leads to its conversation; in the grid of
 pictures a long press does.
 
+## Read aloud
+
+The menu under a message (three dots) has **Read aloud**. It reads what the sender wrote,
+without the older mail below, in the language of the mail if your device has a voice for
+it. A bar above the text pauses, goes back a bit or skips ahead. Reading ends when you
+leave the message.
+
+Mailmux only uses voices that are on your device, so the text goes nowhere:
+
+- **Android**: install voices under Settings → Accessibility → Text-to-speech output.
+- **Windows**: Settings → Time & language → Speech.
+- **Linux**: install Speech Dispatcher with a voice, such as
+  `sudo apt install speech-dispatcher espeak-ng`.
+- **Browser**: the voices of the system. Voices that the browser fetches from the internet
+  are left out.
+
 ## Keyboard
 
 | | |
