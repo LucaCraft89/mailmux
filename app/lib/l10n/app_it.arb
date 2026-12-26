@@ -150,7 +150,6 @@
   "statusUnknown": "Sconosciuto",
   "subjectLabel": "Oggetto",
   "syncNow": "Sincronizza ora",
-  "syncRequested": "Sincronizzazione avviata",
   "themeDark": "Scuro",
   "themeLight": "Chiaro",
   "themeMode": "Tema",
@@ -1461,5 +1460,12 @@
   "appUpdateAndroid": "Apri il file quando è scaricato: Android lo installa sopra questa app. L’accesso resta.",
   "appUpdateAppImage": "Metti il nuovo file al posto del vecchio. L’accesso resta.",
   "appUpdateDeb": "Apri il file quando è scaricato, o installalo con apt. L’accesso resta.",
-  "appUpdateWindows": "Chiudi Mailmux ed estrai il file sopra la vecchia cartella. L’accesso resta."
+  "appUpdateWindows": "Chiudi Mailmux ed estrai il file sopra la vecchia cartella. L’accesso resta.",
+  "lookForMail": "Cerca nuova posta",
+  "lookDone": "Tutto aggiornato",
+  "lookBusy": "{names}: ricerca ancora in corso. La nuova posta appare da sola.",
+  "lookImporting": "{names}: importazione della posta vecchia ancora in corso. Quella nuova arriva nel frattempo.",
+  "lookFailed": "{names}: il server di posta non ha risposto correttamente. Mailmux riprova da solo.",
+  "lookNeedsReauth": "{names}: accedi di nuovo per ricevere la posta.",
+  "lookOff": "Questo account non viene sincronizzato"
 }

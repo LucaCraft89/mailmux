@@ -31,6 +31,9 @@ Start with the log: `docker compose logs --tail 100 mailmux`, or without Docker
   [Turn buffering off](../install/proxy).
 - **It comes after a minute**: normal for POP3 and Gmail, and for Outlook when
   Microsoft cannot reach your server. IMAP servers with IDLE announce mail at once.
+- **To see why**: pull the list down, or on a computer press the round arrow above it.
+  Mailmux asks the provider at once and says when an account cannot be reached, needs a new
+  sign-in, or is still importing older mail.
 - **Not at all**: look at **Manage accounts**. An account that needs a new sign-in
   shows **Reconnect**. Below the [disk reserve](./monitoring#disk-space) nothing is
   fetched.

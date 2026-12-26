@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/api/models.dart';
 import '../../l10n/l10n.dart';
 import '../compose/compose_screen.dart';
+import '../mail/look_for_mail.dart';
 import '../mail/mail_controllers.dart';
 import '../mail/mute.dart';
 import '../mail/snooze.dart';
@@ -74,6 +75,9 @@ class _MailShortcutsState extends ConsumerState<MailShortcuts> {
       'b' => _snooze(),
       'm' => _mute(),
       'c' => _do(() => openComposer(context)),
+      'u' => _do(
+        () => lookForMail(context, ref, ref.read(selectedViewProvider)),
+      ),
       '/' => _do(() => ref.read(searchFocusProvider).requestFocus()),
       '?' => _do(() => showShortcutsHelp(context)),
       _ => false,
@@ -209,6 +213,7 @@ Future<void> showShortcutsHelp(BuildContext context) {
     ('b', l.actionSnooze),
     ('m', l.actionMute),
     ('c', l.compose),
+    ('u', l.lookForMail),
     ('/', l.shortcutSearch),
     ('Esc', l.shortcutEscape),
     ('?', l.keyboardShortcuts),

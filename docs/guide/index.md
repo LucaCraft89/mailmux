@@ -71,6 +71,7 @@ Mailmux only uses voices that are on your device, so the text goes nowhere:
 | `e`, `#`, `!` | Archive, delete, spam |
 | `s`, `b`, `m` | Star, snooze, mute |
 | `c` | Write |
+| `u` | Look for new mail |
 | `/` | Search |
 | `?` | All of them |
 | `Esc` | Back |

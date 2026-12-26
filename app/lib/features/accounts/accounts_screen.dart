@@ -6,6 +6,7 @@ import '../../core/api/models.dart';
 import '../../core/util/dates.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
+import '../mail/look_for_mail.dart';
 import '../settings/calendar_screen.dart';
 import 'account_groups.dart';
 import 'accounts_controller.dart';
@@ -157,20 +158,6 @@ class _AccountCard extends ConsumerWidget {
     }
   }
 
-  Future<void> _sync(BuildContext context, WidgetRef ref) async {
-    final l = context.l10n;
-    try {
-      await ref.read(apiProvider).syncAccount(account.id);
-      if (context.mounted) {
-        context.toasts.show(l.syncRequested);
-      }
-    } on ApiException catch (e) {
-      if (context.mounted) {
-        context.toasts.error(describeError(l, e));
-      }
-    }
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
@@ -226,7 +213,7 @@ class _AccountCard extends ConsumerWidget {
                   onSelected: (v) {
                     switch (v) {
                       case 'sync':
-                        _sync(context, ref);
+                        syncAccountNow(context, ref, account);
                       case 'reauth':
                         reconnectAccount(context, ref, account);
                       case 'aliases':

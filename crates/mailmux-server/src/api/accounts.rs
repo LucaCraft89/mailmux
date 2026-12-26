@@ -3,9 +3,9 @@ use std::collections::BTreeMap;
 use axum::extract::{Path, State};
 use axum::Json;
 use mailmux_core::{AccountId, ProviderKind};
-use mailmux_store::accounts::{self, Account};
+use mailmux_store::accounts::{self, Account, AccountStatus};
 use mailmux_store::spam;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -159,6 +159,81 @@ pub async fn sync_now(State(st): State<AppState>, user: AuthUser, Path(id): Path
     Ok(Json(json!({ "ok": true })))
 }
 
+/// How long somebody waits for the providers to answer.
+const LOOK: std::time::Duration = std::time::Duration::from_secs(8);
+
+#[derive(Deserialize)]
+pub struct LookReq {
+    /// Null: all.
+    accounts: Option<Vec<Uuid>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Looked {
+    /// What is new is here.
+    Done,
+    /// The provider did not answer yet; it goes on.
+    Busy,
+    /// The first import is running. New mail comes in between.
+    Importing,
+    /// The provider could not be reached, or said no.
+    Failed,
+    /// Its sign-in has to be renewed.
+    NeedsReauth,
+    /// Not synced at the moment.
+    Off,
+}
+
+#[derive(Serialize)]
+pub struct LookedAt {
+    account_id: AccountId,
+    state: Looked,
+}
+
+fn looked(answer: Option<Result<bool, ()>>, status: AccountStatus, import_done: bool) -> Looked {
+    match (answer, status) {
+        (Some(Ok(true)), _) => Looked::Done,
+        (_, AccountStatus::NeedsReauth) => Looked::NeedsReauth,
+        (_, AccountStatus::Disabled) => Looked::Off,
+        (Some(Ok(false)), _) => Looked::Failed,
+        (None, _) if !import_done => Looked::Importing,
+        (_, AccountStatus::Degraded) => Looked::Failed,
+        // Late, or its sync is only starting.
+        _ => Looked::Busy,
+    }
+}
+
+/// Looks for new mail and waits for what comes of it.
+pub async fn look_now(State(st): State<AppState>, user: AuthUser, Json(req): Json<LookReq>) -> ApiResult<Json<serde_json::Value>> {
+    let mine = |tx| async move {
+        let mut tx: mailmux_store::Tx = tx;
+        let list = accounts::list_accounts(&mut tx).await?;
+        tx.commit().await?;
+        ApiResult::Ok(list)
+    };
+    let mut list = mine(st.store.user_tx(user.id).await?).await?;
+    if let Some(only) = &req.accounts {
+        list.retain(|a| only.contains(&a.id.0));
+    }
+    let answers = futures::future::join_all(list.iter().map(|a| {
+        let answer = st.sync.look_now(a.id);
+        async { tokio::time::timeout(LOOK, answer).await.ok().map(|r| r.map_err(|_| ())) }
+    }))
+    .await;
+    // Looking may have changed them.
+    let now = mine(st.store.user_tx(user.id).await?).await?;
+    let out: Vec<_> = list
+        .iter()
+        .zip(answers)
+        .filter_map(|(a, answer)| {
+            let a = now.iter().find(|n| n.id == a.id)?;
+            Some(LookedAt { account_id: a.id, state: looked(answer, a.status, a.import_done) })
+        })
+        .collect();
+    Ok(Json(json!({ "accounts": out })))
+}
+
 /// What the spam filter has to learn from.
 pub async fn spam_filter(State(st): State<AppState>, user: AuthUser) -> ApiResult<Json<spam::Status>> {
     let mut tx = st.store.user_tx(user.id).await?;
@@ -291,6 +366,22 @@ mod tests {
         assert_eq!(got, ["shop@x.example", "old@x.example"]);
     }
     use serde_json::json;
+
+    #[test]
+    fn looking_for_mail_says_why_there_is_none() {
+        use AccountStatus::*;
+        assert_eq!(looked(Some(Ok(true)), Active, true), Looked::Done);
+        assert_eq!(looked(Some(Ok(false)), Active, true), Looked::Failed);
+        assert_eq!(looked(Some(Ok(false)), NeedsReauth, true), Looked::NeedsReauth);
+        // Nobody syncs it.
+        assert_eq!(looked(Some(Err(())), NeedsReauth, true), Looked::NeedsReauth);
+        assert_eq!(looked(Some(Err(())), Disabled, true), Looked::Off);
+        assert_eq!(looked(Some(Err(())), Active, true), Looked::Busy);
+        // No answer in time.
+        assert_eq!(looked(None, Active, false), Looked::Importing);
+        assert_eq!(looked(None, Active, true), Looked::Busy);
+        assert_eq!(looked(None, Degraded, true), Looked::Failed);
+    }
 
     fn cfg(host: &str, smtp: &str, pw: Option<&str>) -> serde_json::Value {
         let mut auth = json!({ "method": "password" });

@@ -226,7 +226,6 @@
   "statusUnknown": "Unknown",
   "subjectLabel": "Subject",
   "syncNow": "Sync now",
-  "syncRequested": "Sync started",
   "themeDark": "Dark",
   "themeLight": "Light",
   "themeMode": "Theme",
@@ -3492,5 +3491,40 @@
   "appUpdateAndroid": "Open the file when it is downloaded, and Android installs it over this app. Your sign-in stays.",
   "appUpdateAppImage": "Put the new file in place of the old one. Your sign-in stays.",
   "appUpdateDeb": "Open the file when it is downloaded, or install it with apt. Your sign-in stays.",
-  "appUpdateWindows": "Close Mailmux and unpack the file over the old folder. Your sign-in stays."
+  "appUpdateWindows": "Close Mailmux and unpack the file over the old folder. Your sign-in stays.",
+  "lookForMail": "Look for new mail",
+  "lookDone": "Up to date",
+  "lookBusy": "{names}: still looking. New mail shows by itself.",
+  "@lookBusy": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "lookImporting": "{names}: older mail is still being imported. New mail comes in between.",
+  "@lookImporting": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "lookFailed": "{names}: the mail server did not answer properly. Mailmux tries again by itself.",
+  "@lookFailed": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "lookNeedsReauth": "{names}: sign in again to get new mail.",
+  "@lookNeedsReauth": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "lookOff": "This account is not being synced"
 }

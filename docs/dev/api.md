@@ -94,6 +94,7 @@ wrong code with `400 wrong_code` (not 401, so clients do not treat it as a dead 
 | GET | `/accounts/{id}/config` | | stored `ImapConfig` without credentials (`auth` keeps only `method`) |
 | PUT | `/accounts/{id}/config` | `ImapConfig` (reconnect). An empty or missing password keeps the stored one while `host` and `smtp.host` are unchanged, else `400 password_required` | `{"ok":true}` |
 | POST | `/accounts/{id}/sync` | | `{"ok":true}` |
+| POST | `/sync` | `{"accounts":[id]?}`, null for all | Looks for new mail and waits up to 8 s: `{"accounts":[{"account_id","state"}]}` with `done`, `busy` (goes on), `importing` (the first import; new mail comes in between), `failed`, `needs_reauth` or `off` |
 | GET | `/follow-ups` | — | `[{"id","subject","recipients":[string],"sent_at","due","raised","message_id"|null,"thread_id"|null}]`: messages sent with `remind_days`, oldest first. `raised`: the time came and nobody had answered (automatic replies do not count); such a one is left out once its conversation has anything new |
 | DELETE | `/follow-ups/{id}` | — | ok: no reminder, or done with it |
 | GET | `/accounts/{id}/aliases` | — | `{"found":[address]}`: at most 20 that may belong to the account and are not listed yet: those Gmail ("Send mail as") or a JMAP server names, and those that mail in Sent came from and that got mail here too |

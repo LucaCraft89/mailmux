@@ -106,6 +106,25 @@ AccountStatus parseAccountStatus(String s) => switch (s) {
   _ => AccountStatus.unknown,
 };
 
+/// What came of looking for new mail in an account.
+enum LookState { done, busy, importing, failed, needsReauth, off }
+
+class Looked {
+  const Looked(this.accountId, this.state);
+  final String accountId;
+  final LookState state;
+
+  factory Looked.fromJson(Json j) =>
+      Looked(jString(j, 'account_id'), switch (jString(j, 'state')) {
+        'done' => LookState.done,
+        'importing' => LookState.importing,
+        'failed' => LookState.failed,
+        'needs_reauth' => LookState.needsReauth,
+        'off' => LookState.off,
+        _ => LookState.busy,
+      });
+}
+
 class ImportProgress {
   const ImportProgress({required this.done, this.total});
   final int done;

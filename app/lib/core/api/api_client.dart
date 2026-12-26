@@ -822,6 +822,12 @@ class MailmuxApi {
     return jString(jsonDecode(utf8.decode(res.bodyBytes)) as Json, 'result');
   }
 
+  /// Asks the providers of [accounts] (null: all) for new mail and waits,
+  /// for some seconds, for what comes of it.
+  Future<List<Looked>> lookForMail(List<String>? accounts) async => asJsonList(
+    (await _obj('POST', '/sync', body: {'accounts': accounts}))['accounts'],
+  ).map(Looked.fromJson).toList();
+
   Future<void> syncAccount(String id) =>
       _json('POST', '/accounts/${Uri.encodeComponent(id)}/sync');
 
