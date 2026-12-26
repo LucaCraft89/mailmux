@@ -123,6 +123,12 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
     }
     expect(height(), closeTo(before * 2, 1));
+    // The fingers gave the view the focus. It goes before the test does,
+    // which starts the next one with a new focus manager.
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 1));
   });
 
   testWidgets('a wide message shrinks to the screen', (tester) async {
