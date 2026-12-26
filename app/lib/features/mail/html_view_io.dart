@@ -61,6 +61,9 @@ Widget buildHtmlView(
 const _fit = '''
 (function () {
   var root = document.documentElement, body = document.body, zoom = 1;
+  // Windows would take the room of a scroll bar from a page that is still
+  // taller than its view.
+  root.style.scrollbarWidth = 'none';
   body.style.zoom = 1;
   if (root.dataset.fit) root.classList.add('fit');
   if (root.scrollWidth > root.clientWidth) root.classList.remove('fit');
@@ -122,6 +125,7 @@ class _WebViewState extends State<_WebView> {
     bool current() =>
         mounted && losses == _losses && run == _runs && width == widget.width;
     double? height;
+    double? last;
     // What the app runs itself works on Windows although the scripts of the
     // page are off. Android needs them on: the message is read by then, and
     // its policy allows none.
@@ -130,10 +134,11 @@ class _WebViewState extends State<_WebView> {
       for (var i = 0; i < 50 && height == null && current(); i++) {
         final got = await controller.evaluateJavascript(source: _fit);
         final parts = '$got'.split(' ').map(double.tryParse).toList();
-        if (parts case [final laidOut?, final h?]
-            when h > 0 && (laidOut - width).abs() <= 2) {
-          height = h;
-        } else {
+        if (parts case [final laidOut?, final h?] when h > 0) {
+          last = h;
+          if ((laidOut - width).abs() <= 2) height = h;
+        }
+        if (height == null) {
           await Future<void>.delayed(const Duration(milliseconds: 100));
         }
       }
@@ -144,7 +149,11 @@ class _WebViewState extends State<_WebView> {
       }
     }
     if (!current()) return;
-    height ??= (await controller.getContentHeight())?.toDouble();
+    height ??= last;
+    // Windows does not have this one.
+    if (height == null && !Platform.isWindows) {
+      height = (await controller.getContentHeight())?.toDouble();
+    }
     if (height != null && height > 0 && current()) widget.onHeight(height);
   }
 

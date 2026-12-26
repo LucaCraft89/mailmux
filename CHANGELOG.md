@@ -18,6 +18,7 @@
 - Fixed: new mail waited until the first import of an account was done, which takes hours for
   a big mailbox. It now comes in within half a minute, with a notification
 - Fixed: "Sync now" did nothing while an account waited after an error
+- Fixed: on Windows, a mail taller than expected could stay cut off
 - Fixed: in the web app, menus, dialogs and notices over a mail did not react to taps
 - With a dark theme, mail made for a white page turns dark too. The sun button below a message
   shows it as it was made; *Dark mail* in the settings turns it off
