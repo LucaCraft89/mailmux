@@ -29,6 +29,7 @@ class LiveState {
     this.clockAhead = 0,
     this.backup = const BackupEvent(),
     this.update = const UpdateEvent(null),
+    this.apps,
   });
 
   final bool connected;
@@ -52,6 +53,9 @@ class LiveState {
   /// A newer version of the server.
   final UpdateEvent update;
 
+  /// The newest apps, once the server has looked.
+  final AppsEvent? apps;
+
   LiveState copyWith({
     bool? connected,
     bool? unreachable,
@@ -61,6 +65,7 @@ class LiveState {
     int? clockAhead,
     BackupEvent? backup,
     UpdateEvent? update,
+    AppsEvent? apps,
   }) => LiveState(
     connected: connected ?? this.connected,
     unreachable: unreachable ?? this.unreachable,
@@ -70,6 +75,7 @@ class LiveState {
     clockAhead: clockAhead ?? this.clockAhead,
     backup: backup ?? this.backup,
     update: update ?? this.update,
+    apps: apps ?? this.apps,
   );
 }
 
@@ -243,6 +249,8 @@ class LiveEventsController extends Notifier<LiveState> {
         state = state.copyWith(backup: ev);
       case UpdateEvent():
         state = state.copyWith(update: ev);
+      case AppsEvent():
+        state = state.copyWith(apps: ev);
       case ClockEvent(:final aheadSecs):
         state = state.copyWith(clockAhead: aheadSecs);
       case ServerGoingDownEvent():

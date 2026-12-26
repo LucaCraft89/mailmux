@@ -856,6 +856,9 @@ pub async fn events(
         let event = Event::Update { version: f.latest.map(|r| r.version) };
         Ok(SseEvent::default().json_data(&event).unwrap_or_default())
     });
+    let apps = WatchStream::new(st.updates.subscribe())
+        .filter_map(|f| f.apps)
+        .map(|a| Ok(SseEvent::default().json_data(Event::Apps(a)).unwrap_or_default()));
     let stream = BroadcastStream::new(st.events.subscribe()).filter_map(move |ev| match ev {
         Ok(e) if e.user == uid => Some(Ok(SseEvent::default().json_data(&e.event).unwrap_or_default())),
         // Lagged receivers get a generic "changed" so the client re-syncs via /changes.
@@ -875,7 +878,7 @@ pub async fn events(
         // After the event itself has gone out.
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     };
-    let live = futures::StreamExt::take_until(stream.merge(disk).merge(clock).merge(backups).merge(updates), Box::pin(stop));
+    let live = futures::StreamExt::take_until(stream.merge(disk).merge(clock).merge(backups).merge(updates).merge(apps), Box::pin(stop));
     // nginx would otherwise hold the events back.
     ([(header::HeaderName::from_static("x-accel-buffering"), "no")], Sse::new(live).keep_alive(KeepAlive::default()))
 }

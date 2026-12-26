@@ -3471,5 +3471,26 @@
         "type": "int"
       }
     }
-  }
+  },
+  "appUpdate": "Update the app",
+  "appUpdateTitle": "Mailmux {version} for this device",
+  "@appUpdateTitle": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "appUpdateNow": "This app is version {version}.",
+  "@appUpdateNow": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "appUpdateAndroid": "Open the file when it is downloaded, and Android installs it over this app. Your sign-in stays.",
+  "appUpdateAppImage": "Put the new file in place of the old one. Your sign-in stays.",
+  "appUpdateDeb": "Open the file when it is downloaded, or install it with apt. Your sign-in stays.",
+  "appUpdateWindows": "Close Mailmux and unpack the file over the old folder. Your sign-in stays."
 }

@@ -35,10 +35,26 @@ pub struct Release {
     pub published_at: Option<DateTime<Utc>>,
 }
 
+/// The newest apps, for everybody whose app is older.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Apps {
+    pub version: String,
+    /// The page of the release.
+    pub url: String,
+    pub files: Vec<AppFile>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct AppFile {
+    pub name: String,
+    pub url: String,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Found {
     /// None: this is the newest.
     pub latest: Option<Release>,
+    pub apps: Option<Apps>,
     pub checked_at: Option<DateTime<Utc>>,
     pub failed: bool,
 }
@@ -103,6 +119,32 @@ struct Listed {
 #[derive(Deserialize)]
 struct Asset {
     name: String,
+    #[serde(default)]
+    browser_download_url: String,
+}
+
+/// The newest release that has apps, whatever this server is itself: it may be
+/// newer than the apps that connect to it.
+fn newest_apps(list: &[Listed], current: &str) -> Option<Apps> {
+    let beta = !Version::parse(current).ok()?.pre.is_empty();
+    list.iter()
+        .filter(|r| !r.draft)
+        .filter_map(|r| Some((Version::parse(r.tag_name.strip_prefix('v')?).ok()?, r)))
+        .filter(|(v, _)| beta || v.pre.is_empty())
+        .filter_map(|(v, r)| {
+            let files: Vec<_> = r
+                .assets
+                .iter()
+                .filter(|a| {
+                    let rest = a.name.strip_prefix(&format!("mailmux-{v}-")).unwrap_or_default();
+                    ["android-", "linux-", "windows-"].iter().any(|s| rest.starts_with(s))
+                })
+                .map(|a| AppFile { name: a.name.clone(), url: a.browser_download_url.clone() })
+                .collect();
+            (!files.is_empty()).then_some((v, r, files))
+        })
+        .max_by(|a, b| a.0.cmp(&b.0))
+        .map(|(v, r, files)| Apps { version: v.to_string(), url: r.html_url.clone(), files })
 }
 
 /// The newest release that is newer than `current`, with its files in place. A
@@ -154,6 +196,7 @@ impl Updates {
         let got = ask(RELEASES).await;
         self.found.send_modify(|f| match got {
             Ok(list) => {
+                f.apps = newest_apps(&list, env!("CARGO_PKG_VERSION"));
                 f.latest = newest(list, env!("CARGO_PKG_VERSION"), std::env::consts::ARCH);
                 f.checked_at = Some(Utc::now());
                 f.failed = false;
@@ -283,6 +326,16 @@ mod tests {
         // Its files are still being built, or are for others.
         assert!(newest(vec![listed("v9.0.0", &["SHA256SUMS"])], "0.1.0", "x86_64").is_none());
         assert!(newest(vec![full("v9.0.0")], "0.1.0", "aarch64").is_none());
+    }
+
+    #[test]
+    fn apps_of_the_newest_release_that_has_some() {
+        let app = |tag: &str| listed(tag, &["SHA256SUMS", &format!("mailmux-{}-windows-x64.zip", &tag[1..])]);
+        // This server is as new as the apps, which may still be older.
+        let got = newest_apps(&[app("v0.1.0-beta.2"), app("v0.1.0-beta.3"), full("v0.1.0-beta.4")], "0.1.0-beta.4").unwrap();
+        assert_eq!((got.version.as_str(), got.files.len()), ("0.1.0-beta.3", 1));
+        assert_eq!(got.files[0].name, "mailmux-0.1.0-beta.3-windows-x64.zip");
+        assert!(newest_apps(&[app("v0.2.0-beta.1")], "0.1.0").is_none());
     }
 
     #[test]

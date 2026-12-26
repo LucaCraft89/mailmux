@@ -1,3 +1,4 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mailmux/features/settings/about.dart';
 import 'package:mailmux/l10n/l10n.dart';
@@ -8,9 +9,11 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      const MaterialApp(
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        home: Scaffold(body: AboutPanel()),
+      const ProviderScope(
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: Scaffold(body: AboutPanel()),
+        ),
       ),
     );
     await tester.pump();
