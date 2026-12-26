@@ -3574,5 +3574,18 @@
         "format": "decimalPattern"
       }
     }
-  }
+  },
+  "aboutServer": "Server {version}",
+  "@aboutServer": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "reportProblem": "Report a problem",
+  "reportHint": "Opens the form on GitHub with the versions filled in",
+  "reportBody": "This goes into the form. What went wrong you write there yourself.",
+  "reportPublic": "Reports are public. Cover names and addresses in pictures. You need a GitHub account.",
+  "reportOpen": "Open the form"
 }

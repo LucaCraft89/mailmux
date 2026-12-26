@@ -30,6 +30,7 @@ Times are RFC 3339 UTC strings. Ids are UUID strings.
 | POST | `/auth/login` | `{"email","password","totp"?,"device_name"}` | `{"token","expires_at","user": Me}` |
 | POST | `/auth/logout` | | `{"ok":true}` |
 | GET | `/auth/me` | | `Me` |
+| GET | `/version` | | `{"version"}` of the server |
 | GET | `/auth/sessions` | | `[{"id","device_name","created_at","last_seen","current"}]` |
 | DELETE | `/auth/sessions` | | signs out every other device: `{"revoked": n}` |
 | DELETE | `/auth/sessions/{id}` | | `{"ok":true}` |
