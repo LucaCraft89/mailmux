@@ -10,6 +10,7 @@ import 'html_document.dart';
 import 'mail_colors.dart';
 import 'mail_zoom.dart';
 import 'quoted.dart';
+import '../theme/app_fonts.dart';
 import '../theme/theme_settings.dart';
 import 'html_view_io.dart'
     if (dart.library.js_interop) 'html_view_web.dart'
@@ -71,6 +72,14 @@ class _MailHtmlViewState extends ConsumerState<MailHtmlView> {
   bool _noWebKit = false;
 
   @override
+  void initState() {
+    super.initState();
+    ref.listenManual(googleSansProvider, (_, _) {
+      if (_colors != null) setState(_build);
+    });
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final cs = Theme.of(context).colorScheme;
@@ -99,6 +108,8 @@ class _MailHtmlViewState extends ConsumerState<MailHtmlView> {
 
   void _build() {
     final cs = _colors!;
+    final fonts =
+        ref.read(googleSansProvider).value?.mailStyle(widget.html) ?? '';
     final plain = widget.themed
         ? inThemeColors(widget.html, background: cs.surface, text: cs.onSurface)
         : null;
@@ -112,17 +123,19 @@ class _MailHtmlViewState extends ConsumerState<MailHtmlView> {
         fit: !widget.wide,
         side: 8,
         dim: true,
+        fonts: fonts,
         colors: (background: cs.surface, text: cs.onSurface, link: cs.primary),
       );
       return;
     }
     _background = plain == null ? '#ffffff' : cssColor(cs.surface);
     _document = plain == null
-        ? buildSandboxedDocument(widget.html, fit: !widget.wide)
+        ? buildSandboxedDocument(widget.html, fit: !widget.wide, fonts: fonts)
         : buildSandboxedDocument(
             plain,
             fit: !widget.wide,
             side: widget.bleed ? mailSide : 0,
+            fonts: fonts,
             colors: (
               background: cs.surface,
               text: cs.onSurface,

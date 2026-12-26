@@ -9,6 +9,7 @@ import '../../core/api/models.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import '../../core/toast/toast.dart';
+import '../theme/theme_settings.dart';
 
 /// Two-factor login: turn on (QR + password + code, then recovery codes),
 /// new recovery codes, turn off. Every change asks for the password again so
@@ -252,7 +253,7 @@ class _TotpEnrollDialogState extends ConsumerState<TotpEnrollDialog> {
               const SizedBox(height: 8),
               SelectableText(
                 widget.enrollment.secret,
-                style: const TextStyle(fontFamily: 'monospace'),
+                style: CodeFont.of(context),
               ),
               TextButton.icon(
                 onPressed: () => Clipboard.setData(
@@ -463,7 +464,7 @@ Future<void> showRecoveryCodes(BuildContext context, List<String> codes) {
               SelectableText(
                 key: const Key('totp.codes'),
                 text,
-                style: const TextStyle(fontFamily: 'monospace', height: 1.6),
+                style: CodeFont.of(context, height: 1.6),
               ),
               TextButton.icon(
                 onPressed: () => Clipboard.setData(ClipboardData(text: text)),

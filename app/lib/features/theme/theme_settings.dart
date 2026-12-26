@@ -46,6 +46,15 @@ enum AppCorners {
   final double factor;
 }
 
+/// The font of the app.
+enum AppFont {
+  /// Inter, and the device's fonts for code and mail.
+  inter,
+
+  /// Google Sans Flex, and Google Sans Code for code, in mail too.
+  googleSans,
+}
+
 /// How much of the user's own picture shows behind the mail. Where text
 /// needs it, less does.
 enum AppBackdrop {
@@ -89,6 +98,7 @@ class ThemeSettings {
     this.corners = AppCorners.standard,
     this.background,
     this.backdrop = AppBackdrop.medium,
+    this.appFont = AppFont.inter,
     this.font,
     this.fontName,
     this.updatedAt,
@@ -120,8 +130,10 @@ class ThemeSettings {
   /// The user's own picture on the server, by its hash.
   final String? background;
   final AppBackdrop backdrop;
+  final AppFont appFont;
 
-  /// The user's own font on the server, by its hash, and the file's name.
+  /// The user's own font on the server, by its hash, and the file's name. It
+  /// takes the place of [appFont], except for code and mail.
   final String? font;
   final String? fontName;
   final DateTime? updatedAt;
@@ -138,6 +150,7 @@ class ThemeSettings {
     AppTextSize? textSize,
     AppCorners? corners,
     AppBackdrop? backdrop,
+    AppFont? appFont,
     String? Function()? background,
     (String, String)? Function()? font,
   }) => ThemeSettings(
@@ -154,6 +167,7 @@ class ThemeSettings {
     corners: corners ?? this.corners,
     backdrop: backdrop ?? this.backdrop,
     background: background == null ? this.background : background(),
+    appFont: appFont ?? this.appFont,
     font: font == null ? this.font : font()?.$1,
     fontName: font == null ? fontName : font()?.$2,
     updatedAt: DateTime.now().toUtc(),
@@ -174,6 +188,7 @@ class ThemeSettings {
     'backdrop': backdrop.name,
     // Null, not left out: the preferences are merged.
     'background': background,
+    'app_font': appFont.name,
     'font': font,
     'font_name': fontName,
     if (updatedAt != null) 'updated_at': updatedAt!.toIso8601String(),
@@ -199,6 +214,7 @@ class ThemeSettings {
       corners: _named(AppCorners.values, j['corners'], AppCorners.standard),
       backdrop: _named(AppBackdrop.values, j['backdrop'], AppBackdrop.medium),
       background: text('background'),
+      appFont: _named(AppFont.values, j['app_font'], AppFont.inter),
       font: text('font'),
       fontName: text('font_name'),
       updatedAt: j['updated_at'] is String
@@ -217,6 +233,7 @@ class ThemeSettings {
     if (black) 'black',
     if (!expressive) 'plain',
     if (corners != AppCorners.standard) corners.name,
+    if (appFont != AppFont.inter) appFont.name,
   ].join(' ');
 
   static const _codeMark = 'mailmux-theme';
@@ -237,6 +254,7 @@ class ThemeSettings {
       black: rest.contains('black'),
       expressive: !rest.contains('plain'),
       corners: pick(AppCorners.values, AppCorners.standard),
+      appFont: pick(AppFont.values, AppFont.inter),
     );
   }
 
@@ -255,6 +273,7 @@ class ThemeSettings {
       other.corners == corners &&
       other.background == background &&
       other.backdrop == backdrop &&
+      other.appFont == appFont &&
       other.font == font &&
       other.fontName == fontName;
 
@@ -272,6 +291,7 @@ class ThemeSettings {
     corners,
     background,
     backdrop,
+    appFont,
     font,
     fontName,
   );
@@ -295,6 +315,32 @@ class Corners extends ThemeExtension<Corners> {
   @override
   Corners lerp(Corners? other, double t) =>
       Corners(ui.lerpDouble(factor, other?.factor ?? factor, t)!);
+}
+
+/// The font for codes, commands and the like.
+@immutable
+class CodeFont extends ThemeExtension<CodeFont> {
+  const CodeFont(this.family);
+
+  /// Null for the device's own.
+  final String? family;
+
+  static TextStyle of(
+    BuildContext context, {
+    double? size,
+    double? height,
+  }) => TextStyle(
+    fontFamily: Theme.of(context).extension<CodeFont>()?.family ?? 'monospace',
+    fontFamilyFallback: const ['monospace', 'Consolas', 'Menlo', 'Courier New'],
+    fontSize: size,
+    height: height,
+  );
+
+  @override
+  CodeFont copyWith() => this;
+
+  @override
+  CodeFont lerp(CodeFont? other, double t) => t < 0.5 ? this : other ?? this;
 }
 
 /// Seed colours offered in the picker.
@@ -339,8 +385,14 @@ ColorScheme buildScheme(ThemeSettings s, Brightness brightness) {
   );
 }
 
-/// [font] is the family of the user's own font, once loaded.
-ThemeData buildTheme(ThemeSettings s, Brightness brightness, {String? font}) {
+/// [font] is the family of the user's own or chosen font, once loaded, and
+/// [codeFont] the one for code.
+ThemeData buildTheme(
+  ThemeSettings s,
+  Brightness brightness, {
+  String? font,
+  String? codeFont,
+}) {
   final scheme = buildScheme(s, brightness);
   final variant = s.expressive
       ? StyleVariant.material3Expressive
@@ -363,7 +415,7 @@ ThemeData buildTheme(ThemeSettings s, Brightness brightness, {String? font}) {
     colorScheme: scheme,
     fontFamily: font ?? 'Inter',
     fontFamilyFallback: font == null ? null : const ['Inter'],
-    extensions: [Corners(f)],
+    extensions: [Corners(f), CodeFont(codeFont)],
     cardTheme: CardThemeData(shape: shape(12)),
     dialogTheme: DialogThemeData(shape: shape(28)),
     chipTheme: ChipThemeData(shape: shape(8)),

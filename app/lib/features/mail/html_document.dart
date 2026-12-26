@@ -12,13 +12,15 @@ import 'mail_colors.dart';
 /// screen give up their fixed widths on a narrow one; whoever draws it takes
 /// the class `fit` off a message that is too wide even so, and shrinks it.
 /// With [dim], pictures are a little darker, and those that may be see-through
-/// get a light edge, as they were made for a white page.
+/// get a light edge, as they were made for a white page. [fonts] is style for
+/// what the mail sets no font for.
 String buildSandboxedDocument(
   String html, {
   ({Color background, Color text, Color link})? colors,
   bool fit = true,
   double side = 0,
   bool dim = false,
+  String fonts = '',
 }) {
   final look = colors == null
       ? 'background:#fff;color:#202124;'
@@ -48,7 +50,7 @@ String buildSandboxedDocument(
       '<style>html,body{margin:0;height:auto!important;$look'
       'font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:14px;'
       'overflow-wrap:anywhere}${links}img{max-width:100%;height:auto}table{max-width:100%}'
-      'body{padding:$padding}${fit ? narrow : ''}${dim ? dimmed : ''}</style>'
+      'body{padding:$padding}${fit ? narrow : ''}${dim ? dimmed : ''}$fonts</style>'
       '</head><body>$html</body></html>';
 }
 

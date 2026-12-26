@@ -9,6 +9,8 @@
     "colors": "node .vitepress/theme/colors.mjs"
   },
   "devDependencies": {
+    "@fontsource-variable/google-sans-code": "^6.0.0",
+    "@fontsource-variable/google-sans-flex": "^6.0.0",
     "@material/material-color-utilities": "0.4.0",
     "vitepress": "1.6.4"
   }

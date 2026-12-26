@@ -12,6 +12,7 @@ import '../auth/session_controller.dart';
 import 'google_client_file.dart';
 import 'sso_panel.dart';
 import '../../core/widgets/loading.dart';
+import '../theme/theme_settings.dart';
 
 final adminOAuthProvider = FutureProvider.autoDispose
     .family<OAuthAdminConfig, OAuthIdp>(
@@ -208,7 +209,7 @@ class _OAuthPanelState extends ConsumerState<OAuthPanel> {
                       ? l.redirectUriMissing
                       : cfg.redirectUri,
                   key: Key('admin.redirectUri.${widget.idp.slug}'),
-                  style: const TextStyle(fontFamily: 'monospace'),
+                  style: CodeFont.of(context),
                 ),
                 trailing: cfg.redirectUri.isEmpty
                     ? null

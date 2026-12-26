@@ -576,11 +576,7 @@ class _BodyEditorState extends State<BodyEditor> implements FileIntakeTarget {
         keyboardType: TextInputType.multiline,
         style: widget.format == BodyFormat.plain
             ? null
-            : const TextStyle(
-                fontFamily: 'monospace',
-                fontSize: 14,
-                height: 1.4,
-              ),
+            : CodeFont.of(context, size: 14, height: 1.4),
         decoration: InputDecoration(
           hintText: widget.hint,
           alignLabelWithHint: true,

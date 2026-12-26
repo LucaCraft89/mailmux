@@ -782,7 +782,7 @@
   "agentRequestAllow": "Consenti",
   "agentRequestGone": "Questa richiesta non è più valida. Ricomincia dall'assistente.",
   "themeMore": "Altre opzioni del tema",
-  "themeMoreHint": "Tavolozza, contrasto, sfondo nero, dimensione del testo, condivisione",
+  "themeMoreHint": "Tavolozza, contrasto, sfondo nero, carattere, dimensione del testo, condivisione",
   "themeTitle": "Tema",
   "themeReset": "Torna al tema predefinito",
   "themeCustomColor": "Un colore a scelta",
@@ -837,7 +837,7 @@
   "backdropStrong": "Forte",
   "themeFont": "Carattere",
   "themeFontChoose": "Scegli file del carattere",
-  "themeFontHint": "Un file TrueType o OpenType (.ttf, .otf) di massimo 8 MB. I messaggi mantengono i propri caratteri.",
+  "themeFontHint": "Oppure il tuo: un file TrueType o OpenType (.ttf, .otf) di massimo 8 MB, per l’app stessa.",
   "themeFontInvalid": "Questo carattere non si può usare. Scegli un file .ttf o .otf di massimo 8 MB.",
   "themeFilesUnsupported": "Questo server è troppo vecchio per questa funzione. Prima aggiornalo.",
   "aiTitle": "IA",
@@ -1498,5 +1498,6 @@
   "serverNoAnswer": "Non ha risposto in tempo.",
   "signInUnreadable": "Impossibile leggere l’accesso salvato su questo dispositivo.",
   "signInUnreadableTitle": "Accesso non leggibile",
-  "tryingAgain": "Mailmux continua a riprovare da solo."
+  "tryingAgain": "Mailmux continua a riprovare da solo.",
+  "themeFontGoogleHint": "Google Sans Flex sostituisce anche il carattere del dispositivo nei messaggi che non ne hanno uno proprio, e Google Sans Code mostra codici, comandi e sorgente dei messaggi."
 }

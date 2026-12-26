@@ -11,6 +11,7 @@ import '../mail/mute.dart';
 import '../mail/snooze.dart';
 import '../mail/thread_actions.dart';
 import '../../core/toast/toast.dart';
+import '../theme/theme_settings.dart';
 
 /// Focus node of the search bar, so `/` can jump to it.
 final searchFocusProvider = Provider<FocusNode>((ref) {
@@ -237,7 +238,7 @@ Future<void> showShortcutsHelp(BuildContext context) {
                       child: Text(
                         key,
                         style: Theme.of(ctx).textTheme.labelLarge
-                            ?.copyWith(fontFamily: 'monospace'),
+                            ?.merge(CodeFont.of(ctx)),
                       ),
                     ),
                     Expanded(child: Text(what)),

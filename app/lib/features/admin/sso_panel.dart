@@ -9,6 +9,7 @@ import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import '../../core/widgets/guide_link.dart';
 import '../../core/widgets/loading.dart';
+import '../theme/theme_settings.dart';
 
 final adminSsoProvider = FutureProvider.autoDispose<SsoAdminConfig>(
   (ref) => ref.watch(apiProvider).adminSso(),
@@ -102,7 +103,7 @@ class _SsoPanelState extends ConsumerState<SsoPanel> {
                     title: Text(l.redirectUri),
                     subtitle: SelectableText(
                       uri.isEmpty ? l.redirectUriMissing : uri,
-                      style: const TextStyle(fontFamily: 'monospace'),
+                      style: CodeFont.of(context),
                     ),
                     trailing: uri.isEmpty
                         ? null

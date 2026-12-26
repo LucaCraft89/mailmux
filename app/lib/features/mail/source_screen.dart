@@ -9,6 +9,7 @@ import '../../core/toast/toast.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import '../../core/widgets/loading.dart';
+import '../theme/theme_settings.dart';
 
 /// Files make a message long; the headers and the text come first.
 const _shownBytes = 200 << 10;
@@ -45,13 +46,11 @@ class SourceScreen extends ConsumerWidget {
               .replaceAll('\r\n', '\n');
     final lines = text.split('\n');
     final body = lines.indexOf('');
-    final style = TextStyle(
-      fontFamily: 'monospace',
-      fontFamilyFallback: const ['Consolas', 'Menlo', 'Courier New'],
-      fontSize: 13,
+    final style = CodeFont.of(
+      context,
+      size: 13,
       height: 1.4,
-      color: cs.onSurface,
-    );
+    ).copyWith(color: cs.onSurface);
     return Scaffold(
       appBar: AppBar(
         title: Text(l.viewSource),

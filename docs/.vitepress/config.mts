@@ -44,10 +44,16 @@ export default defineConfig({
     ['script', {}, `try{const c=localStorage.getItem('mailmux-colors');if(c){const s=document.createElement('style');s.id='md-picked';s.textContent=c;document.head.append(s)}}catch{}`],
   ],
   // What search engines and link previews read, for each page.
-  transformHead({ pageData, title, description }) {
-    if (pageData.isNotFound) return [['meta', { name: 'robots', content: 'noindex' }]]
+  transformHead({ pageData, title, description, assets }) {
+    // Before the styles ask for it, so that the text does not jump.
+    const font = assets.find((a) => /google-sans-flex-latin-wght-normal/.test(a))
+    const fonts: HeadConfig[] = font
+      ? [['link', { rel: 'preload', as: 'font', type: 'font/woff2', href: font, crossorigin: '' }]]
+      : []
+    if (pageData.isNotFound) return [...fonts, ['meta', { name: 'robots', content: 'noindex' }]]
     const url = site + pageData.relativePath.replace(/(index)?\.md$/, '')
     return [
+      ...fonts,
       ['link', { rel: 'canonical', href: url }],
       ['meta', { property: 'og:url', content: url }],
       ['meta', { property: 'og:title', content: title }],
