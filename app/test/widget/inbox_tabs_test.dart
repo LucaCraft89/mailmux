@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:mailmux/features/mail/tab_swipe.dart';
+import 'package:mailmux/features/mail/thread_list.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../helpers/fakes.dart';
@@ -11,11 +13,13 @@ void main() {
   late bool tabsOn;
   late List<Map<String, dynamic>> tabs;
   late List<Object?> moves;
+  late Map<String, String> swipes;
   setUp(() {
     threadCalls = [];
     tabsOn = true;
     tabs = [];
     moves = [];
+    swipes = {};
   });
 
   http.Response route(http.Request req) {
@@ -33,6 +37,7 @@ void main() {
           'revision': 1,
           'doc': {
             'inbox': {'tabs': tabsOn},
+            'actions': swipes,
           },
         });
       case '/api/v1/unread':
@@ -69,6 +74,77 @@ void main() {
     stored: {'server_url': 'https://mail.example.com', 'session_token': 't'},
     handler: route,
   ).then((_) => settle(tester));
+
+  test('where a swipe leads', () {
+    const tabs = ['a', 'b', 'c'];
+    const both = (right: true, left: true), one = (right: true, left: false);
+    expect(swipedTab(tabs, 'a', both, right: false), 'b');
+    expect(swipedTab(tabs, 'b', both, right: true), 'a');
+    expect(swipedTab(tabs, 'a', both, right: true), isNull);
+    expect(swipedTab(tabs, 'c', both, right: false), isNull);
+    // Only one is free: round and round.
+    expect(swipedTab(tabs, 'a', one, right: true), 'b');
+    expect(swipedTab(tabs, 'c', one, right: true), 'a');
+    expect(swipedTab(tabs, 'b', one, right: false), isNull);
+  });
+
+  String shown() =>
+      threadCalls.last.queryParameters['category'] ?? 'everything';
+
+  testWidgets('a swipe set to nothing changes the tab, the other one acts', (
+    tester,
+  ) async {
+    swipes = {'swipe_start': 'none', 'swipe_end': 'toggle_read'};
+    await open(tester);
+    await tester.drag(find.text('In primary'), const Offset(200, 0));
+    await settle(tester);
+    expect(shown(), 'promotions');
+    expect(find.text('In promotions'), findsOneWidget);
+    // Too short.
+    await tester.drag(find.text('In promotions'), const Offset(50, 0));
+    await settle(tester);
+    expect(shown(), 'promotions');
+    // The row's own action, which the server of this test does not know.
+    final calls = threadCalls.length;
+    await tester.drag(find.text('In promotions'), const Offset(-1000, 0));
+    await settle(tester);
+    expect(find.text('In promotions'), findsOneWidget);
+    expect(
+      threadCalls.skip(calls).map((u) => u.queryParameters['category']),
+      everyElement('promotions'),
+    );
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets(
+    'with both set to nothing they go both ways, also below the rows',
+    (tester) async {
+      swipes = {'swipe_start': 'none', 'swipe_end': 'none'};
+      await open(tester);
+      final list = find.byType(ThreadList);
+      await tester.drag(list, const Offset(-200, 0));
+      await settle(tester);
+      expect(shown(), 'promotions');
+      await tester.drag(find.text('In promotions'), const Offset(-200, 0));
+      await settle(tester);
+      expect(shown(), 'social');
+      await tester.drag(list, const Offset(200, 0));
+      await settle(tester);
+      // It was loaded before.
+      expect(find.text('In promotions'), findsOneWidget);
+      expect(find.text('In social'), findsNothing);
+    },
+  );
+
+  testWidgets('swipes with actions leave the tab alone', (tester) async {
+    swipes = {'swipe_start': 'toggle_read', 'swipe_end': 'star'};
+    await open(tester);
+    await tester.drag(find.byType(ThreadList), const Offset(300, 0));
+    await tester.drag(find.text('In primary'), const Offset(300, 0));
+    await settle(tester);
+    expect(shown(), 'primary');
+    await tester.pump(const Duration(seconds: 10));
+  });
 
   testWidgets('the inbox opens on Primary; tabs switch and show counts', (
     tester,

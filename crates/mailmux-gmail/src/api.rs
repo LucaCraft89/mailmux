@@ -22,7 +22,12 @@ const EXPIRY_MARGIN: Duration = Duration::from_secs(60);
 /// Longest rate-limit wait handled inside a request; longer ones go to the sync engine.
 const MAX_INLINE_WAIT: Duration = Duration::from_secs(32);
 /// Pacing never drops below this many quota units per second.
-const MIN_RATE: f64 = 5.0;
+const MIN_RATE: f64 = 15.0;
+/// So much may be spent at once after a pause: with the steady rate it stays
+/// within what Google allows in a minute.
+const BURST: f64 = 500.0;
+/// Requests on their way are refused together: that counts as once.
+const CUT_EVERY: Duration = Duration::from_secs(10);
 
 pub(crate) fn http_client() -> Result<Client, GmailError> {
     Client::builder()
@@ -93,13 +98,24 @@ pub(crate) struct Api {
     /// Current pacing rate in units/second: halved on every rate limit and
     /// raised slowly on success, up to the configured ceiling (AIMD), because
     /// the real per-minute quota of a Google project is not discoverable.
-    rate: std::sync::Mutex<f64>,
+    rate: std::sync::Mutex<Rate>,
+}
+
+struct Rate {
+    now: f64,
+    cut: Option<Instant>,
 }
 
 /// Approximate Gmail quota cost of a call, per Google's published table.
-fn quota_cost(method: &Method, path: &str) -> u32 {
+/// Messages cost by what is asked for: see [`Api::message`].
+fn quota_cost(method: &Method, path: &str, query: &[(&str, String)]) -> u32 {
     let p = path.split('?').next().unwrap_or(path);
     match (method.as_str(), p) {
+        ("GET", _) if p.starts_with("messages/") => {
+            if query.iter().any(|(k, v)| *k == "format" && v == "minimal") { 20 } else { 60 }
+        }
+        ("POST", _) if p.ends_with("/trash") => 20,
+        (_, "settings/sendAs") => 1,
         (_, "profile") | (_, "labels") => 1,
         ("GET", "history") => 2,
         ("POST", "messages/send") => 100,
@@ -117,7 +133,7 @@ impl Api {
             cfg,
             token: Mutex::new(None),
             next_slot: Mutex::new(Instant::now()),
-            rate: std::sync::Mutex::new(rate),
+            rate: std::sync::Mutex::new(Rate { now: rate, cut: None }),
         })
     }
 
@@ -179,27 +195,33 @@ impl Api {
             return;
         }
         let mut r = self.rate.lock().expect("rate lock");
-        let new = if limited { (*r / 2.0).max(MIN_RATE) } else { (*r + 0.5).min(ceiling) };
-        if limited && new < *r {
-            tracing::info!(units_per_sec = new, "Gmail quota hit; slowing down");
+        if !limited {
+            r.now = (r.now + 0.5).min(ceiling);
+        } else if r.cut.is_none_or(|t| t.elapsed() >= CUT_EVERY) {
+            r.now = (r.now / 2.0).max(MIN_RATE.min(ceiling));
+            r.cut = Some(Instant::now());
+            tracing::info!(units_per_sec = r.now, "Gmail quota hit; slowing down");
         }
-        *r = new;
     }
 
     /// Wait until `cost` quota units may be spent, reserving them.
     async fn pace(&self, cost: u32) {
-        if self.cfg.quota_units_per_sec == 0 {
-            return;
+        if self.cfg.quota_units_per_sec > 0 {
+            let start = self.reserve(cost).await;
+            tokio::time::sleep_until(start.into()).await;
         }
-        let rate = *self.rate.lock().expect("rate lock");
-        let start = {
-            let mut next = self.next_slot.lock().await;
-            let now = Instant::now();
-            let start = (*next).max(now);
-            *next = start + Duration::from_secs_f64(f64::from(cost) / rate);
-            start
-        };
-        tokio::time::sleep_until(start.into()).await;
+    }
+
+    /// When a request of that cost may start.
+    async fn reserve(&self, cost: u32) -> Instant {
+        let rate = self.rate.lock().expect("rate lock").now;
+        let saved = Duration::from_secs_f64(BURST / f64::from(self.cfg.quota_units_per_sec));
+        let mut next = self.next_slot.lock().await;
+        let now = Instant::now();
+        // Behind the clock by what is saved up.
+        let slot = now.checked_sub(saved).map_or(*next, |early| (*next).max(early));
+        *next = slot + Duration::from_secs_f64(f64::from(cost) / rate);
+        slot.max(now)
     }
 
     /// Execute a request built by `build`: paced by quota cost, refreshing the
@@ -261,7 +283,7 @@ impl Api {
     ) -> Result<T, GmailError> {
         let url = self.url(path);
         let resp = self
-            .execute(quota_cost(&method, path), |c| {
+            .execute(quota_cost(&method, path, query), |c| {
                 let mut rb = c
                     .request(method.clone(), &url)
                     .query(query)
@@ -314,9 +336,10 @@ impl Api {
     pub(crate) async fn list_messages(
         &self,
         page_token: Option<&str>,
+        max: u32,
     ) -> Result<MessageList, GmailError> {
         let mut q = vec![
-            ("maxResults", self.cfg.page_size().to_string()),
+            ("maxResults", max.min(self.cfg.page_size()).to_string()),
             ("includeSpamTrash", self.cfg.include_spam_trash.to_string()),
         ];
         if let Some(t) = page_token {
@@ -390,6 +413,8 @@ pub(crate) struct Profile {
     #[serde(default)]
     pub email_address: Option<String>,
     pub history_id: String,
+    #[serde(default)]
+    pub messages_total: Option<u64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -468,6 +493,28 @@ pub(crate) struct HistoryMessage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn paced_within_a_minutes_quota() {
+        let api = Api::new(GmailConfig::new("a@gmail.com", "c", "s", "r")).unwrap();
+        // Nothing saved up beyond the burst, however long nobody asked.
+        *api.next_slot.lock().await = Instant::now() - Duration::from_secs(600);
+        let (from, mut spent) = (Instant::now(), 0);
+        while api.reserve(60).await < from + Duration::from_secs(60) {
+            spent += 60;
+        }
+        assert!((5000..=6000).contains(&spent), "{spent}");
+    }
+
+    #[test]
+    fn refusals_at_once_count_once() {
+        let api = Api::new(GmailConfig::new("a@gmail.com", "c", "s", "r")).unwrap();
+        (0..8).for_each(|_| api.adjust_rate(true));
+        assert_eq!(api.rate.lock().unwrap().now, 45.0);
+        assert_eq!(quota_cost(&Method::GET, "messages/1", &[("format", "raw".into())]), 60);
+        assert_eq!(quota_cost(&Method::GET, "messages/1", &[("format", "minimal".into())]), 20);
+        assert_eq!(quota_cost(&Method::GET, "messages", &[]), 5);
+    }
 
     #[test]
     fn b64url_roundtrip_and_tolerance() {

@@ -680,7 +680,7 @@
   "swipeActions": "Swipe actions",
   "swipeRight": "Swipe right",
   "swipeLeft": "Swipe left",
-  "swipeHint": "Where an action does not apply (Archive inside Trash becomes Move to inbox; Delete inside Trash does nothing), that swipe is off in that folder.",
+  "swipeHint": "Where an action does not apply (Archive inside Trash becomes Move to inbox; Delete inside Trash does nothing), that swipe is off in that folder. In the inbox, a swipe set to Nothing changes the tab.",
   "hoverActions": "Row buttons",
   "hoverHint": "Shown in place of the date while the pointer is over a conversation (up to {max}). Touch screens keep the star only.",
   "@hoverHint": {
@@ -2803,7 +2803,10 @@
       }
     }
   },
-  "aliasesField": "One per line: address, or Name <address>",
+  "aliasName": "Name (optional)",
+  "aliasAddress": "Address",
+  "aliasAdd": "Add address",
+  "aliasNoAddress": "The address is missing",
   "aliasesAlso": "Also {addresses}",
   "@aliasesAlso": {
     "placeholders": {

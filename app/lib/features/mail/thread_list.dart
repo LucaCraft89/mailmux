@@ -25,6 +25,7 @@ import 'labels.dart';
 import 'look_for_mail.dart';
 import 'mail_view.dart';
 import 'snooze.dart';
+import 'tab_swipe.dart';
 import 'thread_actions.dart';
 import '../theme/theme_controller.dart';
 import '../theme/theme_settings.dart';
@@ -438,7 +439,9 @@ class _ThreadListState extends ConsumerState<ThreadList> {
                       snoozeAt: snoozeAt,
                     );
                   },
-                  child: wrap(tile),
+                  child: startOk && endOk
+                      ? wrap(tile)
+                      : TabSwipeHandle(child: wrap(tile)),
                 );
               },
             ),
@@ -459,7 +462,9 @@ class _ThreadListState extends ConsumerState<ThreadList> {
           ),
           child: bar,
         ),
-        Expanded(child: list),
+        Expanded(
+          child: TabSwipeArea(view: v, child: list),
+        ),
       ],
     );
   }

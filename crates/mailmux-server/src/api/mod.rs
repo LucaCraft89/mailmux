@@ -240,6 +240,7 @@ pub fn router(state: AppState) -> Router {
             "/hooks/graph/lifecycle",
             post(hooks::graph_lifecycle).layer(axum::extract::DefaultBodyLimit::max(1024 * 1024)),
         )
+        .layer(tower_http::catch_panic::CatchPanicLayer::new())
         .layer(axum::middleware::from_fn_with_state(state.clone(), parts::join));
 
     let web_dir = state.config.web_dir.clone();

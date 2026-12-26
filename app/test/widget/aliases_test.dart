@@ -172,26 +172,71 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('Other addresses'));
     await settle(tester);
-    final field = find.byKey(const Key('aliases.text'));
+    Finder address(int i) => find.byKey(Key('aliases.address.$i'));
+    final add = find.byKey(const Key('aliases.add'));
     final save = find.byKey(const Key('aliases.save'));
-    await tester.enterText(field, 'shop@x.example\nnonsense');
+    await tester.enterText(address(0), 'shop@x.example');
+    await tester.tap(add);
+    await settle(tester);
+    await tester.enterText(address(1), 'nonsense');
     await tester.tap(save);
     await settle(tester);
     expect(find.text('nonsense is not an email address'), findsOneWidget);
     expect(sent, isNull);
-    await tester.enterText(field, 'taken@x.example');
+    await tester.enterText(address(1), 'taken@x.example');
+    await settle(tester);
+    expect(find.text('nonsense is not an email address'), findsNothing);
     await tester.tap(save);
     await settle(tester);
     expect(find.textContaining('another of your accounts'), findsOneWidget);
-    await tester.enterText(field, 'Shop@x.example\n');
+    await tester.tap(find.byKey(const Key('aliases.remove.1')));
     await settle(tester);
+    // It is in the list: no longer among those found.
     expect(find.byType(ActionChip), findsOneWidget);
     await tester.tap(find.text('info@x.example'));
     await settle(tester);
     expect(find.byType(ActionChip), findsNothing);
+    // An empty one is left out.
+    await tester.tap(add);
+    await settle(tester);
     await tester.tap(save);
     await settle(tester);
-    expect(sent!['aliases'], ['Shop@x.example', 'info@x.example']);
-    expect(find.text('Also Shop@x.example, info@x.example'), findsOneWidget);
+    expect(sent!['aliases'], ['shop@x.example', 'info@x.example']);
+    expect(find.text('Also shop@x.example, info@x.example'), findsOneWidget);
+  });
+
+  testWidgets('a pasted name and address go to their fields', (tester) async {
+    aliases = [];
+    await open(tester, const AccountsScreen());
+    await tester.tap(find.byType(PopupMenuButton<String>).last);
+    await settle(tester);
+    await tester.tap(find.text('Other addresses'));
+    await settle(tester);
+    Finder at(String what, int i) => find.byKey(Key('aliases.$what.$i'));
+    String text(Finder f) => tester.widget<TextField>(f).controller!.text;
+    await tester.enterText(
+      at('address', 0),
+      '"Fairs, Events & Co"\n<Fairs@x.example>',
+    );
+    await settle(tester);
+    expect(text(at('name', 0)), 'Fairs, Events & Co');
+    expect(text(at('address', 0)), 'Fairs@x.example');
+    await tester.tap(find.byKey(const Key('aliases.add')));
+    await settle(tester);
+    await tester.enterText(at('name', 1), 'Pasted here <c@x.example>');
+    await settle(tester);
+    expect(text(at('address', 1)), 'c@x.example');
+    await tester.enterText(at('address', 1), '');
+    await tester.enterText(at('name', 1), 'Città "50€" <x>');
+    await tester.tap(find.byKey(const Key('aliases.save')));
+    await settle(tester);
+    expect(find.text('The address is missing'), findsOneWidget);
+    await tester.enterText(at('address', 1), 'b@x.example');
+    await tester.tap(find.byKey(const Key('aliases.save')));
+    await settle(tester);
+    expect(sent!['aliases'], [
+      'Fairs, Events & Co <fairs@x.example>',
+      'Città  50€   x <b@x.example>',
+    ]);
   });
 }

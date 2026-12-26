@@ -398,8 +398,9 @@ async fn first_import_two_pages_with_resume_from_page_token() {
     mount_labels(&server, labels_body(&[("Label_1", "Receipts")])).await;
     Mock::given(method("GET"))
         .and(path(format!("{B}/profile")))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"historyId": "100"})))
-        .expect(1) // only at the very start; the resume must not re-capture it
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"historyId": "100", "messagesTotal": 3})))
+        .up_to_n_times(2)
+        .with_priority(1)
         .mount(&server)
         .await;
     Mock::given(method("GET"))
@@ -409,7 +410,7 @@ async fn first_import_two_pages_with_resume_from_page_token() {
         .and(query_param("maxResults", "2"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "messages": [{"id": "m3", "threadId": "t-m3"}, {"id": "m2", "threadId": "t-m2"}],
-            "nextPageToken": "p2", "resultSizeEstimate": 3
+            "nextPageToken": "p2", "resultSizeEstimate": 2
         })))
         .expect(1)
         .mount(&server)
@@ -430,9 +431,11 @@ async fn first_import_two_pages_with_resume_from_page_token() {
         .and(path(format!("{B}/history")))
         .and(query_param("startHistoryId", "100"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"historyId": "100"})))
-        .expect(1)
+        .expect(2) // the look for new mail, and the end
         .mount(&server)
         .await;
+    // Later: the resume must not take this history id for its own.
+    mount_profile(&server, "900").await;
 
     // Run 1 "crashes" while handling the first message of page 2.
     let p = provider(&server).await;
@@ -479,7 +482,9 @@ async fn first_import_two_pages_with_resume_from_page_token() {
     assert_eq!(
         summary(&sink.events),
         vec![
+            "live:true",
             "mailboxes:INBOX,Label_1,SENT",
+            "live:false",
             "upsert:m1:raw",
             "progress:3/3"
         ]

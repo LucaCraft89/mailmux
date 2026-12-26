@@ -35,8 +35,8 @@ If you remove an account, its copy goes and nothing changes at the provider.
 - **Groups** put accounts together, such as *Work*. Search knows them:
   `group:work`.
 - **Other addresses** are aliases whose mail arrives in the same account. Mailmux
-  finds most by itself; replies come from the one that was written to. One per line, with
-  a name if you like: `Shop <shop@example.org>`.
+  finds most by itself; replies come from the one that was written to. The plus adds
+  one, with the name it sends with if you like; a pasted `Shop <shop@example.org>` fills in both.
 - Mail that arrives in two of your accounts is one conversation.
 
 ## Moving house

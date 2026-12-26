@@ -8,6 +8,7 @@
 mod booking;
 mod auto_reply;
 mod category;
+mod charset;
 mod delivery;
 pub mod cms;
 mod invite;
@@ -30,6 +31,7 @@ use std::collections::BTreeSet;
 pub use subject::normalize_subject;
 pub use auto_reply::{is_automatic, may_auto_reply};
 pub use category::{classify, Category};
+pub use charset::decode_text;
 pub use delivery::{delivery, Delivery};
 pub use booking::{event_file, bookings, Booking};
 pub use code::login_code;
@@ -187,7 +189,7 @@ pub fn dmarc_passed(results: &str, domain: &str) -> bool {
 /// Parse a raw RFC 5322 message. Never panics; on unparseable input the
 /// result holds best-effort fields (at least `size` and a text body).
 pub fn parse(raw: &[u8]) -> ParsedMessage {
-    let mut p = std::panic::catch_unwind(|| parse_inner(&protected::opened(raw))).unwrap_or_else(|_| fallback(raw));
+    let mut p = std::panic::catch_unwind(|| parse_inner(&charset::mended(protected::opened(raw)))).unwrap_or_else(|_| fallback(raw));
     p.size = raw.len();
     make_storable(&mut p);
     p
@@ -239,11 +241,13 @@ fn make_storable(p: &mut ParsedMessage) {
 /// the message cannot be parsed, or the part is a multipart container.
 pub fn extract_part(raw: &[u8], part_index: u32) -> Option<Vec<u8>> {
     std::panic::catch_unwind(|| {
-        let raw = protected::opened(raw);
+        // As in `parse`, so that the parts are the same.
+        let raw = charset::mended(protected::opened(raw));
         let msg = MessageParser::default().parse(&raw[..])?;
         let part = msg.parts.get(part_index as usize)?;
         match &part.body {
-            PartType::Text(t) | PartType::Html(t) => Some(t.as_bytes().to_vec()),
+            // The file as it was sent, whatever its charset.
+            PartType::Text(t) | PartType::Html(t) => charset::part_bytes(&msg, part).or_else(|| Some(t.as_bytes().to_vec())),
             PartType::Binary(b) | PartType::InlineBinary(b) => Some(b.to_vec()),
             PartType::Message(m) => Some(m.raw_message().to_vec()),
             PartType::Multipart(_) => None,
@@ -277,7 +281,7 @@ pub fn html_depth(html: &str) -> usize {
 }
 
 fn fallback(raw: &[u8]) -> ParsedMessage {
-    let text: String = String::from_utf8_lossy(raw).chars().take(1 << 20).collect();
+    let text: String = decode_text(raw).chars().take(1 << 20).collect();
     ParsedMessage {
         snippet: make_snippet(&text),
         text_body: text,
@@ -368,15 +372,17 @@ fn bodies(msg: &Message<'_>) -> (String, Option<String>) {
     let mut texts = Vec::new();
     let mut htmls = Vec::new();
     for &id in &msg.text_body {
-        match msg.parts.get(id as usize).map(|p| &p.body) {
-            Some(PartType::Text(t)) => texts.push(t.to_string()),
-            Some(PartType::Html(h)) => texts.push(mail_parser::decoders::html::html_to_text(h)),
+        let Some(p) = msg.parts.get(id as usize) else { continue };
+        match &p.body {
+            PartType::Text(t) => texts.push(charset::part_text(msg, p, t, false)),
+            PartType::Html(h) => texts.push(mail_parser::decoders::html::html_to_text(&charset::part_text(msg, p, h, true))),
             _ => {}
         }
     }
     for &id in &msg.html_body {
-        if let Some(PartType::Html(h)) = msg.parts.get(id as usize).map(|p| &p.body) {
-            htmls.push(h.to_string());
+        let Some(p) = msg.parts.get(id as usize) else { continue };
+        if let PartType::Html(h) = &p.body {
+            htmls.push(charset::part_text(msg, p, h, true));
         }
     }
     let text = texts.join("\n").trim().to_string();
@@ -399,7 +405,7 @@ fn attachments(msg: &Message<'_>) -> Vec<Attachment> {
         .filter_map(|&id| {
             let part = msg.parts.get(id as usize)?;
             let size = match &part.body {
-                PartType::Text(t) | PartType::Html(t) => t.len(),
+                PartType::Text(t) | PartType::Html(t) => charset::part_bytes(msg, part).map_or(t.len(), |b| b.len()),
                 PartType::Binary(b) | PartType::InlineBinary(b) => b.len(),
                 PartType::Message(m) => m.raw_message().len(),
                 PartType::Multipart(_) => 0,
