@@ -11,6 +11,7 @@ import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import 'google_client_file.dart';
 import 'sso_panel.dart';
+import '../../core/widgets/loading.dart';
 
 final adminOAuthProvider = FutureProvider.autoDispose
     .family<OAuthAdminConfig, OAuthIdp>(
@@ -181,7 +182,7 @@ class _OAuthPanelState extends ConsumerState<OAuthPanel> {
     final l = context.l10n;
     final async = ref.watch(adminOAuthProvider(widget.idp));
     return async.when(
-      loading: () => const Center(child: LoadingIndicator()),
+      loading: () => const Loading(),
       error: (e, _) => Center(
         child: Text(
           e is NotFoundException ? l.featureNotOnServer : describeError(l, e),

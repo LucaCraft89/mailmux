@@ -12,6 +12,7 @@ import '../../core/widgets/page_column.dart';
 import 'mail_controllers.dart';
 import 'senders.dart';
 import 'unsubscribe.dart';
+import '../../core/widgets/loading.dart';
 
 final newslettersProvider =
     FutureProvider.autoDispose<({int days, List<Newsletter> list})>(
@@ -33,7 +34,7 @@ class NewslettersScreen extends ConsumerWidget {
           .watch(newslettersProvider)
           .when(
             skipLoadingOnRefresh: true,
-            loading: () => const Center(child: LoadingIndicator()),
+            loading: () => const Loading(),
             error: (e, _) => Center(
               child: Padding(
                 padding: const EdgeInsets.all(24),

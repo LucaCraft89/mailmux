@@ -14,6 +14,7 @@ import '../../core/widgets/page_column.dart';
 import 'backup_copy_card.dart';
 import 'oauth_clients_tab.dart';
 import 'updates_tab.dart';
+import '../../core/widgets/loading.dart';
 
 final adminUsersProvider = FutureProvider.autoDispose<List<Me>>(
   (ref) => ref.watch(apiProvider).adminUsers(),
@@ -89,7 +90,7 @@ class _UsersTab extends ConsumerWidget {
         label: Text(l.createUser),
       ),
       body: async.when(
-        loading: () => const Center(child: LoadingIndicator()),
+        loading: () => const Loading(),
         error: (e, _) => Center(child: Text(describeError(l, e))),
         data: (users) => ListView(
           padding: const EdgeInsets.all(16),
@@ -524,7 +525,7 @@ class _BackupsTabState extends ConsumerState<_BackupsTab> {
     final locale = Localizations.localeOf(context).toLanguageTag();
     final async = ref.watch(adminBackupsProvider);
     return async.when(
-      loading: () => const Center(child: LoadingIndicator()),
+      loading: () => const Loading(),
       error: (e, _) => Center(child: Text(describeError(l, e))),
       data: (st) => PageColumn(
         maxWidth: 760,

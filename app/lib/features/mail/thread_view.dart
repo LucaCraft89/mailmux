@@ -50,6 +50,7 @@ import '../../core/speech/speaker.dart';
 import '../../core/toast/toast.dart';
 import '../shell/layout_prefs.dart';
 import '../theme/theme_settings.dart';
+import '../../core/widgets/loading.dart';
 
 /// Phone layout: the thread as its own route.
 class ThreadScreen extends ConsumerWidget {
@@ -170,7 +171,7 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
     final l = context.l10n;
     final async = ref.watch(threadMessagesProvider(widget.threadId));
     return async.when(
-      loading: () => const Center(child: LoadingIndicator()),
+      loading: () => const Loading(),
       error: (e, _) => Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,

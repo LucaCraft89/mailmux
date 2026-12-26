@@ -42,3 +42,7 @@ to do: the server brings the app.
 The Android, Linux and Windows apps keep the newest conversations on the device,
 and everything you opened. What you archive, delete or write without a connection
 is sent later. Signing out removes all of it. **Settings, Offline** turns it off.
+
+The app keeps trying to reach the server by itself, and tries at once when you come back to it.
+If something takes long to load, the page says what it waits for: *no answer yet* means that the
+server has not answered the request named there.

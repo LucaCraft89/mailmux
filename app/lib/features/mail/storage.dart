@@ -15,6 +15,7 @@ import 'mail_controllers.dart';
 import 'mail_view.dart';
 import 'thread_actions.dart';
 import 'thread_view.dart';
+import '../../core/widgets/loading.dart';
 
 final storageProvider =
     FutureProvider.autoDispose<
@@ -88,7 +89,7 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
       body: async.when(
         skipLoadingOnRefresh: true,
         skipLoadingOnReload: true,
-        loading: () => const Center(child: LoadingIndicator()),
+        loading: () => const Loading(),
         error: (e, _) => Center(
           child: Padding(
             padding: const EdgeInsets.all(24),

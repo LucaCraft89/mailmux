@@ -8,6 +8,7 @@ import '../../core/api/api_error.dart';
 import '../../core/toast/toast.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
+import '../../core/widgets/loading.dart';
 
 /// Files make a message long; the headers and the text come first.
 const _shownBytes = 200 << 10;
@@ -124,7 +125,7 @@ class SourceScreen extends ConsumerWidget {
             ),
           ),
         ),
-        _ => const Center(child: CircularProgressIndicator()),
+        _ => const Loading(),
       },
     );
   }

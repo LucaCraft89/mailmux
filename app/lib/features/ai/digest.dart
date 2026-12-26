@@ -17,6 +17,7 @@ import '../mail/thread_view.dart';
 import '../theme/theme_settings.dart';
 import '../../core/widgets/page_column.dart';
 import 'ai.dart';
+import '../../core/widgets/loading.dart';
 
 /// When the daily one is made, in minutes after midnight here. The server
 /// only knows the moment of the next.
@@ -203,7 +204,7 @@ class _DigestScreenState extends ConsumerState<DigestScreen> {
                 .watch(digestProvider)
                 .when(
                   skipLoadingOnReload: true,
-                  loading: () => const Center(child: LoadingIndicator()),
+                  loading: () => const Loading(),
                   error: (e, _) => Center(child: Text(describeError(l, e))),
                   data: (d) => d == null
                       ? Center(child: Text(l.featureNotOnServer))

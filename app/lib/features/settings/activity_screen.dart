@@ -7,6 +7,7 @@ import '../../core/util/dates.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import '../../core/widgets/page_column.dart';
+import '../../core/widgets/loading.dart';
 
 /// What an entry says, and whether it is one to look at twice.
 ({IconData icon, String text, bool alert}) describeActivity(
@@ -218,10 +219,7 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
                 );
               }(),
             if (_busy)
-              const Padding(
-                padding: EdgeInsets.all(24),
-                child: Center(child: LoadingIndicator()),
-              )
+              const Padding(padding: EdgeInsets.all(24), child: Loading())
             else if (error != null)
               Padding(
                 padding: const EdgeInsets.all(24),

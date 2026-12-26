@@ -21,6 +21,7 @@ import 'features/theme/own_files.dart';
 import 'features/theme/theme_controller.dart';
 import 'features/theme/theme_settings.dart';
 import 'l10n/l10n.dart';
+import 'core/widgets/loading.dart';
 
 /// Riverpod's automatic retry is off: errors are shown with a Retry button,
 /// and a 401 must not be retried in a loop.
@@ -122,9 +123,7 @@ class AuthGate extends ConsumerWidget {
       }
     });
     final child = switch (phase) {
-      SessionPhase.loading => const Scaffold(
-        body: Center(child: LoadingIndicator()),
-      ),
+      SessionPhase.loading => const Scaffold(body: Loading()),
       SessionPhase.needsServer => const LoginScreen(askServer: true),
       SessionPhase.unreachable => const UnreachableScreen(),
       SessionPhase.needsSetup => const SetupScreen(),

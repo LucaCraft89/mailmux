@@ -17,6 +17,7 @@ import '../live/live_events.dart';
 import 'compose_draft.dart';
 import 'compose_screen.dart';
 import 'send_toasts.dart';
+import '../../core/widgets/loading.dart';
 
 // ---- Undo-send delay ----
 
@@ -232,7 +233,7 @@ class OutboxScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: Text(l.outbox)),
       body: outbox.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () => const Loading(),
         error: (e, _) =>
             Center(child: Text(e is ApiException ? describeError(l, e) : '$e')),
         data: (items) => items.isEmpty

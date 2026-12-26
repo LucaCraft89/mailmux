@@ -9,6 +9,7 @@ import '../../core/api/models.dart';
 import '../../l10n/l10n.dart';
 import 'attachments.dart' show fileName;
 import '../auth/session_controller.dart';
+import '../../core/widgets/loading.dart';
 
 enum PreviewKind { image, pdf, text, office }
 
@@ -162,7 +163,7 @@ class _AttachmentViewerState extends ConsumerState<AttachmentViewer> {
   Widget _load<T>(AsyncValue<T> v, Widget Function(T) show) {
     final l = context.l10n;
     return v.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
+      loading: () => const Loading(),
       error: (e, _) => _Problem(
         e is ConflictException ? l.virusFound : describeError(l, e),
         virus: e is ConflictException,
@@ -340,8 +341,7 @@ class _PdfState extends State<_Pdf> {
       passwordProvider: _password,
       params: PdfViewerParams(
         backgroundColor: cs.surfaceContainerHighest,
-        loadingBannerBuilder: (_, _, _) =>
-            const Center(child: CircularProgressIndicator()),
+        loadingBannerBuilder: (_, _, _) => const Loading(),
         errorBannerBuilder: (context, _, _, _) =>
             _Problem(context.l10n.attachmentUnreadable),
         linkHandlerParams: PdfLinkHandlerParams(

@@ -11,6 +11,7 @@ import 'mail_controllers.dart';
 import 'mail_view.dart';
 import '../theme/theme_settings.dart';
 import '../../core/widgets/page_column.dart';
+import '../../core/widgets/loading.dart';
 
 /// The user's Mailmux labels, by name. Refetched on live `changed` events;
 /// empty on servers that predate them.
@@ -544,7 +545,7 @@ class LabelsScreen extends ConsumerWidget {
         label: Text(l.labelNew),
       ),
       body: async.when(
-        loading: () => const Center(child: LoadingIndicator()),
+        loading: () => const Loading(),
         error: (e, _) => Center(child: Text(describeError(l, e))),
         data: (labels) => PageColumn(
           maxWidth: 760,

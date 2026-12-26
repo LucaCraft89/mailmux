@@ -13,6 +13,7 @@ import '../auth/session_controller.dart';
 import '../mail/labels.dart';
 import '../accounts/accounts_controller.dart';
 import '../../core/widgets/page_column.dart';
+import '../../core/widgets/loading.dart';
 
 final agentsProvider = FutureProvider.autoDispose<List<Agent>>(
   (ref) => ref.watch(apiProvider).agents(),
@@ -117,7 +118,7 @@ class AgentsScreen extends ConsumerWidget {
         child: ref
             .watch(agentsProvider)
             .when(
-              loading: () => const Center(child: CircularProgressIndicator()),
+              loading: () => const Loading(),
               error: (e, _) => Center(child: Text(describeError(l, e))),
               data: (list) => ListView(
                 padding: const EdgeInsets.only(bottom: 96),

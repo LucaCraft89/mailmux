@@ -22,6 +22,11 @@
   sent in pieces. Attached text files arrive exactly as they were sent
 - *Other addresses* is a list, with a field for the name and one for the address
 - A swipe that is set to *Nothing* changes the tab of the inbox
+- The apps reconnect by themselves at once when you come back to them; phones cut the connection
+  in the background. *Server unreachable* goes on trying as well, and a page that could not be
+  loaded meanwhile loads by itself
+- What takes longer to load says what it is, and after a few seconds what it waits for, for how
+  long, and how much has arrived
 
 ## 0.1.0-beta.3
 

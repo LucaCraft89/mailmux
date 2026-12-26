@@ -47,6 +47,7 @@ import '../mail/senders.dart';
 import '../mail/storage.dart';
 import '../../core/widgets/page_column.dart';
 import 'contacts_screen.dart';
+import '../../core/widgets/loading.dart';
 
 final sessionsProvider = FutureProvider.autoDispose<List<SessionInfo>>(
   (ref) => ref.watch(apiProvider).sessions(),
@@ -664,7 +665,7 @@ class _SessionsPanelState extends ConsumerState<_SessionsPanel> {
     final locale = Localizations.localeOf(context).toLanguageTag();
     final async = ref.watch(sessionsProvider);
     return async.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
+      loading: () => const Loading(),
       error: (e, _) => Text(describeError(l, e)),
       data: (list) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,

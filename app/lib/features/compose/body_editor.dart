@@ -13,6 +13,7 @@ import '../mail/html_view.dart';
 import 'file_intake.dart';
 import 'outgoing.dart';
 import '../theme/theme_settings.dart';
+import '../../core/widgets/loading.dart';
 
 // ---- File picking (overridable in tests) ----
 
@@ -906,7 +907,7 @@ class _PreviewState extends State<_Preview> {
         future: _html,
         builder: (context, snap) => snap.hasData
             ? MailHtmlView(html: snap.data!, text: htmlToText(snap.data!))
-            : const Center(child: CircularProgressIndicator()),
+            : const Loading(),
       ),
     );
   }

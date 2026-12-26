@@ -8,6 +8,7 @@ import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import '../live/live_events.dart';
 import '../../core/widgets/page_column.dart';
+import '../../core/widgets/loading.dart';
 
 final sendersProvider = FutureProvider.autoDispose<List<SenderEntry>>((
   ref,
@@ -204,7 +205,7 @@ class SendersScreen extends ConsumerWidget {
       body: PageColumn(
         maxWidth: 640,
         child: async.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
+          loading: () => const Loading(),
           error: (e, _) => Center(child: Text(describeError(l, e))),
           data: (all) {
             final blocked = all.where((e) => e.blocked).toList();

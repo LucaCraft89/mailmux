@@ -3590,5 +3590,50 @@
   "reportHint": "Opens the form on GitHub with the versions filled in",
   "reportBody": "This goes into the form. What went wrong you write there yourself.",
   "reportPublic": "Reports are public. Cover names and addresses in pictures. You need a GitHub account.",
-  "reportOpen": "Open the form"
+  "reportOpen": "Open the form",
+  "loadingSignIn": "Reading the saved sign-in",
+  "loadingSavedMail": "Looking for mail saved on this device",
+  "loadingConnect": "Connecting to {host}",
+  "@loadingConnect": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "loadingUser": "Signing in",
+  "loadingMailList": "Fetching the list of mail",
+  "loadingMail": "Opening the conversation",
+  "loadingAccounts": "Fetching your accounts",
+  "loadingSettings": "Fetching your settings",
+  "loadingOther": "Waiting for {host}",
+  "@loadingOther": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "loadingPage": "Preparing the page",
+  "loadingNoAnswer": "no answer yet",
+  "loadingReceived": "{kb} kB received",
+  "@loadingReceived": {
+    "placeholders": {
+      "kb": {
+        "type": "int"
+      }
+    }
+  },
+  "loadingSeconds": "{seconds} s",
+  "@loadingSeconds": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "serverNoAnswer": "It did not answer in time.",
+  "signInUnreadable": "The sign-in saved on this device could not be read.",
+  "signInUnreadableTitle": "Can’t read your sign-in",
+  "tryingAgain": "Mailmux keeps trying by itself."
 }

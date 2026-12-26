@@ -8,6 +8,7 @@ import '../auth/session_controller.dart';
 import '../mail/inbox_tabs.dart';
 import '../mail/tabs.dart';
 import '../../core/widgets/page_column.dart';
+import '../../core/widgets/loading.dart';
 
 /// Own inbox tabs, and the senders whose mail always goes in one tab.
 class TabsScreen extends ConsumerWidget {
@@ -41,7 +42,7 @@ class TabsScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: Text(l.inboxTabs)),
       body: data == null
-          ? const Center(child: CircularProgressIndicator())
+          ? const Loading()
           : PageColumn(
               maxWidth: 720,
               child: ListView(

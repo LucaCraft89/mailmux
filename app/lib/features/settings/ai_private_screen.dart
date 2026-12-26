@@ -10,6 +10,7 @@ import '../ai/ai.dart';
 import '../auth/session_controller.dart';
 import '../mail/labels.dart';
 import '../../core/widgets/page_column.dart';
+import '../../core/widgets/loading.dart';
 
 /// Null on a server that predates it.
 final aiPrivateProvider = FutureProvider.autoDispose<AiPrivate?>((ref) async {
@@ -83,7 +84,7 @@ class _AiPrivateScreenState extends ConsumerState<AiPrivateScreen> {
         AsyncValue(:final error?) => Center(
           child: Text(describeError(l, error)),
         ),
-        _ => const Center(child: CircularProgressIndicator()),
+        _ => const Loading(),
       },
     );
   }

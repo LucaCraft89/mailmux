@@ -34,6 +34,7 @@ import '../shell/layout_prefs.dart';
 import 'file_pills.dart';
 import 'trust_badge.dart';
 import '../theme/own_files.dart';
+import '../../core/widgets/loading.dart';
 
 /// Scrollable thread list for [view] with pull-to-refresh and infinite scroll.
 class ThreadList extends ConsumerStatefulWidget {
@@ -242,7 +243,7 @@ class _ThreadListState extends ConsumerState<ThreadList> {
     ];
 
     if (s.loading && s.items.isEmpty && header.isEmpty) {
-      return const Center(child: LoadingIndicator());
+      return const Loading();
     }
     if (s.error != null && s.items.isEmpty && header.isEmpty) {
       return _Message(

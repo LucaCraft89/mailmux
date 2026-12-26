@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import '../activity.dart';
 import '../offline/letters.dart';
 import '../offline/offline_cache.dart';
 import 'api_error.dart';
@@ -156,9 +157,17 @@ class MailmuxApi {
       }
     }
     http.Response res;
+    final doing = beginRequest(server.host, method, path);
     try {
-      res = await http.Response.fromStream(
-        await _client.send(req).timeout(within ?? timeout),
+      final r = await _client.send(req).timeout(within ?? timeout);
+      res = http.Response.bytes(
+        await _body(r, doing),
+        r.statusCode,
+        request: r.request,
+        headers: r.headers,
+        isRedirect: r.isRedirect,
+        persistentConnection: r.persistentConnection,
+        reasonPhrase: r.reasonPhrase,
       );
     } on TimeoutException {
       offline?.serverDown = true;
@@ -172,6 +181,8 @@ class MailmuxApi {
       // SocketException / HandshakeException on native; generic on web.
       offline?.serverDown = true;
       throw NetworkException(e.runtimeType.toString());
+    } finally {
+      doing.done();
     }
     // A reverse proxy's word that the server is not there; the server's own
     // errors are JSON.
@@ -191,6 +202,39 @@ class MailmuxApi {
       throw ApiException.fromResponse(res.statusCode, msg);
     }
     return res;
+  }
+
+  /// Reads an answer to the end. It can stop in the middle, too: then this
+  /// throws after [timeout] without a sign of life.
+  Future<Uint8List> _body(http.StreamedResponse r, Doing doing) {
+    final all = Completer<Uint8List>();
+    final bytes = BytesBuilder(copy: false);
+    late final StreamSubscription<List<int>> sub;
+    late Timer silent;
+    void arm() => silent = Timer(timeout, () {
+      unawaited(sub.cancel());
+      all.completeError(TimeoutException('answer', timeout));
+    });
+    doing.received = 0;
+    arm();
+    sub = r.stream.listen(
+      (b) {
+        bytes.add(b);
+        doing.received = bytes.length;
+        silent.cancel();
+        arm();
+      },
+      onError: (Object e, StackTrace s) {
+        silent.cancel();
+        all.completeError(e, s);
+      },
+      onDone: () {
+        silent.cancel();
+        all.complete(bytes.takeBytes());
+      },
+      cancelOnError: true,
+    );
+    return all.future;
   }
 
   /// Uploads a large request in pieces, for the server to put together. A
