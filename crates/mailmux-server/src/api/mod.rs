@@ -124,6 +124,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/export/{ticket}", get(export::download))
         .route("/accounts/{id}/sync", post(accounts::sync_now))
+        .route("/sync", post(accounts::look_now))
         .route("/accounts/{id}/spam-filter", axum::routing::put(accounts::set_spam_filter))
         .route("/spam-filter", get(accounts::spam_filter))
         .route("/mailboxes", get(mail::list_mailboxes))

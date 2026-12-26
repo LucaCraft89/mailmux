@@ -40,6 +40,7 @@ import '../accounts/reconnect.dart';
 import '../mail/inbox_tabs.dart';
 import '../mail/files_screen.dart';
 import '../mail/labels.dart';
+import '../mail/look_for_mail.dart';
 import '../theme/own_files.dart';
 import '../theme/theme_settings.dart';
 
@@ -111,6 +112,7 @@ class HomeShell extends ConsumerWidget {
     final listPane = _ListPane(
       view: view,
       onOpen: openThread,
+      wide: twoPane,
       selectedId: twoPane ? selectedThread : null,
     );
 
@@ -422,8 +424,14 @@ class _EmptyReadingPane extends StatelessWidget {
 
 /// Search bar + thread list.
 class _ListPane extends ConsumerStatefulWidget {
-  const _ListPane({required this.view, required this.onOpen, this.selectedId});
+  const _ListPane({
+    required this.view,
+    required this.onOpen,
+    required this.wide,
+    this.selectedId,
+  });
   final MailView view;
+  final bool wide;
   final void Function(ThreadSummary) onOpen;
   final String? selectedId;
 
@@ -550,7 +558,10 @@ class _ListPaneState extends ConsumerState<_ListPane> {
                     query: query,
                     folder: smart,
                   ),
-                ),
+                )
+              // A phone pulls the list down.
+              else if (widget.wide)
+                _LookButton(view: widget.view),
             ],
           ),
         ),
@@ -577,6 +588,25 @@ class _ListPaneState extends ConsumerState<_ListPane> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _LookButton extends ConsumerWidget {
+  const _LookButton({required this.view});
+  final MailView view;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final looking = ref.watch(lookingForMailProvider);
+    return IconButton(
+      key: const Key('list.look'),
+      visualDensity: VisualDensity.compact,
+      tooltip: context.l10n.lookForMail,
+      onPressed: looking ? null : () => lookForMail(context, ref, view),
+      icon: looking
+          ? const SizedBox.square(dimension: 20, child: LoadingIndicator())
+          : const Icon(Icons.refresh, size: 20),
     );
   }
 }

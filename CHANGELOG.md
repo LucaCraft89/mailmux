@@ -4,6 +4,10 @@
 
 - The Android, Linux and Windows apps say when there is a newer version, and download the file
   for the device. They learn of it from your server
+- Pulling the list down asks the mail providers for new mail. Until now it only showed again
+  what your server already had. On a computer there is a button above the list, and the key `u`
+- When there is no new mail for a reason, it is said: the provider did not answer, the account
+  needs a new sign-in, or older mail is still being imported. *Sync now* says it too
 
 ## 0.1.0-beta.3
 

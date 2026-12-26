@@ -23,7 +23,7 @@ use mailmux_store::actions;
 use mailmux_store::blob::hash_raw;
 use mailmux_store::messages::{self, NewMessage};
 use rand::Rng;
-use tokio::sync::{mpsc, watch, Mutex};
+use tokio::sync::{mpsc, oneshot, watch, Mutex};
 
 use crate::keys::{account_aad, blob_aad};
 use crate::state::{AppState, Event};
@@ -33,7 +33,8 @@ use crate::threads::{self, Threader};
 enum Command {
     /// (Re)start workers for all syncable accounts, or for one user's accounts.
     Reload,
-    SyncNow(AccountId),
+    /// And tells who asked whether it worked. No word: nothing is running.
+    SyncNow(AccountId, Option<oneshot::Sender<bool>>),
     /// New rows in `pending_actions` for this account.
     Actions(AccountId),
     Stop(AccountId),
@@ -43,7 +44,7 @@ enum Command {
 
 #[derive(Debug)]
 enum WorkerCmd {
-    SyncNow,
+    SyncNow(Option<oneshot::Sender<bool>>),
     StoreSent(Bytes),
 }
 
@@ -60,7 +61,14 @@ impl SyncHandle {
         let _ = self.tx.send(Command::Reload);
     }
     pub fn sync_now(&self, account: AccountId) {
-        let _ = self.tx.send(Command::SyncNow(account));
+        let _ = self.tx.send(Command::SyncNow(account, None));
+    }
+    /// The same, and whether it worked. The answer comes when the sync is
+    /// done; an error means that the account is not being synced.
+    pub fn look_now(&self, account: AccountId) -> oneshot::Receiver<bool> {
+        let (tx, rx) = oneshot::channel();
+        let _ = self.tx.send(Command::SyncNow(account, Some(tx)));
+        rx
     }
     pub fn stop(&self, account: AccountId) {
         let _ = self.tx.send(Command::Stop(account));
@@ -133,9 +141,9 @@ impl SyncManager {
                     }
                     Err(e) => tracing::error!(error = ?e, "could not load accounts for sync"),
                 },
-                Command::SyncNow(id) => {
+                Command::SyncNow(id, who) => {
                     if let Some(w) = workers.get(&id) {
-                        let _ = w.cmds.send(WorkerCmd::SyncNow);
+                        let _ = w.cmds.send(WorkerCmd::SyncNow(who));
                     } else {
                         let _ = st.sync.tx.send(Command::Reload);
                     }
@@ -372,6 +380,8 @@ async fn worker(
     let poll = Duration::from_secs(st.config.poll_interval_secs.max(10));
     let mut pushing;
     let mut pending_sent: Vec<Bytes> = Vec::new();
+    // Who asked for the sync that comes next.
+    let mut waiting: Vec<oneshot::Sender<bool>> = Vec::new();
 
     loop {
         if *shutdown.borrow() {
@@ -410,7 +420,19 @@ async fn worker(
             live: false,
             news: false,
         };
+        // Several who ask at once get one sync.
+        while let Ok(cmd) = cmds.try_recv() {
+            match cmd {
+                WorkerCmd::SyncNow(who) => waiting.extend(who),
+                WorkerCmd::StoreSent(raw) => pending_sent.push(raw),
+            }
+        }
         let res = provider.sync(cursor.clone(), &mut sink).await;
+        if res.is_err() {
+            for who in waiting.drain(..) {
+                let _ = who.send(false);
+            }
+        }
         match res {
             Ok(c) => {
                 if let Err(e) = sink.checkpoint(&c).await {
@@ -474,6 +496,9 @@ async fn worker(
                 if sink.new_messages > 0 {
                     st.notify(acc.user_id, Event::Changed { seq_hint: None });
                 }
+                for who in waiting.drain(..) {
+                    let _ = who.send(true);
+                }
             }
             Err(e) if mailmux_imap::untrusted_certificate(&e).is_some() => {
                 // A pinned certificate changed (or a CA-signed one lapsed):
@@ -527,7 +552,7 @@ async fn worker(
                     tokio::select! {
                         _ = st.disk.room() => break,
                         cmd = cmds.recv() => match cmd {
-                            Some(WorkerCmd::SyncNow) => {}
+                            Some(WorkerCmd::SyncNow(who)) => waiting.extend(who),
                             Some(WorkerCmd::StoreSent(raw)) => pending_sent.push(raw),
                             None => return,
                         },
@@ -571,7 +596,7 @@ async fn worker(
                     _ = tokio::time::sleep(wait) => {}
                     // The user asked: try right away, unless the provider said when.
                     cmd = cmds.recv(), if !matches!(e, ProviderError::RateLimited { .. }) => match cmd {
-                        Some(WorkerCmd::SyncNow) => {}
+                        Some(WorkerCmd::SyncNow(who)) => waiting.extend(who),
                         Some(WorkerCmd::StoreSent(raw)) => pending_sent.push(raw),
                         None => return,
                     },
@@ -589,7 +614,7 @@ async fn worker(
                 if let Err(e) = r { tracing::debug!(error = %e, "wait_for_change ended with error"); }
             }
             cmd = cmds.recv() => match cmd {
-                Some(WorkerCmd::SyncNow) => {}
+                Some(WorkerCmd::SyncNow(who)) => waiting.extend(who),
                 Some(WorkerCmd::StoreSent(raw)) => pending_sent.push(raw),
                 None => return,
             },

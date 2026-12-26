@@ -22,6 +22,7 @@ import 'drafts_section.dart';
 import 'mail_controllers.dart';
 import 'mail_actions.dart';
 import 'labels.dart';
+import 'look_for_mail.dart';
 import 'mail_view.dart';
 import 'snooze.dart';
 import 'thread_actions.dart';
@@ -270,7 +271,7 @@ class _ThreadListState extends ConsumerState<ThreadList> {
       onRefresh: () async {
         Haptics.light(ref);
         if (header.isNotEmpty) ref.invalidate(mailmuxDraftsProvider);
-        await ctrl.refresh();
+        await lookForMail(context, ref, widget.view);
       },
       child: rows.isEmpty && header.isNotEmpty
           ? ListView(
