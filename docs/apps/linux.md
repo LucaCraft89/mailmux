@@ -37,6 +37,12 @@ Mailmux is then in the menu. On ARM the file ends in `arm64.deb`.
 
 <Shot src="linux.webp" alt="Mailmux on Linux" />
 
+## Updates
+
+**Update the app** appears in the menu when there is a newer version, and downloads the same
+kind of file. Put a new AppImage in place of the old one; install a new package like the first.
+Your sign-in stays.
+
 ## What it uses
 
 | | |

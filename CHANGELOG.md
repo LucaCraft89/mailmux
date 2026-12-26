@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-beta.4
+
+- The Android, Linux and Windows apps say when there is a newer version, and download the file
+  for the device. They learn of it from your server
+
 ## 0.1.0-beta.3
 
 - **Android: uninstall the old app first, then install this one and sign in.** It is called

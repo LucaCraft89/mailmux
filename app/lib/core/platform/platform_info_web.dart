@@ -18,3 +18,5 @@ String deviceName() {
       : 'browser';
   return 'Mailmux web ($browser)';
 }
+
+String? appFile() => null;

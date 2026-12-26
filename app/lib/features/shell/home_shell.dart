@@ -32,6 +32,7 @@ import '../mail/thread_list.dart';
 import '../mail/thread_view.dart';
 import '../settings/push_settings.dart';
 import '../settings/quiet_hours.dart';
+import '../settings/app_update.dart';
 import '../settings/settings_screen.dart';
 import 'layout_prefs.dart';
 import 'mail_shortcuts.dart';
@@ -871,6 +872,7 @@ class MailDrawer extends ConsumerWidget {
     }
 
     final hasAi = ref.watch(aiProvider) != null;
+    final appUpdate = ref.watch(appUpdateProvider);
     void push(Widget page) {
       if (modal) Navigator.of(context).pop();
       Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
@@ -889,11 +891,17 @@ class MailDrawer extends ConsumerWidget {
           const FilesScreen(),
           if (hasAi) ...const [ChatScreen(), AskScreen(), DigestScreen()],
           if (outboxCount > 0) const OutboxScreen(),
+          if (appUpdate != null) null,
           const AccountsScreen(),
           const SettingsScreen(),
           const AdminScreen(),
         ];
-        push(extras[i - extraBase]);
+        final page = extras[i - extraBase];
+        if (page != null) {
+          push(page);
+        } else {
+          offerAppUpdate(context, ref);
+        }
       },
       children: [
         Padding(
@@ -1061,6 +1069,14 @@ class MailDrawer extends ConsumerWidget {
               child: const Icon(Icons.outbox_outlined),
             ),
             label: Text(l.outbox),
+          ),
+        if (appUpdate != null)
+          NavigationDrawerDestination(
+            key: const Key('drawer.appUpdate'),
+            icon: const Badge(child: Icon(Icons.system_update_alt)),
+            label: Flexible(
+              child: Text(l.appUpdate, overflow: TextOverflow.ellipsis),
+            ),
           ),
         NavigationDrawerDestination(
           icon: const Icon(Icons.manage_accounts_outlined),

@@ -2620,6 +2620,14 @@ sealed class ServerEvent {
     ),
     'clock' => ClockEvent(jInt(j, 'ahead_secs')),
     'update' => UpdateEvent(jStringOrNull(j, 'version')),
+    'apps' => AppsEvent(
+      version: jString(j, 'version'),
+      url: jString(j, 'url'),
+      files: [
+        for (final f in asJsonList(j['files']))
+          (name: jString(f, 'name'), url: jString(f, 'url')),
+      ],
+    ),
     'notice' => NoticeEvent(j['notice']),
     'prefs_changed' => PrefsChangedEvent(jInt(j, 'revision')),
     'outbox_status' => OutboxStatusEvent(
@@ -2676,6 +2684,20 @@ class ClockEvent extends ServerEvent {
 class UpdateEvent extends ServerEvent {
   const UpdateEvent(this.version);
   final String? version;
+}
+
+/// The newest apps for phones and computers.
+class AppsEvent extends ServerEvent {
+  const AppsEvent({
+    required this.version,
+    required this.url,
+    required this.files,
+  });
+  final String version;
+
+  /// The page of the release.
+  final String url;
+  final List<({String name, String url})> files;
 }
 
 /// Something to notify the user about: what push messages say.

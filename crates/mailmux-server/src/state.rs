@@ -34,6 +34,8 @@ pub enum Event {
     Clock { ahead_secs: i64 },
     /// To admins: a newer version there is; null when there is none.
     Update { version: Option<String> },
+    /// The newest apps there are.
+    Apps(crate::updates::Apps),
     /// To admins: backups fail, or copying them elsewhere does.
     Backup { failing: bool, copy_failing: bool },
 }

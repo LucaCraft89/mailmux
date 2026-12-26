@@ -1454,5 +1454,12 @@
   "filePillsHint": "Mostra i primi due file di una conversazione nell’elenco. Toccane uno per aprirlo.",
   "moreFiles": "{count, plural, =1{1 altro file} other{Altri {count} file}}",
   "zoomDefault": "Dimensione predefinita",
-  "zoomPercent": "{percent}%"
+  "zoomPercent": "{percent}%",
+  "appUpdate": "Aggiorna l’app",
+  "appUpdateTitle": "Mailmux {version} per questo dispositivo",
+  "appUpdateNow": "Questa app è la versione {version}.",
+  "appUpdateAndroid": "Apri il file quando è scaricato: Android lo installa sopra questa app. L’accesso resta.",
+  "appUpdateAppImage": "Metti il nuovo file al posto del vecchio. L’accesso resta.",
+  "appUpdateDeb": "Apri il file quando è scaricato, o installalo con apt. L’accesso resta.",
+  "appUpdateWindows": "Chiudi Mailmux ed estrai il file sopra la vecchia cartella. L’accesso resta."
 }

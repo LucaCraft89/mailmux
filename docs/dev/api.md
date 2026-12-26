@@ -290,6 +290,8 @@ Each `data:` line is JSON with a `type`:
 - `{"type":"import_progress","account_id","done","total"}`
 - `{"type":"disk","level","free_mb"}`: space on the server's disk, sent on connecting and when it changes. `full`: no new mail is fetched until there is room; `low`: a warning, which only admins get (others see `ok`, and never `free_mb`)
 - `{"type":"backup","failing","copy_failing"}`: admins only, sent on connecting and when it changes: backups cannot be written; copies have failed for a day
+- `{"type":"update","version"}`: admins only, sent on connecting and when it changes: a newer version of the server, null when there is none
+- `{"type":"apps","version","url","files":[{"name","url"}]}`: the newest Android, Linux and Windows apps, sent on connecting once the server has looked. Never with `MAILMUX_UPDATE_CHECK=off`
 - `{"type":"clock","ahead_secs"}`: admins only, sent on connecting and when it changes: how far the server's clock is ahead (behind: negative), 0 when it is right
 - `{"type":"notice","notice"}`: `notice` is what a [push message](#push) says, sent at the same moment to every connected client. The Linux and Windows apps notify from it; clients with a push subscription ignore it
 - `{"type":"server_going_down"}`: show a banner; queue actions until `/readyz` answers again

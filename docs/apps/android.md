@@ -39,7 +39,8 @@ releases and tells you about new ones. Add
 `https://github.com/LucaCraft89/mailmux`, and turn on *Include prereleases* as
 long as Mailmux is in beta.
 
-Or install the new file over the old one: your sign-in stays.
+Without it, **Update the app** in the menu of Mailmux downloads the new file. Install it over
+the old one: your sign-in stays.
 
 ::: warning From 0.1.0-beta.2 or older
 Since 0.1.0-beta.3 the app is called `com.lucacraft89.mailmux`, and Android takes it for

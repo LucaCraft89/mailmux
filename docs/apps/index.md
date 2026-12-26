@@ -31,6 +31,12 @@ in your browser; sign in there as you always do, also with a passkey or
 [single sign-on](../admin/sso), press **Continue**, and the app is signed in. The server
 must be 0.1.0-beta.2 or newer.
 
+## Updates
+
+Your server looks for new versions once a day. When there is a newer app, **Update the app**
+appears in the menu and downloads the file for this device. In the browser there is nothing
+to do: the server brings the app.
+
 ## Without a connection
 
 The Android, Linux and Windows apps keep the newest conversations on the device,

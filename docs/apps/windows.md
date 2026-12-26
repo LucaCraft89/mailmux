@@ -21,7 +21,7 @@ whether your download is the right one:
 Get-FileHash .\mailmux-*-windows-x64.zip
 ```
 
-To update, replace the folder. Your sign-in stays.
+To update, choose **Update the app** in the menu when it appears, and replace the folder. Your sign-in stays.
 
 Formatted mail is drawn with WebView2, which Windows 11 and current Windows 10 have.
 
