@@ -16,6 +16,7 @@ import 'labels.dart';
 import 'tabs.dart';
 import 'snooze.dart';
 import '../../core/toast/toast.dart';
+import '../../core/widgets/loading.dart';
 
 /// Conversation actions that make sense from [view], in toolbar order.
 /// `move` is always offered last (it opens a picker).
@@ -350,7 +351,7 @@ class _MoveTargetDialog extends ConsumerWidget {
         width: 360,
         height: 420,
         child: async.when(
-          loading: () => const Center(child: LoadingIndicator()),
+          loading: () => const Loading(),
           error: (e, _) => Center(child: Text(describeError(l, e))),
           data: (all) {
             final boxes =

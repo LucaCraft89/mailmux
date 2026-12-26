@@ -9,6 +9,7 @@ import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import '../../core/widgets/page_column.dart';
 import 'dav_sign_in_dialog.dart';
+import '../../core/widgets/loading.dart';
 
 final calendarProvider = FutureProvider.autoDispose<CalendarTarget?>(
   (ref) => ref.watch(apiProvider).calendar(),
@@ -175,7 +176,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
         child: ref
             .watch(calendarProvider)
             .when(
-              loading: () => const Center(child: CircularProgressIndicator()),
+              loading: () => const Loading(),
               error: (e, _) => Center(child: Text(describeError(l, e))),
               data: (t) => ListView(
                 children: [

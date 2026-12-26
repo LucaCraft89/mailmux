@@ -9,6 +9,7 @@ import 'package:http/testing.dart';
 import 'package:mailmux/app.dart';
 import 'package:mailmux/core/desktop/desktop_app.dart';
 import 'package:mailmux/core/api/api_client.dart';
+import 'package:mailmux/core/load_failures.dart';
 import 'package:mailmux/core/offline/offline_cache.dart';
 import 'package:mailmux/core/offline/offline_store.dart';
 import 'package:mailmux/core/providers.dart';
@@ -113,6 +114,7 @@ Future<void> pumpApp(
   await tester.pumpWidget(
     ProviderScope(
       retry: noRetry,
+      observers: [loadFailures],
       overrides: [
         sharedPreferencesProvider.overrideWithValue(prefs),
         httpClientProvider.overrideWithValue(

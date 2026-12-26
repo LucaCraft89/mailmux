@@ -11,6 +11,7 @@ import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import '../../core/widgets/page_column.dart';
 import 'contacts_screen.dart';
+import '../../core/widgets/loading.dart';
 
 final _foundProvider = FutureProvider.autoDispose<List<List<Contact>>>(
   (ref) => ref.watch(apiProvider).contactDuplicates(),
@@ -55,7 +56,7 @@ class DuplicatesScreen extends ConsumerWidget {
       appBar: AppBar(title: Text(l.duplicatesTitle)),
       body: list.when(
         skipLoadingOnRefresh: true,
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () => const Loading(),
         error: (e, _) => Center(child: Text(describeError(l, e))),
         data: (all) => all.isEmpty
             ? Center(child: Text(l.duplicatesNone))

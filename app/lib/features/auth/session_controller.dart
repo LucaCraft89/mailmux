@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/activity.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
@@ -29,11 +31,20 @@ enum SessionPhase {
 }
 
 class SessionState {
-  const SessionState({required this.phase, this.server, this.token, this.user});
+  const SessionState({
+    required this.phase,
+    this.server,
+    this.token,
+    this.user,
+    this.problem,
+  });
   final SessionPhase phase;
   final Uri? server;
   final String? token;
   final Me? user;
+
+  /// Why it is [SessionPhase.unreachable], in the words of the system.
+  final String? problem;
 
   SessionState copyWith({
     SessionPhase? phase,
@@ -80,9 +91,11 @@ class SessionController extends Notifier<SessionState> {
 
   @override
   SessionState build() {
-    Future.microtask(_restore);
+    Future.microtask(() => _starting(_restore));
     return const SessionState(phase: SessionPhase.loading);
   }
+
+  bool _retrying = false;
 
   OfflineCache get _offline => ref.read(offlineCacheProvider);
 
@@ -93,9 +106,53 @@ class SessionController extends Notifier<SessionState> {
     offline: _offline,
   );
 
+  /// Whatever goes wrong at the start is said, instead of loading for ever.
+  Future<void> _starting(Future<void> Function() work) async {
+    try {
+      await work();
+    } catch (e) {
+      if (!ref.mounted || !_undecided) return;
+      state = SessionState(
+        phase: SessionPhase.unreachable,
+        server: state.server,
+        problem: e is TimeoutException ? 'timeout' : '$e',
+      );
+    }
+  }
+
+  /// Still finding out who is signed in where. Afterwards an answer that
+  /// comes late must not change it.
+  bool get _undecided =>
+      state.phase == SessionPhase.loading ||
+      state.phase == SessionPhase.unreachable;
+
+  /// What is kept on this device for [key]. The system's safe may not answer.
+  Future<String?> _kept(String key) async {
+    final doing = beginStep(DoingStep.signIn);
+    try {
+      return await ref
+          .read(credentialStoreProvider)
+          .read(key)
+          .timeout(const Duration(minutes: 1)); // may ask for a password
+    } finally {
+      doing.done();
+    }
+  }
+
+  Future<Me?> _savedMe(MailmuxApi api) async {
+    final doing = beginStep(DoingStep.savedMail);
+    try {
+      return await api.savedMe().timeout(_patience);
+    } catch (_) {
+      // Only for when the server is away.
+      return null;
+    } finally {
+      doing.done();
+    }
+  }
+
   Future<void> _restore() async {
-    final store = ref.read(credentialStoreProvider);
-    final saved = await store.read(_kServer);
+    final saved = await _kept(_kServer);
     final raw = saved ?? defaultServerUrl();
     if (raw == null) {
       state = const SessionState(phase: SessionPhase.needsServer);
@@ -108,7 +165,8 @@ class SessionController extends Notifier<SessionState> {
       state = const SessionState(phase: SessionPhase.needsServer);
       return;
     }
-    await _probe(server, await store.read(_kToken));
+    state = SessionState(phase: SessionPhase.loading, server: server);
+    await _probe(server, await _kept(_kToken));
     final back = ref.read(ssoBrowserProvider).takeReturn();
     if (back != null) await _finishSso(server, back);
     await _resumeBrowserLogin(server);
@@ -215,31 +273,41 @@ class SessionController extends Notifier<SessionState> {
     }
   }
 
-  /// Retry after "server unreachable" on the start screen.
-  Future<void> retry() async {
+  /// Retry after "server unreachable" on the start screen; [quietly] without
+  /// leaving that screen before there is an answer.
+  Future<void> retry({bool quietly = false}) async {
     final s = state.server;
-    if (s == null) return _restore();
-    state = state.copyWith(phase: SessionPhase.loading);
-    await _probe(s, await ref.read(credentialStoreProvider).read(_kToken));
+    if (!quietly) {
+      state = SessionState(phase: SessionPhase.loading, server: s);
+    }
+    if (_retrying) return;
+    _retrying = true;
+    await _starting(
+      s == null ? _restore : () async => _probe(s, await _kept(_kToken)),
+    );
+    _retrying = false;
   }
 
   Future<void> _probe(Uri server, String? token) async {
     final api = _api(server, token);
-    final saved = token == null ? null : await api.savedMe();
+    final saved = token == null ? null : await _savedMe(api);
+    Future<T> soon<T>(Future<T> asked) => saved == null
+        ? asked
+        : asked.timeout(
+            _patience,
+            onTimeout: () => throw const NetworkException('timeout'),
+          );
     try {
-      final setup = api.needsSetup();
-      if (await (saved == null
-          ? setup
-          : setup.timeout(
-              _patience,
-              onTimeout: () => throw const NetworkException('timeout'),
-            ))) {
+      final needsSetup = await soon(api.needsSetup());
+      if (!_undecided) return;
+      if (needsSetup) {
         state = SessionState(phase: SessionPhase.needsSetup, server: server);
         return;
       }
       if (token != null) {
         try {
-          final me = await api.me();
+          final me = await soon(api.me());
+          if (!_undecided) return;
           _offline.letters.user = me.id;
           state = SessionState(
             phase: SessionPhase.loggedIn,
@@ -251,10 +319,12 @@ class SessionController extends Notifier<SessionState> {
         } on UnauthorizedException {
           await ref.read(credentialStoreProvider).delete(_kToken);
           await _offline.forget();
+          if (!_undecided) return;
         }
       }
       state = SessionState(phase: SessionPhase.loggedOut, server: server);
-    } on ApiException {
+    } on ApiException catch (e) {
+      if (!_undecided) return;
       if (saved != null) {
         // Read what is on this device; the live connection keeps trying and
         // logs out if the session has ended meanwhile.
@@ -272,6 +342,7 @@ class SessionController extends Notifier<SessionState> {
         phase: SessionPhase.unreachable,
         server: server,
         token: token,
+        problem: e.message,
       );
     }
   }

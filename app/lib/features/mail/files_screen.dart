@@ -15,6 +15,7 @@ import 'attachment_viewer.dart';
 import 'attachments.dart';
 import 'file_pills.dart';
 import 'thread_view.dart';
+import '../../core/widgets/loading.dart';
 
 /// All files of the user's mail, the newest first.
 class FilesScreen extends ConsumerStatefulWidget {
@@ -134,10 +135,7 @@ class _FilesScreenState extends ConsumerState<FilesScreen> {
         onRetry: _load,
       );
     } else if (files == null) {
-      list = const SliverFillRemaining(
-        hasScrollBody: false,
-        child: Center(child: LoadingIndicator()),
-      );
+      list = const SliverFillRemaining(hasScrollBody: false, child: Loading());
     } else if (files.isEmpty) {
       list = _Middle(text: l.filesNone);
     } else if (_kind == 'image') {

@@ -10,6 +10,7 @@ import '../mail/mail_controllers.dart';
 import '../mail/mail_view.dart';
 import '../mail/thread_actions.dart' show outlookCategoryPrefix;
 import '../../core/widgets/page_column.dart';
+import '../../core/widgets/loading.dart';
 
 /// Whether folders can be made, renamed and deleted in this account.
 bool hasFolders(Account a) =>
@@ -212,7 +213,7 @@ class FoldersScreen extends ConsumerWidget {
           .watch(mailboxesProvider)
           .when(
             skipLoadingOnRefresh: true,
-            loading: () => const Center(child: LoadingIndicator()),
+            loading: () => const Loading(),
             error: (e, _) => Center(child: Text(describeError(l, e))),
             data: (_) => PageColumn(
               maxWidth: 760,

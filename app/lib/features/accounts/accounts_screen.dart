@@ -20,6 +20,7 @@ import 'reconnect.dart';
 import 'spam_filter.dart';
 import '../../core/toast/toast.dart';
 import '../../core/widgets/page_column.dart';
+import '../../core/widgets/loading.dart';
 
 final oauthConfiguredProvider = FutureProvider.autoDispose
     .family<bool, OAuthIdp>((ref, idp) async {
@@ -54,7 +55,7 @@ class AccountsScreen extends ConsumerWidget {
         ],
       ),
       body: async.when(
-        loading: () => const Center(child: LoadingIndicator()),
+        loading: () => const Loading(),
         error: (e, _) => Center(child: Text(describeError(l, e))),
         data: (accounts) => PageColumn(
           maxWidth: 800,

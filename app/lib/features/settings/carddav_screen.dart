@@ -11,6 +11,7 @@ import '../auth/session_controller.dart';
 import '../../core/widgets/page_column.dart';
 import 'contacts_screen.dart' show contactBookProvider;
 import 'dav_sign_in_dialog.dart';
+import '../../core/widgets/loading.dart';
 
 final cardDavProvider = FutureProvider.autoDispose<List<CardDavSource>>(
   (ref) => ref.watch(apiProvider).cardDavSources(),
@@ -198,7 +199,7 @@ class _CardDavScreenState extends ConsumerState<CardDavScreen> {
         child: ref
             .watch(cardDavProvider)
             .when(
-              loading: () => const Center(child: CircularProgressIndicator()),
+              loading: () => const Loading(),
               error: (e, _) => Center(child: Text(describeError(l, e))),
               data: (list) => ListView(
                 padding: const EdgeInsets.only(bottom: 96),

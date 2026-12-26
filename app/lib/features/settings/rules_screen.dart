@@ -16,6 +16,7 @@ import '../mail/inbox_tabs.dart';
 import '../mail/labels.dart';
 import '../mail/tabs.dart';
 import '../../core/widgets/page_column.dart';
+import '../../core/widgets/loading.dart';
 
 final rulesProvider = FutureProvider.autoDispose<List<MailRule>>(
   (ref) => ref.watch(apiProvider).rules(),
@@ -98,7 +99,7 @@ class RulesScreen extends ConsumerWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 720),
           child: async.when(
-            loading: () => const Center(child: LoadingIndicator()),
+            loading: () => const Loading(),
             error: (e, _) => Center(child: Text(describeError(l, e))),
             data: (rules) => _RuleList(
               rules: rules,

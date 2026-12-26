@@ -10,6 +10,8 @@ import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
 import '../../core/offline/offline_cache.dart';
 import '../../core/desktop/desktop_app.dart';
+import '../../core/load_failures.dart';
+import '../../core/net/client.dart';
 import '../../core/providers.dart';
 import '../../core/push/push_messages.dart';
 import '../../core/push/push_strings.dart';
@@ -86,7 +88,8 @@ final liveEventsProvider = NotifierProvider<LiveEventsController, LiveState>(
 
 /// Keeps one `/events` SSE connection open while logged in.
 ///
-/// Reconnects with exponential backoff (1 s .. 30 s, with jitter). After
+/// Reconnects with exponential backoff (1 s .. 10 s, or 30 s out of sight, with
+/// jitter), and at once when the app comes back into sight. After
 /// [unreachableAfter] consecutive failures the UI shows "server unreachable"
 /// (the heartbeat idea from PLAN.md: the client notices a missing server on
 /// its own). On native platforms the server's keep-alive comments act as a
@@ -94,6 +97,13 @@ final liveEventsProvider = NotifierProvider<LiveEventsController, LiveState>(
 class LiveEventsController extends Notifier<LiveState> {
   static const unreachableAfter = 2;
   static const heartbeatTimeout = Duration(seconds: 45);
+
+  /// Back in sight, a connection that was silent for longer is not trusted:
+  /// the server shows life every 15 seconds.
+  static const staleAfter = Duration(seconds: 20);
+
+  @visibleForTesting
+  static DateTime Function() now = DateTime.now;
 
   /// Changes in quick succession (an import, a clean-up of old mail) refetch
   /// at most this often; the first of them at once.
@@ -106,6 +116,11 @@ class LiveEventsController extends Notifier<LiveState> {
   Timer? _resend;
   bool _changedAgain = false;
   int _failures = 0;
+
+  /// Counts the connections: a retry that was overtaken gives up.
+  int _turn = 0;
+  DateTime? _hiddenAt;
+  DateTime _lastFrame = now();
   bool _sawHeartbeat = false;
   final _rand = Random();
 
@@ -113,6 +128,11 @@ class LiveEventsController extends Notifier<LiveState> {
   LiveState build() {
     final session = ref.watch(sessionProvider);
     ref.onDispose(_stop);
+    final life = AppLifecycleListener(
+      onHide: () => _hiddenAt = now(),
+      onShow: _backInSight,
+    );
+    ref.onDispose(life.dispose);
     final OfflineCache(:pending, :letters) = ref.read(offlineCacheProvider);
     final waiting = Listenable.merge([pending, letters]);
     waiting.addListener(_waiting);
@@ -123,7 +143,26 @@ class LiveEventsController extends Notifier<LiveState> {
     return const LiveState();
   }
 
+  /// Phones cut the connections of apps in the background, often without a
+  /// word, and hold back their timers.
+  void _backInSight() {
+    final hiddenAt = _hiddenAt;
+    _hiddenAt = null;
+    if (!ref.mounted || hiddenAt == null) return;
+    if (now().difference(hiddenAt) >= const Duration(seconds: 10)) {
+      final client = ref.read(httpClientProvider);
+      if (client is RenewableClient) client.renew();
+    }
+    if (_sub == null) return; // not signed in
+    final silent = _sawHeartbeat && now().difference(_lastFrame) >= staleAfter;
+    if (state.connected && !silent) return;
+    _failures = 0;
+    state = state.copyWith(connected: false, unreachable: false);
+    retryNow();
+  }
+
   void _stop() {
+    _turn++;
     _sub?.cancel();
     _sub = null;
     _retry?.cancel();
@@ -178,6 +217,7 @@ class LiveEventsController extends Notifier<LiveState> {
 
   void _connect() {
     if (!ref.mounted) return;
+    _turn++;
     _sub?.cancel();
     final api = ref.read(apiProvider);
     if (api.token == null) return;
@@ -204,6 +244,7 @@ class LiveEventsController extends Notifier<LiveState> {
 
   void _onFrame(SseFrame f) {
     if (!ref.mounted) return;
+    _lastFrame = now();
     switch (f) {
       case SseOpen():
         final wasDown = !state.connected;
@@ -217,6 +258,7 @@ class LiveEventsController extends Notifier<LiveState> {
           goingDown: false,
           revision: wasDown ? state.revision + 1 : state.revision,
         );
+        if (wasDown) loadFailures.retry(ref.container);
         unawaited(_sendPending());
         _armWatchdog();
       case SseHeartbeat():
@@ -293,16 +335,17 @@ class LiveEventsController extends Notifier<LiveState> {
       connected: false,
       unreachable: _failures > unreachableAfter,
     );
-    final base = min(30, pow(2, min(_failures - 1, 5)).toInt());
+    final longest = _hiddenAt == null ? 10 : 30;
+    final base = min(longest, pow(2, min(_failures - 1, 5)).toInt());
     final delay = Duration(milliseconds: base * 1000 + _rand.nextInt(500));
     _retry?.cancel();
+    final turn = _turn;
     _retry = Timer(delay, () async {
       // A 401 means the session was revoked: log out instead of looping.
       final api = ref.read(apiProvider);
-      if (!await api.ready() && ref.mounted) {
-        _onDrop();
-        return;
-      }
+      final ready = await api.ready();
+      if (!ref.mounted || turn != _turn) return;
+      if (!ready) return _onDrop();
       try {
         await api.me();
       } on UnauthorizedException {
@@ -311,13 +354,14 @@ class LiveEventsController extends Notifier<LiveState> {
       } on ApiException {
         // Transient: try the stream anyway.
       }
-      _connect();
+      if (ref.mounted && turn == _turn) _connect();
     });
   }
 
   /// Manual "retry now" from the banner.
   void retryNow() {
     _retry?.cancel();
+    _watchdog?.cancel();
     _connect();
   }
 }

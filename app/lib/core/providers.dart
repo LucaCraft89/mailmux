@@ -3,11 +3,12 @@ import 'package:http/http.dart' as http;
 
 import 'push/device_push.dart';
 import 'sse/sse_client.dart';
+import 'net/client.dart';
 import 'storage/credential_store.dart';
 
 /// Low-level dependencies, overridden in tests.
 final httpClientProvider = Provider<http.Client>((ref) {
-  final c = http.Client();
+  final c = createClient();
   ref.onDispose(c.close);
   return c;
 });

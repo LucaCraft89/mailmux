@@ -25,7 +25,10 @@ class IoSseClient implements SseClient {
         final req = http.Request('GET', url)
           ..headers['Accept'] = 'text/event-stream'
           ..headers['Cache-Control'] = 'no-cache';
-        final res = await client!.send(req);
+        // The server answers at once, and shows life every 15 seconds.
+        final res = await client!
+            .send(req)
+            .timeout(const Duration(seconds: 25));
         if (res.statusCode != 200) {
           ctrl.addError(StateError('SSE HTTP ${res.statusCode}'));
           await ctrl.close();

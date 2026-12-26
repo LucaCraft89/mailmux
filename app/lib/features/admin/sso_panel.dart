@@ -8,6 +8,7 @@ import '../../core/toast/toast.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import '../../core/widgets/guide_link.dart';
+import '../../core/widgets/loading.dart';
 
 final adminSsoProvider = FutureProvider.autoDispose<SsoAdminConfig>(
   (ref) => ref.watch(apiProvider).adminSso(),
@@ -73,7 +74,7 @@ class _SsoPanelState extends ConsumerState<SsoPanel> {
     return ref
         .watch(adminSsoProvider)
         .when(
-          loading: () => const Center(child: LoadingIndicator()),
+          loading: () => const Loading(),
           error: (e, _) => Center(
             child: Text(
               e is NotFoundException

@@ -12,6 +12,7 @@ import '../auth/session_controller.dart';
 import '../theme/theme_controller.dart';
 import '../../core/toast/toast.dart';
 import 'quiet_hours.dart';
+import '../../core/widgets/loading.dart';
 
 /// Whether this device is subscribed (browser or UnifiedPush state).
 final pushEnabledProvider = FutureProvider.autoDispose<bool>(
@@ -212,10 +213,8 @@ class _NotificationsPanelState extends ConsumerState<NotificationsPanel> {
         const SizedBox(height: 16),
         Text(l.pushDevices, style: t.textTheme.labelLarge),
         devices.when(
-          loading: () => const Padding(
-            padding: EdgeInsets.all(12),
-            child: Center(child: CircularProgressIndicator()),
-          ),
+          loading: () =>
+              const Padding(padding: EdgeInsets.all(12), child: Loading()),
           error: (e, _) => Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Text(

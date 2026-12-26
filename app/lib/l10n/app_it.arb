@@ -1481,5 +1481,22 @@
   "reportHint": "Apre il modulo su GitHub con le versioni già compilate",
   "reportBody": "Questi dati vanno nel modulo. Che cosa non ha funzionato lo scrivi lì.",
   "reportPublic": "Le segnalazioni sono pubbliche. Nelle immagini copri nomi e indirizzi. Serve un account GitHub.",
-  "reportOpen": "Apri il modulo"
+  "reportOpen": "Apri il modulo",
+  "loadingSignIn": "Lettura dell’accesso salvato",
+  "loadingSavedMail": "Ricerca della posta salvata su questo dispositivo",
+  "loadingConnect": "Connessione a {host}",
+  "loadingUser": "Accesso in corso",
+  "loadingMailList": "Recupero dell’elenco dei messaggi",
+  "loadingMail": "Apertura della conversazione",
+  "loadingAccounts": "Recupero dei tuoi account",
+  "loadingSettings": "Recupero delle impostazioni",
+  "loadingOther": "In attesa di {host}",
+  "loadingPage": "Preparazione della pagina",
+  "loadingNoAnswer": "ancora nessuna risposta",
+  "loadingReceived": "{kb} kB ricevuti",
+  "loadingSeconds": "{seconds} s",
+  "serverNoAnswer": "Non ha risposto in tempo.",
+  "signInUnreadable": "Impossibile leggere l’accesso salvato su questo dispositivo.",
+  "signInUnreadableTitle": "Accesso non leggibile",
+  "tryingAgain": "Mailmux continua a riprovare da solo."
 }

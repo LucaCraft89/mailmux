@@ -13,6 +13,7 @@ import '../../core/util/dates.dart';
 import '../../core/widgets/guide_link.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
+import '../../core/widgets/loading.dart';
 
 final adminUpdateProvider = FutureProvider.autoDispose<UpdateStatus>(
   (ref) => ref.watch(apiProvider).adminUpdate(),
@@ -119,7 +120,7 @@ class _UpdatesTabState extends ConsumerState<UpdatesTab> {
       if (async.hasError) {
         return Center(child: Text(describeError(l, async.error!)));
       }
-      return const Center(child: CircularProgressIndicator());
+      return const Loading();
     }
     _watch(s);
     final theme = Theme.of(context);

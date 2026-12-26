@@ -11,6 +11,7 @@ import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import '../theme/theme_settings.dart';
 import '../../core/widgets/page_column.dart';
+import '../../core/widgets/loading.dart';
 
 const _hiddenPath = ['ai', 'hidden'];
 
@@ -533,7 +534,7 @@ class AiTab extends ConsumerWidget {
         .watch(adminAiProvider)
         .when(
           skipLoadingOnRefresh: true,
-          loading: () => const Center(child: LoadingIndicator()),
+          loading: () => const Loading(),
           error: (e, _) => Center(
             child: Text(
               e is NotFoundException

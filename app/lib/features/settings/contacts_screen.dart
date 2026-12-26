@@ -16,6 +16,7 @@ import '../compose/recipient_field.dart';
 import '../../core/widgets/page_column.dart';
 import 'carddav_screen.dart';
 import 'duplicates_screen.dart';
+import '../../core/widgets/loading.dart';
 
 /// Rows fetched per search; enough for most books, and search narrows it.
 const contactsPage = 300;
@@ -240,8 +241,7 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
             else
               Expanded(
                 child: async.when(
-                  loading: () =>
-                      const Center(child: CircularProgressIndicator()),
+                  loading: () => const Loading(),
                   error: (e, _) => Center(child: Text(describeError(l, e))),
                   data: (list) {
                     if (list.isEmpty) {
@@ -552,7 +552,7 @@ class _GroupList extends ConsumerWidget {
     return ref
         .watch(contactGroupsProvider)
         .when(
-          loading: () => const Center(child: CircularProgressIndicator()),
+          loading: () => const Loading(),
           error: (e, _) => Center(child: Text(describeError(l, e))),
           data: (all) {
             final q = query.toLowerCase();
