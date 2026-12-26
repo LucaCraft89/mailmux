@@ -23,7 +23,8 @@ them meet in the unified inbox.
 Mailmux makes a copy and keeps it in step in both directions: what you read,
 archive or delete here is read, archived and deleted at your provider, and the
 other way round. The first download starts with the newest mail and can take hours
-for a large mailbox. You can use Mailmux meanwhile.
+for a large mailbox. You can use Mailmux meanwhile: new mail comes in between, and a line
+above the inbox shows how far it is and about how long it still takes.
 
 If you remove an account, its copy goes and nothing changes at the provider.
 

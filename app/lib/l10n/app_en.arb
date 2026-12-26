@@ -95,10 +95,12 @@
   "@importProgress": {
     "placeholders": {
       "done": {
-        "type": "int"
+        "type": "int",
+        "format": "decimalPattern"
       },
       "total": {
-        "type": "int"
+        "type": "int",
+        "format": "decimalPattern"
       }
     }
   },
@@ -106,7 +108,8 @@
   "@importProgressUnknown": {
     "placeholders": {
       "done": {
-        "type": "int"
+        "type": "int",
+        "format": "decimalPattern"
       }
     }
   },
@@ -3526,5 +3529,29 @@
       }
     }
   },
-  "lookOff": "This account is not being synced"
+  "lookOff": "This account is not being synced",
+  "importLeftMinutes": "{count, plural, one{about 1 minute left} other{about {count} minutes left}}",
+  "@importLeftMinutes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "importLeftHours": "{count, plural, one{about 1 hour left} other{about {count} hours left}}",
+  "@importLeftHours": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "importLeftDays": "{count, plural, one{about 1 day left} other{about {count} days left}}",
+  "@importLeftDays": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

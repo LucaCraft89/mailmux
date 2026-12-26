@@ -12,6 +12,7 @@ import '../accounts/account_scope.dart';
 import '../accounts/account_switcher.dart';
 import '../accounts/accounts_controller.dart';
 import '../accounts/accounts_screen.dart';
+import '../accounts/import_line.dart';
 import '../admin/admin_screen.dart';
 import '../auth/session_controller.dart';
 import '../compose/compose_screen.dart';
@@ -564,6 +565,12 @@ class _ListPaneState extends ConsumerState<_ListPane> {
                 _LookButton(view: widget.view),
             ],
           ),
+        ),
+        AnimatedSize(
+          duration: Durations.medium2,
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: ImportLine(view: widget.view),
         ),
         AnimatedSize(
           duration: Durations.medium2,

@@ -8,6 +8,8 @@
   what your server already had. On a computer there is a button above the list, and the key `u`
 - When there is no new mail for a reason, it is said: the provider did not answer, the account
   needs a new sign-in, or older mail is still being imported. *Sync now* says it too
+- While the first import of an account runs, a line above the inbox shows how far it is and
+  about how long it still takes
 
 ## 0.1.0-beta.3
 
