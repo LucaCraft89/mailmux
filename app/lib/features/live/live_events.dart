@@ -16,6 +16,7 @@ import '../../core/push/push_strings.dart';
 import '../../core/sse/sse_client.dart';
 import '../../core/toast/toast.dart';
 import '../accounts/accounts_controller.dart';
+import '../accounts/import_line.dart';
 import '../compose/send_toasts.dart';
 import '../auth/session_controller.dart';
 
@@ -243,6 +244,7 @@ class LiveEventsController extends Notifier<LiveState> {
         ref.read(accountsProvider.notifier).applyStatus(accountId, status);
       case ImportProgressEvent(:final accountId, :final progress):
         ref.read(accountsProvider.notifier).applyProgress(accountId, progress);
+        ref.read(importLeftProvider.notifier).saw(accountId, progress);
       case DiskEvent():
         state = state.copyWith(disk: ev);
       case BackupEvent():

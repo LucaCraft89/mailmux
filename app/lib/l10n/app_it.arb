@@ -1467,5 +1467,10 @@
   "lookImporting": "{names}: importazione della posta vecchia ancora in corso. Quella nuova arriva nel frattempo.",
   "lookFailed": "{names}: il server di posta non ha risposto correttamente. Mailmux riprova da solo.",
   "lookNeedsReauth": "{names}: accedi di nuovo per ricevere la posta.",
-  "lookOff": "Questo account non viene sincronizzato"
+  "lookOff": "Questo account non viene sincronizzato",
+  "importLeftMinutes": "{count, plural, one{circa 1 minuto rimasto} other{circa {count} minuti rimasti}}",
+  "importLeftHours": "{count, plural, one{circa 1 ora rimasta} other{circa {count} ore rimaste}}",
+  "importLeftDays": "{count, plural, one{circa 1 giorno rimasto} other{circa {count} giorni rimasti}}",
+  "importingFrom": "Importazione di {names}",
+  "importCount": "{done} di {total}"
 }

@@ -14,6 +14,7 @@ import 'add_account_screen.dart';
 import 'aliases.dart';
 import 'export_mail.dart';
 import 'folders.dart';
+import 'import_line.dart';
 import 'import_mail.dart';
 import 'reconnect.dart';
 import 'spam_filter.dart';
@@ -277,9 +278,7 @@ class _AccountCard extends ConsumerWidget {
             if (!account.importDone) ...[
               const SizedBox(height: 12),
               Text(
-                p.total == null
-                    ? l.importProgressUnknown(p.done)
-                    : l.importProgress(p.done, p.total!),
+                importText(l, p, ref.watch(importLeftProvider)[account.id]),
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               const SizedBox(height: 4),
