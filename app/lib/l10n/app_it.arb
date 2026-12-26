@@ -369,7 +369,7 @@
   "swipeActions": "Azioni di scorrimento",
   "swipeRight": "Scorri a destra",
   "swipeLeft": "Scorri a sinistra",
-  "swipeHint": "Dove un'azione non si applica (Archivia nel Cestino diventa Sposta in Posta in arrivo; Elimina nel Cestino non fa nulla), quello scorrimento è disattivato in quella cartella.",
+  "swipeHint": "Dove un'azione non si applica (Archivia nel Cestino diventa Sposta in Posta in arrivo; Elimina nel Cestino non fa nulla), quello scorrimento è disattivato in quella cartella. Nella posta in arrivo, uno scorrimento impostato su Niente cambia scheda.",
   "hoverActions": "Pulsanti di riga",
   "hoverHint": "Al posto della data quando il puntatore è su una conversazione (fino a {max}). Sugli schermi touch resta solo la stella.",
   "toolbarActions": "Barra della conversazione",

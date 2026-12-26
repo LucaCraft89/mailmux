@@ -12,6 +12,7 @@
   about how long it still takes
 - **Settings, About** shows the server's version too, and *Report a problem* opens the form on
   GitHub with versions and system filled in. You see first what goes in
+- A swipe that is set to *Nothing* changes the tab of the inbox
 
 ## 0.1.0-beta.3
 

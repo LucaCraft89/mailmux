@@ -21,6 +21,7 @@ coloured dot on the sender's picture shows the account.
 | | Phone | Computer |
 | --- | --- | --- |
 | Archive, delete | Swipe left or right | Buttons in the row, or `e` and `#` |
+| Next tab | A swipe that is set to *Nothing* in Settings, Customize | Click the tab |
 | Several at once | Tap the pictures, then the bar at the top | Tick them, or `x` |
 | Star | The star | The star, or `s` |
 | Everything else | The three dots | The three dots, or the right mouse button |
