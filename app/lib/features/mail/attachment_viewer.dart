@@ -10,6 +10,7 @@ import '../../l10n/l10n.dart';
 import 'attachments.dart' show fileName;
 import '../auth/session_controller.dart';
 import '../../core/widgets/loading.dart';
+import '../theme/theme_settings.dart';
 
 enum PreviewKind { image, pdf, text, office }
 
@@ -204,10 +205,7 @@ class _AttachmentViewerState extends ConsumerState<AttachmentViewer> {
                   part,
                   style: office
                       ? t.textTheme.bodyMedium
-                      : t.textTheme.bodyMedium?.copyWith(
-                          fontFamily: 'monospace',
-                          fontFamilyFallback: const ['Courier New'],
-                        ),
+                      : t.textTheme.bodyMedium?.merge(CodeFont.of(context)),
                 ),
             ],
           ),

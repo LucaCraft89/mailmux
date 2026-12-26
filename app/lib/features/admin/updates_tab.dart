@@ -14,6 +14,7 @@ import '../../core/widgets/guide_link.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import '../../core/widgets/loading.dart';
+import '../theme/theme_settings.dart';
 
 final adminUpdateProvider = FutureProvider.autoDispose<UpdateStatus>(
   (ref) => ref.watch(apiProvider).adminUpdate(),
@@ -367,10 +368,7 @@ class _Command extends StatelessWidget {
             children: [
               const SizedBox(width: 12),
               Expanded(
-                child: SelectableText(
-                  command,
-                  style: const TextStyle(fontFamily: 'monospace'),
-                ),
+                child: SelectableText(command, style: CodeFont.of(context)),
               ),
               IconButton(
                 key: const Key('update.copy'),

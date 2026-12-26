@@ -87,10 +87,17 @@ flutter:
         - asset: assets/fonts/Inter-Bold.otf
           weight: 700
 
-  # To add assets to your application, add an assets section, like this:
-  # assets:
-  #   - images/a_dot_burr.jpeg
-  #   - images/a_dot_ham.jpeg
+  # Not under fonts: these are read only by who chooses them (app_fonts.dart).
+  assets:
+    - assets/fonts/LICENSE-Inter.txt
+    - assets/fonts/LICENSE-GoogleSansFlex.txt
+    - assets/fonts/LICENSE-GoogleSansCode.txt
+    - assets/fonts/GoogleSansFlex-Regular.ttf
+    - assets/fonts/GoogleSansFlex-Medium.ttf
+    - assets/fonts/GoogleSansFlex-Bold.ttf
+    - assets/fonts/GoogleSansCode-Regular.ttf
+    - assets/fonts/GoogleSansCode-Bold.ttf
+    - assets/fonts/mail/
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

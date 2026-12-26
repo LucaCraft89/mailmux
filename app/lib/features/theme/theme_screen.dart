@@ -288,6 +288,7 @@ class ThemeScreen extends ConsumerWidget {
                     .copyWith(
                       textSize: d.textSize,
                       background: () => null,
+                      appFont: d.appFont,
                       font: () => null,
                     ),
               );
@@ -391,6 +392,27 @@ class ThemeScreen extends ConsumerWidget {
             const SizedBox(height: 4),
             Text(l.themeBackgroundHint, style: hint),
             title(l.themeFont),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final (v, name) in const [
+                  (AppFont.inter, 'Inter'),
+                  (AppFont.googleSans, 'Google Sans Flex'),
+                ])
+                  ChoiceChip(
+                    key: Key('theme.font.${v.name}'),
+                    label: Text(name),
+                    selected: s.font == null && s.appFont == v,
+                    // The user's own would hide the choice.
+                    onSelected: (_) =>
+                        change((t) => t.copyWith(appFont: v, font: () => null)),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(l.themeFontGoogleHint, style: hint),
+            const SizedBox(height: 8),
             const _OwnFile(font: true),
             const SizedBox(height: 4),
             Text(l.themeFontHint, style: hint),

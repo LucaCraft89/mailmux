@@ -13,6 +13,7 @@ import 'core/desktop/desktop_app_none.dart'
 import 'core/load_failures.dart';
 import 'core/push/device_push.dart';
 import 'core/sso/sso.dart';
+import 'features/theme/app_fonts.dart';
 import 'features/theme/theme_controller.dart';
 
 Future<void> main(List<String> args) async {
@@ -25,6 +26,7 @@ Future<void> main(List<String> args) async {
   if (await initPushBeforeRunApp(args)) return;
   // The default from Android 15 on.
   unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+  registerFontLicenses();
   final prefs = await SharedPreferences.getInstance();
   await startDesktopApp(prefs, args);
   runApp(

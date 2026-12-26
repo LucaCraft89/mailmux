@@ -14,6 +14,7 @@ import '../mail/labels.dart';
 import '../accounts/accounts_controller.dart';
 import '../../core/widgets/page_column.dart';
 import '../../core/widgets/loading.dart';
+import '../theme/theme_settings.dart';
 
 final agentsProvider = FutureProvider.autoDispose<List<Agent>>(
   (ref) => ref.watch(apiProvider).agents(),
@@ -425,7 +426,7 @@ class _KeyDialog extends StatelessWidget {
         subtitle: SelectableText(
           text,
           key: Key('agents.$id'),
-          style: const TextStyle(fontFamily: 'monospace'),
+          style: CodeFont.of(context),
         ),
         trailing: IconButton(
           tooltip: l.copy,

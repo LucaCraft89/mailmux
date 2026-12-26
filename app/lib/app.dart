@@ -17,6 +17,7 @@ import 'features/compose/file_intake.dart';
 import 'features/live/live_events.dart';
 import 'features/settings/agents_screen.dart';
 import 'features/shell/home_shell.dart';
+import 'features/theme/app_fonts.dart';
 import 'features/theme/own_files.dart';
 import 'features/theme/theme_controller.dart';
 import 'features/theme/theme_settings.dart';
@@ -36,12 +37,15 @@ class MailmuxApp extends ConsumerWidget {
       ref.watch(themeSettingsProvider),
       ref.watch(deviceColorProvider).value,
     );
-    final font = ref.watch(ownFontProvider).value;
+    final google = ref.watch(googleSansProvider).value != null;
+    final font =
+        ref.watch(ownFontProvider).value ?? (google ? GoogleSans.family : null);
+    final code = google ? GoogleSans.codeFamily : null;
     return MaterialApp(
       onGenerateTitle: (c) => c.l10n.appTitle,
       debugShowCheckedModeBanner: false,
-      theme: buildTheme(theme, Brightness.light, font: font),
-      darkTheme: buildTheme(theme, Brightness.dark, font: font),
+      theme: buildTheme(theme, Brightness.light, font: font, codeFont: code),
+      darkTheme: buildTheme(theme, Brightness.dark, font: font, codeFont: code),
       themeMode: theme.themeMode,
       localizationsDelegates: const [
         AppLocalizations.delegate,

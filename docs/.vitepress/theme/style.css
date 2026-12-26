@@ -31,6 +31,8 @@
   --vp-local-search-result-bg: var(--md-surface-container-low);
   --vp-local-search-highlight-bg: var(--md-secondary-container);
   --vp-local-search-highlight-text: var(--md-on-tonal);
+  --vp-font-family-base: 'Google Sans Flex Variable', system-ui, sans-serif;
+  --vp-font-family-mono: 'Google Sans Code Variable', ui-monospace, monospace;
   --vp-nav-logo-height: 28px;
   --md-easing: cubic-bezier(0.2, 0, 0, 1);
 }

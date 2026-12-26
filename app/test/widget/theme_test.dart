@@ -1,6 +1,10 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mailmux/core/providers.dart';
+import 'package:mailmux/core/storage/credential_store.dart';
+import 'package:mailmux/features/mail/html_document.dart';
+import 'package:mailmux/features/theme/app_fonts.dart';
 import 'package:mailmux/features/theme/theme_controller.dart';
 import 'package:mailmux/features/theme/theme_screen.dart';
 import 'package:mailmux/features/theme/theme_settings.dart';
@@ -24,6 +28,7 @@ void main() {
       corners: AppCorners.round,
       background: 'h1',
       backdrop: AppBackdrop.strong,
+      appFont: AppFont.googleSans,
       font: 'h2',
       fontName: 'My.ttf',
     );
@@ -38,6 +43,51 @@ void main() {
       ThemeSettings.fromJson(const {'seed_color': 'x', 'palette': 7}),
       const ThemeSettings(),
     );
+  });
+
+  testWidgets('Google Sans is read once chosen, for code and mail too', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final c = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        credentialStoreProvider.overrideWithValue(MemoryCredentialStore()),
+      ],
+    );
+    addTearDown(c.dispose);
+    c.listen(googleSansProvider, (_, _) {});
+    await tester.runAsync(() => c.read(googleSansProvider.future));
+    expect(c.read(googleSansProvider).value, isNull);
+    await c
+        .read(themeSettingsProvider.notifier)
+        .update((t) => t.copyWith(appFont: AppFont.googleSans));
+    final fonts = (await tester.runAsync(
+      () => c.read(googleSansProvider.future),
+    ))!;
+    final d = buildSandboxedDocument('<p>a</p>', fonts: fonts.mailStyle('<p>'));
+    expect(d, contains("html,body{font-family:'Mailmux Sans'"));
+    expect(d, isNot(contains('Mailmux Code')));
+    expect(fonts.mailStyle('<PRE>x'), contains('monospace}'));
+    // Fonts in a style would end the style tag with a stray '<'.
+    expect(fonts.mailStyle('<pre>'), isNot(contains('<')));
+    final t = buildTheme(
+      const ThemeSettings(),
+      Brightness.dark,
+      font: GoogleSans.family,
+      codeFont: GoogleSans.codeFamily,
+    );
+    expect(t.textTheme.bodyMedium!.fontFamily, GoogleSans.family);
+    expect(t.textTheme.bodyMedium!.fontFamilyFallback, ['Inter']);
+    expect(t.extension<CodeFont>()!.family, GoogleSans.codeFamily);
+  });
+
+  test('a shared theme brings its font', () {
+    const t = ThemeSettings(appFont: AppFont.googleSans);
+    expect(t.code, endsWith(' googleSans'));
+    expect(const ThemeSettings().withCode(t.code)!.appFont, AppFont.googleSans);
+    expect(t.withCode(const ThemeSettings().code)!.appFont, AppFont.inter);
   });
 
   test('follows the colour of the device until one is chosen', () {

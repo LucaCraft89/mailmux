@@ -13,6 +13,7 @@ import 'reconnect.dart';
 import '../../core/toast/toast.dart';
 import '../../core/widgets/guide_link.dart';
 import '../../core/widgets/page_column.dart';
+import '../theme/theme_settings.dart';
 
 enum _Protocol { imap, pop3, jmap, ews }
 
@@ -448,7 +449,7 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
             Text('SHA-256', style: Theme.of(ctx).textTheme.labelMedium),
             SelectableText(
               e.displayFingerprint,
-              style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+              style: CodeFont.of(ctx, size: 12),
             ),
             const SizedBox(height: 8),
             TextButton.icon(

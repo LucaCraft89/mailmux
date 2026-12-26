@@ -1812,7 +1812,7 @@
     }
   },
   "themeMore": "More theme options",
-  "themeMoreHint": "Palette, contrast, black background, text size, sharing",
+  "themeMoreHint": "Palette, contrast, black background, font, text size, sharing",
   "themeTitle": "Theme",
   "themeReset": "Back to the default theme",
   "themeCustomColor": "Your own colour",
@@ -1906,7 +1906,7 @@
   "backdropStrong": "Strong",
   "themeFont": "Font",
   "themeFontChoose": "Choose font file",
-  "themeFontHint": "A TrueType or OpenType file (.ttf, .otf) of at most 8 MB. Messages keep their own fonts.",
+  "themeFontHint": "Or your own: a TrueType or OpenType file (.ttf, .otf) of at most 8 MB, for the app itself.",
   "themeFontInvalid": "This font can't be used. Choose a .ttf or .otf file of at most 8 MB.",
   "themeFilesUnsupported": "This server is too old for this. Update it first.",
   "aiTitle": "AI",
@@ -3635,5 +3635,6 @@
   "serverNoAnswer": "It did not answer in time.",
   "signInUnreadable": "The sign-in saved on this device could not be read.",
   "signInUnreadableTitle": "Can’t read your sign-in",
-  "tryingAgain": "Mailmux keeps trying by itself."
+  "tryingAgain": "Mailmux keeps trying by itself.",
+  "themeFontGoogleHint": "Google Sans Flex also takes the place of the device’s font in messages that bring none, and Google Sans Code shows codes, commands and message source."
 }

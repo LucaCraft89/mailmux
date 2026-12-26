@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-beta.5
+
+- **Settings, More theme options** has Google Sans Flex as a font. It takes the place of the
+  device's font in messages that bring none, and Google Sans Code shows codes, commands and
+  message source. Inter stays the default
+
 ## 0.1.0-beta.4
 
 - The Android, Linux and Windows apps say when there is a newer version, and download the file

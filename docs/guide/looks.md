@@ -19,7 +19,9 @@ off *Same appearance on all devices*.
 - **Like this device**, the first colour, follows the wallpaper on Android 12 and later, and
   the accent colour on Linux and Windows. The browser cannot ask for it.
 - Six palettes, contrast, text size and the shape of corners.
-- Your own background picture and font.
+- Your own background picture.
+- The font: Inter, Google Sans Flex, or a file of your own. With Google Sans Flex, messages
+  that bring no font use it too, and codes and message source show in Google Sans Code.
 - **Share this theme**: a theme is a short text or a file that anybody can use.
 
 ## Layout
