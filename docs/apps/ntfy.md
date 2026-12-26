@@ -57,7 +57,7 @@ are working*. From now on new mail shows up even while Mailmux is closed.
 
 <Shot phone src="push-notice.webp" alt="A notice about new mail" caption="Tapping it opens the inbox." />
 
-In ntfy you see an entry *io.github.lucacraft89.mailmux (UnifiedPush)*. Leave it
+In ntfy you see an entry *com.lucacraft89.mailmux (UnifiedPush)*. Leave it
 there: it is Mailmux's line.
 
 ## When not to be disturbed

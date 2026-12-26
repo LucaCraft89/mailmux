@@ -9,6 +9,8 @@
 
 use bytes::Bytes;
 use futures::{StreamExt, TryStreamExt};
+use std::time::Instant;
+
 use mailmux_core::{RemoteMailbox, SyncCursor, SyncEvent, SyncSink};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -174,7 +176,18 @@ impl JmapProvider {
     /// Goes through all messages, newest first, with a checkpoint per page.
     async fn list(&self, cur: &mut JmapCursor, sink: &mut dyn SyncSink) -> Result<(), JmapError> {
         let s = self.api.session().await?;
+        let mut looked = Instant::now();
         while cur.importing() {
+            if looked.elapsed() >= self.live_interval {
+                emit(sink, SyncEvent::Live(true)).await?;
+                match self.changes(cur, sink).await {
+                    // The end of the import sees to a lost state.
+                    Ok(()) | Err(JmapError::StateLost) => {}
+                    Err(e) => return Err(e),
+                }
+                emit(sink, SyncEvent::Live(false)).await?;
+                looked = Instant::now();
+            }
             let imp = cur.import.as_mut().expect("importing");
             let limit = PAGE.min(s.max_get);
             let mut q = json!({

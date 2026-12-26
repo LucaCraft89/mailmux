@@ -20,6 +20,7 @@ import '../ai/ask.dart';
 import '../ai/chat.dart';
 import '../ai/digest.dart';
 import '../live/live_banner.dart';
+import '../live/live_events.dart';
 import '../mail/approvals.dart';
 import '../mail/follow_ups.dart';
 import '../mail/mail_actions.dart';
@@ -1071,7 +1072,12 @@ class MailDrawer extends ConsumerWidget {
         ),
         if (user?.isAdmin ?? false)
           NavigationDrawerDestination(
-            icon: const Icon(Icons.admin_panel_settings_outlined),
+            icon: Badge(
+              isLabelVisible: ref.watch(
+                liveEventsProvider.select((s) => s.update.version != null),
+              ),
+              child: const Icon(Icons.admin_panel_settings_outlined),
+            ),
             label: Text(l.admin),
           ),
       ],

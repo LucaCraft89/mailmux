@@ -31,7 +31,9 @@ use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 
 use bytes::Bytes;
 use futures::{StreamExt, TryStreamExt};
-use mailmux_core::{RemoteMailbox, SyncCursor, SyncEvent, SyncSink};
+use std::time::Instant;
+
+use mailmux_core::{MailboxRole, RemoteMailbox, SyncCursor, SyncEvent, SyncSink};
 use serde::{Deserialize, Serialize};
 
 use crate::api::{seg, DeltaMessage, IdOnly, Page, MESSAGE_SELECT};
@@ -135,6 +137,8 @@ struct Run {
     discovered: Vec<String>,
     /// Folder mailboxes as of the latest listing (categories are added to them).
     folders: Vec<RemoteMailbox>,
+    /// When an import last looked for new mail.
+    looked: Option<Instant>,
 }
 
 impl GraphProvider {
@@ -419,10 +423,39 @@ impl GraphProvider {
                 .await?;
             }
             checkpoint(sink, cur).await?;
+            self.look_for_new(cur, folder, run, sink).await?;
             if done {
                 return Ok(());
             }
         }
+    }
+
+    /// During an import, new mail in the Inbox does not wait for the end.
+    async fn look_for_new(
+        &self,
+        cur: &mut GraphCursor,
+        folder: &str,
+        run: &mut Run,
+        sink: &mut dyn SyncSink,
+    ) -> Result<(), GraphError> {
+        if !cur.importing() || run.looked.get_or_insert_with(Instant::now).elapsed() < self.live_interval {
+            return Ok(());
+        }
+        let inbox = run.folders.iter().find(|f| f.role == MailboxRole::Inbox).map(|f| f.remote_id.clone());
+        // Its own import first.
+        let Some(inbox) = inbox.filter(|id| {
+            id != folder && cur.folders.get(id).is_some_and(|s| s.next_link.is_none() && s.delta_link.is_some())
+        }) else {
+            return Ok(());
+        };
+        run.looked = Some(Instant::now());
+        emit(sink, SyncEvent::Live(true)).await?;
+        match Box::pin(self.sync_folder(cur, &inbox, true, run, sink)).await {
+            // The next sync sees to it.
+            Ok(()) | Err(GraphError::SyncStateGone(_) | GraphError::NotFound(_)) => {}
+            Err(e) => return Err(e),
+        }
+        emit(sink, SyncEvent::Live(false)).await
     }
 
     /// Report folders and categories when they differ from the last report.

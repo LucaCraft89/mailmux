@@ -926,6 +926,8 @@ class ThreadSummary {
     this.labels = const [],
     this.trust = 'normal',
     this.code,
+    this.files = const [],
+    this.fileCount = 0,
   });
 
   final String id;
@@ -933,6 +935,10 @@ class ThreadSummary {
 
   /// The one-time code in the latest message, for a day.
   final String? code;
+
+  /// The first files of the conversation, and how many it has.
+  final List<ThreadFile> files;
+  final int fileCount;
 
   /// Ids of the Mailmux labels on any of its messages.
   final List<String> labels;
@@ -995,6 +1001,8 @@ class ThreadSummary {
     labels: labels ?? this.labels,
     trust: trust,
     code: code,
+    files: files,
+    fileCount: fileCount,
   );
 
   factory ThreadSummary.fromJson(Json j) => ThreadSummary(
@@ -1017,6 +1025,29 @@ class ThreadSummary {
     labels: jStringList(j, 'labels'),
     trust: jString(j, 'trust', 'normal'),
     code: jStringOrNull(j, 'code'),
+    files: asJsonList(j['files']).map(ThreadFile.fromJson).toList(),
+    fileCount: jInt(j, 'file_count'),
+  );
+}
+
+/// A file that a row of the mail list names.
+@immutable
+class ThreadFile {
+  const ThreadFile({
+    required this.messageId,
+    required this.kind,
+    required this.info,
+  });
+  final String messageId;
+
+  /// See [AttachedFile.kind].
+  final String kind;
+  final AttachmentInfo info;
+
+  factory ThreadFile.fromJson(Json j) => ThreadFile(
+    messageId: jString(j, 'message_id'),
+    kind: jString(j, 'kind', 'other'),
+    info: AttachmentInfo.fromJson(j),
   );
 }
 
@@ -2588,6 +2619,7 @@ sealed class ServerEvent {
       copyFailing: j['copy_failing'] == true,
     ),
     'clock' => ClockEvent(jInt(j, 'ahead_secs')),
+    'update' => UpdateEvent(jStringOrNull(j, 'version')),
     'notice' => NoticeEvent(j['notice']),
     'prefs_changed' => PrefsChangedEvent(jInt(j, 'revision')),
     'outbox_status' => OutboxStatusEvent(
@@ -2638,6 +2670,12 @@ class BackupEvent extends ServerEvent {
 class ClockEvent extends ServerEvent {
   const ClockEvent(this.aheadSecs);
   final int aheadSecs;
+}
+
+/// A newer version of the server there is; null: none. Admins only.
+class UpdateEvent extends ServerEvent {
+  const UpdateEvent(this.version);
+  final String? version;
 }
 
 /// Something to notify the user about: what push messages say.
@@ -3007,6 +3045,89 @@ class BackupInfo {
     size: jInt(j, 'size'),
     createdAt: jDate(j, 'created_at'),
   );
+}
+
+/// The server's version, and what is known about a newer one.
+class UpdateStatus {
+  const UpdateStatus({
+    required this.current,
+    required this.install,
+    this.latest,
+    this.checkedAt,
+    this.checkFailed = false,
+    this.checkDaily = true,
+    this.last,
+    this.previous,
+  });
+  final String current;
+
+  /// button, native, docker or other: how this server is updated.
+  final String install;
+  final ServerRelease? latest;
+  final DateTime? checkedAt;
+  final bool checkFailed;
+  final bool checkDaily;
+  final UpdateProgress? last;
+
+  /// The version to go back to.
+  final String? previous;
+
+  factory UpdateStatus.fromJson(Json j) => UpdateStatus(
+    current: jString(j, 'current'),
+    install: jString(j, 'install'),
+    latest: switch (j['latest']) {
+      final Json r => ServerRelease(
+        version: jString(r, 'version'),
+        url: jString(r, 'url'),
+        notes: jString(r, 'notes'),
+      ),
+      _ => null,
+    },
+    checkedAt: jDate(j, 'checked_at'),
+    checkFailed: jBool(j, 'check_failed'),
+    checkDaily: jBool(j, 'check_daily'),
+    last: switch (j['last']) {
+      final Json p => UpdateProgress(
+        status: jString(p, 'status'),
+        step: jString(p, 'step'),
+        from: jString(p, 'from'),
+        to: jString(p, 'to'),
+        at: DateTime.fromMillisecondsSinceEpoch(jInt(p, 'at') * 1000),
+      ),
+      _ => null,
+    },
+    previous: jStringOrNull(j, 'previous'),
+  );
+}
+
+class ServerRelease {
+  const ServerRelease({
+    required this.version,
+    required this.url,
+    required this.notes,
+  });
+  final String version;
+  final String url;
+  final String notes;
+}
+
+class UpdateProgress {
+  const UpdateProgress({
+    required this.status,
+    required this.step,
+    required this.from,
+    required this.to,
+    required this.at,
+  });
+
+  /// running, done, failed or rolled_back
+  final String status;
+
+  /// What it is doing, or why it failed.
+  final String step;
+  final String from;
+  final String to;
+  final DateTime at;
 }
 
 class BackupStatus {

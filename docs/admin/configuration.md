@@ -20,6 +20,7 @@ as mail accounts, Google and Microsoft, single sign-on or AI, is set in the app.
 | `MAILMUX_PUBLIC_URL` | | The address people open, such as `https://mail.example.org`. Needed for Gmail, Outlook, passkeys, notifications and single sign-on. Passkeys belong to it: after a change people add theirs again |
 | `MAILMUX_TRUSTED_PROXIES` | none; the setup writes `private` | Whose word about a visitor's address counts: `private`, addresses, networks, separated by commas. See [Reverse proxy](../install/proxy#tell-mailmux-about-the-proxy) |
 | `MAILMUX_POLL_INTERVAL_SECS` | `60` | How often to look for mail where the provider does not announce it |
+| `MAILMUX_UPDATE_CHECK` | `on` | `off`: does not look for [new versions](../install/updating) by itself |
 | `MAILMUX_AVATARS` | `on` | `off`: the server fetches no logos, Gravatars and site icons, and every sender gets a letter |
 | `RUST_LOG` | `info` | More in the log: `debug,sqlx=warn` |
 

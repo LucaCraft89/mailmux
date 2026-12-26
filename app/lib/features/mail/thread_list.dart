@@ -28,6 +28,8 @@ import 'thread_actions.dart';
 import '../theme/theme_controller.dart';
 import '../theme/theme_settings.dart';
 import '../../core/toast/toast.dart';
+import '../shell/layout_prefs.dart';
+import 'file_pills.dart';
 import 'trust_badge.dart';
 import '../theme/own_files.dart';
 
@@ -774,6 +776,11 @@ class ThreadTile extends ConsumerWidget {
         color: strong,
       ),
     );
+    final pills = thread.files.isNotEmpty && ref.watch(filePillsProvider);
+    final files = FilePills(
+      thread: thread,
+      canOpen: !selecting && thread.trust != 'suspicious',
+    );
     final meta = [
       if (thread.muted)
         Padding(
@@ -807,7 +814,7 @@ class ThreadTile extends ConsumerWidget {
             ),
           ),
         ),
-      if (thread.hasAttachments)
+      if (thread.hasAttachments && !pills)
         Padding(
           padding: const EdgeInsets.only(left: 4),
           child: Icon(
@@ -936,6 +943,11 @@ class ThreadTile extends ConsumerWidget {
                       overflow: TextOverflow.ellipsis,
                       style: snippetStyle,
                     ),
+                  if (pills)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: files,
+                    ),
                   if (code != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 6),
@@ -993,6 +1005,7 @@ class ThreadTile extends ConsumerWidget {
               ),
             ),
             const SizedBox(width: 12),
+            if (pills) ...[files, const SizedBox(width: 12)],
             if (code != null) ...[copyCode(code), const SizedBox(width: 12)],
             date,
             star(tight: true),

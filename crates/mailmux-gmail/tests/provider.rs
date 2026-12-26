@@ -159,6 +159,7 @@ fn summary(events: &[SyncEvent]) -> Vec<String> {
             SyncEvent::MailboxReset { mailbox } => format!("reset:{mailbox}"),
             SyncEvent::RescanStart => "rescan-start".to_string(),
             SyncEvent::RescanEnd => "rescan-end".to_string(),
+            SyncEvent::Live(on) => format!("live:{on}"),
             SyncEvent::Progress { done, total } => format!(
                 "progress:{done}/{}",
                 total.map(|t| t.to_string()).unwrap_or_default()
@@ -568,8 +569,69 @@ async fn incremental_history_is_coalesced() {
         .iter()
         .map(|c| c["history_id"].as_str().unwrap().to_string())
         .collect();
-    assert_eq!(hist, vec!["204", "210"]);
-    assert_eq!(GmailCursor::from_sync(&c).unwrap().history_id, "210");
+    assert_eq!(hist, vec!["204", "205"]);
+    // Google's lists may lag behind the 210 that it names.
+    let g = GmailCursor::from_sync(&c).unwrap();
+    assert_eq!((g.history_id.as_str(), g.ahead.unwrap().history_id), ("205", "210".into()));
+}
+
+#[tokio::test]
+async fn new_mail_does_not_wait_for_the_end_of_an_import() {
+    let server = MockServer::start().await;
+    mount_token(&server).await;
+    mount_labels(&server, labels_body(&[])).await;
+    mount_profile(&server, "100").await;
+    for (token, id, next) in [(None, "m2", Some("p2")), (Some("p2"), "m1", None)] {
+        let mut m = Mock::given(method("GET")).and(path(format!("{B}/messages")));
+        m = match token {
+            Some(t) => m.and(query_param("pageToken", t)),
+            None => m.and(query_param_is_missing("pageToken")),
+        };
+        m.respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "messages": [{"id": id, "threadId": "t"}], "nextPageToken": next, "resultSizeEstimate": 2
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+        mount_raw(&server, id, &["INBOX"], 1).await;
+    }
+    // It arrives after the first page.
+    Mock::given(method("GET"))
+        .and(path(format!("{B}/history")))
+        .and(query_param("startHistoryId", "100"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"historyId": "100"})))
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(format!("{B}/history")))
+        .and(query_param("startHistoryId", "100"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "history": [{"id": "101", "messagesAdded": [{"message": {"id": "new", "threadId": "n"}}]}], "historyId": "101"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(format!("{B}/history")))
+        .and(query_param("startHistoryId", "101"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"historyId": "101"})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    mount_raw(&server, "new", &["INBOX", "UNREAD"], 1).await;
+
+    let p = provider(&server).await.with_live_interval(Duration::ZERO);
+    let mut sink = Rec::default();
+    p.sync(None, &mut sink).await.unwrap();
+    assert_eq!(
+        summary(&sink.events)[1..],
+        [
+            "live:true", "live:false", "upsert:m2:raw", "progress:1/2", "live:true", "upsert:new:raw", "live:false",
+            "upsert:m1:raw", "progress:2/2"
+        ]
+    );
 }
 
 #[tokio::test]

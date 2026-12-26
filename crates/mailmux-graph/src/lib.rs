@@ -37,6 +37,7 @@ pub mod sync;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex as StdMutex};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use base64::Engine;
@@ -65,6 +66,7 @@ pub struct GraphProvider {
     folders: StdMutex<Option<FolderList>>,
     /// Mailbox list last reported to the sink (`Mailboxes` is emitted on change).
     emitted: StdMutex<Option<Vec<RemoteMailbox>>>,
+    live_interval: Duration,
 }
 
 impl GraphProvider {
@@ -75,7 +77,14 @@ impl GraphProvider {
             well_known: tokio::sync::Mutex::new(None),
             folders: StdMutex::new(None),
             emitted: StdMutex::new(None),
+            live_interval: mailmux_core::LIVE_INTERVAL,
         })
+    }
+
+    /// How often an import looks for new mail (tests).
+    pub fn with_live_interval(mut self, every: Duration) -> Self {
+        self.live_interval = every;
+        self
     }
 
     /// Call `f` with the new refresh token each time Microsoft rotates it, so

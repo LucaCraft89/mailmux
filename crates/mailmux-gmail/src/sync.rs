@@ -7,11 +7,13 @@
 //! ```
 //! `history_id` is captured from `users.getProfile` *before* listing starts, so
 //! every change made during a long import is replayed by the first history sync.
+//! A long import also runs one every now and then, so new mail does not wait
+//! for its end.
 //! While `import.done` is false a restart continues `messages.list` from
 //! `page_token`. `rescan` marks a re-list after the history id expired.
 
 use std::collections::{HashMap, HashSet};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use bytes::Bytes;
 use futures::{StreamExt, TryStreamExt};
@@ -33,7 +35,21 @@ pub struct GmailCursor {
     pub history_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub import: Option<ImportState>,
+    /// Google said the mailbox is at this history id, but showed no change up
+    /// to it. Its lists can lag behind, so `history_id` follows only later.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ahead: Option<Ahead>,
 }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Ahead {
+    pub history_id: String,
+    /// When it was first seen, in seconds since 1970.
+    pub since: u64,
+}
+
+/// By then a change shows in Google's lists.
+const LAG_SECS: u64 = 600;
 
 /// Progress of a first-run import or a full re-list.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -77,9 +93,26 @@ impl GmailCursor {
         self.import.as_ref().is_some_and(|i| !i.done)
     }
 
+    /// The newest history id known.
+    pub(crate) fn reached(&self) -> &str {
+        self.ahead.as_ref().map_or(&self.history_id, |a| &a.history_id)
+    }
+
     fn advance(&mut self, h: &str) {
         if history_num(h) > history_num(&self.history_id) {
             self.history_id = h.to_string();
+        }
+    }
+
+    /// The end of the history as Google gave it at `now`.
+    fn reach(&mut self, h: &str, now: u64) {
+        if let Some(a) = self.ahead.take_if(|a| now.saturating_sub(a.since) >= LAG_SECS) {
+            self.advance(&a.history_id);
+        }
+        if history_num(h) <= history_num(&self.history_id) {
+            self.ahead = None;
+        } else if history_num(h) > history_num(self.reached()) {
+            self.ahead = Some(Ahead { history_id: h.to_string(), since: now });
         }
     }
 }
@@ -281,6 +314,7 @@ impl GmailProvider {
         }
         let cur = GmailCursor {
             history_id: profile.history_id,
+            ahead: None,
             import: Some(ImportState {
                 rescan,
                 ..Default::default()
@@ -296,7 +330,18 @@ impl GmailProvider {
         cur: &mut GmailCursor,
         sink: &mut dyn SyncSink,
     ) -> Result<(), GmailError> {
+        let mut looked = Instant::now();
         while cur.importing() {
+            if looked.elapsed() >= self.live_interval {
+                emit(sink, SyncEvent::Live(true)).await?;
+                match self.incremental(cur, sink).await {
+                    // The history id expired: the end of the import sees to it.
+                    Ok(()) | Err(GmailError::NotFound(_)) => {}
+                    Err(e) => return Err(e),
+                }
+                emit(sink, SyncEvent::Live(false)).await?;
+                looked = Instant::now();
+            }
             let imp = cur.import.as_mut().expect("importing");
             let page = self.api.list_messages(imp.page_token.as_deref()).await?;
             if imp.total.is_none() {
@@ -415,7 +460,8 @@ impl GmailProvider {
             page_token = page.next_page_token;
             if page_token.is_none() {
                 if let Some(h) = page.history_id.as_deref() {
-                    cur.advance(h);
+                    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+                    cur.reach(h, now.as_secs());
                 }
                 checkpoint(sink, cur).await?;
                 return Ok(());
@@ -479,8 +525,25 @@ mod tests {
     }
 
     #[test]
+    fn follows_google_only_after_a_while() {
+        let mut c = GmailCursor { history_id: "10".into(), import: None, ahead: None };
+        c.reach("10", 0);
+        assert_eq!((c.history_id.as_str(), c.reached()), ("10", "10"));
+        c.reach("15", 0);
+        c.reach("15", LAG_SECS - 1);
+        assert_eq!((c.history_id.as_str(), c.reached()), ("10", "15"));
+        c.reach("17", LAG_SECS);
+        assert_eq!((c.history_id.as_str(), c.reached()), ("15", "17"));
+        // The change came after all.
+        c.advance("17");
+        c.reach("17", LAG_SECS + 1);
+        assert_eq!((c.history_id.as_str(), &c.ahead), ("17", &None));
+    }
+
+    #[test]
     fn cursor_roundtrip() {
         let c = GmailCursor {
+            ahead: None,
             history_id: "42".into(),
             import: Some(ImportState {
                 page_token: Some("p2".into()),

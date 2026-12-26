@@ -1,0 +1,547 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/haptics.dart';
+import '../../core/offline/offline_cache.dart';
+import '../../l10n/l10n.dart';
+import '../accounts/accounts_screen.dart';
+import '../admin/admin_screen.dart';
+import '../ai/ai.dart';
+import '../auth/session_controller.dart';
+import '../compose/saved_texts.dart';
+import '../mail/labels.dart';
+import '../mail/mail_actions.dart';
+import '../mail/newsletters.dart';
+import '../mail/senders.dart';
+import '../mail/storage.dart';
+import '../mail/tabs.dart';
+import '../theme/theme_screen.dart';
+import 'activity_screen.dart';
+import 'agents_screen.dart';
+import 'ai_private_screen.dart';
+import 'calendar_screen.dart';
+import 'contacts_screen.dart';
+import 'customize_screen.dart';
+import 'rules_screen.dart';
+import 'signatures_screen.dart';
+import 'tabs_screen.dart';
+
+/// Something the settings search finds: a page to [open], or a place on the
+/// settings page itself, the first of [targets] that is there.
+class SettingsEntry {
+  const SettingsEntry(
+    this.title, {
+    this.within,
+    this.hint = '',
+    this.words = '',
+    this.targets = const [],
+    this.open,
+  });
+  final String title;
+
+  /// The section or page it is in.
+  final String? within;
+  final String hint;
+
+  /// What else it is found by, such as the choices it offers.
+  final String words;
+  final List<String> targets;
+  final WidgetBuilder? open;
+}
+
+/// The entries of [all] that have every word of [query], those with all of
+/// them in the title first.
+List<SettingsEntry> findSettings(List<SettingsEntry> all, String query) {
+  final words = _fold(query).split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
+  if (words.isEmpty) return const [];
+  bool has(String text) {
+    final t = _fold(text);
+    return words.every(t.contains);
+  }
+
+  final titles = all.where((e) => has(e.title)).toList();
+  return [
+    ...titles,
+    ...all.where(
+      (e) =>
+          !titles.contains(e) &&
+          has('${e.title} ${e.within ?? ''} ${e.hint} ${e.words}'),
+    ),
+  ];
+}
+
+String _fold(String s) {
+  const from = 'àáâäèéêëìíîïòóôöùúûü’', to = "aaaaeeeeiiiioooouuuu'";
+  final out = StringBuffer();
+  for (final c in s.toLowerCase().split('')) {
+    final i = from.indexOf(c);
+    out.write(i < 0 ? c : to[i]);
+  }
+  return out.toString();
+}
+
+List<SettingsEntry> settingsEntries(AppLocalizations l, WidgetRef ref) {
+  final look = l.appearance, more = l.themeTitle;
+  final admin = ref.watch(currentUserProvider)?.isAdmin ?? false;
+  SettingsEntry theme(String title, {String hint = '', String words = ''}) =>
+      SettingsEntry(
+        title,
+        within: more,
+        hint: hint,
+        words: words,
+        open: (_) => const ThemeScreen(),
+      );
+  SettingsEntry custom(String title, String hint) => SettingsEntry(
+    title,
+    within: l.customize,
+    hint: hint,
+    open: (_) => const CustomizeScreen(),
+  );
+  return [
+    SettingsEntry(
+      l.themeMode,
+      within: look,
+      words: '${l.themeLight} ${l.themeDark} ${l.themeSystem}',
+      targets: const ['theme.mode'],
+    ),
+    SettingsEntry(l.seedColor, within: look, targets: const ['theme.mode']),
+    theme(more, hint: l.themeMoreHint),
+    theme(
+      l.themeContrast,
+      words: '${l.contrastStandard} ${l.contrastMedium} ${l.contrastHigh}',
+    ),
+    theme(l.themeBlack, hint: l.themeBlackHint),
+    theme(l.themeCorners, words: '${l.cornersSquare} ${l.cornersRound}'),
+    theme(l.themeBackground, hint: l.themeBackgroundHint),
+    theme(l.themeFont, hint: l.themeFontHint),
+    theme(l.textSize, hint: l.textSizeHint),
+    theme(l.themeShare, hint: l.themeShareHint),
+    SettingsEntry(
+      l.density,
+      within: look,
+      words: '${l.densityComfortable} ${l.densityStandard} ${l.densityCompact}',
+      targets: const ['layout.density'],
+    ),
+    SettingsEntry(
+      l.readingPane,
+      within: look,
+      hint: l.readingPaneHint,
+      targets: const ['layout.readingPane'],
+    ),
+    SettingsEntry(
+      l.darkMail,
+      within: look,
+      hint: l.darkMailHint,
+      targets: const ['settings.darkMail'],
+    ),
+    SettingsEntry(
+      l.wideMail,
+      within: look,
+      hint: l.wideMailHint,
+      targets: const ['settings.wideMail'],
+    ),
+    SettingsEntry(
+      l.filePills,
+      within: look,
+      hint: l.filePillsHint,
+      targets: const ['settings.filePills'],
+    ),
+    SettingsEntry(
+      l.askImages,
+      within: look,
+      hint: l.askImagesHint,
+      words: l.showImages,
+      targets: const ['settings.askImages'],
+    ),
+    SettingsEntry(
+      l.inboxTabs,
+      within: look,
+      hint: l.inboxTabsHint,
+      targets: const ['settings.inboxTabs'],
+    ),
+    if (ref.watch(canMoveToTabProvider))
+      SettingsEntry(
+        l.tabsManage,
+        within: look,
+        hint: l.tabsManageHint,
+        open: (_) => const TabsScreen(),
+      ),
+    SettingsEntry(
+      l.expressiveStyle,
+      within: look,
+      hint: l.expressiveStyleHint,
+      targets: const ['settings.expressive'],
+    ),
+    if (hapticsSupported)
+      SettingsEntry(
+        l.hapticFeedback,
+        within: look,
+        hint: l.hapticFeedbackHint,
+        targets: const ['haptics.switch'],
+      ),
+    SettingsEntry(
+      l.appearanceSync,
+      within: look,
+      hint: l.appearanceSyncHint,
+      targets: const ['theme.sync'],
+    ),
+    SettingsEntry(
+      l.accounts,
+      words: 'imap smtp pop3 gmail outlook',
+      open: (_) => const AccountsScreen(),
+    ),
+    SettingsEntry(
+      l.customize,
+      hint: l.customizeHint,
+      open: (_) => const CustomizeScreen(),
+    ),
+    custom(l.swipeActions, l.swipeHint),
+    custom(l.hoverActions, l.hoverHint(maxHoverActions)),
+    custom(l.toolbarActions, l.toolbarHint),
+    custom(l.navigationList, l.navigationHint),
+    SettingsEntry(l.rules, hint: l.rulesHint, open: (_) => const RulesScreen()),
+    SettingsEntry(
+      l.contactsTitle,
+      hint: l.contactsHint,
+      open: (_) => const ContactsScreen(),
+    ),
+    SettingsEntry(
+      l.awayTitle,
+      hint: l.awayIntro,
+      targets: const ['settings.away'],
+    ),
+    SettingsEntry(
+      l.calendarTitle,
+      words: 'caldav google nextcloud icloud',
+      open: (_) => const CalendarScreen(),
+    ),
+    SettingsEntry(
+      l.newsletters,
+      hint: l.newslettersHint,
+      open: (_) => const NewslettersScreen(),
+    ),
+    SettingsEntry(
+      l.storage,
+      hint: l.storageSettingHint,
+      open: (_) => const StorageScreen(),
+    ),
+    SettingsEntry(
+      l.sendersTitle,
+      hint: l.sendersHint,
+      open: (_) => const SendersScreen(),
+    ),
+    SettingsEntry(
+      l.labelsManage,
+      hint: l.labelsManageHint,
+      open: (_) => const LabelsScreen(),
+    ),
+    SettingsEntry(
+      l.agentsTitle,
+      hint: l.agentsHint,
+      words: 'mcp',
+      open: (_) => const AgentsScreen(),
+    ),
+    SettingsEntry(
+      l.aiPrivateTitle,
+      hint: l.aiPrivateHint,
+      open: (_) => const AiPrivateScreen(),
+    ),
+    if (ref.watch(aiStatusProvider).value != null)
+      SettingsEntry(
+        l.aiShow,
+        hint: l.aiShowHint,
+        targets: const ['settings.ai'],
+      ),
+    SettingsEntry(
+      l.undoSend,
+      within: l.sendingSection,
+      hint: l.undoSendHint,
+      targets: const ['settings.undoSend'],
+    ),
+    SettingsEntry(
+      l.defaultFormat,
+      within: l.sendingSection,
+      hint: l.defaultFormatHint,
+      targets: const ['settings.defaultFormat'],
+    ),
+    SettingsEntry(
+      l.signatures,
+      within: l.sendingSection,
+      hint: l.signaturesHint,
+      open: (_) => const SignaturesScreen(),
+    ),
+    SettingsEntry(
+      l.savedTexts,
+      within: l.sendingSection,
+      hint: l.savedTextsHint,
+      open: (_) => const SavedTextsScreen(),
+    ),
+    SettingsEntry(
+      l.notifications,
+      hint: l.pushThisDeviceHint,
+      words: '${l.pushThisDevice} ${l.quietHours} push ntfy unifiedpush',
+      targets: const ['section.notifications'],
+    ),
+    if (ref.watch(offlineStoreProvider) != null)
+      SettingsEntry(
+        l.offlineKeep,
+        within: l.offlineSection,
+        hint: l.offlineKeepHint,
+        targets: const ['offline.toggle'],
+      ),
+    SettingsEntry(
+      l.passwordChange,
+      within: l.security,
+      targets: const ['password.change', 'section.security'],
+    ),
+    SettingsEntry(
+      l.passkeysTitle,
+      within: l.security,
+      targets: const ['passkey.add', 'section.security'],
+    ),
+    SettingsEntry(
+      l.totpTitle,
+      within: l.security,
+      words: '2fa totp',
+      targets: const ['totp.enable', 'totp.newCodes', 'section.security'],
+    ),
+    SettingsEntry(
+      l.sessions,
+      words: l.sessionsRevokeOthers,
+      targets: const ['section.sessions'],
+    ),
+    SettingsEntry(
+      l.activity,
+      within: l.sessions,
+      hint: l.activityHint,
+      open: (_) => const ActivityScreen(),
+    ),
+    SettingsEntry(l.logout, targets: const ['settings.logout']),
+    SettingsEntry(
+      l.about,
+      words: '${l.aboutSource} ${l.aboutLibraries}',
+      targets: const ['section.about'],
+    ),
+    if (admin)
+      for (final (tab, title, words) in [
+        (0, l.users, l.createUser),
+        (1, l.oauthClients, 'gmail google outlook microsoft sso oidc'),
+        (2, l.aiTitle, ''),
+        (3, l.backups, ''),
+        (4, l.updates, 'version'),
+      ])
+        SettingsEntry(
+          title,
+          within: l.admin,
+          words: words,
+          open: (_) => AdminScreen(tab: tab),
+        ),
+  ];
+}
+
+/// [child], the settings, below a field that searches them.
+class SettingsSearch extends ConsumerStatefulWidget {
+  const SettingsSearch({super.key, required this.child});
+  final Widget child;
+
+  @override
+  ConsumerState<SettingsSearch> createState() => _SettingsSearchState();
+}
+
+class _SettingsSearchState extends ConsumerState<SettingsSearch>
+    with SingleTickerProviderStateMixin {
+  final _query = TextEditingController();
+  final _focus = FocusNode();
+  final _page = GlobalKey();
+  late final _mark = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1800),
+  );
+  Rect? _marked;
+
+  @override
+  void dispose() {
+    _query.dispose();
+    _focus.dispose();
+    _mark.dispose();
+    super.dispose();
+  }
+
+  void _clear() => setState(_query.clear);
+
+  void _open(SettingsEntry e) {
+    _focus.unfocus();
+    if (e.open case final page?) {
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: page));
+      return;
+    }
+    _clear();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      // The result that was tapped is gone, and the field got the focus back.
+      _focus.unfocus();
+      _show(e.targets);
+    });
+  }
+
+  Future<void> _show(List<String> targets) async {
+    final root = _page.currentContext;
+    if (!mounted || root == null) return;
+    Element? found;
+    for (final t in targets) {
+      final key = Key(t);
+      void look(Element e) {
+        if (found != null) return;
+        if (e.widget.key == key) {
+          found = e;
+        } else {
+          e.visitChildren(look);
+        }
+      }
+
+      root.visitChildElements(look);
+      if (found != null) break;
+    }
+    final at = found;
+    if (at == null) return;
+    await Scrollable.ensureVisible(
+      at,
+      alignment: 0.2,
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeInOutCubicEmphasized,
+    );
+    if (!mounted || !at.mounted) return;
+    final box = at.findRenderObject()! as RenderBox;
+    final page = _page.currentContext!.findRenderObject()! as RenderBox;
+    setState(
+      () =>
+          _marked = (box.localToGlobal(Offset.zero, ancestor: page) & box.size)
+              .inflate(6),
+    );
+    await _mark.forward(from: 0).orCancel.catchError((_) {});
+    if (mounted) setState(() => _marked = null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    final cs = Theme.of(context).colorScheme;
+    final searching = _query.text.trim().isNotEmpty;
+    final all = settingsEntries(l, ref);
+    final found = findSettings(all, _query.text);
+    return PopScope(
+      canPop: _query.text.isEmpty,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) _clear();
+      },
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: SearchBar(
+              key: const Key('settings.search'),
+              controller: _query,
+              focusNode: _focus,
+              elevation: const WidgetStatePropertyAll(0),
+              hintText: l.settingsSearch,
+              leading: const Padding(
+                padding: EdgeInsets.only(left: 8),
+                child: Icon(Icons.search),
+              ),
+              trailing: [
+                if (_query.text.isNotEmpty)
+                  IconButton(
+                    key: const Key('settings.search.clear'),
+                    tooltip: l.clearSearch,
+                    icon: const Icon(Icons.close),
+                    onPressed: _clear,
+                  ),
+              ],
+              onChanged: (_) => setState(() {}),
+              onSubmitted: (q) {
+                final first = findSettings(all, q);
+                if (first.isNotEmpty) _open(first.first);
+              },
+            ),
+          ),
+          Expanded(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Offstage(
+                  offstage: searching,
+                  child: SingleChildScrollView(
+                    child: Stack(
+                      key: _page,
+                      children: [
+                        widget.child,
+                        if (_marked case final r?)
+                          Positioned.fromRect(
+                            rect: r,
+                            child: IgnorePointer(
+                              child: FadeTransition(
+                                opacity: CurvedAnimation(
+                                  parent: ReverseAnimation(_mark),
+                                  curve: Curves.easeOut,
+                                ),
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: cs.primary.withValues(alpha: 0.12),
+                                    border: Border.all(
+                                      color: cs.primary,
+                                      width: 2,
+                                    ),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (searching)
+                  found.isEmpty
+                      ? Align(
+                          alignment: Alignment.topCenter,
+                          child: Padding(
+                            padding: const EdgeInsets.all(32),
+                            child: Text(
+                              l.settingsSearchNone,
+                              key: const Key('settings.search.none'),
+                            ),
+                          ),
+                        )
+                      : ListView(
+                          padding: const EdgeInsets.only(bottom: 16),
+                          children: [
+                            for (final (i, e) in found.indexed)
+                              ListTile(
+                                key: Key('settings.found.$i'),
+                                title: Text(e.title),
+                                subtitle: e.within == null && e.hint.isEmpty
+                                    ? null
+                                    : Text(
+                                        [
+                                          ?e.within,
+                                          if (e.hint.isNotEmpty) e.hint,
+                                        ].join(' · '),
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                trailing: e.open == null
+                                    ? null
+                                    : const Icon(Icons.chevron_right),
+                                onTap: () => _open(e),
+                              ),
+                          ],
+                        ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

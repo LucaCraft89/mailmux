@@ -18,6 +18,8 @@ StateDirectoryMode=0750
 
 NoNewPrivileges=yes
 ProtectSystem=strict
+# To ask mailmux-update.service for an update; no more than one word.
+ReadWritePaths=-/run/mailmux-update
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes

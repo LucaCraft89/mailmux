@@ -4,8 +4,11 @@ import 'dart:js_interop_unsafe';
 import 'dart:math';
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:web/web.dart' as web;
+
+import 'mail_zoom.dart';
 
 bool htmlViewSupported() => true;
 
@@ -48,6 +51,8 @@ Widget buildHtmlView(
   required ScrollPosition? Function() scroll,
   ScrollPosition? Function()? aside,
   required void Function({required bool noWebKit}) onFailed,
+  double? zoom,
+  ZoomHandle? pinch,
 }) {
   return HtmlElementView.fromTagName(
     key: ValueKey(document.hashCode),
@@ -65,7 +70,7 @@ Widget buildHtmlView(
       f.style.width = '100%';
       f.style.height = '100%';
       f.style.backgroundColor = background;
-      final frame = _Frame(f, onHeight, scroll, aside);
+      final frame = _Frame(f, onHeight, scroll, aside, pinch);
       f.addEventListener('load', ((web.Event _) => frame.loaded()).toJS);
       f.srcdoc = document.toJS;
       (el as web.HTMLElement).append(f);
@@ -74,13 +79,18 @@ Widget buildHtmlView(
 }
 
 class _Frame {
-  _Frame(this.frame, this.onHeight, this.scroll, this.aside);
+  _Frame(this.frame, this.onHeight, this.scroll, this.aside, this.pinch);
   final web.HTMLIFrameElement frame;
   final void Function(double height) onHeight;
   final ScrollPosition? Function() scroll;
 
   /// Moves a view that is wider than the page sideways.
   final ScrollPosition? Function()? aside;
+  final ZoomHandle? pinch;
+
+  /// Where the fingers are on the screen, and how far apart two of them were.
+  final _fingers = <int, Offset>{};
+  double? _apart;
 
   int _width = 0;
   Drag? _drag;
@@ -89,6 +99,9 @@ class _Frame {
   double _lastX = 0;
   double _lastY = 0;
   VelocityTracker? _speed;
+
+  /// The pointer that went down on what lies over the mail.
+  int? _above;
 
   void loaded() {
     final doc = frame.contentDocument;
@@ -131,16 +144,70 @@ class _Frame {
     frame.style.height = '0px';
     var height = root.scrollHeight.toDouble();
     frame.style.height = before;
-    if (root.scrollWidth > _width + 1) height += 16; // A scroll bar.
+    final over = root.scrollWidth > _width + 1;
+    if (over) height += 16; // A scroll bar.
+    // What is wider even so moves within the frame. The rest is up to us.
+    (root as web.HTMLElement).style.setProperty(
+      'touch-action',
+      over ? 'pan-x' : 'none',
+    );
     onHeight(height);
+  }
+
+  /// How much bigger than laid out the frame shows.
+  double _zoomOf(web.DOMRect box) =>
+      frame.clientWidth == 0 ? 1 : box.width / frame.clientWidth;
+
+  Offset _global(web.MouseEvent e) {
+    final box = frame.getBoundingClientRect();
+    final zoom = _zoomOf(box);
+    return Offset(box.left + e.clientX * zoom, box.top + e.clientY * zoom);
+  }
+
+  /// Whether a menu, a dialog or a notice lies over the mail at [at]. The
+  /// browser does not know: it gives the frame all that happens there.
+  static bool _covered(Offset at) {
+    final binding = WidgetsBinding.instance;
+    final view = binding.platformDispatcher.implicitView;
+    if (view == null) return false;
+    final hit = HitTestResult();
+    binding.hitTestInView(hit, at, view.viewId);
+    return hit.path.isNotEmpty &&
+        hit.path.first.target is! PlatformViewRenderBox;
+  }
+
+  /// Hands the event to the app, as [type].
+  void _pass(web.PointerEvent e, String type) {
+    final at = _global(e);
+    web.document
+        .querySelector('flutter-view')
+        ?.dispatchEvent(
+          web.PointerEvent(
+            type,
+            web.PointerEventInit(
+              pointerId: e.pointerId,
+              pointerType: e.pointerType,
+              isPrimary: e.isPrimary,
+              pressure: e.pressure,
+              button: e.button,
+              buttons: e.buttons,
+              clientX: at.dx.round(),
+              clientY: at.dy.round(),
+              screenX: e.screenX,
+              screenY: e.screenY,
+              ctrlKey: e.ctrlKey,
+              shiftKey: e.shiftKey,
+              altKey: e.altKey,
+              metaKey: e.metaKey,
+              bubbles: true,
+              cancelable: true,
+            ),
+          ),
+        );
   }
 
   /// The frame shows everything, so what would scroll it scrolls the page.
   void _listen(web.Document doc) {
-    (doc.documentElement! as web.HTMLElement).style.setProperty(
-      'touch-action',
-      aside == null ? 'pan-x pinch-zoom' : 'pinch-zoom',
-    );
     void on(String type, void Function(JSObject e) f) => doc.addEventListener(
       type,
       f.toJS,
@@ -148,15 +215,44 @@ class _Frame {
     );
     on('wheel', (o) {
       final e = o as web.WheelEvent;
+      if (_covered(_global(e))) {
+        e.preventDefault();
+        final at = _global(e);
+        web.document
+            .querySelector('flutter-view')
+            ?.dispatchEvent(
+              web.WheelEvent(
+                'wheel',
+                web.WheelEventInit(
+                  deltaX: e.deltaX,
+                  deltaY: e.deltaY,
+                  deltaMode: e.deltaMode,
+                  clientX: at.dx.round(),
+                  clientY: at.dy.round(),
+                  bubbles: true,
+                  cancelable: true,
+                ),
+              ),
+            );
+        return;
+      }
+      // Two fingers on a trackpad come as a wheel with Ctrl.
+      if (e.ctrlKey) {
+        e.preventDefault();
+        final by = e.deltaY * (e.deltaMode == 1 ? 32 : 1);
+        pinch?.zoomBy(exp(-by.clamp(-60, 60) / 200), _global(e));
+        return;
+      }
       final sideways = e.deltaX.abs() > e.deltaY.abs();
-      if (e.ctrlKey || sideways && aside == null) return;
+      final side = sideways ? aside?.call() : null;
+      if (sideways && side == null) return;
       e.preventDefault();
       final unit = switch (e.deltaMode) {
         1 => 32.0,
         2 => 600.0,
         _ => 1.0,
       };
-      (sideways ? aside!() : scroll())?.pointerScroll(
+      (sideways ? side : scroll())?.pointerScroll(
         (sideways ? e.deltaX : e.deltaY) * unit,
       );
     });
@@ -182,10 +278,35 @@ class _Frame {
         );
       });
     }
+    // No link opens and no text is selected below a menu.
+    var above = false;
+    for (final type in const ['mousedown', 'click', 'auxclick']) {
+      on(type, (o) {
+        if (above) (o as web.Event).preventDefault();
+      });
+    }
     on('pointerdown', (o) {
       final e = o as web.PointerEvent;
+      above = _covered(_global(e));
+      if (above) {
+        _above = e.pointerId;
+        return _pass(e, 'pointerdown');
+      }
+      // A menu that is open closes, as when tapped beside it elsewhere.
+      _pass(e, 'pointerdown');
+      _pass(e, 'pointercancel');
       if (e.pointerType == 'mouse') return;
-      if (_pointer != null) return _end(cancel: true); // Two fingers.
+      _fingers[e.pointerId] = _onScreen(e);
+      if (_fingers.length > 1) {
+        _end(cancel: true);
+        if (_fingers.length == 2) {
+          _apart = max(1, _spread);
+          _middle = _global(e) - (_onScreen(e) - _between);
+          pinch?.pinchStart(_middle);
+          _betweenAtStart = _between;
+        }
+        return;
+      }
       _pointer = e.pointerId;
       _lastX = e.screenX.toDouble();
       _lastY = e.screenY.toDouble();
@@ -194,11 +315,25 @@ class _Frame {
     });
     on('pointermove', (o) {
       final e = o as web.PointerEvent;
+      if (e.pointerId == _above ||
+          e.pointerType == 'mouse' && e.buttons == 0 && _covered(_global(e))) {
+        return _pass(e, 'pointermove');
+      }
+      if (_fingers.containsKey(e.pointerId)) {
+        _fingers[e.pointerId] = _onScreen(e);
+        if (_apart case final apart?) {
+          pinch?.pinchUpdate(
+            _spread / apart,
+            _middle + _between - _betweenAtStart,
+          );
+          return;
+        }
+      }
       if (e.pointerId != _pointer) return;
       _track(e);
       final x = e.screenX - _lastX, y = e.screenY - _lastY;
       if (_drag == null) {
-        _sideways = aside != null && x.abs() > y.abs();
+        _sideways = x.abs() > y.abs() && aside?.call() != null;
         if ((_sideways ? x : y).abs() < 8) return;
         final position = _sideways ? aside!() : scroll();
         _drag = position?.drag(DragStartDetails(), () => _drag = null);
@@ -214,12 +349,23 @@ class _Frame {
         ),
       );
     });
-    on('pointerup', (o) {
-      if ((o as web.PointerEvent).pointerId == _pointer) _end();
-    });
-    on('pointercancel', (o) {
-      if ((o as web.PointerEvent).pointerId == _pointer) _end(cancel: true);
-    });
+    for (final type in const ['pointerup', 'pointercancel']) {
+      on(type, (o) {
+        final e = o as web.PointerEvent;
+        if (_fingers.remove(e.pointerId) != null &&
+            _apart != null &&
+            _fingers.length < 2) {
+          _apart = null;
+          pinch?.pinchEnd();
+        }
+        if (e.pointerId == _above) {
+          _above = null;
+          _pass(e, type);
+        } else if (e.pointerId == _pointer) {
+          _end(cancel: type == 'pointercancel');
+        }
+      });
+    }
   }
 
   /// Where nothing in the frame can be heard, it lets go of the pointer: the
@@ -234,7 +380,8 @@ class _Frame {
 
     (double, double) at(web.MouseEvent e) {
       final box = frame.getBoundingClientRect();
-      return (e.clientX - box.left, e.clientY - box.top);
+      final zoom = _zoomOf(box);
+      return ((e.clientX - box.left) / zoom, (e.clientY - box.top) / zoom);
     }
 
     String? link(web.MouseEvent e) {
@@ -284,6 +431,9 @@ class _Frame {
       'click',
       ((web.MouseEvent e) {
         if (picked != null && !picked.isCollapsed) return;
+        if (_covered(Offset(e.clientX.toDouble(), e.clientY.toDouble()))) {
+          return;
+        }
         final href = link(e);
         if (href == null) return;
         web.window.open(href, '_blank', 'noopener,noreferrer');
@@ -311,6 +461,19 @@ class _Frame {
     }).toJS;
     web.window.addEventListener('keydown', copy);
   }
+
+  /// The frame moves and grows below the fingers; the screen does not.
+  static Offset _onScreen(web.PointerEvent e) =>
+      Offset(e.screenX.toDouble(), e.screenY.toDouble());
+  double get _spread =>
+      (_fingers.values.first - _fingers.values.elementAt(1)).distance;
+  Offset get _between =>
+      (_fingers.values.first + _fingers.values.elementAt(1)) / 2;
+
+  /// The place between the fingers in the app, and on the screen, as they
+  /// came down.
+  Offset _middle = Offset.zero;
+  Offset _betweenAtStart = Offset.zero;
 
   void _track(web.PointerEvent e) => _speed?.addPosition(
     Duration(microseconds: (e.timeStamp * 1000).round()),

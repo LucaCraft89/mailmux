@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,6 +8,7 @@ import '../../core/providers.dart';
 import '../../l10n/l10n.dart';
 import 'html_document.dart';
 import 'mail_colors.dart';
+import 'mail_zoom.dart';
 import 'quoted.dart';
 import '../theme/theme_settings.dart';
 import 'html_view_io.dart'
@@ -60,6 +62,9 @@ class _MailHtmlViewState extends ConsumerState<MailHtmlView> {
   final _aside = ScrollController();
   late String _text = textOfHtml(widget.html);
   double? _height;
+
+  /// What the mail is laid out for.
+  double? _width;
   bool _failed = false;
 
   /// Linux without WebKitGTK.
@@ -97,6 +102,20 @@ class _MailHtmlViewState extends ConsumerState<MailHtmlView> {
     final plain = widget.themed
         ? inThemeColors(widget.html, background: cs.surface, text: cs.onSurface)
         : null;
+    // On a dark screen a white page is too bright: its colours change too.
+    final dim =
+        plain == null && widget.themed && cs.brightness == Brightness.dark;
+    if (dim) {
+      _background = cssColor(cs.surface);
+      _document = buildSandboxedDocument(
+        inDarkColors(widget.html, background: cs.surface, text: cs.onSurface),
+        fit: !widget.wide,
+        side: 8,
+        dim: true,
+        colors: (background: cs.surface, text: cs.onSurface, link: cs.primary),
+      );
+      return;
+    }
     _background = plain == null ? '#ffffff' : cssColor(cs.surface);
     _document = plain == null
         ? buildSandboxedDocument(widget.html, fit: !widget.wide)
@@ -162,47 +181,73 @@ class _MailHtmlViewState extends ConsumerState<MailHtmlView> {
       );
     }
     final document = _document.hashCode;
-    return LayoutBuilder(
-      builder: (_, c) {
-        final room = c.maxWidth.isFinite ? c.maxWidth : 600.0;
-        final aside = widget.wide && room < wideMailWidth;
-        final width = aside ? wideMailWidth : room;
-        final view = SizedBox(
-          width: width,
-          height: _height ?? estimateHtmlHeight(widget.html, _text, width),
-          child: ClipRRect(
-            borderRadius: widget.bleed
-                ? BorderRadius.zero
-                : Corners.of(context, 12),
-            child: impl.buildHtmlView(
-              _document,
-              background: _background,
-              width: width,
-              onHeight: (h) => _measured(document, h),
-              onFailed: ({required noWebKit}) {
-                if (!mounted) return;
-                setState(() {
-                  _failed = true;
-                  _noWebKit = noWebKit;
-                });
-              },
-              aside: aside
-                  ? () => _aside.hasClients ? _aside.position : null
-                  : null,
-              scroll: () =>
-                  mounted ? Scrollable.maybeOf(context)?.position : null,
-            ),
-          ),
-        );
-        return aside
-            ? SingleChildScrollView(
+    return MailZoom(
+      sideways: _aside,
+      builder: (context, zoom, {required busy, required handle}) =>
+          LayoutBuilder(
+            builder: (_, c) {
+              final room = c.maxWidth.isFinite ? c.maxWidth : 600.0;
+              final aside = widget.wide && room < wideMailWidth;
+              // Bigger, it keeps its lines and gets wider than the page.
+              // Smaller, it has more room for them, once the fingers are off.
+              final width = busy && _width != null
+                  ? _width!
+                  : aside
+                  ? wideMailWidth
+                  : max(room, room / zoom);
+              _width = width;
+              final height =
+                  _height ?? estimateHtmlHeight(widget.html, _text, width);
+              final fits = width * zoom <= room + 0.5;
+              return SingleChildScrollView(
                 key: const Key('mail.aside'),
                 controller: _aside,
                 scrollDirection: Axis.horizontal,
-                child: view,
-              )
-            : view;
-      },
+                physics: fits ? const NeverScrollableScrollPhysics() : null,
+                child: SizedBox(
+                  width: width * zoom,
+                  height: height * zoom,
+                  child: ClipRRect(
+                    // Without a sheet of its own it would lose the corner of
+                    // its first letter.
+                    borderRadius: widget.bleed || _background != '#ffffff'
+                        ? BorderRadius.zero
+                        : Corners.of(context, 12),
+                    child: FittedBox(
+                      fit: BoxFit.fill,
+                      child: SizedBox(
+                        width: width,
+                        height: height,
+                        child: impl.buildHtmlView(
+                          _document,
+                          background: _background,
+                          width: width,
+                          zoom: busy ? null : zoom,
+                          pinch: handle,
+                          onHeight: (h) => _measured(document, h),
+                          onFailed: ({required noWebKit}) {
+                            if (!mounted) return;
+                            setState(() {
+                              _failed = true;
+                              _noWebKit = noWebKit;
+                            });
+                          },
+                          aside: () =>
+                              _aside.hasClients &&
+                                  _aside.position.maxScrollExtent > 0
+                              ? _aside.position
+                              : null,
+                          scroll: () => mounted
+                              ? Scrollable.maybeOf(context)?.position
+                              : null,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
     );
   }
 }
@@ -214,9 +259,19 @@ class PlainTextBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SelectableText.rich(
-      TextSpan(text: highlight == null ? text : null, children: highlight),
-      style: Theme.of(context).textTheme.bodyMedium,
+    return MailZoom(
+      min: 0.7,
+      max: 3,
+      reflows: true,
+      builder: (context, zoom, {required busy, required handle}) =>
+          SelectableText.rich(
+            TextSpan(
+              text: highlight == null ? text : null,
+              children: highlight,
+            ),
+            style: Theme.of(context).textTheme.bodyMedium
+                ?.apply(fontSizeFactor: zoom),
+          ),
     );
   }
 }

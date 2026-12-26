@@ -1,0 +1,9 @@
+[Unit]
+Description=Update Mailmux, or go back, as its admin asked
+Documentation=https://lucacraft89.github.io/mailmux/install/updating
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/mailmux-update --requested
+# A copy of a large database takes its time.
+TimeoutStartSec=2h

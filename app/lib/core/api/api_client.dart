@@ -851,6 +851,18 @@ class MailmuxApi {
     return Uri.parse(jString(j, 'auth_url'));
   }
 
+  Future<UpdateStatus> adminUpdate() async =>
+      UpdateStatus.fromJson(await _obj('GET', '/admin/update'));
+
+  Future<UpdateStatus> adminCheckUpdate() async =>
+      UpdateStatus.fromJson(await _obj('POST', '/admin/update/check'));
+
+  /// [action]: update or rollback. The server is away for a moment.
+  Future<UpdateStatus> adminStartUpdate(String action) async =>
+      UpdateStatus.fromJson(
+        await _obj('POST', '/admin/update', body: {'action': action}),
+      );
+
   Future<BackupStatus> adminBackups() async =>
       BackupStatus.fromJson(await _obj('GET', '/admin/backups'));
 

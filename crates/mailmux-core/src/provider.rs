@@ -90,6 +90,9 @@ pub enum SyncEvent {
     /// A full re-list of the account starts (its incremental state was lost).
     /// Every message still present will be reported again before `RescanEnd`.
     RescanStart,
+    /// What follows, until the same with `false`, is mail that comes in while
+    /// an import goes on: the user wants to know of it now.
+    Live(bool),
     /// The re-list finished: stored copies not reported since `RescanStart`
     /// no longer exist at the provider. Both events must be idempotent.
     RescanEnd,
@@ -110,6 +113,9 @@ pub enum FolderChange {
 pub const FOLDER_EXISTS: &str = "folder_exists";
 pub const FOLDER_NOT_EMPTY: &str = "folder_not_empty";
 pub const FOLDER_BAD_NAME: &str = "folder_bad_name";
+
+/// How often a long import looks for new mail.
+pub const LIVE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// Receives sync events. The sync engine persists the cursor returned by
 /// `checkpoint`-carrying events, so implementations must be transactional per call.

@@ -61,6 +61,62 @@ void main() {
     expect(dark('<table background="data:x"></table>'), isNull);
   });
 
+  test('mail made for a white page turns dark', () {
+    const text = Color(0xffe3e1e9);
+    String made(String s) => inDarkColors(s, background: night, text: text);
+    double light(String s) => HSLColor.fromColor(
+      Color(
+        0xff000000 |
+            int.parse(RegExp('#([0-9a-f]{6})').firstMatch(s)![1]!, radix: 16),
+      ),
+    ).lightness;
+
+    expect(
+      made('<td bgcolor="#ffffff" style="color:#000;margin:0">a</td>'),
+      '<td bgcolor="#121318" style="color:#e3e1e9;margin:0">a</td>',
+    );
+    for (final v in [
+      '#fafafa',
+      'beige',
+      '#eee',
+      'hsl(210, 80%, 90%)',
+      'rgb(255, 200, 0)',
+      '#1a73e8',
+      'navy',
+    ]) {
+      final out = made('<p style="background-color:$v">a</p>');
+      if (v != 'navy') expect(light(out), lessThan(0.33), reason: v);
+    }
+    for (final v in ['#333', '#777', 'navy', '#c00', 'rgb(26,115,232)']) {
+      expect(
+        light(made('<p style="color:$v">a</p>')),
+        greaterThan(0.5),
+        reason: v,
+      );
+    }
+    // Light text on a dark header was fine.
+    expect(
+      made('<p style="background:navy;color:#fff">a</p>'),
+      '<p style="background:navy;color:#ffffff">a</p>'.replaceFirst(
+        'navy',
+        '#000080',
+      ),
+    );
+    // Pictures, words that are no colours and the text stay.
+    const kept =
+        '<p style="background:url(data:image/png;base64,red+AAAA) no-repeat">'
+        'color: black; #fff</p>';
+    expect(made(kept), kept);
+    expect(
+      made('<style>.a{border:1px solid #ddd!important}</style>'),
+      allOf(contains('1px solid #'), contains('!important}')),
+    );
+    expect(
+      made('<p style="background:linear-gradient(#fff,rgba(255,255,255,.5))">'),
+      contains('linear-gradient(#121318,#12131880)'),
+    );
+  });
+
   test('the document takes the colours of the app only when given', () {
     expect(buildSandboxedDocument('a'), contains('background:#fff;'));
     final d = buildSandboxedDocument(

@@ -51,6 +51,7 @@ pub struct ImapProvider {
     conn: Mutex<Option<ImapSession>>,
     idle_conn: Mutex<Option<ImapSession>>,
     caps: std::sync::Mutex<Option<Caps>>,
+    live_interval: Duration,
 }
 
 impl std::fmt::Debug for ImapProvider {
@@ -79,7 +80,14 @@ impl ImapProvider {
             conn: Mutex::new(None),
             idle_conn: Mutex::new(None),
             caps: std::sync::Mutex::new(None),
+            live_interval: mailmux_core::LIVE_INTERVAL,
         }
+    }
+
+    /// How often an import looks for new mail (tests).
+    pub fn with_live_interval(mut self, every: Duration) -> Self {
+        self.live_interval = every;
+        self
     }
 
     pub fn config(&self) -> &ImapConfig {
@@ -279,7 +287,7 @@ impl MailProvider for ImapProvider {
         let state = CursorState::from_cursor(cursor.as_ref())?;
         let mut g = self.ready(&self.conn).await?;
         let conn = g.as_mut().expect("connected");
-        let mut run = SyncRun::new(&self.cfg, conn, sink, state);
+        let mut run = SyncRun::new(&self.cfg, conn, sink, state, self.live_interval);
         let r = run.run().await.map(|_| run.state.to_cursor());
         settle(&mut g, r)
     }

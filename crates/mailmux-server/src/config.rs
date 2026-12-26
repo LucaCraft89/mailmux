@@ -55,6 +55,8 @@ pub struct Config {
     pub disk_reserve_mb: u64,
     /// Where to ask for the time, to notice a wrong clock; None: nowhere.
     pub time_server: Option<String>,
+    /// Look for a newer version once a day, at GitHub.
+    pub update_check: bool,
     /// Hosts (`host` or `host:port`) in the own network that rules may
     /// call. Any user can make one call them. Other calls go to public
     /// https addresses only.
@@ -92,6 +94,7 @@ impl Default for Config {
             backup_keep: 14,
             disk_reserve_mb: 1024,
             time_server: Some("time.cloudflare.com".into()),
+            update_check: true,
             webhook_hosts: Vec::new(),
             smime_ca_file: None,
             clamav: None,
@@ -158,6 +161,9 @@ impl Config {
         }
         if let Ok(v) = std::env::var("MAILMUX_AVATARS") {
             cfg.avatars = !matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "false" | "off" | "no");
+        }
+        if let Ok(v) = std::env::var("MAILMUX_UPDATE_CHECK") {
+            cfg.update_check = !matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "false" | "off" | "no");
         }
         if let Ok(v) = std::env::var("MAILMUX_OCR") {
             cfg.ocr = Some(v.trim().to_string()).filter(|v| !matches!(v.to_ascii_lowercase().as_str(), "" | "0" | "false" | "off" | "no"));

@@ -1,4 +1,4 @@
-package io.github.lucacraft89.mailmux
+package com.lucacraft89.mailmux
 
 import android.os.Build
 import io.flutter.embedding.android.FlutterActivity

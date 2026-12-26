@@ -29,5 +29,12 @@ off *Same appearance on all devices*.
 - On a phone, mail takes the whole width and fits it. **Wide mail on phones** shows it as a
   computer does instead, to be moved sideways. *Show wide* in the menu of a message (•••)
   does it for this one.
+- Two fingers make a mail bigger or smaller, on a computer a trackpad or Ctrl and the wheel.
+  A label shows the size, and says when it is back at the default.
+- **Attachments in the mail list** names the first two files of a conversation. Tap one to
+  open it. Off, a paperclip shows that there are some.
+- With a dark theme, mail is dark too: white pages turn dark, and other colours keep their
+  hue. The sun button below a message shows it as it was made, and **Dark mail** in the
+  settings turns this off for all.
 - **Customize**: what swiping does, the buttons in rows and in a conversation, and the order
   of folders.

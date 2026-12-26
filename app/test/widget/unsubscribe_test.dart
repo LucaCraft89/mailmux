@@ -28,6 +28,9 @@ void main() {
   });
 
   group('in a message', () {
+    const ask = {
+      'layout': {'ask_images': true},
+    };
     late List<http.Request> requests;
     late Map<String, dynamic> extra;
     late int status;
@@ -126,7 +129,23 @@ void main() {
       expect(find.byKey(const Key('unsubscribe.m0')), findsNothing);
     });
 
+    testWidgets('shows remote images at once, but not of likely scams', (
+      tester,
+    ) async {
+      bool asked() =>
+          requests.any((r) => r.url.queryParameters['images'] == 'true');
+      await open(tester);
+      expect(asked(), isTrue);
+      expect(find.byKey(const Key('showImages.m0')), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      extra['trust'] = {'level': 'suspicious', 'reasons': <Object>[]};
+      await open(tester);
+      expect(asked(), isFalse);
+      expect(find.byKey(const Key('showImages.m0')), findsOneWidget);
+    });
+
     testWidgets('shows remote images only when asked', (tester) async {
+      prefs = {...ask};
       await open(tester);
       bool asked() =>
           requests.any((r) => r.url.queryParameters['images'] == 'true');
@@ -135,16 +154,18 @@ void main() {
       await settle(tester);
       expect(asked(), isTrue);
       expect(find.byKey(const Key('showImages.m0')), findsNothing);
-      expect(prefs, isEmpty);
+      expect(prefs, ask);
     });
 
     testWidgets('always shows images from a sender until told to stop', (
       tester,
     ) async {
+      prefs = {...ask};
       await open(tester);
       await tester.tap(find.byKey(const Key('alwaysImages.m0')));
       await settle(tester);
       expect(prefs, {
+        ...ask,
         'images': {'promo@shop.example': true},
       });
       expect(find.byKey(const Key('showImages.m0')), findsNothing);
@@ -152,7 +173,7 @@ void main() {
       await settle(tester);
       await tester.tap(find.byKey(const Key('stopImages.m0')));
       await settle(tester);
-      expect(prefs, {'images': <String, dynamic>{}});
+      expect(prefs, {...ask, 'images': <String, dynamic>{}});
       expect(find.byKey(const Key('showImages.m0')), findsOneWidget);
     });
 
@@ -162,6 +183,7 @@ void main() {
       bool asked() =>
           requests.any((r) => r.url.queryParameters['images'] == 'true');
       prefs = {
+        ...ask,
         'images': {'promo@shop.example': true},
       };
       extra['trust'] = {'level': 'caution', 'reasons': <Object>[]};

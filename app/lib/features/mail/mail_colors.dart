@@ -55,6 +55,114 @@ String? inThemeColors(
   return own ? null : out;
 }
 
+/// [html] with a look of its own, made dark: white becomes [background],
+/// dark text light, and other colours keep their hue. All backgrounds end up
+/// darker than all texts, so it does not matter which stands on which.
+String inDarkColors(
+  String html, {
+  required Color background,
+  required Color text,
+}) {
+  final maps = <String, Color Function(Color)>{
+    'background': (c) => _darkBackground(c, background, text),
+    'border': (c) => _darkBorder(c, background, text),
+    'color': (c) => _lightText(c, background, text),
+  };
+  String recolor(String v, String what) => v.replaceAllMapped(_colorToken, (m) {
+    final c = _parse(m[0]!.toLowerCase());
+    return c == null ? m[0]! : cssColorWithAlpha(maps[what]!(c), c.a);
+  });
+  String css(String s) => s.replaceAllMapped(_declaration, (m) {
+    final name = m[2]!.toLowerCase();
+    final what = name.startsWith('background')
+        ? 'background'
+        : name == 'color'
+        ? 'color'
+        : 'border';
+    return '${m[1]}${m[2]}${m[3]}${recolor(m[4]!, what)}';
+  });
+
+  return html
+      .replaceAllMapped(
+        RegExp(r'(<style[^>]*>)(.*?)(</style>)', dotAll: true),
+        (m) => '${m[1]}${css(m[2]!)}${m[3]}',
+      )
+      .replaceAllMapped(RegExp(r'<[a-z][^>]*>'), (m) {
+        final tag = m[0]!;
+        if (!RegExp('color|background|border').hasMatch(tag)) return tag;
+        return tag.replaceAllMapped(
+          RegExp(r' (style|bgcolor|bordercolor|color)="([^"]*)"'),
+          (a) {
+            final v = a[2]!;
+            final out = switch (a[1]) {
+              'style' => css(v),
+              'bgcolor' => recolor(v, 'background'),
+              'bordercolor' => recolor(v, 'border'),
+              _ => recolor(v, 'color'),
+            };
+            return ' ${a[1]}="$out"';
+          },
+        );
+      });
+}
+
+/// How light the lightest background may be, and the darkest text.
+const _maxBackground = 0.32;
+const _minText = 0.68;
+
+bool _grey(HSLColor c) =>
+    c.saturation < 0.12 || c.lightness > 0.97 || c.lightness < 0.03;
+
+Color _darkBackground(Color c, Color background, Color text) {
+  final hsl = HSLColor.fromColor(c.withValues(alpha: 1));
+  if (hsl.lightness <= _maxBackground) return c;
+  if (_grey(hsl)) {
+    return Color.lerp(background, text, (1 - hsl.lightness) * 0.4)!;
+  }
+  final base = HSLColor.fromColor(background).lightness;
+  final l = base + (1 - hsl.lightness) * 0.5;
+  return hsl.withLightness(l.clamp(0.0, _maxBackground)).toColor();
+}
+
+Color _darkBorder(Color c, Color background, Color text) {
+  final hsl = HSLColor.fromColor(c.withValues(alpha: 1));
+  if (_grey(hsl)) {
+    return Color.lerp(background, text, 0.1 + (1 - hsl.lightness) * 0.4)!;
+  }
+  return hsl.withLightness(hsl.lightness.clamp(0.25, 0.5)).toColor();
+}
+
+Color _lightText(Color c, Color background, Color text) {
+  final hsl = HSLColor.fromColor(c.withValues(alpha: 1));
+  if (hsl.lightness >= _minText) return c;
+  if (_grey(hsl)) return Color.lerp(text, background, hsl.lightness * 0.5)!;
+  // Blue needs to be lighter than yellow to be read as well.
+  var l = _minText;
+  var out = hsl.withLightness(l).toColor();
+  while (_contrast(out, background) < 6 && l < 0.9) {
+    out = hsl.withLightness(l += 0.02).toColor();
+  }
+  return out;
+}
+
+final _declaration = RegExp(
+  r'(^|[;{\s])(background(?:-color|-image)?|border(?:-[a-z]+)*|outline|color)'
+  r'(\s*:\s*)([^;}]*)',
+  caseSensitive: false,
+);
+
+/// A colour in a value; what an address holds is none.
+final _colorToken = RegExp(
+  r'url\([^)]*\)?|#[0-9a-f]{3,8}\b|(?:rgb|hsl)a?\([^)]*\)'
+  r'|(?<![\w#-])[a-z]{3,20}(?![\w(-])',
+  caseSensitive: false,
+);
+
+/// [c] at the opacity [a].
+String cssColorWithAlpha(Color c, double a) => a >= 1
+    ? cssColor(c)
+    : '${cssColor(c)}${(a * 255).round().toRadixString(16).padLeft(2, '0')}';
+
 final _backgroundCss = RegExp(
   r'(^|[;{\s])background(?:-color)?\s*:\s*([^;}]*)',
   caseSensitive: false,
@@ -134,6 +242,19 @@ Color? _parse(String s) {
       n.length > 3 ? n[3]!.clamp(0, 1).toDouble() : 1,
     );
   }
+  final h = RegExp(
+    r'^hsla?\(\s*([\d.]+)(?:deg)?[\s,]+([\d.]+)%[\s,]+([\d.]+)%(?:[\s,/]+([\d.]+)(%?))?\s*\)$',
+  ).firstMatch(s);
+  if (h != null) {
+    double at(int i) => double.tryParse(h[i] ?? '') ?? 0;
+    final alpha = h[4] == null ? 1.0 : at(4) / (h[5] == '%' ? 100 : 1);
+    return HSLColor.fromAHSL(
+      alpha.clamp(0, 1),
+      at(1) % 360,
+      (at(2) / 100).clamp(0, 1),
+      (at(3) / 100).clamp(0, 1),
+    ).toColor();
+  }
   final named = _names[s];
   return named == null ? null : Color(0xff000000 | named);
 }
@@ -179,4 +300,30 @@ const _names = {
   'fuchsia': 0xff00ff,
   'pink': 0xffc0cb,
   'brown': 0xa52a2a,
+  'aliceblue': 0xf0f8ff,
+  'antiquewhite': 0xfaebd7,
+  'azure': 0xf0ffff,
+  'beige': 0xf5f5dc,
+  'cornsilk': 0xfff8dc,
+  'floralwhite': 0xfffaf0,
+  'gainsboro': 0xdcdcdc,
+  'ghostwhite': 0xf8f8ff,
+  'honeydew': 0xf0fff0,
+  'ivory': 0xfffff0,
+  'khaki': 0xf0e68c,
+  'lavender': 0xe6e6fa,
+  'lemonchiffon': 0xfffacd,
+  'lightblue': 0xadd8e6,
+  'lightcyan': 0xe0ffff,
+  'lightgreen': 0x90ee90,
+  'lightyellow': 0xffffe0,
+  'linen': 0xfaf0e6,
+  'mintcream': 0xf5fffa,
+  'mistyrose': 0xffe4e1,
+  'oldlace': 0xfdf5e6,
+  'seashell': 0xfff5ee,
+  'skyblue': 0x87ceeb,
+  'tomato': 0xff6347,
+  'coral': 0xff7f50,
+  'wheat': 0xf5deb3,
 };

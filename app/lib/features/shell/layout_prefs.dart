@@ -62,6 +62,62 @@ class WideMailController extends Notifier<bool> {
   }
 }
 
+/// With a dark theme, formatted mail is dark as well; false leaves it as it
+/// was made (`layout.dark_mail`, synced).
+final darkMailProvider = NotifierProvider<DarkMailController, bool>(
+  DarkMailController.new,
+);
+
+class DarkMailController extends Notifier<bool> {
+  static const _path = ['layout', 'dark_mail'];
+
+  @override
+  bool build() =>
+      ref.watch(uiPrefsProvider.select((p) => p.at(_path))) != false;
+
+  Future<void> set(bool on) async {
+    state = on;
+    await ref.read(uiPrefsProvider.notifier).set(_path, on ? null : false);
+  }
+}
+
+/// The mail list names the files of a conversation (`layout.file_pills`,
+/// synced).
+final filePillsProvider = NotifierProvider<FilePillsController, bool>(
+  FilePillsController.new,
+);
+
+class FilePillsController extends Notifier<bool> {
+  static const _path = ['layout', 'file_pills'];
+
+  @override
+  bool build() =>
+      ref.watch(uiPrefsProvider.select((p) => p.at(_path))) != false;
+
+  Future<void> set(bool on) async {
+    state = on;
+    await ref.read(uiPrefsProvider.notifier).set(_path, on ? null : false);
+  }
+}
+
+/// Pictures from the web wait until the user asks for them; otherwise they show
+/// at once, except in likely scams and Spam (`layout.ask_images`, synced).
+final askImagesProvider = NotifierProvider<AskImagesController, bool>(
+  AskImagesController.new,
+);
+
+class AskImagesController extends Notifier<bool> {
+  static const _path = ['layout', 'ask_images'];
+
+  @override
+  bool build() => ref.watch(uiPrefsProvider.select((p) => p.at(_path))) == true;
+
+  Future<void> set(bool on) async {
+    state = on;
+    await ref.read(uiPrefsProvider.notifier).set(_path, on ? true : null);
+  }
+}
+
 /// Pane sizes and the drawer's state on this device only: screens differ.
 class PaneSizes {
   const PaneSizes({

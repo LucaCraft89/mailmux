@@ -11,7 +11,9 @@ use std::collections::BTreeMap;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use bytes::Bytes;
-use mailmux_core::{Flags, RemoteMessageRef, SyncCursor, SyncEvent, SyncSink};
+use std::time::{Duration, Instant};
+
+use mailmux_core::{Flags, MailboxRole, RemoteMessageRef, SyncCursor, SyncEvent, SyncSink};
 use roxmltree::Node;
 use serde::{Deserialize, Serialize};
 
@@ -227,8 +229,18 @@ impl EwsProvider {
                 self.folder(f, Some(page), &mut cur, sink).await?;
             }
         }
+        let inbox = folders.iter().find(|f| f.role == MailboxRole::Inbox);
+        let mut looked = Instant::now();
         for f in new {
-            self.folder(f, None, &mut cur, sink).await?;
+            while !self.pages(f, None, &mut cur, sink, looked + self.live_interval).await? {
+                // New mail does not wait for the end of a long import.
+                if let Some(i) = inbox.filter(|i| cur.folders.get(&i.id).is_some_and(|s| s.done)) {
+                    emit(sink, SyncEvent::Live(true)).await?;
+                    self.folder(i, None, &mut cur, sink).await?;
+                    emit(sink, SyncEvent::Live(false)).await?;
+                }
+                looked = Instant::now();
+            }
         }
         if cur.total.take().is_some() {
             let done = cur.fetched;
@@ -240,7 +252,19 @@ impl EwsProvider {
     }
 
     /// Follows one folder to its end, from `page` if that was asked for.
-    async fn folder(&self, f: &Folder, mut page: Option<Result<Page, EwsError>>, cur: &mut EwsCursor, sink: &mut dyn SyncSink) -> Result<(), EwsError> {
+    async fn folder(&self, f: &Folder, page: Option<Result<Page, EwsError>>, cur: &mut EwsCursor, sink: &mut dyn SyncSink) -> Result<(), EwsError> {
+        self.pages(f, page, cur, sink, Instant::now() + Duration::from_secs(365 * 86400)).await.map(|_| ())
+    }
+
+    /// The same, but stops between two pages after `until`; false if it did.
+    async fn pages(
+        &self,
+        f: &Folder,
+        mut page: Option<Result<Page, EwsError>>,
+        cur: &mut EwsCursor,
+        sink: &mut dyn SyncSink,
+        until: Instant,
+    ) -> Result<bool, EwsError> {
         loop {
             let old = cur.folders.get(&f.id).cloned().unwrap_or_default();
             let asked = match page.take() {
@@ -256,7 +280,7 @@ impl EwsProvider {
                     continue;
                 }
                 // Deleted since the folders were listed; the next sync sees it.
-                Err(EwsError::NotFound(_)) => return Ok(()),
+                Err(EwsError::NotFound(_)) => return Ok(true),
                 Err(e) => return Err(e),
             };
             for ids in batches(&p.created) {
@@ -287,7 +311,10 @@ impl EwsProvider {
                 sink.checkpoint(&cur.to_sync()).await.map_err(EwsError::Sink)?;
             }
             if !more {
-                return Ok(());
+                return Ok(true);
+            }
+            if Instant::now() >= until {
+                return Ok(false);
             }
         }
     }

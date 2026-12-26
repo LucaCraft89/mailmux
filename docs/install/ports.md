@@ -35,7 +35,7 @@ If you filter what leaves your network, allow these from the server:
 
 | Port | For |
 | --- | --- |
-| 443, TCP | Gmail, Outlook, JMAP, Exchange, push services, sender pictures, calendars, single sign-on, webhooks |
+| 443, TCP | Looking for updates (`api.github.com`, `github.com`), Gmail, Outlook, JMAP, Exchange, push services, sender pictures, calendars, single sign-on, webhooks |
 | 993 (or 143), TCP | IMAP |
 | 995 (or 110), TCP | POP3 |
 | 465 or 587, TCP | Sending through SMTP |

@@ -19,9 +19,12 @@ Future<void> readAloud(
   final fold = !isForwardSubject(message.subject);
   final String text;
   if (body.html case final html?) {
-    final cut = fold ? quoteStartHtml(html) : null;
+    final q = fold ? quoteInHtml(html) : null;
     text = textOfHtml(
-      (cut == null ? html : html.substring(0, cut)).replaceAll(_hidden, ''),
+      (q == null ? html : html.replaceRange(q.start, q.end, '')).replaceAll(
+        _hidden,
+        '',
+      ),
     );
   } else {
     final cut = fold ? quoteStartText(body.text) : null;

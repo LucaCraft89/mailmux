@@ -2,7 +2,7 @@
 //! incremental sync (new UIDs, flag changes, deletions, UIDVALIDITY resets).
 
 use std::collections::BTreeMap;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use mailmux_core::{Flags, MailboxRole, RemoteMailbox, RemoteMessageRef, SyncCursor, SyncEvent, SyncSink};
 use serde::{Deserialize, Serialize};
@@ -168,11 +168,15 @@ pub(crate) struct SyncRun<'a> {
     pub state: CursorState,
     done: u64,
     total: Option<u64>,
+    /// The Inbox, where an import looks for new mail every `live_interval`.
+    inbox: Option<String>,
+    live_interval: Duration,
+    looked: Instant,
 }
 
 impl<'a> SyncRun<'a> {
-    pub fn new(cfg: &'a ImapConfig, conn: &'a mut ImapSession, sink: &'a mut dyn SyncSink, state: CursorState) -> Self {
-        SyncRun { cfg, conn, sink, state, done: 0, total: None }
+    pub fn new(cfg: &'a ImapConfig, conn: &'a mut ImapSession, sink: &'a mut dyn SyncSink, state: CursorState, live_interval: Duration) -> Self {
+        SyncRun { cfg, conn, sink, state, done: 0, total: None, inbox: None, live_interval, looked: Instant::now() }
     }
 
     async fn emit(&mut self, ev: SyncEvent) -> Result<(), ImapError> {
@@ -199,6 +203,7 @@ impl<'a> SyncRun<'a> {
         let boxes = to_remote_mailboxes(&list);
         self.emit(SyncEvent::Mailboxes(boxes.clone())).await?;
         let targets = sync_targets(self.cfg, &boxes);
+        self.inbox = boxes.iter().find(|b| b.role == MailboxRole::Inbox).map(|b| b.remote_id.clone());
 
         // Folders that disappeared (deleted remotely or now filtered out).
         let gone: Vec<String> = self.state.folders.keys().filter(|k| !targets.contains(k)).cloned().collect();
@@ -235,6 +240,7 @@ impl<'a> SyncRun<'a> {
 
         for t in &targets {
             self.sync_folder(t).await?;
+            self.import_backlog(t).await?;
         }
         if importing {
             self.emit(SyncEvent::Progress { done: self.done, total: self.total }).await?;
@@ -242,6 +248,7 @@ impl<'a> SyncRun<'a> {
         self.checkpoint().await
     }
 
+    /// Everything but the import. Leaves the folder selected.
     async fn sync_folder(&mut self, name: &str) -> Result<(), ImapError> {
         let prev = self.state.folders.get(name).cloned();
         let qparam = prev
@@ -272,7 +279,7 @@ impl<'a> SyncRun<'a> {
                 };
                 self.state.folders.insert(name.to_string(), fs);
                 self.checkpoint().await?;
-                return self.import_backlog(name).await;
+                return Ok(());
             }
         };
 
@@ -358,8 +365,22 @@ impl<'a> SyncRun<'a> {
             fs.highestmodseq = sel.highestmodseq.or(fs.highestmodseq);
         }
         self.state.folders.insert(name.to_string(), fs);
-        self.checkpoint().await?;
-        self.import_backlog(name).await
+        self.checkpoint().await
+    }
+
+    /// During an import, new mail does not wait for the end. False if the
+    /// folder `name`, selected again, is no longer the one it was.
+    async fn look_for_new(&mut self, name: &str, uidvalidity: u32) -> Result<bool, ImapError> {
+        self.looked = Instant::now();
+        // Not before its own import has begun.
+        let Some(inbox) = self.inbox.clone().filter(|i| self.state.folders.contains_key(i)) else { return Ok(true) };
+        self.emit(SyncEvent::Live(true)).await?;
+        self.sync_folder(&inbox).await?;
+        self.emit(SyncEvent::Live(false)).await?;
+        if inbox == name {
+            return Ok(self.state.folders.get(name).is_some_and(|f| f.uidvalidity == uidvalidity));
+        }
+        Ok(self.conn.select(name, true, None).await?.uidvalidity == uidvalidity)
     }
 
     /// Continue (or start) the newest-first import below `import_floor`.
@@ -388,6 +409,14 @@ impl<'a> SyncRun<'a> {
                 self.state.folders.insert(name.to_string(), fs.clone());
                 self.emit(SyncEvent::Progress { done: self.done, total: self.total }).await?;
                 self.checkpoint().await?;
+                if self.looked.elapsed() >= self.live_interval {
+                    if !self.look_for_new(name, fs.uidvalidity).await? {
+                        return Ok(()); // The next sync goes on.
+                    }
+                    if let Some(now) = self.state.folders.get(name) {
+                        fs = now.clone();
+                    }
+                }
             }
         }
         fs.import_floor = None;

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -76,11 +77,15 @@ class LinuxHtmlView extends StatefulWidget {
     required this.background,
     required this.onHeight,
     required this.onFailed,
+    this.zoom,
   });
   final String document;
   final Color background;
   final void Function(double height) onHeight;
   final void Function({required bool noWebKit}) onFailed;
+
+  /// How much bigger it shows than it is laid out, null while that changes.
+  final double? zoom;
 
   @override
   State<LinuxHtmlView> createState() => _LinuxHtmlViewState();
@@ -90,6 +95,7 @@ class _LinuxHtmlViewState extends State<LinuxHtmlView> {
   _Picture? _picture;
   (String, double, double)? _asked;
   Timer? _soon;
+  double _zoom = 1;
 
   @override
   void dispose() {
@@ -140,7 +146,9 @@ class _LinuxHtmlViewState extends State<LinuxHtmlView> {
 
   @override
   Widget build(BuildContext context) {
-    final scale = MediaQuery.devicePixelRatioOf(context);
+    // Bigger, it is drawn anew with more detail.
+    _zoom = max(1, widget.zoom ?? _zoom);
+    final scale = MediaQuery.devicePixelRatioOf(context) * _zoom;
     return LayoutBuilder(
       builder: (context, c) {
         _ask(c.maxWidth.floorToDouble(), scale);

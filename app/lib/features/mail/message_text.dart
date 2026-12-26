@@ -40,6 +40,9 @@ class MessageText extends StatefulWidget {
 
 class _MessageTextState extends State<MessageText> {
   int? _cut;
+
+  /// Where the message goes on below what it quotes.
+  int? _on;
   bool _all = false;
 
   @override
@@ -60,11 +63,13 @@ class _MessageTextState extends State<MessageText> {
 
   void _find() {
     final html = widget.html;
-    _cut = !widget.fold
-        ? null
-        : html != null
-        ? quoteStartHtml(html)
-        : quoteStartText(widget.text);
+    if (html != null) {
+      final q = widget.fold ? quoteInHtml(html) : null;
+      _cut = q?.start;
+      _on = q?.end;
+    } else {
+      _cut = widget.fold ? quoteStartText(widget.text) : null;
+    }
   }
 
   @override
@@ -76,7 +81,7 @@ class _MessageTextState extends State<MessageText> {
     final side = EdgeInsets.symmetric(horizontal: widget.bleed ? mailSide : 0);
     final Widget body;
     if (html != null) {
-      final shown = cut == null ? html : html.substring(0, cut);
+      final shown = cut == null ? html : html.replaceRange(cut, _on, '');
       body = MailHtmlView(
         html: shown,
         themed: widget.themed,

@@ -11,11 +11,14 @@ import 'mail_colors.dart';
 /// white sheet, [side] from the edges. With [fit], layouts made for a wide
 /// screen give up their fixed widths on a narrow one; whoever draws it takes
 /// the class `fit` off a message that is too wide even so, and shrinks it.
+/// With [dim], pictures are a little darker, and those that may be see-through
+/// get a light edge, as they were made for a white page.
 String buildSandboxedDocument(
   String html, {
   ({Color background, Color text, Color link})? colors,
   bool fit = true,
   double side = 0,
+  bool dim = false,
 }) {
   final look = colors == null
       ? 'background:#fff;color:#202124;'
@@ -29,6 +32,10 @@ String buildSandboxedDocument(
       '.fit :is(table,div,section,center,p){max-width:100vw!important;min-width:0!important}'
       '.fit :is(td,th){min-width:0!important}'
       '.fit img{max-width:100%!important}}';
+  const dimmed =
+      'img{filter:brightness(.88)}'
+      'img[src^="data:image/png"],img[src^="data:image/gif"],img[src^="data:image/webp"]'
+      '{filter:brightness(.92) drop-shadow(0 0 1px rgba(255,255,255,.55))}';
   const csp =
       "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; "
       "form-action 'none'; frame-src 'none'; base-uri 'none'";
@@ -41,7 +48,7 @@ String buildSandboxedDocument(
       '<style>html,body{margin:0;height:auto!important;$look'
       'font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:14px;'
       'overflow-wrap:anywhere}${links}img{max-width:100%;height:auto}table{max-width:100%}'
-      'body{padding:$padding}${fit ? narrow : ''}</style>'
+      'body{padding:$padding}${fit ? narrow : ''}${dim ? dimmed : ''}</style>'
       '</head><body>$html</body></html>';
 }
 

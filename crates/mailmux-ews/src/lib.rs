@@ -63,6 +63,7 @@ pub struct EwsProvider {
     /// The list last given to the sink, which gets it when it changes.
     emitted: Mutex<Option<Vec<RemoteMailbox>>>,
     subscription: tokio::sync::Mutex<Subscription>,
+    live_interval: Duration,
 }
 
 fn ids(actions: &[RemoteAction]) -> Result<String, EwsError> {
@@ -98,7 +99,14 @@ impl EwsProvider {
             folders: Default::default(),
             emitted: Default::default(),
             subscription: Default::default(),
+            live_interval: mailmux_core::LIVE_INTERVAL,
         })
+    }
+
+    /// How often an import looks for new mail (tests).
+    pub fn with_live_interval(mut self, every: Duration) -> Self {
+        self.live_interval = every;
+        self
     }
 
     pub(crate) async fn fetch_folders(&self) -> Result<Vec<Folder>, EwsError> {

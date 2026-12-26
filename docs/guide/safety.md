@@ -34,9 +34,12 @@ A line is missing where nobody confirmed it. Mailmux does not show what only the
 
 ## Pictures
 
-Pictures from the web tell senders that and where you opened a mail. Mailmux blocks them.
-**Show images** loads them through the server, without tracking pixels, for this message or
-always for this sender.
+Pictures from the web show at once. Your server fetches them, without tracking pixels, so
+senders do not learn your address or device. They can still tell that a mail was opened.
+In Spam and in likely scams pictures wait until you press **Show images**.
+
+Would you rather not tell senders anything? Turn on **Settings, Ask before showing
+pictures**. You then choose for each message, or always for a sender.
 
 ## Read receipts
 
