@@ -858,7 +858,7 @@ pub async fn events(
     });
     let apps = WatchStream::new(st.updates.subscribe())
         .filter_map(|f| f.apps)
-        .map(|a| Ok(SseEvent::default().json_data(&Event::Apps(a)).unwrap_or_default()));
+        .map(|a| Ok(SseEvent::default().json_data(Event::Apps(a)).unwrap_or_default()));
     let stream = BroadcastStream::new(st.events.subscribe()).filter_map(move |ev| match ev {
         Ok(e) if e.user == uid => Some(Ok(SseEvent::default().json_data(&e.event).unwrap_or_default())),
         // Lagged receivers get a generic "changed" so the client re-syncs via /changes.
