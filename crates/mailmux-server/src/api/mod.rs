@@ -125,6 +125,7 @@ pub fn router(state: AppState) -> Router {
         .route("/export/{ticket}", get(export::download))
         .route("/accounts/{id}/sync", post(accounts::sync_now))
         .route("/sync", post(accounts::look_now))
+        .route("/version", get(version))
         .route("/accounts/{id}/spam-filter", axum::routing::put(accounts::set_spam_filter))
         .route("/spam-filter", get(accounts::spam_filter))
         .route("/mailboxes", get(mail::list_mailboxes))
@@ -301,6 +302,11 @@ async fn readyz(State(st): State<AppState>) -> (axum::http::StatusCode, Json<ser
         Ok(_) => (axum::http::StatusCode::OK, Json(json!({ "database": "ok" }))),
         Err(_) => (axum::http::StatusCode::SERVICE_UNAVAILABLE, Json(json!({ "database": "unreachable" }))),
     }
+}
+
+/// For problem reports. Only for users: strangers need not know it.
+async fn version(_: auth::AuthUser) -> axum::Json<serde_json::Value> {
+    axum::Json(serde_json::json!({ "version": env!("CARGO_PKG_VERSION") }))
 }
 
 #[cfg(test)]

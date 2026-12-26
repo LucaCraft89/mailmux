@@ -15,6 +15,15 @@ String deviceName() {
   return 'Mailmux on $os ($host)';
 }
 
+({String kind, String detail}) systemInfo() => (
+  kind: Platform.isAndroid
+      ? 'Android'
+      : Platform.isWindows
+      ? 'Windows'
+      : 'Linux',
+  detail: Platform.operatingSystemVersion,
+);
+
 String? appFile() => switch (Abi.current()) {
   Abi.androidArm64 => '-android-arm64-v8a.apk',
   Abi.androidArm => '-android-armeabi-v7a.apk',

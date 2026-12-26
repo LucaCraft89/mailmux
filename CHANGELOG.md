@@ -10,6 +10,8 @@
   needs a new sign-in, or older mail is still being imported. *Sync now* says it too
 - While the first import of an account runs, a line above the inbox shows how far it is and
   about how long it still takes
+- **Settings, About** shows the server's version too, and *Report a problem* opens the form on
+  GitHub with versions and system filled in. You see first what goes in
 
 ## 0.1.0-beta.3
 

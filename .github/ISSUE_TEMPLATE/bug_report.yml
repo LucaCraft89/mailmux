@@ -24,8 +24,8 @@ body:
     id: version
     attributes:
       label: Version
-      description: Settings, About
-      placeholder: 0.1.0-beta.2
+      description: "Of the app and the server. *Settings, About, Report a problem* fills it in"
+      placeholder: app 0.1.0-beta.3, server 0.1.0-beta.3
     validations:
       required: true
   - type: dropdown

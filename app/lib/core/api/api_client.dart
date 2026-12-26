@@ -828,6 +828,9 @@ class MailmuxApi {
     (await _obj('POST', '/sync', body: {'accounts': accounts}))['accounts'],
   ).map(Looked.fromJson).toList();
 
+  Future<String> serverVersion() async =>
+      jString(await _obj('GET', '/version'), 'version');
+
   Future<void> syncAccount(String id) =>
       _json('POST', '/accounts/${Uri.encodeComponent(id)}/sync');
 

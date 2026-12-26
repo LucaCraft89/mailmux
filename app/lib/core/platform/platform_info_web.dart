@@ -19,4 +19,14 @@ String deviceName() {
   return 'Mailmux web ($browser)';
 }
 
+({String kind, String detail}) systemInfo() {
+  final ua = web.window.navigator.userAgent;
+  return (
+    kind: ua.contains('Mobile') || ua.contains('Android')
+        ? 'Browser on a phone'
+        : 'Browser on a computer',
+    detail: ua,
+  );
+}
+
 String? appFile() => null;

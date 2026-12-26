@@ -1472,5 +1472,11 @@
   "importLeftHours": "{count, plural, one{circa 1 ora rimasta} other{circa {count} ore rimaste}}",
   "importLeftDays": "{count, plural, one{circa 1 giorno rimasto} other{circa {count} giorni rimasti}}",
   "importingFrom": "Importazione di {names}",
-  "importCount": "{done} di {total}"
+  "importCount": "{done} di {total}",
+  "aboutServer": "Server {version}",
+  "reportProblem": "Segnala un problema",
+  "reportHint": "Apre il modulo su GitHub con le versioni già compilate",
+  "reportBody": "Questi dati vanno nel modulo. Che cosa non ha funzionato lo scrivi lì.",
+  "reportPublic": "Le segnalazioni sono pubbliche. Nelle immagini copri nomi e indirizzi. Serve un account GitHub.",
+  "reportOpen": "Apri il modulo"
 }

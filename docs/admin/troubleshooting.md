@@ -62,6 +62,8 @@ database.
 
 ## Ask for help
 
-[Open an issue](https://github.com/LucaCraft89/mailmux/issues) with the version
-(Settings, About), how you installed it, and the lines from the log. **Read the
-lines first**: they hold no mail, but addresses.
+**Settings, About, Report a problem** opens the form on GitHub with the versions, your
+system and the kinds of your accounts filled in, and shows them to you first. Add what
+went wrong, how you installed it, and the lines from the log. **Read the lines first**:
+they hold no mail, but addresses. If the app does not open,
+[write the report here](https://github.com/LucaCraft89/mailmux/issues/new/choose).
