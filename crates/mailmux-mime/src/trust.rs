@@ -373,7 +373,8 @@ fn decode_entities(s: &str) -> String {
     while let Some(i) = rest.find('&') {
         out.push_str(&rest[..i]);
         rest = &rest[i..];
-        let Some(semi) = rest[..rest.len().min(12)].find(';') else {
+        // In bytes: the limit may fall inside a character.
+        let Some(semi) = rest.bytes().take(12).position(|b| b == b';') else {
             out.push('&');
             rest = &rest[1..];
             continue;
@@ -512,6 +513,12 @@ mod tests {
         t.reasons.iter().map(|r| r.code).collect()
     }
     const GOOD_AUTH: &str = "Authentication-Results: mx.google.com; dkim=pass header.i=@bank.it; spf=pass smtp.mailfrom=bank.it; dmarc=pass (p=REJECT) header.from=bank.it\r\n";
+
+    #[test]
+    fn a_character_across_the_end_of_an_entity() {
+        assert_eq!(decode_entities("&aaaaaaaaa€;"), "&aaaaaaaaa€;");
+        assert_eq!(links("<a href=\"https://x.example/?a=1&b=1234567€\">50 &amp; 100€</a>")[0].1, "50 & 100€");
+    }
 
     #[test]
     fn a_verified_correspondent_is_trusted() {

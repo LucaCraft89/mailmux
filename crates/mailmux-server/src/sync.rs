@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use bytes::Bytes;
+use futures::FutureExt;
 use mailmux_core::{
     AccountId, MailProvider, ProviderError, ProviderKind, RemoteAction, SyncCursor, SyncEvent,
     SyncSink, UserId,
@@ -84,7 +85,11 @@ impl SyncHandle {
     }
 }
 
+/// How soon a crashed sync starts again.
+const RESTART_AFTER: Duration = Duration::from_secs(30);
+
 struct WorkerHandle {
+    account: Account,
     cmds: mpsc::UnboundedSender<WorkerCmd>,
     /// Actions get their own queue and task, so a long import does not hold
     /// back a user's star or move until it finishes.
@@ -106,12 +111,29 @@ impl SyncManager {
         let threader = st.threads.clone();
         let mut workers: HashMap<AccountId, WorkerHandle> = HashMap::new();
         let _ = st.sync.tx.send(Command::Reload);
+        let mut look = tokio::time::interval(RESTART_AFTER);
+        let mut crashed = false;
         loop {
             let cmd = tokio::select! {
-                c = self.rx.recv() => match c { Some(c) => c, None => break },
+                c = self.rx.recv() => match c { Some(c) => Some(c), None => break },
+                _ = look.tick() => None,
                 _ = shutdown.changed() => break,
             };
-            workers.retain(|_, w| !w.task.is_finished());
+            let ended: Vec<AccountId> = workers.iter().filter(|(_, w)| w.task.is_finished()).map(|(id, _)| *id).collect();
+            for id in ended {
+                let Some(w) = workers.remove(&id) else { continue };
+                if w.task.await.is_err_and(|e| e.is_panic()) {
+                    // The panic itself is in the log already.
+                    tracing::error!(account = %id, "the sync of an account crashed; it starts again soon");
+                    set_status(&st, &w.account, AccountStatus::Degraded, Some("syncing crashed and starts again by itself")).await;
+                    crashed = true;
+                }
+            }
+            let cmd = match cmd {
+                Some(c) => c,
+                None if std::mem::take(&mut crashed) => Command::Reload,
+                None => continue,
+            };
             match cmd {
                 Command::Reload => match load_accounts(&st).await {
                     Ok(list) => {
@@ -132,6 +154,7 @@ impl SyncManager {
                             workers.insert(
                                 acc.id,
                                 WorkerHandle {
+                                    account: acc,
                                     cmds: wtx,
                                     actions: atx,
                                     task,
@@ -809,6 +832,17 @@ fn refused_for_its_data(e: &anyhow::Error) -> bool {
         .any(|c| c.starts_with("22") || c.starts_with("54"))
 }
 
+/// `mailmux_mime::parse`; only the headers, or nothing, if that panics.
+fn parse_any(raw: &[u8]) -> mailmux_mime::ParsedMessage {
+    let head = raw.windows(4).position(|w| w == b"\r\n\r\n").map_or(raw, |i| &raw[..i + 4]);
+    let mut p = [raw, head]
+        .into_iter()
+        .find_map(|b| std::panic::catch_unwind(|| mailmux_mime::parse(b)).ok())
+        .unwrap_or_default();
+    p.size = raw.len() as _;
+    p
+}
+
 /// What is left of a message the database refuses.
 fn bare(p: &mailmux_mime::ParsedMessage) -> mailmux_mime::ParsedMessage {
     let short = |s: &str| s.chars().filter(|c| !c.is_control()).take(200).collect::<String>();
@@ -865,17 +899,43 @@ impl StoreSink {
             },
         };
         let raw2 = raw.clone();
-        let parsed = tokio::task::spawn_blocking(move || mailmux_mime::parse(&raw2)).await?;
+        let parsed = tokio::task::spawn_blocking(move || parse_any(&raw2)).await?;
         tx.commit().await?;
-        match self.store(&message, &raw, &parsed).await {
-            // One odd message must not stop the account's sync for good: it
-            // is kept with little more than its subject to find it by.
-            Err(e) if refused_for_its_data(&e) => {
+        // One odd message must not stop the account's sync for good: it
+        // is kept with little more than its subject to find it by.
+        match self.try_store(&message, &raw, &parsed).await {
+            Some(Err(e)) if refused_for_its_data(&e) => {
                 tracing::warn!(remote_id = %message.remote_id, error = ?e, "message stored without its text");
-                self.store(&message, &raw, &bare(&parsed)).await
             }
-            r => r,
+            Some(r) => return r,
+            None => tracing::error!(remote_id = %message.remote_id, "this message crashed Mailmux; stored without its text"),
         }
+        match self.try_store(&message, &raw, &bare(&parsed)).await {
+            Some(r) => r,
+            None => {
+                tracing::error!(remote_id = %message.remote_id, "this message crashed Mailmux again; left out");
+                Ok(())
+            }
+        }
+    }
+
+    /// `store`; None if it panicked, which leaves nothing behind.
+    async fn try_store(
+        &mut self,
+        message: &mailmux_core::RemoteMessageRef,
+        raw: &Bytes,
+        parsed: &mailmux_mime::ParsedMessage,
+    ) -> Option<anyhow::Result<()>> {
+        let r = std::panic::AssertUnwindSafe(self.store(message, raw, parsed)).catch_unwind().await;
+        if let Ok(r) = r {
+            return Some(r);
+        }
+        self.st.threads.invalidate(self.user).await;
+        match self.st.threads.engine(&self.st.store, self.user).await {
+            Ok(e) => self.engine = e,
+            Err(e) => return Some(Err(e)),
+        }
+        None
     }
 
     async fn store(

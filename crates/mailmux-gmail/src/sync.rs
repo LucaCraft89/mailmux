@@ -48,6 +48,10 @@ pub struct Ahead {
     pub since: u64,
 }
 
+/// Messages in one step of an import. Google allows about 100 a minute, and
+/// what a step has fetched is lost if it fails.
+const STEP: u32 = 25;
+
 /// By then a change shows in Google's lists.
 const LAG_SECS: u64 = 600;
 
@@ -62,7 +66,7 @@ pub struct ImportState {
     /// Messages emitted so far (for progress).
     #[serde(default)]
     pub fetched: u64,
-    /// `resultSizeEstimate` of the first page.
+    /// How many the mailbox has.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub total: Option<u64>,
     /// Full re-list after the history id expired: emits `Upsert { raw: None }`.
@@ -330,9 +334,15 @@ impl GmailProvider {
         cur: &mut GmailCursor,
         sink: &mut dyn SyncSink,
     ) -> Result<(), GmailError> {
-        let mut looked = Instant::now();
+        // The first look for new mail comes right away where an import goes on:
+        // it may have been stopped for a while, and stop again soon.
+        let mut looked = cur.import.as_ref().is_some_and(|i| i.page_token.is_none()).then(Instant::now);
+        // Google's estimate with a list is far off.
+        if let (Ok(p), Some(imp)) = (self.api.profile().await, cur.import.as_mut()) {
+            imp.total = p.messages_total.or(imp.total);
+        }
         while cur.importing() {
-            if looked.elapsed() >= self.live_interval {
+            if looked.is_none_or(|t| t.elapsed() >= self.live_interval) {
                 emit(sink, SyncEvent::Live(true)).await?;
                 match self.incremental(cur, sink).await {
                     // The history id expired: the end of the import sees to it.
@@ -340,10 +350,11 @@ impl GmailProvider {
                     Err(e) => return Err(e),
                 }
                 emit(sink, SyncEvent::Live(false)).await?;
-                looked = Instant::now();
+                looked = Some(Instant::now());
             }
             let imp = cur.import.as_mut().expect("importing");
-            let page = self.api.list_messages(imp.page_token.as_deref()).await?;
+            let step = if imp.rescan { u32::MAX } else { STEP };
+            let page = self.api.list_messages(imp.page_token.as_deref(), step).await?;
             if imp.total.is_none() {
                 imp.total = page.result_size_estimate;
             }

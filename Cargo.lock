@@ -847,6 +847,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "chardetng"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "13de944a44b5064ee5d3a5ceccc49a41bfec50f2580e66f82e87703acdb88b53"
+dependencies = [
+ "cfg-if",
+ "encoding_rs",
+ "memchr",
+]
+
+[[package]]
 name = "chrono"
 version = "0.4.46"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3366,8 +3377,11 @@ dependencies = [
 name = "mailmux-mime"
 version = "0.1.0-beta.4"
 dependencies = [
+ "base64 0.22.1",
  "calcard",
+ "chardetng",
  "chrono",
+ "encoding_rs",
  "mail-parser 0.11.9",
  "rand 0.8.8",
  "regex",

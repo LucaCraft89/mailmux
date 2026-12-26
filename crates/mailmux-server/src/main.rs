@@ -235,30 +235,30 @@ async fn serve() -> anyhow::Result<()> {
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let sync_task = tokio::spawn(sync_manager.run(state.clone(), shutdown_rx.clone()));
     tokio::spawn(push_worker.run(state.clone(), shutdown_rx.clone()));
-    tokio::spawn(disk::run(state.clone(), shutdown_rx.clone()));
-    tokio::spawn(backup_copy::run(state.clone(), shutdown_rx.clone()));
-    tokio::spawn(updates::run(state.clone(), shutdown_rx.clone()));
-    tokio::spawn(clock::run(state.clone(), shutdown_rx.clone()));
-    tokio::spawn(outbox::run(state.clone(), shutdown_rx.clone()));
-    tokio::spawn(webhooks::run(state.clone(), shutdown_rx.clone()));
-    tokio::spawn(signatures::run(state.clone(), shutdown_rx.clone()));
-    tokio::spawn(snooze::run(state.clone(), shutdown_rx.clone()));
-    tokio::spawn(api::digest::run(state.clone(), shutdown_rx.clone()));
-    tokio::spawn(categories::run(state.clone(), shutdown_rx.clone()));
-    tokio::spawn(trust::run(state.clone(), shutdown_rx.clone()));
-    tokio::spawn(carddav::run(state.clone(), shutdown_rx.clone()));
-    tokio::spawn(spam::run(state.clone(), shutdown_rx.clone()));
-    tokio::spawn(auto_calendar::run(state.clone(), shutdown_rx.clone()));
-    tokio::spawn(follow_ups::run(state.clone(), shutdown_rx.clone()));
-    tokio::spawn(api::activity::prune(state.clone(), shutdown_rx.clone()));
-    tokio::spawn(push::end_quiet(state.clone(), shutdown_rx.clone()));
-    tokio::spawn(away::run(state.clone(), shutdown_rx.clone()));
-    tokio::spawn(file_index::run(state.clone(), shutdown_rx.clone()));
-    tokio::spawn(files::run(state.clone(), shutdown_rx.clone()));
-    tokio::spawn(meaning::run(state.clone(), shutdown_rx.clone()));
-    tokio::spawn(ocr::run(state.clone(), shutdown_rx.clone()));
-    tokio::spawn(backup::run(state.clone(), shutdown_rx.clone()));
-    tokio::spawn(api::uploads::gc_loop(state.clone(), shutdown_rx.clone()));
+    keep(&state, &shutdown_rx, "disk::run", disk::run);
+    keep(&state, &shutdown_rx, "backup_copy::run", backup_copy::run);
+    keep(&state, &shutdown_rx, "updates::run", updates::run);
+    keep(&state, &shutdown_rx, "clock::run", clock::run);
+    keep(&state, &shutdown_rx, "outbox::run", outbox::run);
+    keep(&state, &shutdown_rx, "webhooks::run", webhooks::run);
+    keep(&state, &shutdown_rx, "signatures::run", signatures::run);
+    keep(&state, &shutdown_rx, "snooze::run", snooze::run);
+    keep(&state, &shutdown_rx, "api::digest::run", api::digest::run);
+    keep(&state, &shutdown_rx, "categories::run", categories::run);
+    keep(&state, &shutdown_rx, "trust::run", trust::run);
+    keep(&state, &shutdown_rx, "carddav::run", carddav::run);
+    keep(&state, &shutdown_rx, "spam::run", spam::run);
+    keep(&state, &shutdown_rx, "auto_calendar::run", auto_calendar::run);
+    keep(&state, &shutdown_rx, "follow_ups::run", follow_ups::run);
+    keep(&state, &shutdown_rx, "api::activity::prune", api::activity::prune);
+    keep(&state, &shutdown_rx, "push::end_quiet", push::end_quiet);
+    keep(&state, &shutdown_rx, "away::run", away::run);
+    keep(&state, &shutdown_rx, "file_index::run", file_index::run);
+    keep(&state, &shutdown_rx, "files::run", files::run);
+    keep(&state, &shutdown_rx, "meaning::run", meaning::run);
+    keep(&state, &shutdown_rx, "ocr::run", ocr::run);
+    keep(&state, &shutdown_rx, "backup::run", backup::run);
+    keep(&state, &shutdown_rx, "api::uploads::gc_loop", api::uploads::gc_loop);
 
     let app = api::router(state.clone());
     let listener = tokio::net::TcpListener::bind(cfg.listen).await?;
@@ -285,6 +285,21 @@ async fn serve() -> anyhow::Result<()> {
     }
     let _ = tokio::time::timeout(Duration::from_secs(15), sync_task).await;
     Ok(())
+}
+
+/// Runs a background job until the server stops. One that crashes starts again
+/// a minute later: what it does must not be missing until the next restart.
+fn keep<F>(state: &state::AppState, shutdown: &watch::Receiver<bool>, name: &'static str, job: impl Fn(state::AppState, watch::Receiver<bool>) -> F + Send + 'static)
+where
+    F: std::future::Future<Output = ()> + Send + 'static,
+{
+    let (state, shutdown) = (state.clone(), shutdown.clone());
+    tokio::spawn(async move {
+        while tokio::spawn(job(state.clone(), shutdown.clone())).await.is_err_and(|e| e.is_panic()) {
+            tracing::error!(job = name, "a background job crashed; it starts again in a minute");
+            tokio::time::sleep(Duration::from_secs(60)).await;
+        }
+    });
 }
 
 /// How long open requests may take to finish once the server stops.

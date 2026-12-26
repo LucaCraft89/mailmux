@@ -179,7 +179,7 @@ pub fn clip(s: &str, max: usize) -> &str {
 fn read(kind: Kind, file: &[u8]) -> anyhow::Result<String> {
     Ok(match kind {
         Kind::Pdf => pdf_extract::extract_text_from_mem(file)?,
-        Kind::Text => plain(file),
+        Kind::Text => mailmux_mime::decode_text(file),
         // Some programs write the new format under the old name.
         Kind::Doc | Kind::Xls | Kind::Ppt if file.starts_with(b"PK") => read(
             match kind {
@@ -201,19 +201,6 @@ fn read(kind: Kind, file: &[u8]) -> anyhow::Result<String> {
         Kind::Xlsx => office(file, |n| n == "xl/sharedStrings.xml" || n.starts_with("xl/worksheets/sheet"))?,
         Kind::Odf => office(file, |n| n == "content.xml")?,
     })
-}
-
-fn plain(file: &[u8]) -> String {
-    let utf16 = |b: &[u8], f: fn([u8; 2]) -> u16| String::from_utf16_lossy(&b.as_chunks::<2>().0.iter().map(|c| f(*c)).collect::<Vec<_>>());
-    match file {
-        [0xff, 0xfe, rest @ ..] => utf16(rest, u16::from_le_bytes),
-        [0xfe, 0xff, rest @ ..] => utf16(rest, u16::from_be_bytes),
-        _ => match std::str::from_utf8(file) {
-            Ok(s) => s.to_string(),
-            // Latin-1, near enough to Windows-1252 for words.
-            Err(_) => file.iter().map(|&b| b as char).collect(),
-        },
-    }
 }
 
 /// Text of the XML parts of a zipped document that `wanted` picks.
@@ -317,8 +304,8 @@ mod tests {
         assert_eq!(Kind::of(Some("Fattura 12.PDF"), "application/octet-stream"), Some(Kind::Pdf));
         assert_eq!(Kind::of(None, "application/pdf"), Some(Kind::Pdf));
         assert_eq!(Kind::of(Some("photo.jpg"), "image/jpeg"), None);
-        assert_eq!(plain(b"citt\xe0"), "città");
-        assert_eq!(plain(&[0xff, 0xfe, b'o', 0, b'k', 0]), "ok");
+        assert_eq!(mailmux_mime::decode_text(b"citt\xe0"), "città");
+        assert_eq!(mailmux_mime::decode_text(&[0xff, 0xfe, b'o', 0, b'k', 0]), "ok");
         assert_eq!(clip("èè", 3), "è");
     }
 }

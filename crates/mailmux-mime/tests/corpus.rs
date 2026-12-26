@@ -198,3 +198,95 @@ fn random_and_truncated_input_never_panics() {
     let many_headers = "X-A: b\n".repeat(50_000) + "\nbody";
     let _ = parse(many_headers.as_bytes());
 }
+
+/// Whatever a mail holds, reading it must not panic: that once stopped the
+/// sync of a whole account.
+#[test]
+fn odd_characters_anywhere_do_not_panic() {
+    use mailmux_mime::*;
+    const ODD: [&str; 14] =
+        ["€", "&€", "&amp", "İ", "ẞ", "\u{a0}", "😀", "<a href=\"&#x20ac;€", "</a", "&#", "\"", "[", "\u{301}", "=E2=82"];
+    let page = "From: Shop <a@shop.example>\r\nTo: b@x.example\r\nSubject: Re[2]: [list] Il tuo codice: 123456, ordine 12\r\n\
+        MIME-Version: 1.0\r\nContent-Type: text/html; charset=utf-8\r\n\r\n\
+        <p>Tracking: 1Z999AA10123456784, DHL spedizione 1234567891. Domani alle 15:30, dal 3 al 5 marzo 2027.</p>\
+        <a href=\"https://x.example/?a=1&amp;b=2&c=3\" title='x'>https://bank.example/&nbsp;50&#8364;</a>\
+        <script type=\"application/ld+json\">{\"@type\":\"FlightReservation\",\"reservationNumber\":\"A1\"}</script>\r\n";
+    let mut mails: Vec<Vec<u8>> = ["html_only", "calendar_invite", "german_forward", "italian_latin1", "nested_mixed_attachment", "broken_headers"]
+        .iter()
+        .map(|n| data(&format!("{n}.eml")))
+        .collect();
+    mails.extend([page.into(), page.into(), page.into()]);
+    let mut rng = rand::rngs::StdRng::seed_from_u64(7);
+    for n in 0..6000 {
+        let mut raw = mails[n % mails.len()].clone();
+        for _ in 0..rng.gen_range(1..12) {
+            let at = rng.gen_range(0..=raw.len());
+            let odd = ODD[rng.gen_range(0..ODD.len())];
+            raw.splice(at..at, odd.bytes());
+            let at = rng.gen_range(0..raw.len());
+            raw[at] = rng.gen();
+        }
+        let read = std::panic::catch_unwind(|| {
+            let p = parse(&raw);
+            p.attachments.iter().for_each(|a| drop(extract_part(&raw, a.part_index)));
+            assess_trust(&p, &TrustContext::default());
+            let _ = (classify(&p), login_code(&p), parcels(&p), plans(&p), delivery(&p, &raw), read_receipt(&raw), receipt_to(&p, &raw));
+            let _ = (may_auto_reply(&p, &raw), invite(&raw), protected(&raw), single_from(&raw));
+            bookings(p.html_body.as_deref().unwrap_or_default());
+            if let Some(ics) = calendar_file(&raw) {
+                let _ = (invite_uid(&ics), without_people(&ics), without_details(&ics), as_cancelled(&ics));
+                plain_events(&ics, &invite_uid(&ics).unwrap_or_default(), None);
+            }
+        });
+        assert!(read.is_ok(), "{}", String::from_utf8_lossy(&raw));
+    }
+}
+
+/// The same few sentences in every charset that mail uses, declared rightly,
+/// wrongly or not at all: subject, sender, text and file names.
+#[test]
+fn text_reads_right_in_every_charset() {
+    use base64::Engine;
+    let all: Vec<std::collections::BTreeMap<String, String>> = serde_json::from_slice(include_bytes!("charsets.json")).unwrap();
+    let mut wrong = Vec::new();
+    for m in &all {
+        let (name, text) = (&m["name"], &m["text"]);
+        let p = parse(&base64::engine::general_purpose::STANDARD.decode(&m["mail"]).unwrap());
+        let mut is = |what: &str, got: Option<&str>, want: &str| {
+            if got != Some(want) {
+                wrong.push(format!("{name}: {what} {got:?}, not {want:?}"));
+            }
+        };
+        is("subject", p.subject.as_deref(), text);
+        is("text", Some(p.text_body.trim()), text);
+        if let Some(n) = p.from.as_ref().and_then(|f| f.name.as_deref()) {
+            is("sender", Some(n), text);
+        }
+        if name.starts_with("file") {
+            is("file name", p.attachments.first().and_then(|a| a.filename.as_deref()), &format!("{text}.pdf"));
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// A file arrives as it was sent, and is as long as it says.
+#[test]
+fn a_text_file_keeps_its_bytes() {
+    let file = b"nome;citt\xe0\r\nPerch\xe9;50 \x80\r\n";
+    let mail = |head: &str, body: &[u8]| {
+        let start = format!("Subject: x\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nhi\r\n--b\r\nContent-Type: text/csv{head}\r\nContent-Disposition: attachment; filename=a.csv\r\n");
+        [start.as_bytes(), body, b"\r\n--b--\r\n"].concat()
+    };
+    let coded = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, file);
+    for raw in [
+        mail("", &[b"\r\n", &file[..]].concat()),
+        mail("; charset=iso-8859-1", &[b"\r\n", &file[..]].concat()),
+        mail("", format!("Content-Transfer-Encoding: base64\r\n\r\n{coded}").as_bytes()),
+    ] {
+        let p = parse(&raw);
+        let got = extract_part(&raw, p.attachments[0].part_index).unwrap();
+        assert_eq!(got, file);
+        assert_eq!(p.attachments[0].size, file.len());
+        assert_eq!(mailmux_mime::decode_text(&got), "nome;città\r\nPerché;50 €\r\n");
+    }
+}

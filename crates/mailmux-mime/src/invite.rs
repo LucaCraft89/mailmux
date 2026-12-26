@@ -280,8 +280,8 @@ fn in_calendar<T>(raw: &[u8], f: impl Fn(&str) -> Option<T>) -> Option<T> {
         let msg = MessageParser::default().parse(&raw[..])?;
         msg.parts.iter().filter(|p| super::is_calendar(p)).find_map(|p| {
             let ics = match &p.body {
-                PartType::Text(t) | PartType::Html(t) => t.to_string(),
-                PartType::Binary(b) | PartType::InlineBinary(b) => String::from_utf8_lossy(b).into_owned(),
+                PartType::Text(t) | PartType::Html(t) => crate::charset::part_text(&msg, p, t, false),
+                PartType::Binary(b) | PartType::InlineBinary(b) => crate::decode_text(b),
                 _ => return None,
             };
             (ics.len() <= MAX_ICS).then(|| f(&ics)).flatten()

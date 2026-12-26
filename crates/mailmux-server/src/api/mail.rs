@@ -585,7 +585,7 @@ pub async fn get_attachment(
     Query(p): Query<AttachmentParams>,
 ) -> ApiResult<impl IntoResponse> {
     let (att, bytes) = file_of(&st, &user, id, part, p.infected).await?;
-    let filename = att.filename.unwrap_or_else(|| "attachment".into()).replace(['"', '\r', '\n', '\\'], "_");
+    let filename = att.filename.unwrap_or_else(|| "attachment".into()).replace(|c: char| c.is_control() || matches!(c, '"' | '\\'), "_");
     Ok((
         [
             // Always download, never render inline: attachment HTML/SVG must not run in our origin.

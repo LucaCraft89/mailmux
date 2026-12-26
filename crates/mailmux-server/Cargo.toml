@@ -27,7 +27,7 @@ http = "1"
 # The native roots let an admin add the certificate authority of their network.
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "rustls-tls-native-roots"] }
 axum = { version = "0.8", features = ["macros"] }
-tower-http = { version = "0.6", features = ["trace", "cors", "limit", "fs", "set-header", "compression-br", "compression-gzip"] }
+tower-http = { version = "0.6", features = ["trace", "cors", "limit", "fs", "set-header", "compression-br", "compression-gzip", "catch-panic"] }
 tokio.workspace = true
 tokio-stream = { version = "0.1", features = ["sync"] }
 futures.workspace = true
