@@ -1,4 +1,6 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mailmux/core/api/models.dart';
 import 'package:mailmux/core/sse/sse_client.dart';
 import 'package:mailmux/features/accounts/import_line.dart';
 import 'package:material_ui/material_ui.dart';
@@ -61,10 +63,7 @@ void main() {
     final sse = await start(tester);
     final line = find.byKey(const Key('import.line'));
     expect(line, findsOneWidget);
-    expect(
-      find.text('Work · Importing: 12,300 of 40,000 messages'),
-      findsOneWidget,
-    );
+    expect(find.text('Importing Work · 12,300 of 40,000'), findsOneWidget);
     sse.controllers.last.add(
       SseMessage(
         '{"type":"import_progress","account_id":"$accountId","done":40000,"total":40000}',
@@ -72,6 +71,23 @@ void main() {
     );
     await settle(tester);
     expect(line, findsNothing);
+  });
+
+  testWidgets('the time left takes the place of the numbers', (tester) async {
+    await start(tester);
+    final c = ProviderScope.containerOf(
+      tester.element(find.byKey(const Key('import.line'))),
+    );
+    final t = DateTime(2026);
+    final left = c.read(importLeftProvider.notifier);
+    left.saw(accountId, const ImportProgress(done: 100, total: 40000), now: t);
+    left.saw(
+      accountId,
+      const ImportProgress(done: 10000, total: 40000),
+      now: t.add(const Duration(hours: 1)),
+    );
+    await settle(tester);
+    expect(find.text('Importing Work · about 3 hours left'), findsOneWidget);
   });
 
   testWidgets('it can be closed, and leads to the accounts', (tester) async {

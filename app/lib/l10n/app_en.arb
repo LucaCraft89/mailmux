@@ -3553,5 +3553,26 @@
         "type": "int"
       }
     }
+  },
+  "importingFrom": "Importing {names}",
+  "@importingFrom": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "importCount": "{done} of {total}",
+  "@importCount": {
+    "placeholders": {
+      "done": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "total": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
   }
 }

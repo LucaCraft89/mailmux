@@ -135,8 +135,15 @@ class ImportLine extends ConsumerWidget {
                 spacing: 6,
                 children: [
                   Text(
-                    '${running.map((a) => a.label).join(', ')} · '
-                    '${importText(l, all, left)}',
+                    // The bar shows how far it is.
+                    [
+                      l.importingFrom(running.map((a) => a.label).join(', ')),
+                      left != null
+                          ? importLeftText(l, left)
+                          : all.total != null
+                          ? l.importCount(all.done, all.total!)
+                          : null,
+                    ].nonNulls.join(' · '),
                     style: small?.copyWith(color: cs.onSurfaceVariant),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
