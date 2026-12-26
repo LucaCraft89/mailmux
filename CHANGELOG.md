@@ -12,6 +12,15 @@
   about how long it still takes
 - **Settings, About** shows the server's version too, and *Report a problem* opens the form on
   GitHub with versions and system filled in. You see first what goes in
+- **An account's sync no longer stops for good at one odd message.** A `€` in the wrong place of
+  a link crashed it, and the account still said *Active*. Such a message is now kept without its
+  text at worst, and a crashed sync starts again by itself
+- **Gmail: new mail comes during the import, and the import goes on steadily.** Google allows far
+  less since May 2026, about 100 messages a minute; Mailmux asked for more and was refused over
+  and over. The number of messages to import is right now, too
+- Mail with a wrong or missing character set reads right, and so do UTF-7, UTF-32 and file names
+  sent in pieces. Attached text files arrive exactly as they were sent
+- *Other addresses* is a list, with a field for the name and one for the address
 - A swipe that is set to *Nothing* changes the tab of the inbox
 
 ## 0.1.0-beta.3

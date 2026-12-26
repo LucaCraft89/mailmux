@@ -189,26 +189,39 @@ class _AccountCard extends ConsumerWidget {
                     children: [
                       Text(
                         account.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.titleMedium,
                       ),
                       Text(
-                        '${account.email} · ${account.provider.toUpperCase()}',
+                        [
+                          if (account.label != account.email) account.email,
+                          account.provider.toUpperCase(),
+                        ].join(' · '),
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ],
                   ),
                 ),
-                Chip(
-                  avatar: Icon(
-                    reauth
-                        ? Icons.key_off
-                        : account.status == AccountStatus.active
-                        ? Icons.check_circle_outline
-                        : Icons.warning_amber,
-                    size: 18,
+                // On a phone the address needs the room.
+                if (account.status == AccountStatus.active &&
+                    MediaQuery.sizeOf(context).width < 500)
+                  Tooltip(
+                    message: _status(l),
+                    child: Icon(Icons.check_circle_outline, color: cs.primary),
+                  )
+                else
+                  Chip(
+                    avatar: Icon(
+                      reauth
+                          ? Icons.key_off
+                          : account.status == AccountStatus.active
+                          ? Icons.check_circle_outline
+                          : Icons.warning_amber,
+                      size: 18,
+                    ),
+                    label: Text(_status(l)),
                   ),
-                  label: Text(_status(l)),
-                ),
                 PopupMenuButton<String>(
                   tooltip: l.moreActions,
                   onSelected: (v) {

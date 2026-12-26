@@ -25,6 +25,7 @@ use mailmux_store::blob::hash_raw;
 use mailmux_store::messages::{self, NewMessage};
 use rand::Rng;
 use tokio::sync::{mpsc, oneshot, watch, Mutex};
+use tracing::Instrument;
 
 use crate::keys::{account_aad, blob_aad};
 use crate::state::{AppState, Event};
@@ -143,14 +144,17 @@ impl SyncManager {
                             }
                             let (wtx, wrx) = mpsc::unbounded_channel();
                             let (atx, arx) = mpsc::unbounded_channel();
-                            let task = tokio::spawn(worker(
+                            let work = worker(
                                 st.clone(),
                                 threader.clone(),
                                 acc.clone(),
                                 wrx,
                                 arx,
                                 shutdown.clone(),
-                            ));
+                            );
+                            // Entered inside the worker, it would mark what others log too.
+                            let span = tracing::info_span!("sync", account = %acc.id, provider = ?acc.provider);
+                            let task = tokio::spawn(work.instrument(span));
                             workers.insert(
                                 acc.id,
                                 WorkerHandle {
@@ -366,8 +370,6 @@ async fn worker(
     actions: mpsc::UnboundedReceiver<()>,
     mut shutdown: watch::Receiver<bool>,
 ) {
-    let span = tracing::info_span!("sync", account = %acc.id, provider = ?acc.provider);
-    let _g = span.enter();
     let provider = match provider_for(&st, &acc).await {
         Ok(p) => p,
         Err(e) => {

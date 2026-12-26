@@ -81,9 +81,9 @@ edit info**. It has nothing to do with Mailmux.
 
 ## Import speed and quota
 
-Gmail counts API "quota units" per user per minute, and each downloaded
-message costs 5. Mailmux paces itself and slows down automatically when
-Google answers with a quota error, so a large first import never stalls; it
-just takes longer. If it is slower than you would like, check **APIs &
-Services → Gmail API → Quotas** for your project: the "per minute per user"
-limit there is what sets the pace.
+Since May 2026 Google lets an app fetch about **100 messages a minute** per
+account (6,000 "quota units", 60 for each message). That is 6,000 messages an
+hour: 20,000 take between three and four hours, 100,000 most of a day. Mailmux
+stays just below the limit, takes the newest mail first, and looks for new mail
+every half minute meanwhile. Closing the app or restarting the server does not
+start the import over.
