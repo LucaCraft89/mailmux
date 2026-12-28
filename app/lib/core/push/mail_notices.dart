@@ -27,6 +27,18 @@ abstract class NoticeTray {
   Future<void> group(List<MailNotice> all, {List<MailNotice> fresh = const []});
 }
 
+/// The number of a conversation's notification. Its own, because Android
+/// tells the buttons of notifications apart by it: with the same number the
+/// one for this mail would act on another.
+int noticeId(String threadId) {
+  final hex = threadId.replaceAll('-', '');
+  return int.tryParse(
+        hex.substring(hex.length < 7 ? 0 : hex.length - 7),
+        radix: 16,
+      ) ??
+      1;
+}
+
 /// Shows whom new mail is from. The push says only how many messages there
 /// are; the rest comes from the server.
 class MailNotices {

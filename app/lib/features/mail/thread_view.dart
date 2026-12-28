@@ -176,7 +176,10 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(describeError(l, e)),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 32),
+              child: Text(describeError(l, e), textAlign: TextAlign.center),
+            ),
             const SizedBox(height: 12),
             FilledButton.tonal(
               onPressed: () =>

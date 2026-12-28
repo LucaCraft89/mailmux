@@ -1516,5 +1516,5 @@
   "pushDetailsHint": "Mostra ogni conversazione con la prima riga e i pulsanti. Il telefono la chiede al tuo server; il servizio push non la vede mai. Se è disattivato: solo quanti messaggi ci sono.",
   "pushMailChannelDescription": "Nuove conversazioni, per account",
   "pushOtherChannelName": "Altri avvisi",
-  "pushButtonFailed": "Il server non è raggiungibile. Tocca per aprire la conversazione."
+  "pushButtonFailed": "Non fatto: il server non è raggiungibile. Tocca per aprire la conversazione."
 }

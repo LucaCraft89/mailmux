@@ -8,9 +8,8 @@ description: 'Get new mail notifications on Android without Google: set up ntfy 
 [ntfy](https://ntfy.sh) is a free app that waits for news and wakes other apps.
 It works without Google, and you can use the public server or your own.
 
-A notice from Mailmux says **how many** new messages there are, never from whom.
-Its contents are encrypted between your server and your phone, so the ntfy server
-cannot read them either.
+What passes through ntfy only says that there is new mail, and is encrypted between your
+server and your phone. The app then asks your server what came, and shows it.
 
 ## 1. Install ntfy
 
@@ -55,7 +54,15 @@ the next step.
 Tap **Send test notification**. Within a few seconds a notice says *Notifications
 are working*. From now on new mail shows up even while Mailmux is closed.
 
-<Shot phone src="push-notice.webp" alt="A notice about new mail" caption="Tapping it opens the inbox." />
+<Shot phone src="push-notice.webp" alt="Notifications with senders, first lines, a picture and buttons" caption="Tapping one opens that conversation." />
+
+Each conversation has its own notification, stacked by account: the sender with their picture,
+the subject and the first line. Opened out it has **Archive**, **Star** and **Mark as read**, and
+the first attached picture. It goes away once you have read the mail somewhere else and open the
+app, or at the next new mail.
+
+If others can see your screen, turn off **Sender and subject in notifications** below the
+switch. Then a notice only says how many new messages there are.
 
 In ntfy you see an entry *com.lucacraft89.mailmux (UnifiedPush)*. Leave it
 there: it is Mailmux's line.

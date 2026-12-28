@@ -132,6 +132,7 @@ Future<void> onNoticeButton(NotificationResponse r) async {
           tag: 'mailmux-failed',
           renotify: true,
         ),
+        id: noticeId(thread),
         payload: r.payload,
       );
     }
@@ -142,7 +143,6 @@ Future<void> onNoticeButton(NotificationResponse r) async {
 
 /// New mail as notifications: whom it is from, what it is about, buttons.
 class _AndroidTray implements NoticeTray {
-  static const _id = 1;
   static const _groupId = 2;
   static const _pictures = MethodChannel('mailmux/notice_pictures');
 
@@ -203,12 +203,13 @@ class _AndroidTray implements NoticeTray {
     Uint8List? picture,
   }) async {
     final subject = n.subject.isEmpty ? _l.noSubject : n.subject;
+    final line = n.snippet.isEmpty ? subject : '$subject · ${n.snippet}';
     final face = await _avatar(n, avatar);
     const esc = HtmlEscape(HtmlEscapeMode.element);
     await _notifications.show(
-      id: _id,
+      id: noticeId(n.threadId),
       title: n.sender,
-      body: n.snippet.isEmpty ? subject : '$subject\n${n.snippet}',
+      body: line,
       payload: jsonEncode({
         'thread': n.threadId,
         'account': n.accountId,
@@ -224,7 +225,7 @@ class _AndroidTray implements NoticeTray {
               ? BigPictureStyleInformation(
                   ByteArrayAndroidBitmap(picture),
                   contentTitle: n.sender,
-                  summaryText: subject,
+                  summaryText: line,
                 )
               : BigTextStyleInformation(
                   '<b>${esc.convert(subject)}</b><br>${esc.convert(n.snippet)}',
@@ -254,7 +255,7 @@ class _AndroidTray implements NoticeTray {
 
   @override
   Future<void> cancel(String threadId) =>
-      _notifications.cancel(id: _id, tag: _tag(threadId));
+      _notifications.cancel(id: noticeId(threadId), tag: _tag(threadId));
 
   @override
   Future<void> group(
@@ -297,7 +298,10 @@ class _AndroidTray implements NoticeTray {
   /// After [gone] went with its button: an empty group goes as well.
   Future<void> closeEmptyGroup(String account, String gone) async {
     final left = (await _notifications.getActiveNotifications()).any(
-      (n) => n.groupKey == account && n.id == _id && n.tag != _tag(gone),
+      (n) =>
+          n.groupKey == account &&
+          (n.tag?.startsWith('mail:') ?? false) &&
+          n.tag != _tag(gone),
     );
     if (!left) {
       await _notifications.cancel(id: _groupId, tag: _groupTag(account));
@@ -316,8 +320,9 @@ Future<void> tidyAndroidNotices(MailmuxApi api) async {
   }
 }
 
-/// Whether the new mail is shown for what it is.
-Future<bool> _showMail() async {
+/// Shows new mail for what it is; false if it cannot.
+@visibleForTesting
+Future<bool> showNewMail() async {
   final prefs = await SharedPreferences.getInstance();
   await prefs.reload();
   if (prefs.getBool(noticeDetailsKey) == false) return false;
@@ -416,7 +421,7 @@ void _onMessage(PushMessage message, String instance) {
   unawaited(() async {
     try {
       await _ensureNotifications();
-      if (notice.tag == PushNotice.newMailTag && await _showMail()) return;
+      if (notice.tag == PushNotice.newMailTag && await showNewMail()) return;
       await _show(notice);
     } catch (e) {
       debugPrint('notification failed: $e');
@@ -424,11 +429,11 @@ void _onMessage(PushMessage message, String instance) {
   }());
 }
 
-Future<void> _show(PushNotice notice, {String? payload}) {
+Future<void> _show(PushNotice notice, {int id = 0, String? payload}) {
   final l = deviceStrings();
   return _notifications.show(
     // One notification per tag: they replace each other.
-    id: 0,
+    id: id,
     title: notice.title,
     body: notice.body,
     payload: payload,

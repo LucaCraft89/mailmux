@@ -60,6 +60,14 @@ void main() {
         'picture': picture,
       };
 
+  test('every conversation has its own number', () {
+    const a = '01a2be21-7ccd-76d0-b23a-9cdee34208bc';
+    const b = '01a2be21-7cf8-7372-aa58-6c0329a233ae';
+    expect(noticeId(a), isNot(noticeId(b)));
+    // Times 16 in the plugin, and 32 bits.
+    expect(noticeId(a), inInclusiveRange(1, 0xfffffff));
+  });
+
   test('new mail is shown once, with its pictures, until it is read', () async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
@@ -104,11 +112,7 @@ void main() {
     // A reply replaces the one of its conversation; read mail goes.
     list = [notice('a', 'm3')];
     await notices.onPush();
-    expect(tray.log, [
-      'gone b',
-      'gone old',
-      'From a: About m3 !',
-    ]);
+    expect(tray.log, ['gone b', 'gone old', 'From a: About m3 !']);
     tray.log.clear();
     list = [notice('c', 'm4')];
     await notices.tidy();
