@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +10,8 @@ import 'package:mailmux/features/mail/booking_card.dart';
 import 'package:mailmux/features/mail/invite_card.dart';
 import 'package:mailmux/l10n/l10n.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'package:mailmux/features/settings/calendar_screen.dart';
 
 import '../helpers/fakes.dart';
 
@@ -42,6 +45,7 @@ void main() {
   Future<void> show(WidgetTester tester, Map<String, dynamic> j) =>
       tester.pumpWidget(
         ProviderScope(
+          overrides: [calendarsProvider.overrideWith((_) async => const [])],
           child: MaterialApp(
             localizationsDelegates: AppLocalizations.localizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
@@ -93,6 +97,7 @@ void main() {
   testWidgets('shows a booking in the time of its place', (tester) async {
     Future<void> card(Map<String, dynamic> j) => tester.pumpWidget(
       ProviderScope(
+        overrides: [calendarsProvider.overrideWith((_) async => const [])],
         child: MaterialApp(
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
@@ -131,12 +136,14 @@ void main() {
   group('answering', () {
     late List<http.Request> sent;
     late String? answer;
-    late String level;
+    var level = 'normal';
     Map<String, dynamic>? calendar;
     var googleStarts = 0;
     var outlookStarts = 0;
     String? autoCalendar;
     Object? chosen;
+    List<Object>? calendars;
+    Map<String, String>? placed;
     var plans = <Object>[];
 
     Future<void> open(WidgetTester tester) async {
@@ -167,7 +174,8 @@ void main() {
             return jsonResponse({'ok': true});
           }
           if (req.url.path.endsWith('/invite/calendar')) {
-            return calendar == null
+            placed = req.url.queryParameters;
+            return calendar == null && calendars == null
                 ? jsonResponse({'error': 'no_calendar'}, 400)
                 : jsonResponse({'result': 'added', 'calendar': 'Work'});
           }
@@ -191,7 +199,12 @@ void main() {
           }
           if (req.url.path == '/api/v1/calendar/choose') {
             chosen = jsonDecode(req.body);
-            return jsonResponse(calendar!);
+            return jsonResponse(calendar ?? {});
+          }
+          if (req.url.path == '/api/v1/calendars') {
+            return calendars == null
+                ? jsonResponse({'error': 'not found'}, 404)
+                : jsonResponse(calendars!);
           }
           if (req.url.path == '/api/v1/calendar') {
             if (req.method == 'PUT') {
@@ -209,7 +222,10 @@ void main() {
           return switch (req.url.path) {
             '/api/v1/setup' => jsonResponse({'needs_setup': false}),
             '/api/v1/auth/me' => jsonResponse(meJson()),
-            '/api/v1/accounts' => jsonResponse([accountJson()]),
+            '/api/v1/accounts' => jsonResponse([
+              accountJson(),
+              {...accountJson(), 'id': 'a2', 'email': 'work@x.example'},
+            ]),
             '/api/v1/mailboxes' => jsonResponse([]),
             '/api/v1/threads' => jsonResponse([threadJson('t0', 'Budget')]),
             '/api/v1/threads/t0' => jsonResponse([row]),
@@ -326,12 +342,68 @@ void main() {
         tester.binding.handleAppLifecycleStateChanged(s);
       }
       await settle(tester);
-      expect(find.text('Google Calendar'), findsOneWidget);
+      expect(find.text('Google Calendar'), findsNWidgets(2));
       expect(find.text('me@gmail.example'), findsOneWidget);
       expect(find.byKey(const Key('calendar.error')), findsOneWidget);
       await tester.tap(find.byKey(const Key('calendar.auto')));
       await settle(tester);
       expect(chosen, {'auto': false});
+    });
+
+    testWidgets('several calendars', (tester) async {
+      level = 'normal';
+      Map<String, Object?> at(String id, List<String> names) => {
+        'id': id,
+        'url': 'https://$id.example/',
+        'username': '$id-user',
+        'calendars': [
+          for (final n in names) {'url': 'https://$id.example/$n/', 'name': n},
+        ],
+        'calendar': 'https://$id.example/${names.first}/',
+        'accounts': <Object>[],
+      };
+      calendars = [
+        at('home', ['Family', 'Sport']),
+        at('office', ['Meetings']),
+      ];
+      addTearDown(() => calendars = null);
+      await open(tester);
+      // The usual one, or one the user picks.
+      await tester.tap(find.byKey(const Key('invite.calendar')));
+      await settle(tester);
+      expect(placed, isEmpty);
+      await tester.tap(find.byKey(const Key('invite.calendars')));
+      await settle(tester);
+      expect(textContaining('office.example · office-user'), findsWidgets);
+      await tester.tap(find.text('Meetings').last);
+      await settle(tester);
+      expect(placed, {
+        'target': 'office',
+        'calendar': 'https://office.example/Meetings/',
+      });
+
+      unawaited(
+        tester
+            .state<NavigatorState>(find.byType(Navigator).first)
+            .push(
+              MaterialPageRoute<void>(builder: (_) => const CalendarScreen()),
+            ),
+      );
+      await settle(tester);
+      expect(textContaining('Main · home-user'), findsWidgets);
+      await tester.tap(find.text('office.example'));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('calendar.for.work@x.example')));
+      await settle(tester);
+      expect(chosen, {
+        'id': 'office',
+        'accounts': ['a2'],
+      });
+      await tester.ensureVisible(find.byKey(const Key('calendar.main')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('calendar.main')));
+      await settle(tester);
+      expect(chosen, {'id': 'office', 'main': true});
     });
 
     testWidgets('sends to Microsoft for an Outlook calendar', (tester) async {
@@ -362,7 +434,7 @@ void main() {
         tester.binding.handleAppLifecycleStateChanged(s);
       }
       await settle(tester);
-      expect(find.text('Outlook'), findsOneWidget);
+      expect(find.text('Outlook'), findsNWidgets(2));
       expect(textContaining('Outlook no longer lets'), findsWidgets);
       await tester.tap(find.byKey(const Key('calendar.signin')));
       await settle(tester);

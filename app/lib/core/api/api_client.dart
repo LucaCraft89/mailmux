@@ -1697,10 +1697,15 @@ class MailmuxApi {
     },
   );
 
-  /// The calendar events are added to, null when none is connected.
-  Future<CalendarTarget?> calendar() async {
-    final j = await _json('GET', '/calendar');
-    return j is Json ? CalendarTarget.fromJson(j) : null;
+  /// The accounts whose calendars events are added to, the main one first.
+  Future<List<CalendarTarget>> calendars() async {
+    try {
+      return (await _list('/calendars')).map(CalendarTarget.fromJson).toList();
+    } on NotFoundException {
+      // A server from before there could be several.
+      final j = await _json('GET', '/calendar');
+      return [if (j is Json) CalendarTarget.fromJson(j)];
+    }
   }
 
   Future<CalendarTarget> connectCalendar(
@@ -1715,12 +1720,26 @@ class MailmuxApi {
     ),
   );
 
-  Future<void> chooseCalendar(String url) =>
-      _obj('POST', '/calendar/choose', body: {'calendar': url});
-
-  /// Whether events in new mail are added without being asked.
-  Future<void> setCalendarAuto(bool on) =>
-      _obj('POST', '/calendar/choose', body: {'auto': on});
+  /// Changes the settings of [t]: the calendar events go to, whether those
+  /// in new mail are added without being asked ([auto]), and the mail
+  /// accounts whose events go there. [main] makes it the main one.
+  Future<void> changeCalendar(
+    CalendarTarget t, {
+    String? calendar,
+    bool? auto,
+    List<String>? accounts,
+    bool main = false,
+  }) => _obj(
+    'POST',
+    '/calendar/choose',
+    body: {
+      if (t.id.isNotEmpty) 'id': t.id,
+      'calendar': ?calendar,
+      'auto': ?auto,
+      'accounts': ?accounts,
+      if (main) 'main': true,
+    },
+  );
 
   /// The consent page for adding events to a Google or Outlook calendar.
   Future<Uri> startCalendarSignIn(OAuthIdp idp, {String? loginHint}) async =>
@@ -1735,26 +1754,30 @@ class MailmuxApi {
         ),
       );
 
-  Future<void> disconnectCalendar() => _obj('DELETE', '/calendar');
+  Future<void> disconnectCalendar(CalendarTarget t) =>
+      _obj('DELETE', '/calendar', query: {if (t.id.isNotEmpty) 'id': t.id});
 
   /// Brings the calendar in line with the message's event. `result` is
   /// `added`, `updated`, `removed`, `absent` or `outdated`.
-  /// With [booking], the message's booking with that index.
-  Future<({String result, String calendar})> eventToCalendar(
+  /// With [booking], the message's booking with that index. [to] is a
+  /// calendar the user chose; else the server knows where it belongs.
+  Future<CalendarResult> eventToCalendar(
     String messageId, {
     int? booking,
+    CalendarChoice? to,
   }) async {
     final what = booking == null ? 'invite' : 'bookings/$booking';
     final j = await _obj(
       'POST',
       '/messages/${Uri.encodeComponent(messageId)}/$what/calendar',
+      query: _to(to),
     );
-    return (result: jString(j, 'result'), calendar: jString(j, 'calendar'));
+    return _calendarResult(j);
   }
 
   /// Adds an event made out of the message's plan number [plan]. Without
   /// [allDay], [start] and [end] are moments.
-  Future<({String result, String calendar})> planToCalendar(
+  Future<CalendarResult> planToCalendar(
     String messageId,
     int plan, {
     required String title,
@@ -1762,6 +1785,7 @@ class MailmuxApi {
     required DateTime end,
     required bool allDay,
     String location = '',
+    CalendarChoice? to,
   }) async {
     String at(DateTime t) => allDay
         ? t.toIso8601String().substring(0, 10)
@@ -1769,6 +1793,7 @@ class MailmuxApi {
     final j = await _obj(
       'POST',
       '/messages/${Uri.encodeComponent(messageId)}/plans/$plan/calendar',
+      query: _to(to),
       body: {
         'title': title,
         'start': at(start),
@@ -1776,8 +1801,18 @@ class MailmuxApi {
         if (location.isNotEmpty) 'location': location,
       },
     );
-    return (result: jString(j, 'result'), calendar: jString(j, 'calendar'));
+    return _calendarResult(j);
   }
+
+  static Map<String, String> _to(CalendarChoice? c) => {
+    if (c != null) ...{'target': c.target, 'calendar': c.calendar},
+  };
+
+  static CalendarResult _calendarResult(Json j) => (
+    result: jString(j, 'result'),
+    calendar: jString(j, 'calendar'),
+    movedFrom: jStringOrNull(j, 'moved_from'),
+  );
 
   /// Address books read from CardDAV servers.
   /// Where assistants connect.

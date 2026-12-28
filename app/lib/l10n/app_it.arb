@@ -1516,5 +1516,14 @@
   "pushDetailsHint": "Mostra ogni conversazione con la prima riga e i pulsanti. Il telefono la chiede al tuo server; il servizio push non la vede mai. Se è disattivato: solo quanti messaggi ci sono.",
   "pushMailChannelDescription": "Nuove conversazioni, per account",
   "pushOtherChannelName": "Altri avvisi",
-  "pushButtonFailed": "Non fatto: il server non è raggiungibile. Tocca per aprire la conversazione."
+  "pushButtonFailed": "Non fatto: il server non è raggiungibile. Tocca per aprire la conversazione.",
+  "calendarMoved": "Spostato da {from} a {name}",
+  "calendarAddTo": "Aggiungi a {name}",
+  "calendarOther": "Scegli il calendario",
+  "calendarAnother": "Collegane un altro",
+  "calendarMain": "Principale",
+  "calendarMakeMain": "Rendi principale",
+  "calendarAccounts": "Eventi dalla posta di",
+  "calendarAccountsHint": "Gli eventi nella posta di questi account vanno qui, tutti gli altri nel calendario principale.",
+  "calendarAccountsMain": "Qui va tutto ciò per cui non è scelto un altro calendario."
 }

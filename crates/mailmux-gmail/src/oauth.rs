@@ -68,7 +68,8 @@ pub fn random_state() -> String {
 }
 
 /// Consent URL. `access_type=offline` + `prompt=consent` make Google return a
-/// refresh token on every consent, not just the first one.
+/// refresh token on every consent, not just the first one. `select_account`
+/// lets the user pick another account than the browser's.
 pub fn authorization_url(
     scopes: &str,
     client_id: &str,
@@ -84,7 +85,7 @@ pub fn authorization_url(
             ("response_type", "code"),
             ("scope", scopes),
             ("access_type", "offline"),
-            ("prompt", "consent"),
+            ("prompt", "select_account consent"),
             ("state", state),
             ("code_challenge", pkce_challenge),
             ("code_challenge_method", "S256"),
@@ -289,7 +290,7 @@ mod tests {
             "https://www.googleapis.com/auth/gmail.modify openid email"
         );
         assert_eq!(q["access_type"], "offline");
-        assert_eq!(q["prompt"], "consent");
+        assert_eq!(q["prompt"], "select_account consent");
         assert!(!q.contains_key("include_granted_scopes"));
         assert_eq!(q["state"], "st&x");
         assert_eq!(q["code_challenge"], "chal");

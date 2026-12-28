@@ -8,6 +8,7 @@ import '../../core/toast/toast.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import '../settings/calendar_screen.dart';
+import 'calendar_button.dart';
 import '../theme/theme_settings.dart';
 
 /// A meeting the text of a message talks about, offered for the calendar.
@@ -103,6 +104,9 @@ class _PlanDialogState extends ConsumerState<_PlanDialog> {
   late Duration? _end = widget.plan.end ?? _hourAfter(widget.plan.time);
   bool _busy = false;
 
+  /// Null: the usual one.
+  (CalendarChoice, String)? _to;
+
   static Duration? _hourAfter(Duration? t) =>
       t == null ? null : t + const Duration(hours: 1);
 
@@ -172,13 +176,10 @@ class _PlanDialogState extends ConsumerState<_PlanDialog> {
             end: _start == null ? day : at(_end!),
             allDay: _start == null,
             location: _place.text.trim(),
+            to: _to?.$1,
           );
       navigator.pop();
-      toasts.show(
-        r.result == 'updated'
-            ? l.calendarUpdated(r.calendar)
-            : l.calendarAdded(r.calendar),
-      );
+      toasts.show(calendarToast(l, r));
     } on ApiException catch (e) {
       if (e.message == 'no_calendar') {
         await navigator.push(
@@ -270,6 +271,10 @@ class _PlanDialogState extends ConsumerState<_PlanDialog> {
         ),
       ),
       actions: [
+        CalendarMenu(
+          key: const Key('plan.calendars'),
+          onChosen: (to, name) => setState(() => _to = (to, name)),
+        ),
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: Text(l.cancel),
@@ -279,7 +284,10 @@ class _PlanDialogState extends ConsumerState<_PlanDialog> {
           onPressed: _busy || _date == null || _title.text.trim().isEmpty
               ? null
               : _save,
-          child: Text(l.planAdd),
+          child: Text(
+            _to == null ? l.planAdd : l.calendarAddTo(_to!.$2),
+            overflow: TextOverflow.ellipsis,
+          ),
         ),
       ],
     );

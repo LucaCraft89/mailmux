@@ -29,6 +29,7 @@ pub const TABLES: &[(&str, &str)] = &[
     ("carddav_sources", "TRUE"),
     ("carddav_entries", "TRUE"),
     ("calendar_targets", "TRUE"),
+    ("calendar_places", "TRUE"),
     ("sender_lists", "TRUE"),
     ("away", "TRUE"),
     ("away_replies", "TRUE"),

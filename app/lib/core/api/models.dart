@@ -826,6 +826,8 @@ class Away {
 /// The calendar events are added to.
 class CalendarTarget {
   const CalendarTarget({
+    this.id = '',
+    this.accounts = const [],
     this.kind = 'caldav',
     this.auto = false,
     this.error,
@@ -834,6 +836,12 @@ class CalendarTarget {
     required this.calendars,
     required this.calendar,
   });
+
+  /// Empty from servers that know only one.
+  final String id;
+
+  /// Mail accounts whose events go here rather than to the main one.
+  final List<String> accounts;
 
   /// `caldav`, `google` or `microsoft`.
   final String kind;
@@ -864,6 +872,8 @@ class CalendarTarget {
   };
 
   factory CalendarTarget.fromJson(Json j) => CalendarTarget(
+    id: jString(j, 'id'),
+    accounts: jStringList(j, 'accounts'),
     kind: jString(j, 'kind'),
     url: jString(j, 'url'),
     username: jString(j, 'username'),
@@ -3393,3 +3403,9 @@ class MailNotice {
     picture: j['picture'] == null ? null : jInt(j, 'picture'),
   );
 }
+
+/// One calendar of one of the user's calendar accounts.
+typedef CalendarChoice = ({String target, String calendar});
+
+/// What became of an event, and in which calendar.
+typedef CalendarResult = ({String result, String calendar, String? movedFrom});

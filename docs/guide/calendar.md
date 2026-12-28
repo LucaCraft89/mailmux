@@ -11,7 +11,8 @@ An invitation shows its time, place and guests above the message; answer it ther
 trains, hotels, tables and parcels that shops describe in their mail get a card too, and
 so do plain sentences such as *Dinner on Saturday at 8?*
 
-**Settings, Calendar** connects the calendar they go to:
+**Settings, Calendar** connects the calendars they go to, as many as you like: two Google
+accounts, a Nextcloud and an Outlook, for example.
 
 | | |
 | --- | --- |
@@ -21,6 +22,16 @@ so do plain sentences such as *Dinner on Saturday at 8?*
 
 **Add to calendar** is then one tap. *Add events automatically* does it by itself, for
 people you know and senders whose address is verified, and keeps up with changes.
+
+With more than one connected:
+
+- One is the **main** calendar. Everything goes there unless you say otherwise.
+- **Events from mail to** gives a mail account its own calendar, so that invitations to your
+  work address go to the calendar of your work.
+- The arrow next to **Add to calendar** puts a single event into any other. If it was in one
+  already, it moves.
+- Changes and cancellations follow an event to where it is.
+- *Add events automatically* is set for each one.
 
 Mailmux never writes guests into Google and Outlook calendars, because both would send them
 an invitation. When the invitation went to that same Google or Outlook address, the event is

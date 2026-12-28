@@ -1,4 +1,4 @@
-//! Adds events from new mail to the calendar without being asked, when the
+//! Adds events from new mail to the calendars without being asked, when the
 //! user turned that on. Anyone can send an invitation, so only senders the
 //! user knows get this far; the rest wait for the button.
 
@@ -11,8 +11,9 @@ use mailmux_mime::{ParsedMessage, TrustLevel};
 use mailmux_store::calendar::{self as store, Target};
 use mailmux_store::{messages, senders, Tx};
 use tokio::sync::watch;
+use uuid::Uuid;
 
-use crate::api::calendar::{apply, name, sign_in, Session};
+use crate::api::calendar::{apply, keep_place, name, pick, sign_in, Session};
 use crate::api::mail::answering;
 use crate::caldav::Outcome;
 use crate::error::ApiError;
@@ -42,45 +43,77 @@ async fn batch(st: &AppState) -> anyhow::Result<()> {
     let mut tx = st.store.system_tx().await?;
     let due = store::due(&mut tx, BATCH).await?;
     tx.commit().await?;
-    let mut clients: HashMap<UserId, Session> = HashMap::new();
+    let mut clients: HashMap<Uuid, Session> = HashMap::new();
     // A calendar that just failed is not asked again for the next message.
     let mut failed = BTreeSet::new();
     for (user, id) in due {
-        if failed.contains(&user) {
-            continue;
-        }
         let mut tx = st.store.user_tx(user).await?;
-        let target = store::get(&mut tx, user).await?.filter(|t| t.auto);
+        let targets = store::list(&mut tx, user).await?;
         tx.commit().await?;
-        let done = match &target {
-            Some(t) => one(st, user, id, t, &mut clients).await,
-            None => Ok(false),
+        let done = match targets.iter().any(|t| t.auto) {
+            true => one(st, user, id, &targets, &mut clients, &failed).await,
+            false => Ok(Done::Nothing),
         };
         let mut tx = st.store.user_tx(user).await?;
-        match done {
-            Ok(added) => {
-                let to = target.as_ref().filter(|_| added).map(|t| name(t).unwrap_or_default());
-                store::dequeue(&mut tx, id, to).await?;
-                if added {
-                    store::set_error(&mut tx, user, None).await?;
-                }
+        match &done {
+            Ok(Done::Nothing) => store::dequeue(&mut tx, id, None).await?,
+            Ok(Done::Changed(to, calendar)) => {
+                store::dequeue(&mut tx, id, Some(calendar)).await?;
+                store::set_error(&mut tx, *to, None).await?;
             }
-            Err(ApiError::BadRequest(code)) => {
-                failed.insert(user);
-                store::set_error(&mut tx, user, Some(&code)).await?;
+            Ok(Done::Later) => {}
+            Err(Failed::At(to, code)) => {
+                failed.insert(*to);
+                store::set_error(&mut tx, *to, Some(code)).await?;
             }
-            Err(e) => tracing::warn!(message = %id.0, error = ?e, "events of a new message not added; trying again later"),
+            Err(Failed::Other(e)) => {
+                tracing::warn!(message = %id.0, error = ?e, "events of a new message not added; trying again later");
+            }
         }
         tx.commit().await?;
-        if target.is_some() {
+        if !matches!(done, Ok(Done::Nothing | Done::Later)) {
             st.notify(user, Event::Changed { seq_hint: None });
         }
     }
     Ok(())
 }
 
-/// Whether the message changed the calendar.
-async fn one(st: &AppState, user: UserId, id: MessageId, t: &Target, clients: &mut HashMap<UserId, Session>) -> Result<bool, ApiError> {
+enum Done {
+    Nothing,
+    /// The account and the name of the calendar that changed last.
+    Changed(Uuid, String),
+    /// Its calendar failed for an earlier message.
+    Later,
+}
+
+enum Failed {
+    /// This calendar account, with an API error code.
+    At(Uuid, String),
+    Other(ApiError),
+}
+
+impl<E: Into<ApiError>> From<E> for Failed {
+    fn from(e: E) -> Self {
+        Failed::Other(e.into())
+    }
+}
+
+fn at(t: &Target) -> impl Fn(ApiError) -> Failed + '_ {
+    |e| match e {
+        ApiError::BadRequest(code) => Failed::At(t.id, code),
+        e => Failed::Other(e),
+    }
+}
+
+/// Brings the calendars in line with the message.
+async fn one(
+    st: &AppState,
+    user: UserId,
+    id: MessageId,
+    targets: &[Target],
+    clients: &mut HashMap<Uuid, Session>,
+    failed: &BTreeSet<Uuid>,
+) -> Result<Done, Failed> {
     let mut tx = st.store.user_tx(user).await?;
     let row = messages::get_message(&mut tx, id).await?;
     let again = store::auto_calendar(&mut tx, id).await?;
@@ -91,7 +124,7 @@ async fn one(st: &AppState, user: UserId, id: MessageId, t: &Target, clients: &m
     tx.commit().await?;
     let old = row.date.is_some_and(|d| d < Utc::now() - MAX_AGE);
     if again.is_none() && (old || !in_reach(&row.mailboxes)) {
-        return Ok(false);
+        return Ok(Done::Nothing);
     }
     let raw = crate::trust::read(st, user, &row.blob_hash).await?;
     let (parsed, invite, files) = tokio::task::spawn_blocking(move || {
@@ -103,7 +136,7 @@ async fn one(st: &AppState, user: UserId, id: MessageId, t: &Target, clients: &m
     .await
     .map_err(anyhow::Error::from)?;
     if files.is_empty() {
-        return Ok(false);
+        return Ok(Done::Nothing);
     }
     let mut tx = st.store.user_tx(user).await?;
     let auth = crate::trust::AuthFacts::load(&mut tx, row.account_id, &parsed, dkim).await?;
@@ -114,20 +147,31 @@ async fn one(st: &AppState, user: UserId, id: MessageId, t: &Target, clients: &m
     };
     tx.commit().await?;
     if !known {
-        return Ok(false);
+        return Ok(Done::Nothing);
     }
-    if let std::collections::hash_map::Entry::Vacant(e) = clients.entry(user) {
-        e.insert(sign_in(st, user, t).await?);
-    }
-    let mut changed = false;
+    let mut done = Done::Nothing;
     let declined = again.as_deref() == Some("declined");
     for (ics, from) in files {
         let ics = if declined { mailmux_mime::as_cancelled(&ics).unwrap_or(ics) } else { ics };
+        let Some(uid) = mailmux_mime::invite_uid(&ics) else { continue };
+        let mut tx = st.store.user_tx(user).await?;
+        let place = store::place(&mut tx, user, &uid).await?;
+        tx.commit().await?;
+        let Some(t) = pick(targets, row.account_id, place).filter(|t| t.auto) else { continue };
+        if failed.contains(&t.id) {
+            return Ok(Done::Later);
+        }
+        if let std::collections::hash_map::Entry::Vacant(e) = clients.entry(t.id) {
+            e.insert(sign_in(st, user, &t).await.map_err(at(&t))?);
+        }
         let me = me.as_ref().map(|(a, b)| (a.as_str(), b.as_str()));
-        let outcome = apply(&clients[&user], t, &ics, me, from.as_deref()).await?;
-        changed |= matches!(outcome, Outcome::Added | Outcome::Updated | Outcome::Removed);
+        let outcome = apply(&clients[&t.id], &t, &ics, me, from.as_deref()).await.map_err(at(&t))?;
+        keep_place(st, user, &uid, &t, outcome).await?;
+        if matches!(outcome, Outcome::Added | Outcome::Updated | Outcome::Removed) {
+            done = Done::Changed(t.id, name(&t).unwrap_or_default().to_owned());
+        }
     }
-    Ok(changed)
+    Ok(done)
 }
 
 /// Not in Spam or Trash, nor only among the user's own.

@@ -3667,5 +3667,31 @@
   "pushDetailsHint": "Shows each conversation with its first line and buttons. The phone fetches this from your server; the push service never sees it. Off: only how many messages there are.",
   "pushMailChannelDescription": "New conversations, by account",
   "pushOtherChannelName": "Other notices",
-  "pushButtonFailed": "Not done: the server could not be reached. Tap to open the conversation."
+  "pushButtonFailed": "Not done: the server could not be reached. Tap to open the conversation.",
+  "calendarMoved": "Moved from {from} to {name}",
+  "@calendarMoved": {
+    "placeholders": {
+      "from": {
+        "type": "String"
+      },
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "calendarAddTo": "Add to {name}",
+  "@calendarAddTo": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "calendarOther": "Choose the calendar",
+  "calendarAnother": "Connect another",
+  "calendarMain": "Main",
+  "calendarMakeMain": "Make it the main one",
+  "calendarAccounts": "Events from mail to",
+  "calendarAccountsHint": "Events in mail to these accounts go here, all others to the main calendar.",
+  "calendarAccountsMain": "Everything goes here that no other calendar is chosen for."
 }
