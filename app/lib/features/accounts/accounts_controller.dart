@@ -68,8 +68,14 @@ class AccountGroupsController extends AsyncNotifier<List<AccountGroup>> {
     return api.accountGroups();
   }
 
-  Future<AccountGroup> create(String name, List<String> accountIds) async {
-    final g = await ref.read(apiProvider).createAccountGroup(name, accountIds);
+  Future<AccountGroup> create(
+    String name,
+    List<String> accountIds,
+    List<GroupAddress> addresses,
+  ) async {
+    final g = await ref
+        .read(apiProvider)
+        .createAccountGroup(name, accountIds, addresses);
     if (ref.mounted) state = AsyncData([...?state.value, g]);
     return g;
   }
@@ -77,7 +83,7 @@ class AccountGroupsController extends AsyncNotifier<List<AccountGroup>> {
   Future<void> save(AccountGroup g) async {
     final saved = await ref
         .read(apiProvider)
-        .updateAccountGroup(g.id, g.name, g.accountIds);
+        .updateAccountGroup(g.id, g.name, g.accountIds, g.addresses);
     if (!ref.mounted) return;
     state = AsyncData([
       for (final x in state.value ?? const <AccountGroup>[])

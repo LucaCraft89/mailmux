@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/api/models.dart';
 import '../../core/toast/toast.dart';
 import '../../l10n/l10n.dart';
+import '../accounts/address_marks.dart';
 import '../accounts/accounts_controller.dart';
 import '../auth/session_controller.dart';
 import '../compose/signature.dart';
@@ -38,7 +39,7 @@ class SignaturesScreen extends ConsumerWidget {
                   key: Key('signature.${a.id}'),
                   leading: CircleAvatar(
                     radius: 8,
-                    backgroundColor: Color(a.colorValue),
+                    backgroundColor: ref.watch(addressColorsProvider).of(a),
                   ),
                   title: Text(a.email),
                   subtitle: Text(

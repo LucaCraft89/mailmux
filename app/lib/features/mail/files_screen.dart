@@ -75,6 +75,7 @@ class _FilesScreenState extends ConsumerState<FilesScreen> {
             q: _query.text.trim(),
             kind: _kind,
             account: scope.accountId,
+            address: scope.address,
             group: scope.groupId,
             after: next ? _files?.lastOrNull : null,
             limit: _page,

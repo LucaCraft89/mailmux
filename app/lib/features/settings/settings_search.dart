@@ -198,6 +198,7 @@ List<SettingsEntry> settingsEntries(AppLocalizations l, WidgetRef ref) {
     custom(l.swipeActions, l.swipeHint),
     custom(l.hoverActions, l.hoverHint(maxHoverActions)),
     custom(l.toolbarActions, l.toolbarHint),
+    custom(l.marks, l.marksHint),
     custom(l.navigationList, l.navigationHint),
     SettingsEntry(l.rules, hint: l.rulesHint, open: (_) => const RulesScreen()),
     SettingsEntry(

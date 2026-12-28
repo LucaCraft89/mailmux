@@ -23,7 +23,7 @@ import '../../core/widgets/loading.dart';
 List<ThreadOp> opsForView(MailView view) => view.isMailbox || view.isLabel
     ? const [ThreadOp.trash, ThreadOp.spam]
     : switch (view.folder) {
-        Folder.inbox || Folder.snoozed => const [
+        Folder.inbox || Folder.starred || Folder.snoozed => const [
           ThreadOp.archive,
           ThreadOp.trash,
           ThreadOp.spam,

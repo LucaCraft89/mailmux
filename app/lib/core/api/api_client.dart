@@ -1195,6 +1195,7 @@ class MailmuxApi {
   Future<List<ThreadSummary>> threads({
     String? role,
     String? account,
+    String? address,
     String? group,
     String? mailboxId,
     String? category,
@@ -1205,8 +1206,13 @@ class MailmuxApi {
   }) async => (await _list(
     '/threads',
     query: {
-      if (role == 'snoozed') 'snoozed': 'true' else 'role': role,
+      // Not roles, but views over every folder.
+      if (role == 'snoozed' || role == 'starred')
+        role!: 'true'
+      else
+        'role': role,
       'account': account,
+      'address': address,
       'group': group,
       'mailbox_id': mailboxId,
       'category': category,
@@ -1365,14 +1371,28 @@ class MailmuxApi {
   Future<List<AccountGroup>> accountGroups() async =>
       (await _list('/account-groups')).map(AccountGroup.fromJson).toList();
 
+  static Json _groupBody(
+    String name,
+    List<String> accountIds,
+    List<GroupAddress> addresses,
+  ) => {
+    'name': name,
+    'account_ids': accountIds,
+    'addresses': [
+      for (final a in addresses)
+        {'account_id': a.accountId, 'address': a.address},
+    ],
+  };
+
   Future<AccountGroup> createAccountGroup(
     String name,
     List<String> accountIds,
+    List<GroupAddress> addresses,
   ) async => AccountGroup.fromJson(
     await _obj(
       'POST',
       '/account-groups',
-      body: {'name': name, 'account_ids': accountIds},
+      body: _groupBody(name, accountIds, addresses),
     ),
   );
 
@@ -1380,11 +1400,12 @@ class MailmuxApi {
     String id,
     String name,
     List<String> accountIds,
+    List<GroupAddress> addresses,
   ) async => AccountGroup.fromJson(
     await _obj(
       'PUT',
       '/account-groups/${Uri.encodeComponent(id)}',
-      body: {'name': name, 'account_ids': accountIds},
+      body: _groupBody(name, accountIds, addresses),
     ),
   );
 
@@ -1920,6 +1941,7 @@ class MailmuxApi {
   Future<ThreadActionResult> emptyMailbox(
     String role, {
     String? accountId,
+    String? address,
     String? groupId,
   }) async {
     var changed = 0;
@@ -1928,7 +1950,12 @@ class MailmuxApi {
         await _obj(
           'POST',
           '/mailboxes/empty',
-          body: {'role': role, 'account': ?accountId, 'group': ?groupId},
+          body: {
+            'role': role,
+            'account': ?accountId,
+            'address': ?address,
+            'group': ?groupId,
+          },
         ),
       );
       changed += r.changed;
@@ -1986,6 +2013,7 @@ class MailmuxApi {
     String? before,
     String? beforeId,
     String? account,
+    String? address,
     String? group,
     bool meaning = false,
   }) async => SearchResult.fromJson(
@@ -1998,6 +2026,7 @@ class MailmuxApi {
         'before': ?before,
         'before_id': ?beforeId,
         'account': ?account,
+        'address': ?address,
         'group': ?group,
         if (meaning) 'meaning': 'true',
       },
@@ -2009,6 +2038,7 @@ class MailmuxApi {
     String q = '',
     String? kind,
     String? account,
+    String? address,
     String? group,
     AttachedFile? after,
     int limit = 50,
@@ -2020,6 +2050,7 @@ class MailmuxApi {
         if (q.isNotEmpty) 'q': q,
         'kind': ?kind,
         'account': ?account,
+        'address': ?address,
         'group': ?group,
         if (after != null) ...{
           'before': after.date,

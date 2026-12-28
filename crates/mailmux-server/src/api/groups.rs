@@ -3,7 +3,7 @@
 
 use axum::extract::{Path, State};
 use axum::Json;
-use mailmux_store::groups::{self, AccountGroup};
+use mailmux_store::groups::{self, AccountGroup, GroupAddress};
 use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
@@ -19,6 +19,8 @@ pub struct GroupBody {
     name: String,
     #[serde(default)]
     account_ids: Vec<Uuid>,
+    /// Single addresses of other accounts. Missing in older apps.
+    addresses: Option<Vec<GroupAddress>>,
 }
 
 impl GroupBody {
@@ -41,7 +43,7 @@ pub async fn list(State(st): State<AppState>, user: AuthUser) -> ApiResult<Json<
 pub async fn create(State(st): State<AppState>, user: AuthUser, Json(b): Json<GroupBody>) -> ApiResult<Json<AccountGroup>> {
     let name = b.name()?;
     let mut tx = st.store.user_tx(user.id).await?;
-    let g = groups::create(&mut tx, user.id, name, &b.account_ids).await?;
+    let g = groups::create(&mut tx, user.id, name, &b.account_ids, b.addresses.as_deref().unwrap_or_default()).await?;
     tx.commit().await?;
     Ok(Json(g))
 }
@@ -49,7 +51,7 @@ pub async fn create(State(st): State<AppState>, user: AuthUser, Json(b): Json<Gr
 pub async fn update(State(st): State<AppState>, user: AuthUser, Path(id): Path<Uuid>, Json(b): Json<GroupBody>) -> ApiResult<Json<AccountGroup>> {
     let name = b.name()?;
     let mut tx = st.store.user_tx(user.id).await?;
-    let g = groups::update(&mut tx, id, name, &b.account_ids).await?.ok_or(ApiError::NotFound)?;
+    let g = groups::update(&mut tx, id, name, &b.account_ids, b.addresses.as_deref()).await?.ok_or(ApiError::NotFound)?;
     tx.commit().await?;
     Ok(Json(g))
 }

@@ -193,7 +193,12 @@ impl Builder {
             }
             Term::Group(s) => {
                 let p = self.text(escape_like(s));
-                format!("m.account_id IN (SELECT unnest(account_ids) FROM account_groups WHERE name ILIKE {p})")
+                format!(
+                    "(m.account_id IN (SELECT unnest(account_ids) FROM account_groups WHERE name ILIKE {p}) \
+                     OR EXISTS (SELECT 1 FROM group_addresses ga JOIN account_groups g ON g.id = ga.group_id \
+                     WHERE g.name ILIKE {p} AND ga.account_id = m.account_id \
+                     AND mm_names(ga.picked, ga.others, ga.main, m.from_addr, m.to_addrs || m.cc_addrs || m.bcc_addrs)))"
+                )
             }
             Term::Category(s) => {
                 let p = self.text(s.clone());

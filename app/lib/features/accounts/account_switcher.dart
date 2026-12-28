@@ -9,6 +9,7 @@ import '../../l10n/l10n.dart';
 import '../mail/mail_view.dart';
 import 'account_groups.dart';
 import 'account_scope.dart';
+import 'address_marks.dart';
 import 'accounts_controller.dart';
 import 'accounts_screen.dart';
 import 'add_account_screen.dart';
@@ -25,16 +26,6 @@ class ScopeAvatar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final cs = Theme.of(context).colorScheme;
     final accounts = ref.watch(accountByIdProvider);
-    if (scope.accountId case final id?) {
-      final a = accounts[id];
-      return SenderAvatar(
-        address: a?.email ?? '',
-        name: a?.label ?? '',
-        size: size,
-        badge: accounts.length > 1 && a != null ? Color(a.colorValue) : null,
-        badgeBorder: cs.surfaceContainerHigh,
-      );
-    }
     Widget circle(Widget child, Color bg) => Container(
       width: size,
       height: size,
@@ -42,13 +33,42 @@ class ScopeAvatar extends ConsumerWidget {
       alignment: Alignment.center,
       child: child,
     );
+    if (scope.accountId case final id?) {
+      final a = accounts[id];
+      final colors = ref.watch(addressColorsProvider);
+      if (a != null && scope.address != null) {
+        final color = colors.of(a, scope.address);
+        return circle(
+          Text(
+            scope.address!.characters.first.toUpperCase(),
+            style: TextStyle(
+              fontSize: size * 0.45,
+              fontWeight: FontWeight.w600,
+              color:
+                  ThemeData.estimateBrightnessForColor(color) == Brightness.dark
+                  ? Colors.white
+                  : Colors.black87,
+            ),
+          ),
+          color,
+        );
+      }
+      return SenderAvatar(
+        address: a?.email ?? '',
+        name: a?.label ?? '',
+        size: size,
+        badge: accounts.length > 1 && a != null ? colors.of(a) : null,
+        badgeBorder: cs.surfaceContainerHigh,
+      );
+    }
     if (scope.groupId case final id?) {
       final g = ref.watch(accountGroupByIdProvider)[id];
       return circle(
         AccountGroupDots(
           colors: [
-            for (final aid in g?.accountIds ?? const <String>[])
-              if (accounts[aid] case final a?) Color(a.colorValue),
+            for (final aid in g?.members ?? const <String>{})
+              if (accounts[aid] case final a?)
+                ref.watch(addressColorsProvider).of(a),
           ],
         ),
         cs.secondaryContainer,
@@ -72,6 +92,7 @@ String scopeName(
   Map<String, Account> accounts,
   Map<String, AccountGroup> groups,
 ) {
+  if (scope.address case final a?) return a;
   if (scope.accountId case final id?) return accounts[id]?.label ?? l.accounts;
   if (scope.groupId case final id?) return groups[id]?.name ?? l.accountGroups;
   return l.allAccounts;
@@ -257,13 +278,15 @@ class AccountSwitcherSheet extends ConsumerWidget {
       required String title,
       String? subtitle,
       bool warn = false,
+      bool small = false,
     }) {
       final n = counts?.of(s) ?? 0;
       final selected = s == scope;
       return _Row(
         key: Key('scope.${s.encode()}'),
         selected: selected,
-        leading: ScopeAvatar(scope: s, size: 36),
+        leading: ScopeAvatar(scope: s, size: small ? 28 : 36),
+        small: small,
         title: title,
         subtitle: subtitle,
         warn: warn,
@@ -323,7 +346,7 @@ class AccountSwitcherSheet extends ConsumerWidget {
                       title: l.allAccounts,
                       subtitle: l.accountCount(accounts.length),
                     ),
-                    for (final a in accounts)
+                    for (final a in accounts) ...[
                       row(
                         s: AccountScope.account(a.id),
                         title: a.label,
@@ -334,16 +357,34 @@ class AccountSwitcherSheet extends ConsumerWidget {
                             : a.email,
                         warn: a.status == AccountStatus.needsReauth,
                       ),
+                      if (a.aliases.isNotEmpty)
+                        _Addresses(
+                          key: Key('scope.addresses.${a.id}'),
+                          count: a.aliases.length + 1,
+                          open:
+                              a.aliases.length < 6 ||
+                              (scope.accountId == a.id &&
+                                  scope.address != null),
+                          children: [
+                            for (final x in [
+                              a.email.toLowerCase(),
+                              ...a.aliases,
+                            ])
+                              row(
+                                s: AccountScope.address(a.id, x),
+                                title: x,
+                                small: true,
+                              ),
+                          ],
+                        ),
+                    ],
                     if (groups.isNotEmpty) ...[
                       const Divider(indent: 16, endIndent: 16),
                       for (final g in groups)
                         row(
                           s: AccountScope.group(g.id),
                           title: g.name,
-                          subtitle: [
-                            for (final id in g.accountIds)
-                              if (byId[id] case final a?) a.label,
-                          ].join(', '),
+                          subtitle: groupMembers(g, byId),
                         ),
                     ],
                   ],
@@ -351,7 +392,8 @@ class AccountSwitcherSheet extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: 4),
-            if (accounts.length >= 2)
+            if (accounts.length >= 2 ||
+                accounts.any((a) => a.aliases.isNotEmpty))
               _Row(
                 key: const Key('scope.newGroup'),
                 leading: const _IconCircle(Icons.workspaces_outline),
@@ -408,8 +450,11 @@ class _Row extends StatelessWidget {
     this.trailing,
     this.selected = false,
     this.warn = false,
+    this.small = false,
   });
 
+  /// One of the addresses under an account.
+  final bool small;
   final Widget leading;
   final String title;
   final String? subtitle;
@@ -437,7 +482,10 @@ class _Row extends StatelessWidget {
           borderRadius: Corners.of(context, 16),
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            padding: EdgeInsets.symmetric(
+              horizontal: 12,
+              vertical: small ? 8 : 10,
+            ),
             child: Row(
               children: [
                 leading,
@@ -450,10 +498,14 @@ class _Row extends StatelessWidget {
                         title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodyLarge?.copyWith(
-                          color: fg,
-                          fontWeight: selected ? FontWeight.w600 : null,
-                        ),
+                        style:
+                            (small
+                                    ? theme.textTheme.bodyMedium
+                                    : theme.textTheme.bodyLarge)
+                                ?.copyWith(
+                                  color: fg,
+                                  fontWeight: selected ? FontWeight.w600 : null,
+                                ),
                       ),
                       if (subtitle case final s? when s.isNotEmpty)
                         Text(
@@ -479,4 +531,44 @@ class _Row extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The addresses of an account: at hand when they are few, else to unfold.
+class _Addresses extends StatefulWidget {
+  const _Addresses({
+    super.key,
+    required this.count,
+    required this.open,
+    required this.children,
+  });
+  final int count;
+  final bool open;
+  final List<Widget> children;
+
+  @override
+  State<_Addresses> createState() => _AddressesState();
+}
+
+class _AddressesState extends State<_Addresses> {
+  late bool _open = widget.open;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsetsDirectional.only(start: 24),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!widget.open)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              icon: Icon(_open ? Icons.expand_less : Icons.expand_more),
+              label: Text(context.l10n.groupAddressCount(widget.count)),
+              onPressed: () => setState(() => _open = !_open),
+            ),
+          ),
+        if (_open) ...widget.children,
+      ],
+    ),
+  );
 }

@@ -27,8 +27,12 @@ class AccountScopeController extends Notifier<AccountScope> {
     // An account or group that no longer exists falls back to all of them.
     if (saved.accountId case final id?) {
       final accounts = ref.watch(accountsProvider);
-      if (accounts.hasValue && !accounts.value!.any((a) => a.id == id)) {
-        return AccountScope.all;
+      if (accounts.hasValue) {
+        final a = accounts.value!.where((a) => a.id == id).firstOrNull;
+        if (a == null) return AccountScope.all;
+        if (saved.address case final x? when !a.isMe(x)) {
+          return AccountScope.account(id);
+        }
       }
     }
     if (saved.groupId case final id?) {
@@ -52,7 +56,9 @@ class AccountScopeController extends Notifier<AccountScope> {
   /// avatar walks through them.
   void step(List<AccountScope> choices, {int by = 1}) {
     if (choices.length < 2) return;
-    final i = choices.indexOf(state);
+    var i = choices.indexOf(state);
+    // An address is stepped from as its account is.
+    if (i < 0) i = choices.indexWhere((c) => c.accountId == state.accountId);
     select(choices[((i < 0 ? 0 : i) + by) % choices.length]);
   }
 }
@@ -76,7 +82,7 @@ Set<String>? scopeAccountIds(
   Map<String, AccountGroup> groups,
 ) {
   if (scope.accountId case final id?) return {id};
-  if (scope.groupId case final id?) return {...?groups[id]?.accountIds};
+  if (scope.groupId case final id?) return {...?groups[id]?.members};
   return null;
 }
 
@@ -92,7 +98,9 @@ final unreadCountsProvider = FutureProvider<UnreadCounts>((ref) async {
 });
 
 extension UnreadOfScope on UnreadCounts {
-  int of(AccountScope scope) => scope.accountId != null
+  int of(AccountScope scope) => scope.address != null
+      ? (addresses[scope.accountId] ?? const {})[scope.address] ?? 0
+      : scope.accountId != null
       ? accounts[scope.accountId] ?? 0
       : scope.groupId != null
       ? groups[scope.groupId] ?? 0

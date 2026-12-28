@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:mailmux/features/accounts/address_marks.dart';
 import 'package:mailmux/core/sse/sse_client.dart';
 import 'package:mailmux/core/widgets/sender_avatar.dart';
 import 'package:mailmux/features/mail/thread_list.dart';
@@ -152,7 +153,7 @@ void main() {
     expect(textContaining('Older thread'), findsWidgets);
   });
 
-  testWidgets('pictures load, mixed views badge the account, avatar selects', (
+  testWidgets('pictures load, mixed views mark the account, avatar selects', (
     tester,
   ) async {
     final png = Uint8List.fromList(
@@ -173,7 +174,10 @@ void main() {
     expect(asked, isNotEmpty);
     expect(asked.every((q) => !q.containsKey('verified')), isTrue);
     final avatar = find.byKey(const Key('avatar.t0'));
-    expect(tester.widget<SenderAvatar>(avatar).badge, isNotNull);
+    expect(
+      tester.widget<AddressMark>(find.byKey(const Key('mark.t0'))).color,
+      isNotNull,
+    );
     expect(
       find.descendant(of: avatar, matching: find.byType(Image)),
       findsOneWidget,

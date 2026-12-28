@@ -13,7 +13,7 @@ coloured dot on the sender's picture shows the account.
 - **Tabs** sort new mail: Primary, Promotions, Social, Updates and Forums. Make
   [your own](./organise#tabs), or turn them off in Settings.
 - The **round button** at the right of the search bar switches between all accounts,
-  one of them or a group. It applies to every folder and to search.
+  one of them, a single alias or a group. It applies to every folder and to search.
 - Messages that belong together are **one conversation**, even across accounts.
 
 ## Handle mail

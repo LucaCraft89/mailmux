@@ -612,7 +612,25 @@
   "newGroup": "New group",
   "editGroup": "Edit group",
   "groupName": "Group name",
-  "groupAccounts": "Accounts in this group",
+  "groupAccounts": "Accounts and addresses in this group",
+  "groupAddressCount": "{count} addresses",
+  "@groupAddressCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "groupShowAddresses": "Show addresses",
+  "groupHideAddresses": "Hide addresses",
+  "groupMainHint": "Mail that names none of these addresses, such as from mailing lists, counts for {address}.",
+  "@groupMainHint": {
+    "placeholders": {
+      "address": {
+        "type": "String"
+      }
+    }
+  },
   "deleteGroup": "Delete group",
   "deleteGroupConfirm": "Delete the group “{name}”? Its accounts and mail are kept.",
   "@deleteGroupConfirm": {
@@ -623,7 +641,7 @@
     }
   },
   "groupNameTaken": "You already have a group with this name",
-  "accountGroupsHint": "Put accounts together, such as your work addresses, to get one inbox for them. Search with group:Name.",
+  "accountGroupsHint": "Put accounts together, such as your work addresses, to get one inbox for them. A group can also hold single addresses of an account. Search with group:Name.",
   "dropFiles": "Drop files to add them",
   "dropFilesHint": "Images go inline, other files are attached",
   "dropFilesHintPlain": "Files are attached",
@@ -3636,5 +3654,12 @@
   "signInUnreadable": "The sign-in saved on this device could not be read.",
   "signInUnreadableTitle": "Can’t read your sign-in",
   "tryingAgain": "Mailmux keeps trying by itself.",
-  "themeFontGoogleHint": "Google Sans Flex also takes the place of the device’s font in messages that bring none, and Google Sans Code shows codes, commands and message source."
+  "themeFontGoogleHint": "Google Sans Flex also takes the place of the device’s font in messages that bring none, and Google Sans Code shows codes, commands and message source.",
+  "folderStarred": "Starred",
+  "marks": "Address colours",
+  "marksHint": "In lists with mail for several of your addresses, each address has its colour. Pick how it shows, or nothing at all; tap an address to change its colour.",
+  "marksBar": "Bar",
+  "marksFade": "Fade",
+  "marksDot": "Dot",
+  "marksChange": "Change colour"
 }

@@ -92,7 +92,7 @@ class ImportLine extends ConsumerWidget {
     final cs = Theme.of(context).colorScheme;
     final group = view.groupId == null
         ? null
-        : ref.watch(accountGroupByIdProvider)[view.groupId]?.accountIds;
+        : ref.watch(accountGroupByIdProvider)[view.groupId]?.members;
     final closed = ref.watch(_closedProvider);
     final running = [
       for (final a in ref.watch(accountsProvider).value ?? const <Account>[])

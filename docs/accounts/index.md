@@ -32,8 +32,8 @@ If you remove an account, its copy goes and nothing changes at the provider.
 
 - The round button at the right of the search bar shows one account, one group or
   all of them, in every folder.
-- **Groups** put accounts together, such as *Work*. Search knows them:
-  `group:work`.
+- **Groups** put accounts together, such as *Work*, or single addresses of them: tick
+  only the aliases you want. Search knows groups: `group:work`.
 - **Other addresses** are aliases whose mail arrives in the same account. Mailmux
   finds most by itself; replies come from the one that was written to. The plus adds
   one, with the name it sends with if you like; a pasted `Shop <shop@example.org>` fills in both.

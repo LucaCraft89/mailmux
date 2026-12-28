@@ -112,7 +112,7 @@ class SeedPicker extends ConsumerWidget {
           onTap: () async {
             final c = await showDialog<int>(
               context: context,
-              builder: (_) => _ColorDialog(chosen),
+              builder: (_) => ColorDialog(chosen),
             );
             if (c != null) use(c);
           },
@@ -122,15 +122,28 @@ class SeedPicker extends ConsumerWidget {
   }
 }
 
-class _ColorDialog extends StatefulWidget {
-  const _ColorDialog(this.start);
+/// Picks a colour. Gives back the colour, or -1 for the usual one
+/// ([canReset]).
+class ColorDialog extends StatefulWidget {
+  const ColorDialog(
+    this.start, {
+    super.key,
+    this.title,
+    this.swatches = const [],
+    this.canReset = false,
+  });
   final int start;
+  final String? title;
+
+  /// Offered above the sliders.
+  final List<int> swatches;
+  final bool canReset;
 
   @override
-  State<_ColorDialog> createState() => _ColorDialogState();
+  State<ColorDialog> createState() => _ColorDialogState();
 }
 
-class _ColorDialogState extends State<_ColorDialog> {
+class _ColorDialogState extends State<ColorDialog> {
   late HSVColor _hsv = HSVColor.fromColor(Color(widget.start));
   late final _hex = TextEditingController(text: hexOf(widget.start));
 
@@ -192,7 +205,10 @@ class _ColorDialogState extends State<_ColorDialog> {
     final typed = parseHex(_hex.text);
     final color = _hsv.toColor();
     return AlertDialog(
-      title: Text(l.themeCustomColor),
+      title: Text(
+        widget.title ?? l.themeCustomColor,
+        overflow: TextOverflow.ellipsis,
+      ),
       content: SizedBox(
         width: 360,
         child: SingleChildScrollView(
@@ -208,6 +224,26 @@ class _ColorDialogState extends State<_ColorDialog> {
                 ),
               ),
               const SizedBox(height: 16),
+              if (widget.swatches.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: Wrap(
+                    children: [
+                      for (final v in widget.swatches)
+                        IconButton(
+                          tooltip: hexOf(v),
+                          isSelected: color.toARGB32() == v,
+                          icon: Icon(Icons.circle, size: 32, color: Color(v)),
+                          selectedIcon: Icon(
+                            Icons.check_circle,
+                            size: 32,
+                            color: Color(v),
+                          ),
+                          onPressed: () => _slide(HSVColor.fromColor(Color(v))),
+                        ),
+                    ],
+                  ),
+                ),
               _slider(l.colorHue, _hsv.hue, _hsv.withHue, max: 360),
               _slider(l.colorSaturation, _hsv.saturation, _hsv.withSaturation),
               _slider(l.colorBrightness, _hsv.value, _hsv.withValue),
@@ -232,6 +268,12 @@ class _ColorDialogState extends State<_ColorDialog> {
         ),
       ),
       actions: [
+        if (widget.canReset)
+          TextButton(
+            key: const Key('color.reset'),
+            onPressed: () => Navigator.of(context).pop(-1),
+            child: Text(l.resetSection),
+          ),
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: Text(l.cancel),

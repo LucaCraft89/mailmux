@@ -13,6 +13,7 @@ import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
 import '../../core/util/emails.dart';
 import '../../l10n/l10n.dart';
+import '../accounts/account_scope.dart';
 import '../accounts/accounts_controller.dart';
 import '../auth/session_controller.dart';
 import 'body_editor.dart';
@@ -273,6 +274,15 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
   void initState() {
     super.initState();
     _accountId = widget.draft.accountId;
+    // A new message goes out from the inbox that is open.
+    if (_accountId == null && widget.draft.letter == null) {
+      final scope = ref.read(accountScopeProvider);
+      final account = ref.read(accountByIdProvider)[scope.accountId];
+      _accountId = account?.id;
+      if (account != null && account.aliases.contains(scope.address)) {
+        _from = scope.address;
+      }
+    }
     _offline.letters.open(_letterId);
     // A letter the server does not have yet is not saved.
     _savedSnapshot = widget.draft.letter == null ? _snapshot(_content()) : '';

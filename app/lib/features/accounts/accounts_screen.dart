@@ -5,6 +5,7 @@ import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
 import '../../core/util/dates.dart';
 import '../../l10n/l10n.dart';
+import 'address_marks.dart';
 import '../auth/session_controller.dart';
 import '../mail/look_for_mail.dart';
 import '../settings/calendar_screen.dart';
@@ -103,6 +104,7 @@ class AccountsScreen extends ConsumerWidget {
                 ],
               ),
               if (accounts.length >= 2 ||
+                  accounts.any((a) => a.aliases.isNotEmpty) ||
                   (ref.watch(accountGroupsProvider).value?.isNotEmpty ?? false))
                 AccountGroupsSection(accounts: accounts),
               const Padding(
@@ -180,7 +182,7 @@ class _AccountCard extends ConsumerWidget {
             Row(
               children: [
                 CircleAvatar(
-                  backgroundColor: Color(account.colorValue),
+                  backgroundColor: ref.watch(addressColorsProvider).of(account),
                   radius: 8,
                 ),
                 const SizedBox(width: 12),

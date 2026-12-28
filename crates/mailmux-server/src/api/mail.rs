@@ -10,7 +10,7 @@ use axum::response::IntoResponse;
 use axum::Json;
 use chrono::{DateTime, Utc};
 use futures::Stream;
-use mailmux_core::{AccountId, Flags, MailboxId, MessageId, RemoteAction, ThreadId};
+use mailmux_core::{Flags, MailboxId, MessageId, RemoteAction, ThreadId};
 use mailmux_store::messages::{self, ThreadQuery, ThreadSummary};
 use mailmux_store::{accounts, actions, groups, receipts, vectors};
 use serde::{Deserialize, Serialize};
@@ -37,6 +37,8 @@ pub struct ThreadListParams {
     /// Mailbox role (`inbox`, `sent`, ...). Omit for all mail.
     role: Option<String>,
     account: Option<Uuid>,
+    /// Only messages from or to this address of `account`.
+    address: Option<String>,
     /// Only messages of the accounts in this group.
     group: Option<Uuid>,
     /// Only threads with a message in this mailbox (folder or label).
@@ -48,6 +50,9 @@ pub struct ThreadListParams {
     /// Only snoozed threads (the Snoozed view).
     #[serde(default)]
     snoozed: bool,
+    /// Only threads with a starred message (the Starred view).
+    #[serde(default)]
+    starred: bool,
     /// Only threads in this inbox category (an inbox tab).
     category: Option<String>,
     /// Only threads with this Mailmux label, in any mailbox.
@@ -60,21 +65,18 @@ pub async fn list_threads(
     Query(p): Query<ThreadListParams>,
 ) -> ApiResult<Json<Vec<ThreadSummary>>> {
     let mut tx = st.store.user_tx(user.id).await?;
-    let members = match p.group {
-        Some(id) => Some(groups::get(&mut tx, id).await?.ok_or(ApiError::NotFound)?.account_ids),
-        None => None,
-    };
+    let within = within(&mut tx, p.account, p.address.as_deref(), p.group).await?;
     let list = messages::list_threads(
         &mut tx,
         &ThreadQuery {
             role: p.role.as_deref(),
-            account: p.account.map(AccountId),
-            accounts: members.as_deref(),
+            within: within.as_deref(),
             mailbox: p.mailbox_id.map(MailboxId),
             before: p.before,
             before_id: p.before_id.map(ThreadId),
             limit: p.limit.unwrap_or(50),
             snoozed: p.snoozed,
+            starred: p.starred,
             category: p.category.as_deref(),
             label: p.label,
         },
@@ -704,6 +706,7 @@ pub struct SearchParams {
     before_id: Option<Uuid>,
     /// Only messages of this account, or of the accounts in this group.
     account: Option<Uuid>,
+    address: Option<String>,
     group: Option<Uuid>,
     /// By what the plain words mean, best first.
     #[serde(default)]
@@ -730,11 +733,7 @@ pub struct ByMeaning {
 pub async fn search(State(st): State<AppState>, user: AuthUser, Query(p): Query<SearchParams>) -> ApiResult<Json<SearchResponse>> {
     let node = mailmux_search::parse(&p.q).map_err(|e| ApiError::BadRequest(e.to_string()))?;
     let mut tx = st.store.user_tx(user.id).await?;
-    let accounts = match (p.account, p.group) {
-        (Some(a), _) => Some(vec![a]),
-        (None, Some(g)) => Some(groups::get(&mut tx, g).await?.ok_or(ApiError::NotFound)?.account_ids),
-        (None, None) => None,
-    };
+    let within = within(&mut tx, p.account, p.address.as_deref(), p.group).await?;
     let limit = p.limit.unwrap_or(50).clamp(1, 200);
     if p.meaning {
         let e = st.embedder.as_ref().ok_or_else(|| ApiError::BadRequest("search by meaning is not set up".into()))?;
@@ -745,7 +744,7 @@ pub async fn search(State(st): State<AppState>, user: AuthUser, Query(p): Query<
             let to = e.search_vector(&words).await?;
             let mut tx = st.store.user_tx(user.id).await?;
             let filter = mailmux_search::build_where(&rest, 1);
-            let where_sql = scoped(&filter.sql, &node, accounts);
+            let where_sql = scoped(&filter.sql, &node, within.as_deref());
             let next = 1 + filter.params.len();
             let found = vectors::nearest(&mut tx, &where_sql, |q| bind(q, filter.params), next, e.model(), &to, limit.min(MAX_BY_MEANING)).await?;
             let ids: Vec<Uuid> = e.good(found).into_iter().map(|t| t.0 .0).collect();
@@ -758,7 +757,7 @@ pub async fn search(State(st): State<AppState>, user: AuthUser, Query(p): Query<
         }
     }
     let filter = mailmux_search::build_where(&node, 2);
-    let where_sql = scoped(&filter.sql, &node, accounts);
+    let where_sql = scoped(&filter.sql, &node, within.as_deref());
     let page = messages::SearchPage {
         before: p.before,
         before_id: p.before_id.map(ThreadId),
@@ -772,9 +771,27 @@ pub async fn search(State(st): State<AppState>, user: AuthUser, Query(p): Query<
 /// Conversations found by meaning, at most: further ones hardly fit.
 const MAX_BY_MEANING: i64 = 50;
 
-/// The filter within `accounts`. Like Gmail, trash and spam are excluded
+/// SQL condition for the messages of an account or one address of it, else
+/// of a group.
+pub(super) async fn within(
+    tx: &mut mailmux_store::Tx,
+    account: Option<Uuid>,
+    address: Option<&str>,
+    group: Option<Uuid>,
+) -> ApiResult<Option<String>> {
+    Ok(match (account, group) {
+        (Some(a), _) if address.is_some() => address.map(|x| groups::address_filter(a, x)),
+        // Uuids print as plain hex and dashes, so they are safe to inline;
+        // binding them would shift the filter's numbered placeholders.
+        (Some(a), _) => Some(format!("m.account_id = '{a}'::uuid")),
+        (None, Some(g)) => Some(groups::get(tx, g).await?.ok_or(ApiError::NotFound)?.filter()),
+        (None, None) => None,
+    })
+}
+
+/// The filter, only [`within`] a part of the mail. Like Gmail, trash and spam are excluded
 /// unless the query names a location.
-pub(super) fn scoped(filter: &str, node: &mailmux_search::Node, accounts: Option<Vec<Uuid>>) -> String {
+pub(super) fn scoped(filter: &str, node: &mailmux_search::Node, within: Option<&str>) -> String {
     let mut sql = filter.to_string();
     if !mailmux_search::has_location_filter(node) {
         sql.push_str(
@@ -782,11 +799,8 @@ pub(super) fn scoped(filter: &str, node: &mailmux_search::Node, accounts: Option
                WHERE mmx.message_id = m.id AND mbx.role IN ('trash', 'spam'))",
         );
     }
-    if let Some(ids) = accounts {
-        // Uuids print as plain hex and dashes, so they are safe to inline;
-        // binding them would shift the filter's numbered placeholders.
-        let list = ids.iter().map(|id| format!("'{id}'::uuid")).collect::<Vec<_>>().join(",");
-        sql.push_str(&format!(" AND m.account_id = ANY(ARRAY[{list}]::uuid[])"));
+    if let Some(within) = within {
+        sql.push_str(&format!(" AND {within}"));
     }
     sql
 }
