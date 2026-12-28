@@ -1,10 +1,18 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:mailmux/core/api/api_client.dart';
 import 'package:mailmux/core/api/models.dart';
 import 'package:mailmux/core/push/device_push.dart';
 import 'package:mailmux/core/push/mail_notices.dart';
+import 'package:mailmux/features/accounts/account_scope.dart';
+import 'package:mailmux/features/compose/compose_screen.dart';
+import 'package:mailmux/features/mail/mail_controllers.dart';
+import 'package:mailmux/features/mail/mail_view.dart';
+import 'package:mailmux/features/mail/notice_opener.dart';
 import 'package:mailmux/features/mail/thread_view.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -126,7 +134,7 @@ void main() {
   });
 
   testWidgets('a tapped notification opens its conversation', (tester) async {
-    openedNotice.value = (threadId: 't9', subject: 'Lunch');
+    openedNotice.value = (account: 'a1', threadId: 't9', subject: 'Lunch');
     await pumpApp(
       tester,
       size: const Size(400, 800),
@@ -147,5 +155,27 @@ void main() {
       't9',
     );
     expect(openedNotice.value, isNull);
+
+    // The stack of them: the inbox, which has all of them.
+    final c = ProviderScope.containerOf(
+      tester.element(find.byType(ThreadScreen)),
+    );
+    c
+        .read(accountScopeProvider.notifier)
+        .select(const AccountScope.account('other'));
+    c.read(selectedViewProvider.notifier).selectFolder(Folder.sent);
+    openedNotice.value = (account: 'a1', threadId: null, subject: '');
+    await settle(tester);
+    expect(find.byType(ThreadScreen), findsNothing);
+    expect(c.read(selectedViewProvider).folder, Folder.inbox);
+    expect(c.read(accountScopeProvider), const AccountScope.account('a1'));
+
+    // A message being written is not closed.
+    unawaited(openComposer(tester.element(find.byType(NoticeOpener))));
+    await settle(tester);
+    expect(find.byType(ComposeScreen), findsOneWidget);
+    openedNotice.value = (account: 'a1', threadId: null, subject: '');
+    await settle(tester);
+    expect(find.byType(ComposeScreen), findsOneWidget);
   });
 }

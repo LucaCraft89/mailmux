@@ -45,6 +45,7 @@ Future<void> openComposer(
   return Navigator.of(context).push(
     MaterialPageRoute<void>(
       fullscreenDialog: true,
+      settings: const RouteSettings(name: ComposeScreen.route),
       builder: (_) => ComposeScreen(draft: draft),
     ),
   );
@@ -81,6 +82,8 @@ class ComposeScreen extends ConsumerStatefulWidget {
     this.onClose,
   });
   final ComposeDraft draft;
+
+  static const route = 'compose';
 
   /// Inside a compose window: no app bar, actions along the bottom.
   final bool embedded;
