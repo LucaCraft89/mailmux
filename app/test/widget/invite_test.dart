@@ -136,7 +136,7 @@ void main() {
   group('answering', () {
     late List<http.Request> sent;
     late String? answer;
-    late String level;
+    var level = 'normal';
     Map<String, dynamic>? calendar;
     var googleStarts = 0;
     var outlookStarts = 0;
