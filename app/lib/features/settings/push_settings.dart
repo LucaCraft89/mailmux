@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -18,6 +19,9 @@ import '../../core/widgets/loading.dart';
 final pushEnabledProvider = FutureProvider.autoDispose<bool>(
   (ref) => ref.watch(devicePushProvider).isEnabled(),
 );
+
+/// The Android app: its notifications can show the mail itself.
+bool get _android => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
 const _kPushUser = 'push_user';
 
@@ -184,7 +188,11 @@ class _NotificationsPanelState extends ConsumerState<NotificationsPanel> {
             contentPadding: EdgeInsets.zero,
             title: Text(l.pushThisDevice),
             subtitle: Text(
-              desktop ? l.pushThisComputerHint : l.pushThisDeviceHint,
+              desktop
+                  ? l.pushThisComputerHint
+                  : _android
+                  ? l.pushThisPhoneHint
+                  : l.pushThisDeviceHint,
             ),
             value: enabled.value ?? false,
             onChanged: _busy || enabled.isLoading ? null : _toggle,
@@ -196,6 +204,22 @@ class _NotificationsPanelState extends ConsumerState<NotificationsPanel> {
             leading: const Icon(Icons.notifications_off_outlined),
             title: Text(l.pushThisDevice),
             subtitle: Text(l.pushUnavailable),
+          ),
+        if (_android && push.isSupported && (enabled.value ?? false))
+          SwitchListTile(
+            key: const Key('push.details'),
+            contentPadding: EdgeInsets.zero,
+            title: Text(l.pushDetails),
+            subtitle: Text(l.pushDetailsHint),
+            value:
+                ref.read(sharedPreferencesProvider).getBool(noticeDetailsKey) ??
+                true,
+            onChanged: (on) async {
+              await ref
+                  .read(sharedPreferencesProvider)
+                  .setBool(noticeDetailsKey, on);
+              if (mounted) setState(() {});
+            },
           ),
         if (desktop) const DesktopPanel(),
         const SizedBox(height: 8),

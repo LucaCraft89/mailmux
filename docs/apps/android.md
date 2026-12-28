@@ -29,7 +29,8 @@ Android 7 or newer.
 
 Android apps usually get theirs through Google. Mailmux uses
 [UnifiedPush](https://unifiedpush.org) instead: a small app of your choice keeps
-one connection for all apps that need it. [Set it up with ntfy](./ntfy) in about
+one connection for all apps that need it. Notifications show the sender, the subject and
+the first line, with buttons to archive or star right there. [Set it up with ntfy](./ntfy) in about
 five minutes.
 
 ## Updates

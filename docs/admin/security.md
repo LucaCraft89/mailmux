@@ -57,7 +57,7 @@ Your mail providers, plus:
 | Gravatar, and the web sites of senders for logos | `MAILMUX_AVATARS=off` |
 | `time.cloudflare.com`, for the time | `MAILMUX_TIME_SERVER=off` |
 | `api.github.com`, once a day, whether there is a new version. It learns the address of your server, nothing else | `MAILMUX_UPDATE_CHECK=off` |
-| The push services of your devices. They learn that there is news, not from whom: contents are encrypted and name no sender or subject | Leave notifications off |
+| The push services of your devices. They learn that there is news, not from whom: contents are encrypted and name no sender or subject. What the Android app shows about a message it fetches from your server | Leave notifications off |
 | What you set up: calendars, address books, a language model, webhooks, backup copies | |
 
 There are no statistics, no telemetry and no accounts with us.

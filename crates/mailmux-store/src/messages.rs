@@ -1416,12 +1416,11 @@ pub async fn add_file_text(tx: &mut Tx, id: MessageId, text: &str) -> Result<()>
     Ok(())
 }
 
-/// How many of `ids` are unread.
 /// Which of the new messages `ids` to notify about: unread ones in an inbox
 /// but not `silent`, and `loud` ones anywhere but in Spam and Trash.
-pub async fn count_to_notify(tx: &mut Tx, ids: &[Uuid], loud: &[Uuid], silent: &[Uuid]) -> Result<u64> {
-    let n: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM messages m WHERE m.id = ANY($1) AND NOT m.is_seen
+pub async fn to_notify(tx: &mut Tx, ids: &[Uuid], loud: &[Uuid], silent: &[Uuid]) -> Result<Vec<Uuid>> {
+    Ok(sqlx::query_scalar(
+        "SELECT m.id FROM messages m WHERE m.id = ANY($1) AND NOT m.is_seen
            AND NOT EXISTS (SELECT 1 FROM message_mailboxes mm JOIN mailboxes mb ON mb.id = mm.mailbox_id
                            WHERE mm.message_id = m.id AND mb.role IN ('spam', 'trash'))
            AND (m.id = ANY($2) OR (NOT m.id = ANY($3)
@@ -1431,9 +1430,8 @@ pub async fn count_to_notify(tx: &mut Tx, ids: &[Uuid], loud: &[Uuid], silent: &
     .bind(ids)
     .bind(loud)
     .bind(silent)
-    .fetch_one(&mut **tx)
-    .await?;
-    Ok(n as u64)
+    .fetch_all(&mut **tx)
+    .await?)
 }
 
 /// Messages that may have scanned attachments, newest first, after their
@@ -2205,7 +2203,30 @@ pub(crate) mod tests {
             (vec![inbox], vec![inbox], 1),
             (vec![list, junk], vec![], 2),
         ] {
-            assert_eq!(count_to_notify(&mut tx, &ids, &loud, &silent).await.unwrap(), want, "{loud:?} {silent:?}");
+            assert_eq!(to_notify(&mut tx, &ids, &loud, &silent).await.unwrap().len(), want, "{loud:?} {silent:?}");
         }
+
+        // Kept for the apps; in quiet hours only the loud one goes out.
+        use crate::notices;
+        sqlx::query("UPDATE messages SET files = '[{\"part\":1,\"kind\":\"pdf\"},{\"part\":3,\"kind\":\"image\"}]' WHERE id = $1")
+            .bind(list)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        for id in [inbox, list] {
+            assign_thread(&mut tx, u, MessageId(id), ThreadId::new()).await.unwrap();
+        }
+        notices::add(&mut tx, u, &[inbox, list], &[list]).await.unwrap();
+        assert!(notices::list(&mut tx, 20).await.unwrap().is_empty());
+        notices::show(&mut tx, true).await.unwrap();
+        let shown = notices::list(&mut tx, 20).await.unwrap();
+        assert_eq!((shown.len(), shown[0].message_id, shown[0].picture), (1, list, Some(3)));
+        notices::show(&mut tx, false).await.unwrap();
+        assert_eq!(notices::list(&mut tx, 20).await.unwrap().len(), 2);
+        // Read, or gone from the inbox: nothing to show any more.
+        sqlx::query("UPDATE messages SET is_seen = true WHERE id = $1").bind(list).execute(&mut *tx).await.unwrap();
+        assert_eq!(notices::list(&mut tx, 20).await.unwrap().iter().map(|n| n.message_id).collect::<Vec<_>>(), [inbox]);
+        sqlx::query("DELETE FROM message_mailboxes WHERE message_id = $1").bind(inbox).execute(&mut *tx).await.unwrap();
+        assert!(notices::list(&mut tx, 20).await.unwrap().is_empty());
     }
 }

@@ -232,6 +232,7 @@ says whether it wants NTLM or Basic.
 | DELETE | `/push/subscriptions/{id}` | | `{"ok":true}` |
 | POST | `/push/unsubscribe` | `{"endpoint"}` | `{"ok":true}` |
 | POST | `/push/test` | | `{"delivered","failed"}` |
+| GET | `/push/mail` | | `[{"message_id","thread_id","account_id","account","from_addr","from_name","sender_verified","risky","subject","snippet","date","picture"}]`: what the last `new_mail` notifications are for, newest first, one per conversation, at most 20: only what is still unread and in the inbox. `picture` is the part of the first attached image, or null |
 | GET | `/push/quiet` | | `{"on","starts","ends","weekends","utc_offset"}` or null: quiet hours, see Push |
 | PUT | `/push/quiet` | the same. `starts` and `ends`: minutes after midnight, over midnight if `ends` is smaller. `weekends`: all of Saturday and Sunday too. `utc_offset`: minutes ahead of UTC; the app sends it again when it changes | `{"ok":true}` |
 | GET | `/changes` | `since` (seq), `limit` | `[{"seq","entity","entity_id","op"}]` |
@@ -334,6 +335,8 @@ conversations came back), `{"type":"account_needs_reauth","account_id"}`,
 `{"type":"new_login"}` (someone signed in to the user's account),
 `{"type":"test"}`. Endpoints must be https (http only for localhost). A subscription the
 push service reports gone (404/410) is removed; one that fails 10 times in a row is dropped.
+
+An app that wants to say more than how many there are asks `/push/mail` when `new_mail` comes.
 
 During quiet hours `new_mail`, `no_answer` and `account_needs_reauth` wait, and come as one each at
 the end, without mail read by then and accounts signed in again. Mail a rule always notifies about

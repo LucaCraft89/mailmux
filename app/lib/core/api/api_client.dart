@@ -1506,6 +1506,10 @@ class MailmuxApi {
   Future<void> deleteThemeFile(String kind, String hash) =>
       _json('DELETE', '/theme/$kind/${Uri.encodeComponent(hash)}');
 
+  /// What the last notifications about new mail are for, newest first.
+  Future<List<MailNotice>> mailNotices() async =>
+      (await _list('/push/mail')).map(MailNotice.fromJson).toList();
+
   /// The sender picture for [email] (a PNG), or null for the letter circle.
   /// Brand logos and site icons only when [verified] (the sender passed DMARC).
   Future<Uint8List?> avatar(String email, {bool verified = false}) async {

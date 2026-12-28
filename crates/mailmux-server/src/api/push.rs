@@ -2,6 +2,7 @@
 
 use axum::extract::{Path, State};
 use axum::Json;
+use mailmux_store::notices::{self, Notice};
 use mailmux_store::push::{self, NewSubscription, PushSubscription};
 use mailmux_store::quiet::{self, Quiet};
 use serde::Deserialize;
@@ -12,6 +13,15 @@ use crate::api::auth::AuthUser;
 use crate::error::{ApiError, ApiResult};
 use crate::push::{validate_subscription, PushEvent};
 use crate::state::AppState;
+
+/// What the notifications about new mail are for, for apps that show it. Only
+/// what is still unread, one per conversation, newest first.
+pub async fn mail(State(st): State<AppState>, user: AuthUser) -> ApiResult<Json<Vec<Notice>>> {
+    let mut tx = st.store.user_tx(user.id).await?;
+    let list = notices::list(&mut tx, 20).await?;
+    tx.commit().await?;
+    Ok(Json(list))
+}
 
 /// `applicationServerKey` for `pushManager.subscribe` (and UnifiedPush VAPID).
 pub async fn vapid_key(State(st): State<AppState>, _user: AuthUser) -> ApiResult<Json<serde_json::Value>> {

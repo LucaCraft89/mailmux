@@ -210,7 +210,7 @@
   "pushNeedsReauth": "Un account deve essere ricollegato",
   "pushTestBody": "Le notifiche funzionano",
   "pushChannelName": "Nuova posta",
-  "pushChannelDescription": "Avvisi di nuova posta, senza il contenuto",
+  "pushChannelDescription": "Nuovi accessi, problemi di invio o degli account e simili",
   "totpRecoveryHint": "Hai perso il telefono? Usa uno dei codici di recupero.",
   "currentPassword": "La tua password",
   "wrongPassword": "Password errata",
@@ -1510,5 +1510,11 @@
   "marksBar": "Barra",
   "marksFade": "Sfumatura",
   "marksDot": "Punto",
-  "marksChange": "Cambia colore"
+  "marksChange": "Cambia colore",
+  "pushThisPhoneHint": "Ricevi un avviso quando arriva nuova posta, anche con Mailmux chiuso.",
+  "pushDetails": "Mittente e oggetto nelle notifiche",
+  "pushDetailsHint": "Mostra ogni conversazione con la prima riga e i pulsanti. Il telefono la chiede al tuo server; il servizio push non la vede mai. Se è disattivato: solo quanti messaggi ci sono.",
+  "pushMailChannelDescription": "Nuove conversazioni, per account",
+  "pushOtherChannelName": "Altri avvisi",
+  "pushButtonFailed": "Non fatto: il server non è raggiungibile. Tocca per aprire la conversazione."
 }

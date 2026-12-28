@@ -13,6 +13,11 @@
   dot, any of them together or none. **Settings, Customize** has that and the colour of each
   address
 - **Starred** is in the navigation list: every conversation with a star, from any folder
+- **Android notifications show the mail**: the sender with their picture or letter, the subject and
+  the first line, and opened out the first attached picture and the buttons *Archive*, *Star* and
+  *Mark as read*. They stack by account, and tapping one opens that conversation. The push
+  service still learns nothing: the phone asks your server. **Settings, Notifications** can go
+  back to only the number of messages
 
 ## 0.1.0-beta.4
 

@@ -128,3 +128,5 @@ class WebDevicePush implements DevicePush {
     await api.unsubscribePush(endpoint);
   }
 }
+
+Future<void> tidyMailNotices(MailmuxApi api) async {}

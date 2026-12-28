@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import '../../core/brand.dart';
+import '../../core/push/device_push.dart';
 import '../../core/motion/motion.dart';
 import '../compose/composer_windows.dart';
 import '../compose/outbox.dart';
@@ -110,6 +113,10 @@ class HomeShell extends ConsumerWidget {
         );
       }
     }
+
+    ref.listen(unreadCountsProvider, (_, now) {
+      if (now.hasValue) unawaited(tidyMailNotices(ref.read(apiProvider)));
+    });
 
     void openThread(ThreadSummary t) => openById(t.id, t.subject);
 

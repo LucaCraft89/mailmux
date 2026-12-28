@@ -58,7 +58,8 @@ with notifications.
 ## Do notifications go through Google?
 
 No. On Android they come through [UnifiedPush, for instance ntfy](../apps/ntfy). They say
-how many new messages there are, never from whom, and are encrypted.
+only that there is new mail, encrypted; the Android app then asks your server whom it is
+from and shows it.
 
 ## Is my mail encrypted on the server?
 
