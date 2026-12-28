@@ -15,7 +15,7 @@
 - **Starred** is in the navigation list: every conversation with a star, from any folder
 - **Android notifications show the mail**: the sender with their picture or letter, the subject and
   the first line, and opened out the first attached picture and the buttons *Archive*, *Star* and
-  *Mark as read*. They stack by account, and tapping one opens that conversation. The push
+  *Mark as read*. They stack by account; tapping one opens that conversation, and the stack the inbox. The push
   service still learns nothing: the phone asks your server. **Settings, Notifications** can go
   back to only the number of messages
 - **Several calendars**: connect any number of Google, Outlook and CalDAV accounts. One is the main

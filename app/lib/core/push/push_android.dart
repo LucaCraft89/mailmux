@@ -92,8 +92,9 @@ void _onTapped(NotificationResponse? r) {
   try {
     final j = jsonDecode(payload) as Map<String, dynamic>;
     openedNotice.value = (
-      threadId: j['thread'] as String,
-      subject: j['subject'] as String,
+      account: j['account'] as String?,
+      threadId: j['thread'] as String?,
+      subject: j['subject'] as String? ?? '',
     );
   } catch (_) {
     // One without a conversation just opens the app.
@@ -291,6 +292,7 @@ class _AndroidTray implements NoticeTray {
             ]),
           ),
         ),
+        payload: jsonEncode({'account': first.accountId}),
       );
     }
   }

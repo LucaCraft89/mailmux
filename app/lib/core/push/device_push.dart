@@ -97,8 +97,10 @@ Future<bool> initPushBeforeRunApp(List<String> args) =>
 /// moved since.
 Future<void> tidyMailNotices(MailmuxApi api) => impl.tidyMailNotices(api);
 
-/// A conversation whose notification was tapped, until the app shows it.
-final openedNotice = ValueNotifier<({String threadId, String subject})?>(null);
+/// What the notification that was tapped is for, until the app shows it: a
+/// conversation, or without one the inbox of an account.
+final openedNotice =
+    ValueNotifier<({String? account, String? threadId, String subject})?>(null);
 
 /// Preference: notifications on Android show sender and subject (yes unless
 /// false).
