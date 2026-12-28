@@ -15,6 +15,7 @@ void main() {
   const second = '01a28a65-45b3-7668-96f1-1906008fe8c2';
   late List<Map<String, dynamic>> groups;
   late List<http.Request> requests;
+  var aliases = const <String>[];
 
   http.Response route(http.Request req) {
     final p = req.url.path;
@@ -27,6 +28,7 @@ void main() {
         'id': 'g${groups.length + 1}',
         'name': b['name'],
         'account_ids': b['account_ids'],
+        'addresses': b['addresses'],
       };
       groups.add(g);
       return jsonResponse(g);
@@ -39,7 +41,7 @@ void main() {
       '/api/v1/setup' => jsonResponse({'needs_setup': false}),
       '/api/v1/auth/me' => jsonResponse(meJson()),
       '/api/v1/accounts' => jsonResponse([
-        accountJson(),
+        {...accountJson(), 'aliases': aliases},
         {
           ...accountJson(),
           'id': second,
@@ -60,6 +62,7 @@ void main() {
   setUp(() {
     groups = [];
     requests = [];
+    aliases = const [];
   });
 
   testWidgets('a group made from the account switcher becomes the scope', (
@@ -88,6 +91,7 @@ void main() {
     expect(jsonDecode(post.body), {
       'name': 'Both',
       'account_ids': [accountId, second],
+      'addresses': <Object>[],
     });
 
     // The new group is picked: the switcher closes and lists its inbox.
@@ -134,5 +138,56 @@ void main() {
     await settle(tester);
     expect(find.byKey(const Key('group.g1')), findsNothing);
     expect(groups, isEmpty);
+  });
+
+  testWidgets('a group can hold single addresses of an account', (
+    tester,
+  ) async {
+    aliases = ['club@example.com', 'shop@example.com'];
+    await pumpApp(tester, stored: stored, handler: route, requests: requests);
+    final nav = tester.state<NavigatorState>(find.byType(Navigator).first);
+    nav.push(MaterialPageRoute<void>(builder: (_) => const AccountsScreen()));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('groups.new')));
+    await settle(tester);
+    await tester.enterText(find.byKey(const Key('group.name')), 'Shops');
+
+    final whole = find.byKey(const Key('group.account.$accountId'));
+    final shop = find.byKey(const Key('group.address.shop@example.com'));
+    final club = find.byKey(const Key('group.address.club@example.com'));
+    bool? ticked(Finder f) => tester.widget<CheckboxListTile>(f).value;
+    Future<void> tap(Finder f) async {
+      await tester.ensureVisible(f);
+      await tester.tap(f);
+      await tester.pump();
+    }
+
+    // The account takes all of its addresses along; without one of them, the
+    // others stay.
+    await tap(whole);
+    expect([ticked(whole), ticked(shop), ticked(club)], [true, true, true]);
+    await tap(club);
+    expect([ticked(whole), ticked(shop), ticked(club)], [null, true, false]);
+    expect(find.textContaining('mailing lists'), findsOneWidget);
+    // All of them again: the account.
+    await tap(club);
+    expect(ticked(whole), isTrue);
+    await tap(whole);
+    expect([ticked(whole), ticked(shop)], [false, false]);
+    await tap(shop);
+    await tap(find.byKey(const Key('group.save')));
+    await settle(tester);
+
+    final post = requests.lastWhere(
+      (r) => r.method == 'POST' && r.url.path == '/api/v1/account-groups',
+    );
+    expect(jsonDecode(post.body), {
+      'name': 'Shops',
+      'account_ids': <Object>[],
+      'addresses': [
+        {'account_id': accountId, 'address': 'shop@example.com'},
+      ],
+    });
+    expect(find.text('shop@example.com'), findsOneWidget);
   });
 }

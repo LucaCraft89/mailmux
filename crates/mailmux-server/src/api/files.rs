@@ -3,12 +3,12 @@
 use axum::extract::{Query, State};
 use axum::Json;
 use chrono::{DateTime, Utc};
-use mailmux_store::{files, groups};
+use mailmux_store::files;
 use serde::Deserialize;
 use uuid::Uuid;
 
 use super::auth::AuthUser;
-use super::mail::{bind, scoped};
+use super::mail::{bind, scoped, within};
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 
@@ -33,17 +33,13 @@ pub async fn list(State(st): State<AppState>, user: AuthUser, Query(p): Query<Pa
     }
     let node = mailmux_search::parse(&p.q).map_err(|e| ApiError::BadRequest(e.to_string()))?;
     let mut tx = st.store.user_tx(user.id).await?;
-    let accounts = match (p.account, p.group) {
-        (Some(a), _) => Some(vec![a]),
-        (None, Some(g)) => Some(groups::get(&mut tx, g).await?.ok_or(ApiError::NotFound)?.account_ids),
-        (None, None) => None,
-    };
+    let within = within(&mut tx, p.account, p.group).await?;
     let after = match (p.before, p.before_id, p.before_n) {
         (Some(date), Some(message_id), Some(n)) => Some(files::After { date, message_id, n }),
         _ => None,
     };
     let filter = mailmux_search::build_where(&node, files::FIRST_PLACEHOLDER);
-    let where_sql = scoped(&filter.sql, &node, accounts);
+    let where_sql = scoped(&filter.sql, &node, within.as_deref());
     let limit = p.limit.unwrap_or(50).clamp(1, 200);
     let found = files::list(&mut tx, &where_sql, |q| bind(q, filter.params), p.kind.as_deref(), after, limit).await?;
     tx.commit().await?;

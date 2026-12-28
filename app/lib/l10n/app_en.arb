@@ -612,7 +612,25 @@
   "newGroup": "New group",
   "editGroup": "Edit group",
   "groupName": "Group name",
-  "groupAccounts": "Accounts in this group",
+  "groupAccounts": "Accounts and addresses in this group",
+  "groupAddressCount": "{count} addresses",
+  "@groupAddressCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "groupShowAddresses": "Show addresses",
+  "groupHideAddresses": "Hide addresses",
+  "groupMainHint": "Mail that names none of these addresses, such as from mailing lists, counts for {address}.",
+  "@groupMainHint": {
+    "placeholders": {
+      "address": {
+        "type": "String"
+      }
+    }
+  },
   "deleteGroup": "Delete group",
   "deleteGroupConfirm": "Delete the group “{name}”? Its accounts and mail are kept.",
   "@deleteGroupConfirm": {
@@ -623,7 +641,7 @@
     }
   },
   "groupNameTaken": "You already have a group with this name",
-  "accountGroupsHint": "Put accounts together, such as your work addresses, to get one inbox for them. Search with group:Name.",
+  "accountGroupsHint": "Put accounts together, such as your work addresses, to get one inbox for them. A group can also hold single addresses of an account. Search with group:Name.",
   "dropFiles": "Drop files to add them",
   "dropFilesHint": "Images go inline, other files are attached",
   "dropFilesHintPlain": "Files are attached",

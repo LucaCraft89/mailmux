@@ -204,16 +204,23 @@ class _ThreadListState extends ConsumerState<ThreadList> {
 
     // Drafts folder: Mailmux drafts first, then the providers' drafts.
     final v = widget.view;
-    final groupMembers = v.groupId == null
+    final group = v.groupId == null
         ? null
-        : ref.watch(accountGroupByIdProvider)[v.groupId]?.accountIds;
+        : ref.watch(accountGroupByIdProvider)[v.groupId];
+    final accounts = ref.watch(accountByIdProvider);
+    bool inGroup(Object? account, Object? from) =>
+        group == null ||
+        switch (accounts[account]) {
+          final a? => group.holds(a, from as String?),
+          null => false,
+        };
     // Written on this device and not on the server yet.
     final letters = !v.isSearch && v.folder == Folder.drafts
         ? [
             for (final x in ref.watch(lettersProvider))
               if ((v.accountId == null ||
                       x.content['account_id'] == v.accountId) &&
-                  (groupMembers?.contains(x.content['account_id']) ?? true))
+                  inGroup(x.content['account_id'], x.content['from']))
                 x,
           ]
         : const <Letter>[];
@@ -224,7 +231,7 @@ class _ThreadListState extends ConsumerState<ThreadList> {
                 in ref.watch(mailmuxDraftsProvider).value ?? const <Draft>[])
               if (!newer.contains(d.id) &&
                   (v.accountId == null || d.accountId == v.accountId) &&
-                  (groupMembers?.contains(d.accountId) ?? true))
+                  inGroup(d.accountId, d.from))
                 d,
           ]
         : const <Draft>[];

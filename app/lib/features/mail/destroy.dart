@@ -26,7 +26,7 @@ final canEmptyProvider = Provider.autoDispose.family<bool, MailView>((
   if (view.folder != Folder.trash && view.folder != Folder.spam) return false;
   final members = view.groupId == null
       ? null
-      : ref.watch(accountGroupByIdProvider)[view.groupId]?.accountIds;
+      : ref.watch(accountGroupByIdProvider)[view.groupId]?.members;
   return (ref.watch(accountsProvider).value ?? const <Account>[]).any(
     (a) =>
         _able(a) &&

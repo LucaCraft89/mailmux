@@ -76,7 +76,7 @@ Set<String>? scopeAccountIds(
   Map<String, AccountGroup> groups,
 ) {
   if (scope.accountId case final id?) return {id};
-  if (scope.groupId case final id?) return {...?groups[id]?.accountIds};
+  if (scope.groupId case final id?) return {...?groups[id]?.members};
   return null;
 }
 

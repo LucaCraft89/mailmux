@@ -186,8 +186,8 @@ says whether it wants NTLM or Basic.
 | GET | `/unread` | | `{"total":n,"accounts":{account_id:n},"groups":{group_id:n},"categories":{"primary":n,...},"labels":{label_id:n}}`: unread inbox conversations (snoozed ones left out); `labels` counts unread conversations per Mailmux label in any mailbox |
 | GET | `/search` | `q` (Gmail syntax: `from:`, `to:`, `subject:`, `has:attachment`, `filename:`, `label:`, `in:`, `is:unread`, `before:`, `after:`, `larger:`, `account:`, `group:` (account group, exact name ignoring case), `category:` (inbox category; `personal` = `primary`), `"phrases"`, `OR`, `-`; words are looked for in the subject, sender, body, file names and the text inside PDF, Word, Excel, PowerPoint, OpenDocument and plain text attachments, which are indexed in the background within a minute or so), `limit`, `before` + `before_id` (keyset cursor: `last_date` and `id` of the last thread shown, as for `/threads`), `meaning=true` (looks for what the plain words mean instead, best match first, one page of at most 50; everything else in `q` still filters; `502` if the model does not answer) | `{"threads":[ThreadSummary],"highlight":[string],"meaning":bool,"by_meaning"?:{"pending":int}}` (`meaning`: the server can do this, see DEPLOY.md; `pending`: messages it has not read yet) |
 | GET | `/account-groups` | | `[AccountGroup]`, in drawer order |
-| POST | `/account-groups` | `{"name","account_ids":[uuid],"snoozed_until":timestamp|null}` | `AccountGroup`; `409 group_name_taken` (names are unique ignoring case), `400 invalid_group_name` (empty or over 64 characters) |
-| PUT | `/account-groups/{id}` | `{"name","account_ids"}` | `AccountGroup` |
+| POST | `/account-groups` | `{"name","account_ids":[uuid],"addresses":[{"account_id","address"}],"snoozed_until":timestamp|null}` | `AccountGroup`; `409 group_name_taken` (names are unique ignoring case), `400 invalid_group_name` (empty or over 64 characters) |
+| PUT | `/account-groups/{id}` | `{"name","account_ids","addresses"?}` (`addresses` missing: as they are) | `AccountGroup` |
 | PUT | `/account-groups/order` | `{"ids":[uuid]}` | `[AccountGroup]` in the new order |
 | DELETE | `/account-groups/{id}` | | `{"ok":true}`; accounts and mail are untouched |
 | GET | `/contacts` | `q` (prefix of an address or of any word of a name), `limit` (≤20, default 8) | `[{"email","name","sent_count","recv_count","last_at","saved","others"}]`, people the user wrote to or saved first; another address of someone (`others`, filled in the address book only) only when their main one does not match |
@@ -237,9 +237,11 @@ says whether it wants NTLM or Basic.
 | GET | `/changes` | `since` (seq), `limit` | `[{"seq","entity","entity_id","op"}]` |
 | GET | `/events` | SSE | events below |
 
-`AccountGroup = {"id","name","account_ids":[uuid]}`. Ids that are not the user's accounts are dropped on save;
-accounts deleted later are left out when groups are read. `GET /threads?group={id}` lists only messages of the
-group's accounts (404 for an unknown group).
+`AccountGroup = {"id","name","account_ids":[uuid],"addresses":[{"account_id","address"}]}`. `account_ids` are whole
+accounts; `addresses` single ones of other accounts (the main one or an alias), with the messages from or to them. The
+main address also has the messages that name none of the account's addresses, such as those from lists. What is not the
+user's is dropped on save; accounts and aliases deleted later are left out when groups are read.
+`GET /threads?group={id}` lists only messages in the group (404 for an unknown group).
 
 `ThreadSummary = {"id","subject","last_date","snippet","participants":[string],"message_count","unread_count","flagged","has_attachments","account_ids":[uuid],"avatar_addr","avatar_name","avatar_verified","snoozed_until","muted","category","labels":[uuid],"trust","code"?,"files":[{"message_id","part_index","filename"|null,"content_type","size","kind"}],"file_count"}`. `files` are up to two attached files, those of the latest message first (`kind` as in `/files`), and `file_count` how many the conversation has; pictures within the text do not count. `code` is the one-time code in the latest message, for a day. `labels` are the Mailmux labels on any of its messages. `trust` is the worst trust badge (see `Trust`) among its messages from others, as worked out when each arrived; mail stored before badges existed is filled in in the background. `category` is the inbox tab of the latest message from someone else: Gmail's own tab where the message has one, else one worked out from the headers (List-Unsubscribe, List-Post, Precedence, Auto-Submitted, Microsoft's bulk level, sender names and well-known social networks). Mail stored before categories existed is classified in the background shortly after an upgrade and shows as `primary` until then.
 

@@ -621,8 +621,8 @@ fn thread_files(messages: &[serde_json::Value]) -> (Vec<ThreadFile>, usize) {
 pub struct ThreadQuery<'a> {
     pub role: Option<&'a str>,
     pub account: Option<AccountId>,
-    /// Only messages of these accounts (an account group).
-    pub accounts: Option<&'a [Uuid]>,
+    /// Only messages in this account group.
+    pub group: Option<&'a crate::groups::AccountGroup>,
     /// Only threads with a message in this folder/label.
     pub mailbox: Option<MailboxId>,
     pub before: Option<DateTime<Utc>>,
@@ -713,8 +713,8 @@ fn list_sql(q: &ThreadQuery<'_>) -> String {
     if q.account.is_some() {
         msgs += " AND m.account_id = $3";
     }
-    if q.accounts.is_some() {
-        msgs += " AND m.account_id = ANY($7)";
+    if let Some(g) = q.group {
+        msgs += &format!(" AND {}", g.filter());
     }
     let has = |more: &str| {
         format!(" AND EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = t.id{msgs} AND {more})")
@@ -742,7 +742,7 @@ fn list_sql(q: &ThreadQuery<'_>) -> String {
     }
     if q.label.is_some() {
         cond += &has(
-            "mm_msg_key(m.message_id_hdr, m.blob_hash) IN (SELECT lm.msg_key FROM label_members lm WHERE lm.label_id = $10)",
+            "mm_msg_key(m.message_id_hdr, m.blob_hash) IN (SELECT lm.msg_key FROM label_members lm WHERE lm.label_id = $9)",
         );
         // Like Gmail: a label view leaves out conversations in Trash or Spam.
         cond += &folder(
@@ -752,10 +752,10 @@ fn list_sql(q: &ThreadQuery<'_>) -> String {
     if let Some(c) = q.category {
         if c != "primary" {
             // Implied by the next condition, and quick to rule threads out with.
-            cond += &has(concat!(msg_category!(), " = $9"));
+            cond += &has(concat!(msg_category!(), " = $8"));
         }
         // Said the other way round, the planner expects most threads to pass.
-        let test = if c == "primary" { "<> ALL($8)" } else { "= $9" };
+        let test = if c == "primary" { "<> ALL($7)" } else { "= $8" };
         cond += &format!(
             " AND (SELECT {} FROM messages m WHERE m.thread_id = t.id{msgs}) {test}",
             thread_category!()
@@ -801,7 +801,6 @@ pub async fn list_threads(tx: &mut Tx, q: &ThreadQuery<'_>) -> Result<Vec<Thread
     .bind(q.limit.clamp(1, 200))
     .bind(q.before_id.map(|t| t.0))
     .bind(q.mailbox.map(|m| m.0))
-    .bind(q.accounts)
     .bind(others)
     .bind(q.category)
     .bind(q.label)
@@ -1220,15 +1219,23 @@ pub async fn local_to_destroy(tx: &mut Tx, account: AccountId, days: i32) -> Res
     .await?)
 }
 
-/// Messages in the Trash or Spam (`role`) of `accounts`, oldest first.
-pub async fn in_role(tx: &mut Tx, accounts: &[AccountId], role: &str, limit: i64) -> Result<Vec<MessageId>> {
+/// Messages in the Trash or Spam (`role`) of `accounts`, oldest first; with
+/// `group`, only those in it.
+pub async fn in_role(
+    tx: &mut Tx,
+    accounts: &[AccountId],
+    group: Option<&crate::groups::AccountGroup>,
+    role: &str,
+    limit: i64,
+) -> Result<Vec<MessageId>> {
+    let only = group.map_or("TRUE".into(), |g| g.filter());
     let accounts: Vec<Uuid> = accounts.iter().map(|a| a.0).collect();
-    let ids: Vec<Uuid> = sqlx::query_scalar(
+    let ids: Vec<Uuid> = sqlx::query_scalar(&format!(
         "SELECT id FROM messages m WHERE EXISTS (
            SELECT 1 FROM message_mailboxes mm JOIN mailboxes mb ON mb.id = mm.mailbox_id
-           WHERE mm.message_id = m.id AND mb.account_id = ANY($1) AND mb.role = $2)
+           WHERE mm.message_id = m.id AND mb.account_id = ANY($1) AND mb.role = $2) AND {only}
          ORDER BY date NULLS FIRST, id LIMIT $3",
-    )
+    ))
     .bind(&accounts)
     .bind(role)
     .bind(limit)
@@ -1553,7 +1560,7 @@ pub struct UnreadCounts {
 pub async fn unread_counts(tx: &mut Tx) -> Result<UnreadCounts> {
     let rows: Vec<(String, Option<Uuid>, Option<String>, i64)> = sqlx::query_as(
         "WITH u AS (
-             SELECT DISTINCT m.account_id, m.thread_id, coalesce(m.category_set, mm_category(m.keywords, m.category)) AS category
+             SELECT DISTINCT m.id, m.account_id, m.thread_id, coalesce(m.category_set, mm_category(m.keywords, m.category)) AS category
              FROM messages m
              JOIN message_mailboxes mm ON mm.message_id = m.id
              JOIN mailboxes mb ON mb.id = mm.mailbox_id
@@ -1562,8 +1569,13 @@ pub async fn unread_counts(tx: &mut Tx) -> Result<UnreadCounts> {
                                WHERE t.id = m.thread_id AND t.snoozed_until > now()))
          SELECT 'a', account_id, NULL, count(DISTINCT thread_id) FROM u GROUP BY account_id
          UNION ALL
-         SELECT 'g', g.id, NULL, count(DISTINCT u.thread_id)
-           FROM account_groups g JOIN u ON u.account_id = ANY(g.account_ids) GROUP BY g.id
+         SELECT 'g', g.id, NULL, count(DISTINCT s.thread_id)
+           FROM (SELECT g.id, u.thread_id FROM account_groups g JOIN u ON u.account_id = ANY(g.account_ids)
+                 UNION ALL
+                 SELECT ga.group_id, u.thread_id FROM group_addresses ga JOIN u ON u.account_id = ga.account_id
+                   JOIN messages m ON m.id = u.id
+                   WHERE mm_names(ga.picked, ga.others, ga.main, m.from_addr, m.to_addrs || m.cc_addrs || m.bcc_addrs)) AS s(id, thread_id)
+             JOIN account_groups g ON g.id = s.id GROUP BY g.id
          UNION ALL
          SELECT 'c', NULL, category, count(DISTINCT thread_id) FROM u GROUP BY category
          UNION ALL
@@ -1658,8 +1670,8 @@ pub(crate) mod tests {
         put(a.id, "3", "INBOX", &seen, "a3").await;
         put(a.id, "4", "Archive", &unseen, "a4").await; // not in the inbox
         put(b.id, "1", "INBOX", &unseen, "b1").await;
-        let g = crate::groups::create(&mut tx, u.id, "Both", &[a.id.0, b.id.0]).await.unwrap();
-        let only_b = crate::groups::create(&mut tx, u.id, "B", &[b.id.0]).await.unwrap();
+        let g = crate::groups::create(&mut tx, u.id, "Both", &[a.id.0, b.id.0], &[]).await.unwrap();
+        let only_b = crate::groups::create(&mut tx, u.id, "B", &[b.id.0], &[]).await.unwrap();
 
         let c = unread_counts(&mut tx).await.unwrap();
         assert_eq!(c.total, 3);
@@ -1746,9 +1758,9 @@ pub(crate) mod tests {
         }
         assert_eq!(local_to_destroy(&mut tx, acc.id, 30).await.unwrap(), vec!["old".to_string()]);
         // Deleted for good by the user: out of every folder.
-        let binned = in_role(&mut tx, &[acc.id], "trash", 10).await.unwrap();
+        let binned = in_role(&mut tx, &[acc.id], None, "trash", 10).await.unwrap();
         assert_eq!(binned.len(), 2);
-        assert!(in_role(&mut tx, &[acc.id], "spam", 10).await.unwrap().is_empty());
+        assert!(in_role(&mut tx, &[acc.id], None, "spam", 10).await.unwrap().is_empty());
         let boxes = message_mailbox_ids(&mut tx, binned[0]).await.unwrap();
         move_local(&mut tx, u.id, binned[1], &boxes, None).await.unwrap();
         let mut gone = local_to_destroy(&mut tx, acc.id, 30).await.unwrap();
@@ -2050,8 +2062,8 @@ pub(crate) mod tests {
 
         // Account-set filter (groups): only the listed accounts' messages count.
         let mine = [acc.id.0];
-        assert_eq!(list_threads(&mut tx, &ThreadQuery { limit: 10, accounts: Some(&mine), ..Default::default() }).await.unwrap().len(), 1);
-        assert!(list_threads(&mut tx, &ThreadQuery { limit: 10, accounts: Some(&[]), ..Default::default() }).await.unwrap().is_empty());
+        assert_eq!(list_threads(&mut tx, &ThreadQuery { limit: 10, group: Some(&crate::groups::AccountGroup { account_ids: mine.to_vec(), ..Default::default() }), ..Default::default() }).await.unwrap().len(), 1);
+        assert!(list_threads(&mut tx, &ThreadQuery { limit: 10, group: Some(&Default::default()), ..Default::default() }).await.unwrap().is_empty());
 
         // Mute: listed as such, and what is in the inbox is found; it stays
         // muted when it is joined to another thread.

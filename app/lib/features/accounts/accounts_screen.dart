@@ -103,6 +103,7 @@ class AccountsScreen extends ConsumerWidget {
                 ],
               ),
               if (accounts.length >= 2 ||
+                  accounts.any((a) => a.aliases.isNotEmpty) ||
                   (ref.watch(accountGroupsProvider).value?.isNotEmpty ?? false))
                 AccountGroupsSection(accounts: accounts),
               const Padding(

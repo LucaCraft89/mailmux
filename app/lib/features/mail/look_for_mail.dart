@@ -43,10 +43,7 @@ Future<void> lookForMail(BuildContext context, WidgetRef ref, MailView view) =>
       accounts: view.accountId != null
           ? [view.accountId!]
           : view.groupId != null
-          ? ref
-                .read(accountGroupByIdProvider)[view.groupId]
-                ?.accountIds
-                .toList()
+          ? ref.read(accountGroupByIdProvider)[view.groupId]?.members.toList()
           : null,
       refresh: ref.read(threadListProvider(view).notifier).refresh,
       ask: !view.isSearch && !ref.read(lookingForMailProvider),

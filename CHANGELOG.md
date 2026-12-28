@@ -5,6 +5,8 @@
 - **Settings, More theme options** has Google Sans Flex as a font. It takes the place of the
   device's font in messages that bring none, and Google Sans Code shows codes, commands and
   message source. Inter stays the default
+- A group can hold single addresses of an account, such as two of your Gmail aliases, and not
+  only whole accounts. Lists, unread counts, search and *Empty trash* keep to them
 
 ## 0.1.0-beta.4
 

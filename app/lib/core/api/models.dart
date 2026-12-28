@@ -581,6 +581,9 @@ class MailRule {
   );
 }
 
+/// One address of an account, in a group without the rest of the account.
+typedef GroupAddress = ({String accountId, String address});
+
 /// A user-defined set of accounts with its own inbox (`/account-groups`).
 @immutable
 class AccountGroup {
@@ -588,15 +591,39 @@ class AccountGroup {
     required this.id,
     required this.name,
     this.accountIds = const [],
+    this.addresses = const [],
   });
   final String id;
   final String name;
+
+  /// Whole accounts.
   final List<String> accountIds;
+
+  /// Single addresses of others.
+  final List<GroupAddress> addresses;
+
+  /// Every account with mail in the group.
+  Set<String> get members => {
+    ...accountIds,
+    for (final a in addresses) a.accountId,
+  };
+
+  /// Whether what is written from [address] of [account] belongs in it.
+  bool holds(Account account, String? address) {
+    if (accountIds.contains(account.id)) return true;
+    final from = (address ?? account.email).toLowerCase();
+    return addresses.contains((accountId: account.id, address: from));
+  }
 
   factory AccountGroup.fromJson(Json j) => AccountGroup(
     id: jString(j, 'id'),
     name: jString(j, 'name'),
     accountIds: jStringList(j, 'account_ids'),
+    addresses: [
+      for (final a in j['addresses'] as List? ?? const [])
+        if (a is Json)
+          (accountId: jString(a, 'account_id'), address: jString(a, 'address')),
+    ],
   );
 
   @override
@@ -604,10 +631,16 @@ class AccountGroup {
       other is AccountGroup &&
       other.id == id &&
       other.name == name &&
-      listEquals(other.accountIds, accountIds);
+      listEquals(other.accountIds, accountIds) &&
+      listEquals(other.addresses, addresses);
 
   @override
-  int get hashCode => Object.hash(id, name, Object.hashAll(accountIds));
+  int get hashCode => Object.hash(
+    id,
+    name,
+    Object.hashAll(accountIds),
+    Object.hashAll(addresses),
+  );
 }
 
 /// An address-book entry (`GET /contacts`, `GET /contacts/book`).

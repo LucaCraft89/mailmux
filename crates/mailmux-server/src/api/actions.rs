@@ -243,13 +243,13 @@ async fn plan_threads(tx: &mut mailmux_store::Tx, req: &ThreadActionRequest) -> 
 
 /// Plan deleting for good the mail in one kind of folder of some accounts.
 async fn plan_empty(tx: &mut mailmux_store::Tx, req: &EmptyRequest) -> ApiResult<Planned> {
-    let members = match req.group {
-        Some(g) => Some(mailmux_store::groups::get(tx, g).await?.ok_or(ApiError::NotFound)?.account_ids),
+    let group = match req.group {
+        Some(g) => Some(mailmux_store::groups::get(tx, g).await?.ok_or(ApiError::NotFound)?),
         None => None,
     };
     let mut kinds: HashMap<AccountId, ProviderKind> =
         accounts::list_accounts(tx).await?.into_iter().map(|a| (a.id, a.provider)).collect();
-    kinds.retain(|id, _| req.account.is_none_or(|a| a == id.0) && members.as_ref().is_none_or(|m| m.contains(&id.0)));
+    kinds.retain(|id, _| req.account.is_none_or(|a| a == id.0) && group.as_ref().is_none_or(|g| g.touches(id.0)));
     let mut boxes = accounts::list_mailboxes(tx, None).await?;
     boxes.retain(|b| kinds.contains_key(&b.account_id));
     // Emptying Trash leaves a copy in Spam alone, and the other way round.
@@ -262,14 +262,14 @@ async fn plan_empty(tx: &mut mailmux_store::Tx, req: &EmptyRequest) -> ApiResult
         match cannot_destroy(*kind) {
             None => able.push(*id),
             Some(reason) => {
-                if !messages::in_role(tx, &[*id], &req.role, 1).await?.is_empty() {
+                if !messages::in_role(tx, &[*id], group.as_ref(), &req.role, 1).await?.is_empty() {
                     skipped.insert(Skipped { account_id: *id, reason });
                 }
             }
         }
     }
     kinds.retain(|id, _| able.contains(id));
-    let msgs = messages::in_role(tx, &able, &req.role, MAX_EMPTY).await?;
+    let msgs = messages::in_role(tx, &able, group.as_ref(), &req.role, MAX_EMPTY).await?;
     let mut out = plan_messages(tx, ThreadOp::Destroy, None, &kinds, boxes, &msgs).await?;
     out.skipped.extend(skipped);
     out.more = msgs.len() as i64 == MAX_EMPTY && !out.local.is_empty();

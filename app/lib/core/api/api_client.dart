@@ -1365,14 +1365,28 @@ class MailmuxApi {
   Future<List<AccountGroup>> accountGroups() async =>
       (await _list('/account-groups')).map(AccountGroup.fromJson).toList();
 
+  static Json _groupBody(
+    String name,
+    List<String> accountIds,
+    List<GroupAddress> addresses,
+  ) => {
+    'name': name,
+    'account_ids': accountIds,
+    'addresses': [
+      for (final a in addresses)
+        {'account_id': a.accountId, 'address': a.address},
+    ],
+  };
+
   Future<AccountGroup> createAccountGroup(
     String name,
     List<String> accountIds,
+    List<GroupAddress> addresses,
   ) async => AccountGroup.fromJson(
     await _obj(
       'POST',
       '/account-groups',
-      body: {'name': name, 'account_ids': accountIds},
+      body: _groupBody(name, accountIds, addresses),
     ),
   );
 
@@ -1380,11 +1394,12 @@ class MailmuxApi {
     String id,
     String name,
     List<String> accountIds,
+    List<GroupAddress> addresses,
   ) async => AccountGroup.fromJson(
     await _obj(
       'PUT',
       '/account-groups/${Uri.encodeComponent(id)}',
-      body: {'name': name, 'account_ids': accountIds},
+      body: _groupBody(name, accountIds, addresses),
     ),
   );
 

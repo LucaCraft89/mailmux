@@ -47,7 +47,7 @@ class ScopeAvatar extends ConsumerWidget {
       return circle(
         AccountGroupDots(
           colors: [
-            for (final aid in g?.accountIds ?? const <String>[])
+            for (final aid in g?.members ?? const <String>{})
               if (accounts[aid] case final a?) Color(a.colorValue),
           ],
         ),
@@ -340,10 +340,7 @@ class AccountSwitcherSheet extends ConsumerWidget {
                         row(
                           s: AccountScope.group(g.id),
                           title: g.name,
-                          subtitle: [
-                            for (final id in g.accountIds)
-                              if (byId[id] case final a?) a.label,
-                          ].join(', '),
+                          subtitle: groupMembers(g, byId),
                         ),
                     ],
                   ],
@@ -351,7 +348,8 @@ class AccountSwitcherSheet extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: 4),
-            if (accounts.length >= 2)
+            if (accounts.length >= 2 ||
+                accounts.any((a) => a.aliases.isNotEmpty))
               _Row(
                 key: const Key('scope.newGroup'),
                 leading: const _IconCircle(Icons.workspaces_outline),
