@@ -18,6 +18,10 @@
   *Mark as read*. They stack by account, and tapping one opens that conversation. The push
   service still learns nothing: the phone asks your server. **Settings, Notifications** can go
   back to only the number of messages
+- **Several calendars**: connect any number of Google, Outlook and CalDAV accounts. One is the main
+  one, each mail account can have its own, and the arrow next to *Add to calendar* picks another
+  for a single event. Changes and cancellations follow an event to where it is
+- Signing in with Google always lets you pick the account
 
 ## 0.1.0-beta.4
 
