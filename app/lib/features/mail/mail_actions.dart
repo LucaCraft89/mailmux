@@ -428,9 +428,11 @@ final navPrefsProvider = Provider<NavPrefs>((ref) {
       }
     }
   }
-  // Folders added in later versions keep their default place at the end.
-  for (final f in Folder.values) {
-    if (!folders.contains(f)) folders.add(f);
+  // Folders added in later versions go after the one they follow by default.
+  for (final (i, f) in Folder.values.indexed) {
+    if (folders.contains(f)) continue;
+    final before = i == 0 ? -1 : folders.indexOf(Folder.values[i - 1]);
+    folders.insert(before + 1, f);
   }
   return NavPrefs(
     folders: folders,

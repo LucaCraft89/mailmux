@@ -4,14 +4,17 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/haptics.dart';
 import '../../core/api/models.dart';
 import '../../l10n/l10n.dart';
+import '../accounts/address_marks.dart';
 import '../accounts/accounts_controller.dart';
 import '../mail/mail_actions.dart';
 import '../mail/mail_controllers.dart';
 import '../mail/mail_view.dart';
 import '../../core/prefs/ui_prefs.dart';
 import '../shell/home_shell.dart' show folderIcon, folderLabel;
+import '../theme/theme_screen.dart' show ColorDialog;
 import '../theme/theme_settings.dart';
 import '../../core/widgets/page_column.dart';
+import '../../core/widgets/sender_avatar.dart';
 
 /// Swipes, row buttons, the conversation toolbar and the navigation list.
 /// Everything here is synced to the user's other devices.
@@ -28,6 +31,7 @@ class CustomizeScreen extends ConsumerWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
           children: const [
+            MarksPanel(),
             _SwipePanel(),
             _HoverPanel(),
             _ToolbarPanel(),
@@ -242,6 +246,102 @@ class _ToolbarPanel extends ConsumerWidget {
   }
 }
 
+// ---- Address colours ----
+
+/// How the list shows which address mail is for, and each address's colour.
+class MarksPanel extends ConsumerWidget {
+  const MarksPanel({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = context.l10n;
+    final theme = Theme.of(context);
+    final style = ref.watch(markStyleProvider);
+    final colors = ref.watch(addressColorsProvider);
+    final picked = ref.watch(pickedColorsProvider);
+    final accounts = ref.watch(accountsProvider).value ?? const <Account>[];
+    final isDefault =
+        style.length == defaultMarks.length && style.containsAll(defaultMarks);
+    return _Panel(
+      title: l.marks,
+      hint: l.marksHint,
+      resetKey: const Key('customize.marks.reset'),
+      onReset: isDefault && picked.isEmpty
+          ? null
+          : () => ref.read(uiPrefsProvider.notifier).set(['marks'], null),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final s in MarkStyle.values)
+                FilterChip(
+                  key: Key('customize.marks.${s.name}'),
+                  label: Text(switch (s) {
+                    MarkStyle.bar => l.marksBar,
+                    MarkStyle.fade => l.marksFade,
+                    MarkStyle.dot => l.marksDot,
+                  }),
+                  selected: style.contains(s),
+                  onSelected: (on) => toggleMark(ref, s, on),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          for (final a in accounts)
+            for (final address in [a.email.toLowerCase(), ...a.aliases])
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Material(
+                  color: theme.colorScheme.surfaceContainerLow,
+                  child: AddressMark(
+                    color: colors.of(a, address),
+                    style: style,
+                    child: ListTile(
+                      key: Key('customize.mark.$address'),
+                      leading: SenderAvatar(
+                        address: address,
+                        size: 32,
+                        badge: style.contains(MarkStyle.dot)
+                            ? colors.of(a, address)
+                            : null,
+                      ),
+                      title: Text(address, overflow: TextOverflow.ellipsis),
+                      trailing: Icon(
+                        Icons.circle,
+                        color: colors.of(a, address),
+                        semanticLabel: l.marksChange,
+                      ),
+                      onTap: () async {
+                        final c = await showDialog<int>(
+                          context: context,
+                          builder: (_) => ColorDialog(
+                            colors.of(a, address).toARGB32(),
+                            title: address,
+                            swatches: accountPalette,
+                            canReset: true,
+                          ),
+                        );
+                        if (c != null && context.mounted) {
+                          setAddressColor(
+                            ref,
+                            address,
+                            c < 0 ? null : Color(c),
+                          );
+                        }
+                      },
+                    ),
+                  ),
+                ),
+              ),
+        ],
+      ),
+    );
+  }
+}
+
 // ---- Navigation ----
 
 class _NavPanel extends ConsumerWidget {
@@ -315,7 +415,7 @@ class _NavPanel extends ConsumerWidget {
               icon: (m) => Icon(
                 Icons.label_outline,
                 color: accounts.length > 1
-                    ? Color(byId[m.accountId]!.colorValue)
+                    ? ref.watch(addressColorsProvider).of(byId[m.accountId]!)
                     : null,
               ),
               label: (m) => accounts.length > 1

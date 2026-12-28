@@ -274,7 +274,7 @@ class SpamFilterStatus {
   );
 }
 
-const _palette = <int>[
+const accountPalette = <int>[
   0xFF1E88E5, 0xFFE53935, 0xFF43A047, 0xFFFB8C00, 0xFF8E24AA, //
   0xFF00ACC1, 0xFFD81B60, 0xFF6D4C41, 0xFF3949AB, 0xFF7CB342,
 ];
@@ -284,7 +284,7 @@ int colorForId(String id) {
   for (final c in id.codeUnits) {
     h = (h * 31 + c) & 0x7fffffff;
   }
-  return _palette[h % _palette.length];
+  return accountPalette[h % accountPalette.length];
 }
 
 enum Security { tls, starttls, plain }
@@ -973,6 +973,7 @@ class ThreadSummary {
     this.avatarAddr = '',
     this.avatarName = '',
     this.avatarVerified = false,
+    this.own,
     this.snoozedUntil,
     this.muted = false,
     this.labels = const [],
@@ -1020,6 +1021,9 @@ class ThreadSummary {
   /// The pictured message passed DMARC: brand logos may be shown.
   final bool avatarVerified;
 
+  /// The user's address the pictured message is for or from.
+  final GroupAddress? own;
+
   /// Worst trust badge among messages from others (`suspicious`,
   /// `caution`, `normal`, `trusted`).
   final String trust;
@@ -1048,6 +1052,7 @@ class ThreadSummary {
     avatarAddr: avatarAddr,
     avatarName: avatarName,
     avatarVerified: avatarVerified,
+    own: own,
     snoozedUntil: snoozedUntil,
     muted: muted,
     labels: labels ?? this.labels,
@@ -1072,6 +1077,13 @@ class ThreadSummary {
     avatarAddr: jString(j, 'avatar_addr'),
     avatarName: jString(j, 'avatar_name'),
     avatarVerified: jBool(j, 'avatar_verified'),
+    own: switch (j['own']) {
+      final Json o => (
+        accountId: jString(o, 'account_id'),
+        address: jString(o, 'address'),
+      ),
+      _ => null,
+    },
     snoozedUntil: jDate(j, 'snoozed_until'),
     muted: jBool(j, 'muted'),
     labels: jStringList(j, 'labels'),
@@ -3040,19 +3052,25 @@ class UnreadCounts {
     this.total = 0,
     this.accounts = const {},
     this.groups = const {},
+    this.addresses = const {},
     this.categories = const {},
     this.labels = const {},
   });
 
   factory UnreadCounts.fromJson(Json j) {
-    Map<String, int> counts(String key) => {
-      for (final e in jMap(j, key).entries)
+    Map<String, int> numbers(Json m) => {
+      for (final e in m.entries)
         if (e.value is num) e.key: (e.value as num).toInt(),
     };
+    Map<String, int> counts(String key) => numbers(jMap(j, key));
     return UnreadCounts(
       total: jInt(j, 'total'),
       accounts: counts('accounts'),
       groups: counts('groups'),
+      addresses: {
+        for (final e in jMap(j, 'addresses').entries)
+          if (e.value is Json) e.key: numbers(e.value as Json),
+      },
       categories: counts('categories'),
       labels: counts('labels'),
     );
@@ -3061,6 +3079,9 @@ class UnreadCounts {
   final int total;
   final Map<String, int> accounts;
   final Map<String, int> groups;
+
+  /// By account and address, for accounts with several.
+  final Map<String, Map<String, int>> addresses;
 
   /// Unread conversations per inbox tab, over all accounts.
   final Map<String, int> categories;

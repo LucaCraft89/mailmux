@@ -32,7 +32,12 @@ class SelectedView extends Notifier<MailView> {
   /// [f] within the accounts picked in the switcher.
   void selectFolder(Folder f) {
     final s = ref.read(accountScopeProvider);
-    state = MailView.folder(f, accountId: s.accountId, groupId: s.groupId);
+    state = MailView.folder(
+      f,
+      accountId: s.accountId,
+      address: s.address,
+      groupId: s.groupId,
+    );
   }
 
   /// Searches [query] within the picked accounts, or everywhere. A new
@@ -42,6 +47,7 @@ class SelectedView extends Notifier<MailView> {
     state = MailView.search(
       query,
       accountId: s.accountId,
+      address: s.address,
       groupId: s.groupId,
       byMeaning: byMeaning ?? state.byMeaning,
     );
@@ -175,6 +181,7 @@ class ThreadListController extends Notifier<ThreadListState> {
           view.query!,
           limit: limit,
           account: view.accountId,
+          address: view.address,
           group: view.groupId,
           meaning: view.byMeaning,
         );
@@ -199,6 +206,7 @@ class ThreadListController extends Notifier<ThreadListState> {
         final first = await api.threads(
           role: view.folder?.name,
           account: view.accountId,
+          address: view.address,
           group: view.groupId,
           mailboxId: view.mailboxId,
           label: view.labelId,
@@ -259,11 +267,13 @@ class ThreadListController extends Notifier<ThreadListState> {
             beforeId: last.id,
             limit: limit,
             account: view.accountId,
+            address: view.address,
             group: view.groupId,
           )).threads
         : await api.threads(
             role: view.folder?.name,
             account: view.accountId,
+            address: view.address,
             group: view.groupId,
             mailboxId: view.mailboxId,
             label: view.labelId,

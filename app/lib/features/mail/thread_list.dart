@@ -14,6 +14,7 @@ import '../../core/util/dates.dart';
 import '../../core/util/highlight.dart';
 import '../../l10n/l10n.dart';
 import '../accounts/accounts_controller.dart';
+import '../accounts/address_marks.dart';
 import 'arrange.dart';
 import 'destroy.dart';
 import '../../core/offline/letters.dart';
@@ -265,10 +266,8 @@ class _ThreadListState extends ConsumerState<ThreadList> {
 
     final selection = ref.watch(threadSelectionProvider);
     final selecting = selection.isNotEmpty;
-    // Unified and group views mix accounts: rows then carry an account badge.
-    final mixesAccounts =
-        widget.view.accountId == null &&
-        (ref.watch(accountsProvider).value?.length ?? 0) > 1;
+    // Rows show which of the user's addresses the mail is for.
+    final mixesAccounts = ref.watch(mixesAddressesProvider(v));
     final swipes = ref.watch(swipeActionsProvider);
     final hover = [
       for (final a in ref.watch(hoverActionsProvider))
@@ -695,7 +694,7 @@ class ThreadTile extends ConsumerWidget {
   final bool selecting;
   final bool checked;
 
-  /// The view mixes accounts: badge the picture with the account colour.
+  /// The view mixes the user's addresses: mark which one the mail is for.
   final bool showAccount;
 
   /// The list this row is in (for what the hover buttons do there).
@@ -731,10 +730,15 @@ class ThreadTile extends ConsumerWidget {
         : cs.primary.withValues(alpha: unread ? 0.07 : 0);
 
     Color? badge;
+    Color? mark;
+    final marks = ref.watch(markStyleProvider);
     if (showAccount && thread.accountIds.isNotEmpty) {
-      final id = thread.accountIds.first;
+      final id = thread.own?.accountId ?? thread.accountIds.first;
       final acc = ref.watch(accountByIdProvider)[id];
-      badge = Color(acc?.colorValue ?? colorForId(id));
+      mark = acc == null
+          ? Color(colorForId(id))
+          : ref.watch(addressColorsProvider).of(acc, thread.own?.address);
+      if (marks.contains(MarkStyle.dot)) badge = mark;
     }
 
     final who = thread.participants.isEmpty
@@ -1072,9 +1076,14 @@ class ThreadTile extends ConsumerWidget {
                   ),
                 star(tight: true, key: 'hover.star'),
               ],
-              child: LayoutBuilder(
-                builder: (context, box) =>
-                    box.maxWidth >= wideRowWidth ? wide() : stacked(),
+              child: AddressMark(
+                key: Key('mark.${thread.id}'),
+                color: mark,
+                style: marks,
+                child: LayoutBuilder(
+                  builder: (context, box) =>
+                      box.maxWidth >= wideRowWidth ? wide() : stacked(),
+                ),
               ),
             ),
           ),

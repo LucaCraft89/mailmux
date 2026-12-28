@@ -38,3 +38,21 @@ BEGIN
     RETURN named && picked OR (main AND NOT named && others);
 END
 $$;
+
+-- Which of an account's addresses (`own`, the main one first) a message is
+-- for or from, the recipients first; the main one when it names none.
+CREATE FUNCTION mm_own(own text[], from_addr text, rcpt text[]) RETURNS text[]
+LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE AS
+$$
+DECLARE
+    named text[];
+BEGIN
+    IF cardinality(own) < 2 THEN
+        RETURN own;
+    END IF;
+    named := ARRAY(SELECT CASE WHEN a LIKE '%+%' AND a <> ALL (own) THEN regexp_replace(a, '^([^+@]+)\+[^@]*@', '\1@') ELSE a END
+                   FROM unnest(rcpt || lower(from_addr)) WITH ORDINALITY AS u(a, n) ORDER BY n);
+    named := ARRAY(SELECT o FROM unnest(own) AS u(o) WHERE o = ANY (named) ORDER BY array_position(named, o));
+    RETURN CASE WHEN cardinality(named) = 0 THEN own[1:1] ELSE named END;
+END
+$$;

@@ -3654,5 +3654,12 @@
   "signInUnreadable": "The sign-in saved on this device could not be read.",
   "signInUnreadableTitle": "Can’t read your sign-in",
   "tryingAgain": "Mailmux keeps trying by itself.",
-  "themeFontGoogleHint": "Google Sans Flex also takes the place of the device’s font in messages that bring none, and Google Sans Code shows codes, commands and message source."
+  "themeFontGoogleHint": "Google Sans Flex also takes the place of the device’s font in messages that bring none, and Google Sans Code shows codes, commands and message source.",
+  "folderStarred": "Starred",
+  "marks": "Address colours",
+  "marksHint": "In lists with mail for several of your addresses, each address has its colour. Pick how it shows, or nothing at all; tap an address to change its colour.",
+  "marksBar": "Bar",
+  "marksFade": "Fade",
+  "marksDot": "Dot",
+  "marksChange": "Change colour"
 }

@@ -131,6 +131,7 @@ class _EmptyFolderRowState extends ConsumerState<EmptyFolderRow> {
           .emptyMailbox(
             trash ? 'trash' : 'spam',
             accountId: view.accountId,
+            address: view.address,
             groupId: view.groupId,
           );
       final accounts = container.read(accountByIdProvider);

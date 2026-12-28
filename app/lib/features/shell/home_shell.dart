@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/api/models.dart';
 import '../../l10n/l10n.dart';
 import '../accounts/account_scope.dart';
+import '../accounts/address_marks.dart';
 import '../accounts/account_switcher.dart';
 import '../accounts/accounts_controller.dart';
 import '../accounts/accounts_screen.dart';
@@ -51,6 +52,7 @@ const kMediumWidth = 760.0; // rail + list + reading pane
 
 IconData folderIcon(Folder f, {bool selected = false}) => switch (f) {
   Folder.inbox => selected ? Icons.inbox : Icons.inbox_outlined,
+  Folder.starred => selected ? Icons.star : Icons.star_border,
   Folder.snoozed => selected ? Icons.watch_later : Icons.watch_later_outlined,
   Folder.sent => selected ? Icons.send : Icons.send_outlined,
   Folder.drafts => selected ? Icons.drafts : Icons.drafts_outlined,
@@ -61,6 +63,7 @@ IconData folderIcon(Folder f, {bool selected = false}) => switch (f) {
 
 String folderLabel(AppLocalizations l, Folder f) => switch (f) {
   Folder.inbox => l.folderUnifiedInbox,
+  Folder.starred => l.folderStarred,
   Folder.snoozed => l.folderSnoozed,
   Folder.sent => l.folderSent,
   Folder.drafts => l.folderDrafts,
@@ -801,8 +804,12 @@ class MailDrawer extends ConsumerWidget {
         });
     final nav = ref.watch(navPrefsProvider);
     final labels = nav.orderLabels(folders);
-    MailView folderView(Folder f) =>
-        MailView.folder(f, accountId: scope.accountId, groupId: scope.groupId);
+    MailView folderView(Folder f) => MailView.folder(
+      f,
+      accountId: scope.accountId,
+      address: scope.address,
+      groupId: scope.groupId,
+    );
     MailView labelView(Mailbox m) =>
         MailView.mailbox(m.id, m.name, accountId: m.accountId);
     final shownFolders = [
@@ -837,6 +844,7 @@ class MailDrawer extends ConsumerWidget {
       x.id,
       x.name,
       accountId: scope.accountId,
+      address: scope.address,
       groupId: scope.groupId,
     );
     final smart = ref.watch(smartFoldersProvider);
@@ -852,6 +860,7 @@ class MailDrawer extends ConsumerWidget {
         MailView.search(
           f.query,
           accountId: scope.accountId,
+          address: scope.address,
           groupId: scope.groupId,
         ),
     ];
@@ -876,7 +885,7 @@ class MailDrawer extends ConsumerWidget {
           icon: Icon(
             Icons.label_outline,
             color: accounts.length > 1 && (inScope?.length ?? 2) > 1
-                ? Color(byAccount[m.accountId]!.colorValue)
+                ? ref.watch(addressColorsProvider).of(byAccount[m.accountId]!)
                 : null,
           ),
           selectedIcon: const Icon(Icons.label),

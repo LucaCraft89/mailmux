@@ -38,5 +38,6 @@ off *Same appearance on all devices*.
 - With a dark theme, mail is dark too: white pages turn dark, and other colours keep their
   hue. The sun button below a message shows it as it was made, and **Dark mail** in the
   settings turns this off for all.
-- **Customize**: what swiping does, the buttons in rows and in a conversation, and the order
-  of folders.
+- **Customize**: what swiping does, the buttons in rows and in a conversation, the order
+  of folders, and the colour of each of your addresses. Lists that mix addresses show whom
+  mail is for with a bar, a fade, a dot, any of them together or none.

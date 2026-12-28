@@ -2,26 +2,40 @@ import 'package:flutter/foundation.dart';
 
 /// Mailbox roles understood by `GET /threads?role=`.
 ///
-/// [snoozed] is not a role: it lists snoozed threads (`GET /threads?snoozed=true`).
-enum Folder { inbox, snoozed, sent, drafts, archive, spam, trash }
+/// [starred] and [snoozed] are not roles: they list threads from any folder
+/// (`GET /threads?starred=true`, `?snoozed=true`).
+enum Folder { inbox, starred, snoozed, sent, drafts, archive, spam, trash }
 
-/// Which accounts the app shows: all of them, one, or a group the user made.
+/// Which accounts the app shows: all of them, one, one address of it, or a
+/// group the user made.
 /// Picked in the account switcher; every folder and search follows it.
 @immutable
 class AccountScope {
-  const AccountScope.account(String this.accountId) : groupId = null;
-  const AccountScope.group(String this.groupId) : accountId = null;
-  const AccountScope._all() : accountId = null, groupId = null;
+  const AccountScope.account(String this.accountId)
+    : address = null,
+      groupId = null;
+  const AccountScope.address(String this.accountId, String this.address)
+    : groupId = null;
+  const AccountScope.group(String this.groupId)
+    : accountId = null,
+      address = null;
+  const AccountScope._all() : accountId = null, address = null, groupId = null;
 
   static const all = AccountScope._all();
 
   final String? accountId;
+
+  /// Only the mail from or to this address of the account.
+  final String? address;
   final String? groupId;
 
   bool get isAll => accountId == null && groupId == null;
 
-  /// Stored form: `all`, `account:<id>` or `group:<id>`.
-  String encode() => accountId != null
+  /// Stored form: `all`, `account:<id>`, `address:<id>:<address>` or
+  /// `group:<id>`.
+  String encode() => address != null
+      ? 'address:$accountId:$address'
+      : accountId != null
       ? 'account:$accountId'
       : groupId != null
       ? 'group:$groupId'
@@ -30,6 +44,12 @@ class AccountScope {
   static AccountScope decode(String? s) {
     if (s == null) return all;
     if (s.startsWith('account:')) return AccountScope.account(s.substring(8));
+    if (s.startsWith('address:')) {
+      final at = s.indexOf(':', 8);
+      if (at > 0) {
+        return AccountScope.address(s.substring(8, at), s.substring(at + 1));
+      }
+    }
     if (s.startsWith('group:')) return AccountScope.group(s.substring(6));
     return all;
   }
@@ -38,10 +58,11 @@ class AccountScope {
   bool operator ==(Object other) =>
       other is AccountScope &&
       other.accountId == accountId &&
+      other.address == address &&
       other.groupId == groupId;
 
   @override
-  int get hashCode => Object.hash(accountId, groupId);
+  int get hashCode => Object.hash(accountId, address, groupId);
 
   @override
   String toString() => 'AccountScope(${encode()})';
@@ -53,6 +74,7 @@ class MailView {
   const MailView.folder(
     this.folder, {
     this.accountId,
+    this.address,
     this.groupId,
     this.category,
   }) : query = null,
@@ -64,6 +86,7 @@ class MailView {
   const MailView.search(
     String this.query, {
     this.accountId,
+    this.address,
     this.groupId,
     this.byMeaning = false,
   }) : folder = null,
@@ -78,6 +101,7 @@ class MailView {
     String this.labelId,
     String this.labelName, {
     this.accountId,
+    this.address,
     this.groupId,
   }) : folder = null,
        query = null,
@@ -92,6 +116,7 @@ class MailView {
     String this.mailboxName, {
     required String this.accountId,
   }) : folder = null,
+       address = null,
        groupId = null,
        query = null,
        byMeaning = false,
@@ -106,6 +131,7 @@ class MailView {
       return MailView.search(
         query!,
         accountId: scope.accountId,
+        address: scope.address,
         groupId: scope.groupId,
         byMeaning: byMeaning,
       );
@@ -115,12 +141,14 @@ class MailView {
         labelId!,
         labelName ?? '',
         accountId: scope.accountId,
+        address: scope.address,
         groupId: scope.groupId,
       );
     }
     return MailView.folder(
       isMailbox ? Folder.inbox : folder!,
       accountId: scope.accountId,
+      address: scope.address,
       groupId: scope.groupId,
       category: category,
     );
@@ -130,6 +158,7 @@ class MailView {
   MailView withCategory(String? category) => MailView.folder(
     Folder.inbox,
     accountId: accountId,
+    address: address,
     groupId: groupId,
     category: category,
   );
@@ -141,6 +170,9 @@ class MailView {
 
   final Folder? folder;
   final String? accountId;
+
+  /// One address of the account (see [AccountScope.address]).
+  final String? address;
   final String? groupId;
   final String? query;
 
@@ -170,6 +202,7 @@ class MailView {
       other is MailView &&
       other.folder == folder &&
       other.accountId == accountId &&
+      other.address == address &&
       other.groupId == groupId &&
       other.query == query &&
       other.byMeaning == byMeaning &&
@@ -181,6 +214,7 @@ class MailView {
   int get hashCode => Object.hash(
     folder,
     accountId,
+    address,
     groupId,
     query,
     byMeaning,
@@ -191,5 +225,5 @@ class MailView {
 
   @override
   String toString() =>
-      'MailView($folder, $accountId, $groupId, $query, $mailboxId, $labelId, $category)';
+      'MailView($folder, $accountId, $address, $groupId, $query, $mailboxId, $labelId, $category)';
 }

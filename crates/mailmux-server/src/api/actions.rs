@@ -130,6 +130,8 @@ pub struct EmptyRequest {
     role: String,
     /// One account, or the accounts of a group; all of them by default.
     account: Option<Uuid>,
+    /// Only what is from or to this address of `account`.
+    address: Option<String>,
     group: Option<Uuid>,
 }
 
@@ -247,6 +249,7 @@ async fn plan_empty(tx: &mut mailmux_store::Tx, req: &EmptyRequest) -> ApiResult
         Some(g) => Some(mailmux_store::groups::get(tx, g).await?.ok_or(ApiError::NotFound)?),
         None => None,
     };
+    let within = super::mail::within(tx, req.account, req.address.as_deref(), req.group).await?;
     let mut kinds: HashMap<AccountId, ProviderKind> =
         accounts::list_accounts(tx).await?.into_iter().map(|a| (a.id, a.provider)).collect();
     kinds.retain(|id, _| req.account.is_none_or(|a| a == id.0) && group.as_ref().is_none_or(|g| g.touches(id.0)));
@@ -262,14 +265,14 @@ async fn plan_empty(tx: &mut mailmux_store::Tx, req: &EmptyRequest) -> ApiResult
         match cannot_destroy(*kind) {
             None => able.push(*id),
             Some(reason) => {
-                if !messages::in_role(tx, &[*id], group.as_ref(), &req.role, 1).await?.is_empty() {
+                if !messages::in_role(tx, &[*id], within.as_deref(), &req.role, 1).await?.is_empty() {
                     skipped.insert(Skipped { account_id: *id, reason });
                 }
             }
         }
     }
     kinds.retain(|id, _| able.contains(id));
-    let msgs = messages::in_role(tx, &able, group.as_ref(), &req.role, MAX_EMPTY).await?;
+    let msgs = messages::in_role(tx, &able, within.as_deref(), &req.role, MAX_EMPTY).await?;
     let mut out = plan_messages(tx, ThreadOp::Destroy, None, &kinds, boxes, &msgs).await?;
     out.skipped.extend(skipped);
     out.more = msgs.len() as i64 == MAX_EMPTY && !out.local.is_empty();

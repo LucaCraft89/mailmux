@@ -7,6 +7,12 @@
   message source. Inter stays the default
 - A group can hold single addresses of an account, such as two of your Gmail aliases, and not
   only whole accounts. Lists, unread counts, search and *Empty trash* keep to them
+- Each alias has its own inbox: pick it under its account at the top right. A new message
+  written there goes out from that alias
+- The mail list shows by colour which of your addresses a conversation is for: a bar, a fade, a
+  dot, any of them together or none. **Settings, Customize** has that and the colour of each
+  address
+- **Starred** is in the navigation list: every conversation with a star, from any folder
 
 ## 0.1.0-beta.4
 

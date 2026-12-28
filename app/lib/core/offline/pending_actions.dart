@@ -70,7 +70,11 @@ class PendingActions extends ChangeNotifier {
   }
 
   List<Object?> _threads(Map<String, String?> query, List<Object?> rows) {
-    final role = query['snoozed'] == 'true' ? 'snoozed' : query['role'];
+    final role = query['snoozed'] == 'true'
+        ? 'snoozed'
+        : query['starred'] == 'true'
+        ? 'starred'
+        : query['role'];
     return [
       for (final row in rows)
         if (row is! Json) row else ?_thread(role, {...row}),
@@ -121,6 +125,7 @@ class PendingActions extends ChangeNotifier {
     }
     if (role == 'inbox' && snoozed == true) return null;
     if (role == 'snoozed' && snoozed == false) return null;
+    if (role == 'starred' && !jBool(row, 'flagged')) return null;
     final gone = switch (role) {
       'inbox' || 'archive' || 'trash' || 'spam' => place != role,
       'snoozed' => place != 'inbox',

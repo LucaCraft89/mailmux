@@ -77,6 +77,20 @@ pub async fn get(tx: &mut Tx, id: Uuid) -> Result<Option<AccountGroup>> {
     Ok(r.as_ref().map(row))
 }
 
+/// SQL condition on `messages m`: the message is from or to `address` of the
+/// account, as with an address in a group.
+pub fn address_filter(account: Uuid, address: &str) -> String {
+    // As hex, so that nothing in it can end the string.
+    let hex: String = address.trim().to_lowercase().bytes().map(|b| format!("{b:02x}")).collect();
+    let a = format!("convert_from(decode('{hex}', 'hex'), 'UTF8')");
+    format!(
+        "(m.account_id = '{account}' AND mm_names(ARRAY[{a}],
+             ARRAY(SELECT o.email FROM own_addresses o WHERE o.account_id = '{account}' AND o.email <> {a}),
+             (SELECT lower(x.email) = {a} FROM accounts x WHERE x.id = '{account}'),
+             m.from_addr, m.to_addrs || m.cc_addrs || m.bcc_addrs))"
+    )
+}
+
 /// `ids` without duplicates and without ids that are not the user's accounts.
 async fn own_accounts(tx: &mut Tx, ids: &[Uuid]) -> Result<Vec<Uuid>> {
     let existing: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM accounts WHERE id = ANY($1)").bind(ids).fetch_all(&mut **tx).await?;
@@ -282,7 +296,7 @@ mod tests {
         assert!(g.touches(acc.id.0) && !g.touches(other.id.0));
 
         async fn subjects(tx: &mut Tx, g: &AccountGroup) -> Vec<String> {
-            let q = ThreadQuery { group: Some(g), limit: 50, ..Default::default() };
+            let q = ThreadQuery { within: Some(&g.filter()), limit: 50, ..Default::default() };
             let mut s: Vec<_> = messages::list_threads(tx, &q).await.unwrap().into_iter().map(|t| t.subject).collect();
             s.sort();
             s
@@ -295,9 +309,19 @@ mod tests {
 
         let unread = messages::unread_counts(&mut tx).await.unwrap().groups;
         assert_eq!([g.id, main.id, mixed.id].map(|i| unread.get(&i).copied().unwrap_or(0)), [4, 4, 2]);
+        let by = messages::unread_counts(&mut tx).await.unwrap().addresses;
+        assert_eq!(by.keys().collect::<Vec<_>>(), [&acc.id.0], "only accounts with several");
+        let n = |a: &str| by[&acc.id.0].get(a).copied();
+        assert_eq!([n("me@example.com"), n("shop@example.com"), n("club@example.com")], [Some(4), Some(4), Some(1)]);
+        let q = address_filter(acc.id.0, " Club@example.com");
+        let list = messages::list_threads(&mut tx, &ThreadQuery { within: Some(&q), limit: 50, ..Default::default() }).await.unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].own, Some(GroupAddress { account_id: acc.id.0, address: "club@example.com".into() }));
+        let odd = address_filter(acc.id.0, "o'x\\@x.example");
+        assert!(messages::list_threads(&mut tx, &ThreadQuery { within: Some(&odd), limit: 50, ..Default::default() }).await.unwrap().is_empty());
         // Emptying a folder of the group leaves the account's other mail.
         let all = messages::in_role(&mut tx, &[acc.id], None, "inbox", 50).await.unwrap().len();
-        let some = messages::in_role(&mut tx, &[acc.id], Some(&g), "inbox", 50).await.unwrap().len();
+        let some = messages::in_role(&mut tx, &[acc.id], Some(&g.filter()), "inbox", 50).await.unwrap().len();
         assert_eq!((all, some), (8, 4));
 
         // The whole account takes in its addresses; an older app that does

@@ -19,6 +19,7 @@ pub struct Params {
     q: String,
     kind: Option<String>,
     account: Option<Uuid>,
+    address: Option<String>,
     group: Option<Uuid>,
     limit: Option<i64>,
     /// `date`, `message_id` and `n` of the last file already shown.
@@ -33,7 +34,7 @@ pub async fn list(State(st): State<AppState>, user: AuthUser, Query(p): Query<Pa
     }
     let node = mailmux_search::parse(&p.q).map_err(|e| ApiError::BadRequest(e.to_string()))?;
     let mut tx = st.store.user_tx(user.id).await?;
-    let within = within(&mut tx, p.account, p.group).await?;
+    let within = within(&mut tx, p.account, p.address.as_deref(), p.group).await?;
     let after = match (p.before, p.before_id, p.before_n) {
         (Some(date), Some(message_id), Some(n)) => Some(files::After { date, message_id, n }),
         _ => None,

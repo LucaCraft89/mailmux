@@ -1195,6 +1195,7 @@ class MailmuxApi {
   Future<List<ThreadSummary>> threads({
     String? role,
     String? account,
+    String? address,
     String? group,
     String? mailboxId,
     String? category,
@@ -1205,8 +1206,13 @@ class MailmuxApi {
   }) async => (await _list(
     '/threads',
     query: {
-      if (role == 'snoozed') 'snoozed': 'true' else 'role': role,
+      // Not roles, but views over every folder.
+      if (role == 'snoozed' || role == 'starred')
+        role!: 'true'
+      else
+        'role': role,
       'account': account,
+      'address': address,
       'group': group,
       'mailbox_id': mailboxId,
       'category': category,
@@ -1935,6 +1941,7 @@ class MailmuxApi {
   Future<ThreadActionResult> emptyMailbox(
     String role, {
     String? accountId,
+    String? address,
     String? groupId,
   }) async {
     var changed = 0;
@@ -1943,7 +1950,12 @@ class MailmuxApi {
         await _obj(
           'POST',
           '/mailboxes/empty',
-          body: {'role': role, 'account': ?accountId, 'group': ?groupId},
+          body: {
+            'role': role,
+            'account': ?accountId,
+            'address': ?address,
+            'group': ?groupId,
+          },
         ),
       );
       changed += r.changed;
@@ -2001,6 +2013,7 @@ class MailmuxApi {
     String? before,
     String? beforeId,
     String? account,
+    String? address,
     String? group,
     bool meaning = false,
   }) async => SearchResult.fromJson(
@@ -2013,6 +2026,7 @@ class MailmuxApi {
         'before': ?before,
         'before_id': ?beforeId,
         'account': ?account,
+        'address': ?address,
         'group': ?group,
         if (meaning) 'meaning': 'true',
       },
@@ -2024,6 +2038,7 @@ class MailmuxApi {
     String q = '',
     String? kind,
     String? account,
+    String? address,
     String? group,
     AttachedFile? after,
     int limit = 50,
@@ -2035,6 +2050,7 @@ class MailmuxApi {
         if (q.isNotEmpty) 'q': q,
         'kind': ?kind,
         'account': ?account,
+        'address': ?address,
         'group': ?group,
         if (after != null) ...{
           'before': after.date,

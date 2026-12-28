@@ -5,6 +5,7 @@ import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
 import '../../core/motion/motion.dart';
 import '../../l10n/l10n.dart';
+import 'address_marks.dart';
 import 'accounts_controller.dart';
 import '../../core/toast/toast.dart';
 
@@ -176,7 +177,11 @@ class _GroupDialogState extends ConsumerState<_GroupDialog> {
                     child: Text(a.label, overflow: TextOverflow.ellipsis),
                   ),
                   const SizedBox(width: 8),
-                  Icon(Icons.circle, size: 12, color: Color(a.colorValue)),
+                  Icon(
+                    Icons.circle,
+                    size: 12,
+                    color: ref.watch(addressColorsProvider).of(a),
+                  ),
                 ],
               ),
               subtitle: several
@@ -368,7 +373,8 @@ class AccountGroupsSection extends ConsumerWidget {
                         AccountGroupDots(
                           colors: [
                             for (final id in g.members)
-                              if (byId[id] case final a?) Color(a.colorValue),
+                              if (byId[id] case final a?)
+                                ref.watch(addressColorsProvider).of(a),
                           ],
                         ),
                         const SizedBox(width: 8),
