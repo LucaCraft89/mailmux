@@ -10,7 +10,7 @@ use axum::response::IntoResponse;
 use axum::Json;
 use chrono::{DateTime, Utc};
 use futures::Stream;
-use mailmux_core::{Flags, MailboxId, MessageId, RemoteAction, ThreadId};
+use mailmux_core::{AccountId, Flags, MailboxId, MessageId, RemoteAction, ThreadId};
 use mailmux_store::messages::{self, ThreadQuery, ThreadSummary};
 use mailmux_store::{accounts, actions, groups, receipts, vectors};
 use serde::{Deserialize, Serialize};
@@ -297,7 +297,7 @@ pub(super) async fn invite_for_calendar(
     st: &AppState,
     user: &AuthUser,
     id: MessageId,
-) -> ApiResult<(Option<String>, Option<(String, String)>)> {
+) -> ApiResult<(AccountId, Option<String>, Option<(String, String)>)> {
     let (row, raw) = load_raw(st, user.id, id).await?;
     let mut me = None;
     if let Some(invite) = mailmux_mime::invite(&raw) {
@@ -307,18 +307,19 @@ pub(super) async fn invite_for_calendar(
         }
         tx.commit().await?;
     }
-    Ok((mailmux_mime::calendar_file(&raw), me))
+    Ok((row.account_id, mailmux_mime::calendar_file(&raw), me))
 }
 
 /// The message's nth booking as a calendar file.
-pub(super) async fn booking_for_calendar(st: &AppState, user: &AuthUser, id: MessageId, n: usize) -> ApiResult<String> {
-    let (_, raw) = load_raw(st, user.id, id).await?;
+pub(super) async fn booking_for_calendar(st: &AppState, user: &AuthUser, id: MessageId, n: usize) -> ApiResult<(AccountId, String)> {
+    let (row, raw) = load_raw(st, user.id, id).await?;
     let find = move || {
         let parsed = mailmux_mime::parse(&raw);
         let b = mailmux_mime::bookings(parsed.html_body.as_deref()?).into_iter().nth(n)?;
         Some(b.ics(parsed.date.unwrap_or_default()))
     };
-    tokio::task::spawn_blocking(find).await.map_err(anyhow::Error::from)?.ok_or(ApiError::NotFound)
+    let ics = tokio::task::spawn_blocking(find).await.map_err(anyhow::Error::from)?.ok_or(ApiError::NotFound)?;
+    Ok((row.account_id, ics))
 }
 
 #[derive(Deserialize)]

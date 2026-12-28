@@ -176,6 +176,7 @@ pub fn router(state: AppState) -> Router {
         .route("/follow-ups/{id}", delete(follow_ups::remove))
         .route("/away", get(away::get).put(away::put))
         .route("/calendar", get(calendar::get).put(calendar::connect).delete(calendar::disconnect))
+        .route("/calendars", get(calendar::list))
         .route("/calendar/google", post(calendar::google_start))
         .route("/calendar/microsoft", post(calendar::microsoft_start))
         .route("/calendar/choose", post(calendar::choose))

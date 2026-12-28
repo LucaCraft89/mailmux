@@ -1,7 +1,8 @@
-//! The calendar that events from mail are added to.
+//! The calendars that events from mail are added to.
 
 use mailmux_core::{MessageId, UserId};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use sqlx::types::Json;
 use sqlx::Row;
 use uuid::Uuid;
@@ -16,6 +17,7 @@ pub struct Calendar {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Target {
+    pub id: Uuid,
     /// `caldav`, `google` or `microsoft`.
     pub kind: String,
     pub url: String,
@@ -26,34 +28,45 @@ pub struct Target {
     pub calendars: Vec<Calendar>,
     /// The chosen one's `url` (Microsoft: its id).
     pub calendar: String,
+    /// Mail accounts whose events go here rather than to the main target.
+    pub accounts: Vec<Uuid>,
     /// Events in new mail are added without being asked.
     pub auto: bool,
     /// Why that last failed: an API error code.
     pub error: Option<String>,
 }
 
-pub async fn get(tx: &mut Tx, user: UserId) -> Result<Option<Target>> {
-    let r = sqlx::query("SELECT * FROM calendar_targets WHERE user_id = $1").bind(user.0).fetch_optional(&mut **tx).await?;
-    Ok(r.map(|r| Target {
-        kind: r.get("kind"),
-        url: r.get("url"),
-        username: r.get("username"),
-        password_enc: r.get("password_enc"),
-        calendars: r.get::<Json<Vec<Calendar>>, _>("calendars").0,
-        calendar: r.get("calendar"),
-        auto: r.get("auto"),
-        error: r.get("error"),
-    }))
+/// The user's calendar accounts, the main one first.
+pub async fn list(tx: &mut Tx, user: UserId) -> Result<Vec<Target>> {
+    let rows = sqlx::query("SELECT * FROM calendar_targets WHERE user_id = $1 ORDER BY main DESC, created_at, id")
+        .bind(user.0)
+        .fetch_all(&mut **tx)
+        .await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| Target {
+            id: r.get("id"),
+            kind: r.get("kind"),
+            url: r.get("url"),
+            username: r.get("username"),
+            password_enc: r.get("password_enc"),
+            calendars: r.get::<Json<Vec<Calendar>>, _>("calendars").0,
+            calendar: r.get("calendar"),
+            accounts: r.get("accounts"),
+            auto: r.get("auto"),
+            error: r.get("error"),
+        })
+        .collect())
 }
 
-/// Saves the target. What waits for it is tried again.
+/// Saves the target. What waits for a calendar is tried again.
 pub async fn put(tx: &mut Tx, user: UserId, t: &Target) -> Result<()> {
     sqlx::query(
-        "INSERT INTO calendar_targets (user_id, url, username, password_enc, calendars, calendar, kind, auto, error)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-         ON CONFLICT (user_id) DO UPDATE SET url = excluded.url, username = excluded.username,
+        "INSERT INTO calendar_targets (user_id, url, username, password_enc, calendars, calendar, kind, auto, error, id, accounts)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+         ON CONFLICT (id) DO UPDATE SET url = excluded.url, username = excluded.username,
              password_enc = excluded.password_enc, calendars = excluded.calendars, calendar = excluded.calendar,
-             kind = excluded.kind, auto = excluded.auto, error = excluded.error",
+             kind = excluded.kind, auto = excluded.auto, error = excluded.error, accounts = excluded.accounts",
     )
     .bind(user.0)
     .bind(&t.url)
@@ -64,27 +77,84 @@ pub async fn put(tx: &mut Tx, user: UserId, t: &Target) -> Result<()> {
     .bind(&t.kind)
     .bind(t.auto)
     .bind(&t.error)
+    .bind(t.id)
+    .bind(&t.accounts)
+    .execute(&mut **tx)
+    .await?;
+    // A mail account's events go to one place.
+    sqlx::query(
+        "UPDATE calendar_targets SET accounts = array(SELECT a FROM unnest(accounts) a WHERE a <> ALL($3))
+         WHERE user_id = $1 AND id <> $2 AND accounts && $3",
+    )
+    .bind(user.0)
+    .bind(t.id)
+    .bind(&t.accounts)
     .execute(&mut **tx)
     .await?;
     sqlx::query("UPDATE calendar_queue SET next_at = least(next_at, now()) WHERE user_id = $1").bind(user.0).execute(&mut **tx).await?;
     Ok(())
 }
 
-/// Keeps a newer refresh token for the same sign-in as `t`.
-pub async fn set_secret(tx: &mut Tx, user: UserId, t: &Target, enc: &[u8]) -> Result<()> {
-    sqlx::query("UPDATE calendar_targets SET password_enc = $4 WHERE user_id = $1 AND kind = $2 AND username = $3")
+/// Makes `id` the main one.
+pub async fn set_main(tx: &mut Tx, user: UserId, id: Uuid) -> Result<()> {
+    sqlx::query("UPDATE calendar_targets SET main = (id = $2) WHERE user_id = $1").bind(user.0).bind(id).execute(&mut **tx).await?;
+    Ok(())
+}
+
+fn hashed(uid: &str) -> Vec<u8> {
+    Sha256::digest(uid.as_bytes()).to_vec()
+}
+
+/// The target and calendar the event `uid` went to.
+pub async fn place(tx: &mut Tx, user: UserId, uid: &str) -> Result<Option<(Uuid, String)>> {
+    Ok(sqlx::query_as("SELECT target_id, calendar FROM calendar_places WHERE user_id = $1 AND uid_hash = $2")
         .bind(user.0)
-        .bind(&t.kind)
-        .bind(&t.username)
+        .bind(hashed(uid))
+        .fetch_optional(&mut **tx)
+        .await?)
+}
+
+/// Remembers where the event `uid` is now; nowhere with `None`.
+pub async fn set_place(tx: &mut Tx, user: UserId, uid: &str, at: Option<&Target>) -> Result<()> {
+    match at {
+        // The account may have been disconnected in the meantime.
+        Some(t) => {
+            sqlx::query(
+                "INSERT INTO calendar_places (user_id, uid_hash, target_id, calendar)
+                 SELECT $1, $2, id, $4 FROM calendar_targets WHERE id = $3 AND user_id = $1
+                 ON CONFLICT (user_id, uid_hash) DO UPDATE SET target_id = excluded.target_id, calendar = excluded.calendar",
+            )
+            .bind(user.0)
+            .bind(hashed(uid))
+            .bind(t.id)
+            .bind(&t.calendar)
+            .execute(&mut **tx)
+            .await?
+        }
+        None => {
+            sqlx::query("DELETE FROM calendar_places WHERE user_id = $1 AND uid_hash = $2")
+                .bind(user.0)
+                .bind(hashed(uid))
+                .execute(&mut **tx)
+                .await?
+        }
+    };
+    Ok(())
+}
+
+/// Keeps a newer refresh token.
+pub async fn set_secret(tx: &mut Tx, id: Uuid, enc: &[u8]) -> Result<()> {
+    sqlx::query("UPDATE calendar_targets SET password_enc = $2 WHERE id = $1")
+        .bind(id)
         .bind(enc)
         .execute(&mut **tx)
         .await?;
     Ok(())
 }
 
-pub async fn set_error(tx: &mut Tx, user: UserId, error: Option<&str>) -> Result<()> {
-    sqlx::query("UPDATE calendar_targets SET error = $2 WHERE user_id = $1 AND error IS DISTINCT FROM $2")
-        .bind(user.0)
+pub async fn set_error(tx: &mut Tx, id: Uuid, error: Option<&str>) -> Result<()> {
+    sqlx::query("UPDATE calendar_targets SET error = $2 WHERE id = $1 AND error IS DISTINCT FROM $2")
+        .bind(id)
         .bind(error)
         .execute(&mut **tx)
         .await?;
@@ -96,7 +166,7 @@ pub async fn set_error(tx: &mut Tx, user: UserId, error: Option<&str>) -> Result
 pub async fn enqueue(tx: &mut Tx, user: UserId, id: MessageId) -> Result<()> {
     sqlx::query(
         "INSERT INTO calendar_queue (message_id, user_id, next_at)
-         SELECT $2, user_id, now() + interval '10 seconds' FROM calendar_targets WHERE user_id = $1 AND auto
+         SELECT $2, $1, now() + interval '10 seconds' WHERE EXISTS (SELECT 1 FROM calendar_targets WHERE user_id = $1 AND auto)
          ON CONFLICT DO NOTHING",
     )
     .bind(user.0)
@@ -127,8 +197,9 @@ pub async fn due(tx: &mut Tx, limit: i64) -> Result<Vec<(UserId, MessageId)>> {
 pub async fn answered(tx: &mut Tx, id: MessageId) -> Result<()> {
     sqlx::query(
         "INSERT INTO calendar_queue (message_id, user_id, next_at)
-         SELECT m.id, m.user_id, now() FROM messages m JOIN calendar_targets t ON t.user_id = m.user_id AND t.auto
+         SELECT m.id, m.user_id, now() FROM messages m
          WHERE m.id = $1 AND m.auto_calendar IS NOT NULL
+           AND EXISTS (SELECT 1 FROM calendar_targets t WHERE t.user_id = m.user_id AND t.auto)
          ON CONFLICT (message_id) DO UPDATE SET next_at = now(), created_at = now(), tries = 0",
     )
     .bind(id.0)
@@ -151,8 +222,8 @@ pub async fn auto_calendar(tx: &mut Tx, id: MessageId) -> Result<Option<String>>
     Ok(sqlx::query_scalar("SELECT auto_calendar FROM messages WHERE id = $1").bind(id.0).fetch_optional(&mut **tx).await?.flatten())
 }
 
-pub async fn delete(tx: &mut Tx, user: UserId) -> Result<()> {
-    sqlx::query("DELETE FROM calendar_targets WHERE user_id = $1").bind(user.0).execute(&mut **tx).await?;
+pub async fn delete(tx: &mut Tx, user: UserId, id: Uuid) -> Result<()> {
+    sqlx::query("DELETE FROM calendar_targets WHERE user_id = $1 AND id = $2").bind(user.0).bind(id).execute(&mut **tx).await?;
     Ok(())
 }
 
@@ -163,7 +234,7 @@ mod tests {
 
     #[tokio::test]
     #[ignore = "needs postgres"]
-    async fn one_calendar_per_user() {
+    async fn several_calendars_and_where_events_went() {
         let store = crate::testutil::store().await;
         let mut users = Vec::new();
         for _ in 0..2 {
@@ -173,6 +244,8 @@ mod tests {
         }
         let cal = |n: &str| Calendar { url: format!("https://x.example/{n}/"), name: n.into() };
         let mut t = Target {
+            id: Uuid::new_v4(),
+            accounts: vec![users[0].0],
             kind: "caldav".into(),
             url: "https://x.example/".into(),
             username: "u".into(),
@@ -189,19 +262,35 @@ mod tests {
         t.auto = true;
         t.error = None;
         put(&mut tx, users[0], &t).await.unwrap();
-        set_secret(&mut tx, users[0], &t, &[7]).await.unwrap();
+        set_secret(&mut tx, t.id, &[7]).await.unwrap();
+        tx.commit().await.unwrap();
+        let mut tx = store.user_tx(users[0]).await.unwrap();
+        // A second one; the mail account moves to it, and it becomes the main one.
+        let two = Target { id: Uuid::new_v4(), ..t.clone() };
+        put(&mut tx, users[0], &two).await.unwrap();
+        assert_eq!(list(&mut tx, users[0]).await.unwrap().iter().map(|t| (t.id, t.accounts.len())).collect::<Vec<_>>(), [(t.id, 0), (two.id, 1)]);
+        set_main(&mut tx, users[0], two.id).await.unwrap();
+        assert_eq!(list(&mut tx, users[0]).await.unwrap()[0].id, two.id);
+        set_place(&mut tx, users[0], "u-1", Some(&t)).await.unwrap();
+        set_place(&mut tx, users[0], "u-1", Some(&two)).await.unwrap();
+        assert_eq!(place(&mut tx, users[0], "u-1").await.unwrap(), Some((two.id, two.calendar.clone())));
+        assert_eq!(place(&mut tx, users[0], "u-2").await.unwrap(), None);
+        delete(&mut tx, users[0], two.id).await.unwrap();
+        assert_eq!(place(&mut tx, users[0], "u-1").await.unwrap(), None);
+        set_place(&mut tx, users[0], "u-1", Some(&two)).await.unwrap();
+        assert_eq!(place(&mut tx, users[0], "u-1").await.unwrap(), None, "gone in the meantime");
         tx.commit().await.unwrap();
         // Nobody else's, whatever they ask for.
         let mut tx = store.user_tx(users[1]).await.unwrap();
-        assert!(get(&mut tx, users[0]).await.unwrap().is_none());
-        delete(&mut tx, users[0]).await.unwrap();
+        assert!(list(&mut tx, users[0]).await.unwrap().is_empty());
+        delete(&mut tx, users[0], t.id).await.unwrap();
         tx.commit().await.unwrap();
         let mut tx = store.user_tx(users[0]).await.unwrap();
-        let got = get(&mut tx, users[0]).await.unwrap().unwrap();
+        let got = list(&mut tx, users[0]).await.unwrap().remove(0);
         assert_eq!(got.password_enc, [7]);
         assert_eq!((got.calendar, got.calendars, got.kind, got.auto, got.error), (t.calendar, t.calendars, t.kind, true, None));
-        delete(&mut tx, users[0]).await.unwrap();
-        assert!(get(&mut tx, users[0]).await.unwrap().is_none());
+        delete(&mut tx, users[0], t.id).await.unwrap();
+        assert!(list(&mut tx, users[0]).await.unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -224,7 +313,7 @@ mod tests {
 
         enqueue(&mut tx, u, id).await.unwrap();
         let mut t = Target {
-            kind: "caldav".into(), url: "u".into(), username: "u".into(), password_enc: vec![], calendars: vec![], calendar: "c".into(), auto: false, error: None,
+            id: Uuid::new_v4(), accounts: vec![], kind: "caldav".into(), url: "u".into(), username: "u".into(), password_enc: vec![], calendars: vec![], calendar: "c".into(), auto: false, error: None,
         };
         put(&mut tx, u, &t).await.unwrap();
         enqueue(&mut tx, u, id).await.unwrap();
@@ -232,13 +321,14 @@ mod tests {
         assert!(!waiting(due(&mut tx, 100).await.unwrap()), "off");
         t.auto = true;
         put(&mut tx, u, &t).await.unwrap();
+        put(&mut tx, u, &Target { id: Uuid::new_v4(), ..t.clone() }).await.unwrap();
         enqueue(&mut tx, u, id).await.unwrap();
         assert!(!waiting(due(&mut tx, 100).await.unwrap()), "rules go first");
         sqlx::query(soon).execute(&mut *tx).await.unwrap();
         assert!(waiting(due(&mut tx, 100).await.unwrap()));
         assert!(!waiting(due(&mut tx, 100).await.unwrap()), "later again");
-        set_error(&mut tx, u, Some("caldav_auth")).await.unwrap();
-        assert_eq!(get(&mut tx, u).await.unwrap().unwrap().error.as_deref(), Some("caldav_auth"));
+        set_error(&mut tx, t.id, Some("caldav_auth")).await.unwrap();
+        assert_eq!(list(&mut tx, u).await.unwrap().iter().find(|x| x.id == t.id).unwrap().error.as_deref(), Some("caldav_auth"));
         // A new sign-in retries at once.
         put(&mut tx, u, &t).await.unwrap();
         assert!(waiting(due(&mut tx, 100).await.unwrap()));
