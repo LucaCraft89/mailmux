@@ -1229,6 +1229,16 @@ impl SyncSink for StoreSink {
             Err(e) => {
                 tracing::warn!(error = %e, "running rules failed");
                 self.to_notify += due.len() as u64;
+                let raw: Vec<_> = due.iter().map(|m| m.0).collect();
+                let kept = async {
+                    let mut tx = self.st.store.user_tx(self.user).await?;
+                    mailmux_store::notices::add(&mut tx, self.user, &raw, &[]).await?;
+                    tx.commit().await?;
+                    anyhow::Ok(())
+                };
+                if let Err(e) = kept.await {
+                    tracing::warn!(error = %e, "could not keep what to notify about");
+                }
             }
         }
         if self.live {

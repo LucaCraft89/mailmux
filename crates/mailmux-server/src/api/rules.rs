@@ -9,7 +9,7 @@ use axum::extract::{Path, State};
 use axum::Json;
 use mailmux_core::{AccountId, Flags, MessageId, ProviderKind, RemoteAction, UserId};
 use mailmux_store::rules::{self, Rule, RuleAction, RuleInput};
-use mailmux_store::{accounts, actions as queue, messages, senders, spam, Tx};
+use mailmux_store::{accounts, actions as queue, messages, notices, senders, spam, Tx};
 use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
@@ -262,11 +262,12 @@ pub async fn run_on_new(st: &AppState, user: UserId, ids: &[MessageId]) -> anyho
         run.silent.extend(&muted);
         run.changed = true;
     }
-    let ring = messages::count_to_notify(&mut tx, &raw, &run.loud, &run.silent).await?;
-    let loud = messages::count_to_notify(&mut tx, &run.loud, &run.loud, &[]).await?;
+    let ring = messages::to_notify(&mut tx, &raw, &run.loud, &run.silent).await?;
+    let loud = messages::to_notify(&mut tx, &run.loud, &run.loud, &[]).await?;
+    notices::add(&mut tx, user, &ring, &loud).await?;
     tx.commit().await?;
     run.finish(st, user);
-    Ok((ring, loud))
+    Ok((ring.len() as u64, loud.len() as u64))
 }
 
 /// Accounts with queued provider actions, and whether anything changed.

@@ -341,6 +341,14 @@ async fn hold(st: &AppState, user: UserId, held: &Held) -> anyhow::Result<bool> 
     Ok(quiet)
 }
 
+/// Lets apps see the messages of a notification that goes out now.
+async fn show(st: &AppState, user: UserId, loud_only: bool) -> anyhow::Result<()> {
+    let mut tx = st.store.user_tx(user).await?;
+    mailmux_store::notices::show(&mut tx, loud_only).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
 /// Sends what waited once the quiet hours are over.
 pub async fn end_quiet(st: AppState, mut shutdown: tokio::sync::watch::Receiver<bool>) {
     loop {
@@ -378,12 +386,21 @@ async fn release(st: &AppState) -> anyhow::Result<()> {
 fn spawn_deliver(st: &AppState, user: UserId, mut ev: PushEvent, loud: u64) {
     let st = st.clone();
     tokio::spawn(async move {
+        let mut loud_only = false;
         if let Some(held) = can_wait(&ev, loud) {
             match hold(&st, user, &held).await {
                 Ok(true) if loud == 0 => return,
-                Ok(true) => ev = PushEvent::NewMail { count: loud },
+                Ok(true) => {
+                    ev = PushEvent::NewMail { count: loud };
+                    loud_only = true;
+                }
                 Ok(false) => {}
                 Err(e) => tracing::warn!(error = ?e, "cannot tell whether it is quiet; notifying"),
+            }
+        }
+        if matches!(ev, PushEvent::NewMail { .. }) {
+            if let Err(e) = show(&st, user, loud_only).await {
+                tracing::warn!(error = ?e, "apps cannot tell what the notification is for");
             }
         }
         if let Err(e) = st.push.deliver(&st, user, &ev).await {

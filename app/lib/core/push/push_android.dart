@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:ui' show DartPluginRegistrant;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -11,6 +13,8 @@ import '../api/api_error.dart';
 import '../api/models.dart';
 import '../platform/platform_info.dart';
 import '../storage/credential_store.dart';
+import '../widgets/sender_avatar.dart' show initialOf, letterColors;
+import 'mail_notices.dart';
 import 'device_push.dart';
 import 'push_messages.dart';
 import 'push_strings.dart';
@@ -19,12 +23,9 @@ import 'push_strings.dart';
 // FCM-backed embedded distributor, ...) holds the connection and hands us
 // Web Push messages, already decrypted with the key set it generated for this
 // registration. We show them with flutter_local_notifications.
-//
-// NOT RUN: there is no Android SDK or device where this was written. It is
-// checked by `flutter analyze` only; registration, endpoint changes,
-// background delivery (the UnifiedPush service starts `main` in a headless
-// engine with `--unifiedpush-bg`) and notification display still need
-// testing on a device with a distributor installed.
+// In the background `MailPushService` starts `main` in a headless engine with
+// `--unifiedpush-bg`. New mail is then fetched from the server, so that the
+// push itself says nothing about it.
 
 const _instance = 'mailmux';
 const _kEnabled = 'push.android.enabled';
@@ -51,6 +52,13 @@ Future<bool> initAndroidPush(List<String> args) async {
       onMessage: _onMessage,
     );
     final prefs = await SharedPreferences.getInstance();
+    if (!background && (prefs.getBool(_kEnabled) ?? false)) {
+      await _ensureNotifications();
+      final launch = await _notifications.getNotificationAppLaunchDetails();
+      if (launch?.didNotificationLaunchApp ?? false) {
+        _onTapped(launch!.notificationResponse);
+      }
+    }
     // The connector wants register() at every start while enabled.
     if (!background && (prefs.getBool(_kEnabled) ?? false)) {
       unawaited(
@@ -72,8 +80,250 @@ Future<void> _ensureNotifications() async {
     settings: const InitializationSettings(
       android: AndroidInitializationSettings('ic_notification'),
     ),
+    onDidReceiveNotificationResponse: _onTapped,
+    onDidReceiveBackgroundNotificationResponse: onNoticeButton,
   );
   _notificationsReady = true;
+}
+
+void _onTapped(NotificationResponse? r) {
+  final payload = r?.payload;
+  if (payload == null || r?.actionId != null) return;
+  try {
+    final j = jsonDecode(payload) as Map<String, dynamic>;
+    openedNotice.value = (
+      threadId: j['thread'] as String,
+      subject: j['subject'] as String,
+    );
+  } catch (_) {
+    // One without a conversation just opens the app.
+  }
+}
+
+const _archive = 'archive';
+const _star = 'star';
+const _read = 'read';
+
+/// A button of a notification, in an engine of its own.
+@pragma('vm:entry-point')
+Future<void> onNoticeButton(NotificationResponse r) async {
+  DartPluginRegistrant.ensureInitialized();
+  try {
+    await _ensureNotifications();
+    final j = jsonDecode(r.payload ?? '') as Map<String, dynamic>;
+    final thread = j['thread'] as String;
+    await _AndroidTray().closeEmptyGroup(j['account'] as String, thread);
+    final api = await _storedApi();
+    if (api == null) return;
+    try {
+      switch (r.actionId) {
+        case _archive:
+          await api.threadActions([thread], ThreadOp.archive);
+        case _star:
+          await api.setThreadFlags(thread, flagged: true);
+        case _read:
+          await api.setThreadFlags(thread, seen: true);
+      }
+    } on ApiException {
+      await _show(
+        PushNotice(
+          title: j['subject'] as String,
+          body: deviceStrings().pushButtonFailed,
+          tag: 'mailmux-failed',
+          renotify: true,
+        ),
+        payload: r.payload,
+      );
+    }
+  } catch (e) {
+    debugPrint('notification button failed: $e');
+  }
+}
+
+/// New mail as notifications: whom it is from, what it is about, buttons.
+class _AndroidTray implements NoticeTray {
+  static const _id = 1;
+  static const _groupId = 2;
+  static const _pictures = MethodChannel('mailmux/notice_pictures');
+
+  static String _tag(String thread) => 'mail:$thread';
+  static String _groupTag(String account) => 'mail-group:$account';
+
+  final _l = deviceStrings();
+
+  Future<AndroidBitmap<Object>?> _avatar(MailNotice n, Uint8List? png) async {
+    final (bg, fg) = letterColors(n.fromAddr, Brightness.light);
+    try {
+      final drawn = await _pictures.invokeMethod<Uint8List>('avatar', {
+        'picture': png,
+        'letter': initialOf(n.fromName, n.fromAddr),
+        'background': bg.toARGB32(),
+        'foreground': fg.toARGB32(),
+      });
+      return drawn == null ? null : ByteArrayAndroidBitmap(drawn);
+    } catch (e) {
+      debugPrint('no picture of the sender: $e');
+      return null;
+    }
+  }
+
+  AndroidNotificationDetails _details(
+    MailNotice n, {
+    required String tag,
+    required StyleInformation style,
+    bool alert = false,
+    bool summary = false,
+    AndroidBitmap<Object>? avatar,
+    List<AndroidNotificationAction>? actions,
+  }) => AndroidNotificationDetails(
+    'mail',
+    _l.pushChannelName,
+    channelDescription: _l.pushMailChannelDescription,
+    importance: Importance.high,
+    priority: Priority.high,
+    tag: tag,
+    silent: !alert,
+    color: const Color(0xFF228B22),
+    category: AndroidNotificationCategory.email,
+    groupKey: n.accountId,
+    setAsGroupSummary: summary,
+    groupAlertBehavior: GroupAlertBehavior.children,
+    subText: n.account,
+    when: n.date?.millisecondsSinceEpoch,
+    largeIcon: avatar,
+    styleInformation: style,
+    actions: actions,
+  );
+
+  @override
+  Future<void> show(
+    MailNotice n, {
+    required bool alert,
+    Uint8List? avatar,
+    Uint8List? picture,
+  }) async {
+    final subject = n.subject.isEmpty ? _l.noSubject : n.subject;
+    final face = await _avatar(n, avatar);
+    const esc = HtmlEscape(HtmlEscapeMode.element);
+    await _notifications.show(
+      id: _id,
+      title: n.sender,
+      body: n.snippet.isEmpty ? subject : '$subject\n${n.snippet}',
+      payload: jsonEncode({
+        'thread': n.threadId,
+        'account': n.accountId,
+        'subject': n.subject,
+      }),
+      notificationDetails: NotificationDetails(
+        android: _details(
+          n,
+          tag: _tag(n.threadId),
+          alert: alert,
+          avatar: face,
+          style: picture != null
+              ? BigPictureStyleInformation(
+                  ByteArrayAndroidBitmap(picture),
+                  contentTitle: n.sender,
+                  summaryText: subject,
+                )
+              : BigTextStyleInformation(
+                  '<b>${esc.convert(subject)}</b><br>${esc.convert(n.snippet)}',
+                  htmlFormatBigText: true,
+                ),
+          actions: [
+            AndroidNotificationAction(_archive, _l.actionArchive),
+            AndroidNotificationAction(_star, _l.star),
+            AndroidNotificationAction(
+              _read,
+              _l.actionMarkRead,
+              semanticAction: SemanticAction.markAsRead,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<Set<String>> _tags() async => {
+    for (final n in await _notifications.getActiveNotifications()) ?n.tag,
+  };
+
+  @override
+  Future<bool> has(String threadId) async =>
+      (await _tags()).contains(_tag(threadId));
+
+  @override
+  Future<void> cancel(String threadId) =>
+      _notifications.cancel(id: _id, tag: _tag(threadId));
+
+  @override
+  Future<void> group(
+    List<MailNotice> all, {
+    List<MailNotice> fresh = const [],
+  }) async {
+    final there = {...await _tags(), for (final n in fresh) _tag(n.threadId)};
+    final by = <String, List<MailNotice>>{};
+    for (final n in all) {
+      if (there.contains(_tag(n.threadId))) {
+        (by[n.accountId] ??= []).add(n);
+      }
+    }
+    for (final tag in there) {
+      if (tag.startsWith('mail-group:') &&
+          !by.keys.map(_groupTag).contains(tag)) {
+        await _notifications.cancel(id: _groupId, tag: tag);
+      }
+    }
+    for (final list in by.values) {
+      final first = list.first;
+      await _notifications.show(
+        id: _groupId,
+        title: _l.pushNewMessages(list.length),
+        body: list.map((n) => n.sender).toSet().join(', '),
+        notificationDetails: NotificationDetails(
+          android: _details(
+            first,
+            tag: _groupTag(first.accountId),
+            summary: true,
+            style: InboxStyleInformation([
+              for (final n in list) '${n.sender}  ${n.subject}',
+            ]),
+          ),
+        ),
+      );
+    }
+  }
+
+  /// After [gone] went with its button: an empty group goes as well.
+  Future<void> closeEmptyGroup(String account, String gone) async {
+    final left = (await _notifications.getActiveNotifications()).any(
+      (n) => n.groupKey == account && n.id == _id && n.tag != _tag(gone),
+    );
+    if (!left) {
+      await _notifications.cancel(id: _groupId, tag: _groupTag(account));
+    }
+  }
+}
+
+Future<void> tidyAndroidNotices(MailmuxApi api) async {
+  final prefs = await SharedPreferences.getInstance();
+  if (!(prefs.getBool(_kEnabled) ?? false)) return;
+  try {
+    await _ensureNotifications();
+    await MailNotices(api, _AndroidTray(), prefs).tidy();
+  } catch (_) {
+    // Offline: the next change tries again.
+  }
+}
+
+/// Whether the new mail is shown for what it is.
+Future<bool> _showMail() async {
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.reload();
+  if (prefs.getBool(noticeDetailsKey) == false) return false;
+  final api = await _storedApi();
+  if (api == null) return false;
+  return MailNotices(api, _AndroidTray(), prefs).onPush();
 }
 
 /// API client from stored credentials, for callbacks that run without UI.
@@ -166,28 +416,34 @@ void _onMessage(PushMessage message, String instance) {
   unawaited(() async {
     try {
       await _ensureNotifications();
-      final l = deviceStrings();
-      await _notifications.show(
-        // One notification per tag: new-mail pushes replace each other.
-        id: notice.tag.hashCode & 0x7fffffff,
-        title: notice.title,
-        body: notice.body,
-        notificationDetails: NotificationDetails(
-          android: AndroidNotificationDetails(
-            'mailmux',
-            l.pushChannelName,
-            channelDescription: l.pushChannelDescription,
-            tag: notice.tag,
-            onlyAlertOnce: !notice.renotify,
-            color: const Color(0xFF228B22),
-            category: AndroidNotificationCategory.email,
-          ),
-        ),
-      );
+      if (notice.tag == PushNotice.newMailTag && await _showMail()) return;
+      await _show(notice);
     } catch (e) {
       debugPrint('notification failed: $e');
     }
   }());
+}
+
+Future<void> _show(PushNotice notice, {String? payload}) {
+  final l = deviceStrings();
+  return _notifications.show(
+    // One notification per tag: they replace each other.
+    id: 0,
+    title: notice.title,
+    body: notice.body,
+    payload: payload,
+    notificationDetails: NotificationDetails(
+      android: AndroidNotificationDetails(
+        'mailmux',
+        l.pushOtherChannelName,
+        channelDescription: l.pushChannelDescription,
+        tag: notice.tag,
+        onlyAlertOnce: !notice.renotify,
+        color: const Color(0xFF228B22),
+        category: AndroidNotificationCategory.email,
+      ),
+    ),
+  );
 }
 
 Future<String> _appName(String id) async {
@@ -256,6 +512,11 @@ class AndroidDevicePush implements DevicePush {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_kEnabled, true);
     await prefs.setString(_kVapid, vapid);
+    try {
+      await MailNotices(api, _AndroidTray(), prefs).start();
+    } catch (_) {
+      // An older server: the notifications say how many there are.
+    }
   }
 
   @override
@@ -264,6 +525,7 @@ class AndroidDevicePush implements DevicePush {
     final old = prefs.getString(_kEndpoint);
     await prefs.setBool(_kEnabled, false);
     await prefs.remove(_kEndpoint);
+    await prefs.remove(MailNotices.shownKey);
     await UnifiedPush.unregister(_instance);
     if (old != null) await api.unsubscribePush(old);
   }

@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 import '../api/api_client.dart';
 import 'device_push_io.dart'
     if (dart.library.js_interop) 'device_push_web.dart'
@@ -90,3 +92,14 @@ class UnsupportedDevicePush implements DevicePush {
 /// no UI should be started.
 Future<bool> initPushBeforeRunApp(List<String> args) =>
     impl.initPushBeforeRunApp(args);
+
+/// On Android: takes away the notifications for mail that has been read or
+/// moved since.
+Future<void> tidyMailNotices(MailmuxApi api) => impl.tidyMailNotices(api);
+
+/// A conversation whose notification was tapped, until the app shows it.
+final openedNotice = ValueNotifier<({String threadId, String subject})?>(null);
+
+/// Preference: notifications on Android show sender and subject (yes unless
+/// false).
+const noticeDetailsKey = 'push.android.details';

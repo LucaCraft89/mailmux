@@ -320,7 +320,7 @@
   "pushNeedsReauth": "An account needs to be reconnected",
   "pushTestBody": "Notifications are working",
   "pushChannelName": "New mail",
-  "pushChannelDescription": "Notices about new mail, without its content",
+  "pushChannelDescription": "New logins, problems with sending and accounts, and the like",
   "totpRecoveryHint": "Lost your phone? Use one of your recovery codes.",
   "currentPassword": "Your password",
   "wrongPassword": "Wrong password",
@@ -3661,5 +3661,11 @@
   "marksBar": "Bar",
   "marksFade": "Fade",
   "marksDot": "Dot",
-  "marksChange": "Change colour"
+  "marksChange": "Change colour",
+  "pushThisPhoneHint": "Get a notice when new mail arrives, even while Mailmux is closed.",
+  "pushDetails": "Sender and subject in notifications",
+  "pushDetailsHint": "Shows each conversation with its first line and buttons. The phone fetches this from your server; the push service never sees it. Off: only how many messages there are.",
+  "pushMailChannelDescription": "New conversations, by account",
+  "pushOtherChannelName": "Other notices",
+  "pushButtonFailed": "The server could not be reached. Tap to open the conversation."
 }

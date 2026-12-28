@@ -3341,3 +3341,55 @@ class FollowUp {
     threadId: jStringOrNull(j, 'thread_id'),
   );
 }
+
+/// New mail to notify about (`/push/mail`).
+@immutable
+class MailNotice {
+  const MailNotice({
+    required this.messageId,
+    required this.threadId,
+    required this.accountId,
+    required this.fromAddr,
+    this.account = '',
+    this.fromName = '',
+    this.senderVerified = false,
+    this.risky = false,
+    this.subject = '',
+    this.snippet = '',
+    this.date,
+    this.picture,
+  });
+  final String messageId;
+  final String threadId;
+  final String accountId;
+
+  /// What the account goes by.
+  final String account;
+  final String fromAddr;
+  final String fromName;
+  final bool senderVerified;
+  final bool risky;
+  final String subject;
+  final String snippet;
+  final DateTime? date;
+
+  /// The part of its first attached picture.
+  final int? picture;
+
+  String get sender => fromName.isEmpty ? fromAddr : fromName;
+
+  factory MailNotice.fromJson(Json j) => MailNotice(
+    messageId: jString(j, 'message_id'),
+    threadId: jString(j, 'thread_id'),
+    accountId: jString(j, 'account_id'),
+    account: jString(j, 'account'),
+    fromAddr: jString(j, 'from_addr'),
+    fromName: jString(j, 'from_name'),
+    senderVerified: jBool(j, 'sender_verified'),
+    risky: jBool(j, 'risky'),
+    subject: jString(j, 'subject'),
+    snippet: jString(j, 'snippet'),
+    date: jDate(j, 'date'),
+    picture: j['picture'] == null ? null : jInt(j, 'picture'),
+  );
+}

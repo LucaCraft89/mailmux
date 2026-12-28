@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import '../api/api_client.dart';
 import 'device_push.dart';
 import 'push_android.dart';
 import 'push_desktop.dart';
@@ -15,4 +16,8 @@ DevicePush createDevicePush() => Platform.isAndroid
 Future<bool> initPushBeforeRunApp(List<String> args) async {
   if (!Platform.isAndroid) return false;
   return initAndroidPush(args);
+}
+
+Future<void> tidyMailNotices(MailmuxApi api) async {
+  if (Platform.isAndroid) await tidyAndroidNotices(api);
 }
