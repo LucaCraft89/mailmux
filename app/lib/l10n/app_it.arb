@@ -1536,5 +1536,9 @@
   "calendarAccounts": "Eventi dalla posta di",
   "calendarAccountsHint": "Gli eventi nella posta di questi account vanno qui, tutti gli altri nel calendario principale.",
   "calendarAccountsMain": "Qui va tutto ciò per cui non è scelto un altro calendario.",
-  "change": "Cambia"
+  "change": "Cambia",
+  "pushReplySending": "Invio della risposta…",
+  "pushReplyFailed": "La risposta non è stata inviata. Tocca per aprirla.",
+  "pushDetailsHintComputer": "Mostra ogni conversazione con la prima riga e i pulsanti. Se disattivato: solo quanti messaggi ci sono.",
+  "pushReplySent": "La risposta è in viaggio"
 }

@@ -13,6 +13,8 @@ import '../../core/desktop/desktop_app.dart';
 import '../../core/load_failures.dart';
 import '../../core/net/client.dart';
 import '../../core/providers.dart';
+import '../../core/push/device_push.dart';
+import '../../core/push/mail_notices.dart';
 import '../../core/push/push_messages.dart';
 import '../../core/push/push_strings.dart';
 import '../../core/sse/sse_client.dart';
@@ -21,6 +23,7 @@ import '../accounts/accounts_controller.dart';
 import '../accounts/import_line.dart';
 import '../compose/send_toasts.dart';
 import '../auth/session_controller.dart';
+import '../theme/theme_controller.dart' show sharedPreferencesProvider;
 
 class LiveState {
   const LiveState({
@@ -259,6 +262,7 @@ class LiveEventsController extends Notifier<LiveState> {
           revision: wasDown ? state.revision + 1 : state.revision,
         );
         if (wasDown) loadFailures.retry(ref.container);
+        if (!_noticesFrom) unawaited(_startNotices());
         unawaited(_sendPending());
         _armWatchdog();
       case SseHeartbeat():
@@ -310,6 +314,39 @@ class LiveEventsController extends Notifier<LiveState> {
     }
   }
 
+  /// From when on new mail gets notifications here.
+  bool _noticesFrom = false;
+
+  MailNotices _mailNotices(DesktopApp desktop) {
+    final api = ref.read(apiProvider);
+    return MailNotices(
+      api,
+      desktop.mail(api),
+      ref.read(sharedPreferencesProvider),
+      pictures: false,
+      most: 3,
+    );
+  }
+
+  /// What came while the app was closed is in the list, not news.
+  Future<void> _startNotices() async {
+    final desktop = ref.read(desktopAppProvider);
+    if (desktop == null) return;
+    try {
+      await _mailNotices(desktop).skip();
+      _noticesFrom = true;
+    } catch (_) {
+      // An older server, or it is away again: with the next connection.
+    }
+  }
+
+  /// Whether new mail got notifications that say what it is.
+  Future<bool> _newMail(DesktopApp desktop) async {
+    final details =
+        ref.read(sharedPreferencesProvider).getBool(noticeDetailsKey) ?? true;
+    return _noticesFrom && details && await _mailNotices(desktop).onPush();
+  }
+
   /// Only the desktop apps notify from here: elsewhere the push service does.
   Future<void> _notice(Object? payload) async {
     final desktop = ref.read(desktopAppProvider);
@@ -318,9 +355,11 @@ class LiveEventsController extends Notifier<LiveState> {
     // New mail shows by itself in a window that is in use.
     final inUse =
         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
-    if (inUse && notice.tag == PushNotice.newMailTag) return;
+    final newMail = notice.tag == PushNotice.newMailTag;
     try {
-      if (!await ref.read(devicePushProvider).isEnabled()) return;
+      final enabled = await ref.read(devicePushProvider).isEnabled();
+      if (newMail && (inUse || !enabled)) return await _startNotices();
+      if (!enabled || (newMail && await _newMail(desktop))) return;
       await desktop.notify(notice);
     } catch (e) {
       debugPrint('notification failed: $e');

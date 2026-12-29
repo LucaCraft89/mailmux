@@ -34,8 +34,8 @@ Android then asks whether Mailmux may run in the background. Say yes, or notific
 late by a quarter of an hour and more while the phone lies still. If you said no, there is an
 **Allow** button in the same place.
 
-Notifications show the sender, the subject and the first line, with buttons to archive or star
-right there. If others can see your screen, turn off **Sender and subject in notifications**.
+Notifications show the sender, the subject and the first line, with buttons to reply, archive
+or star right there. If others can see your screen, turn off **Sender and subject in notifications**.
 
 While this is on, Android shows a quiet notice, *Waiting for new mail*. It has to, for every
 app that stays connected. To hide it, hold it down and turn off *Connection to your server*;

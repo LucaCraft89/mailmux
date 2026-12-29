@@ -9,6 +9,12 @@
   before; **Change** below the switch takes you from one to the other. Update the server first
 - **Mailmux as your mail app**: on Android and Linux it opens the email addresses you tap in other
   apps, and on Android *Share* sends photos, files and text to a new message
+- **Reply from the notification** on Android, with your signature and from the address the mail
+  was for. It can be taken back like any other message, and if it cannot be sent, a tap opens
+  the text. For senders that take no replies the button is *Mark read*
+- **Notifications on Linux and Windows show the mail** too: sender, subject and first line, with
+  *Archive* and *Mark read*. A click opens the conversation. More than three at once come as one.
+  To show only how many there are, turn off **Sender and subject in notifications**
 
 ## 0.1.0-beta.5
 

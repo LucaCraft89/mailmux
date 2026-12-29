@@ -1,10 +1,18 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/api/api_error.dart';
+import '../../core/api/models.dart';
 import '../../core/push/device_push.dart';
 import '../accounts/account_scope.dart';
-import '../compose/compose_screen.dart' show ComposeScreen;
+import '../auth/session_controller.dart';
+import '../compose/compose_draft.dart';
+import '../compose/compose_screen.dart' show ComposeScreen, openComposer;
+import '../compose/format_default.dart';
 import '../shell/home_shell.dart' show kMediumWidth;
+import 'compose_actions.dart';
 import 'mail_controllers.dart';
 import 'mail_view.dart';
 import 'thread_view.dart';
@@ -56,6 +64,40 @@ class _NoticeOpenerState extends ConsumerState<NoticeOpener> {
         ),
       );
     }
+    if (o.reply case final reply?) unawaited(_finish(thread, o.subject, reply));
+  }
+
+  /// The composer with an answer from a notification that was not sent.
+  Future<void> _finish(String thread, String subject, UnsentReply r) async {
+    MessageRow? msg;
+    String? body;
+    try {
+      final api = ref.read(apiProvider);
+      final rows = await api.thread(thread);
+      body = (await api.message(r.messageId)).text;
+      msg = rows.where((m) => m.id == r.messageId).firstOrNull;
+    } on ApiException {
+      // Still no server: at least the text.
+    }
+    if (!mounted) return;
+    if (msg != null) {
+      return replyToMessage(
+        context,
+        ref,
+        msg,
+        all: false,
+        bodyText: body,
+        unsent: r,
+      );
+    }
+    await openComposer(
+      context,
+      ComposeDraft(
+        subject: ComposeDraft.replySubject(subject),
+        inReplyToMessage: r.messageId,
+        format: ref.read(defaultBodyFormatProvider),
+      ).unsent(r.text, r.clientId),
+    );
   }
 
   void _inbox(String? account) {

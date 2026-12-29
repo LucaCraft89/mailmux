@@ -4,15 +4,16 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/api/api_client.dart' show ForwardFiles;
 import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
+import '../../core/push/device_push.dart' show UnsentReply;
 import '../../core/toast/toast.dart';
 import '../../core/util/dates.dart';
-import '../../core/util/emails.dart';
 import '../../l10n/l10n.dart';
 import '../accounts/accounts_controller.dart';
 import '../auth/session_controller.dart';
 import '../compose/compose_draft.dart';
 import '../compose/compose_screen.dart';
 import '../compose/format_default.dart';
+import '../compose/quick_reply.dart';
 import 'mail_controllers.dart';
 
 /// The message Reply, Reply all and Forward act on from the conversation
@@ -41,54 +42,43 @@ Future<String?> _bodyText(
   }
 }
 
-/// The other address of the account that [msg] was written to, or from: the
-/// answer comes from it. Null for the main one.
-String? _writtenTo(WidgetRef ref, MessageRow msg) {
-  final account = (ref.read(accountsProvider).value ?? const <Account>[])
-      .where((a) => a.id == msg.accountId)
-      .firstOrNull;
-  if (account == null || account.aliases.isEmpty) return null;
-  final mine = [
-    msg.fromAddr,
-    ...msg.toAddrs,
-    ...msg.ccAddrs,
-  ].map(bareAddress).where(account.isMe);
-  final first = mine.firstOrNull;
-  return account.aliases.contains(first) ? first : null;
-}
+Account? _accountOf(WidgetRef ref, MessageRow msg) =>
+    (ref.read(accountsProvider).value ?? const <Account>[])
+        .where((a) => a.id == msg.accountId)
+        .firstOrNull;
 
 /// Opens the composer with a reply (or reply-all) to [msg]. [bodyText] is
-/// fetched when not given.
+/// fetched when not given. [unsent] is what the user has written already.
 Future<void> replyToMessage(
   BuildContext context,
   WidgetRef ref,
   MessageRow msg, {
   required bool all,
   String? bodyText,
+  UnsentReply? unsent,
 }) async {
   final text = await _bodyText(context, ref, msg, bodyText);
   if (text == null || !context.mounted) return;
   final l = context.l10n;
   final locale = Localizations.localeOf(context).toLanguageTag();
-  final own = {
-    for (final a in ref.read(accountsProvider).value ?? const <Account>[]) ...[
-      a.email.toLowerCase(),
-      ...a.aliases,
-    ],
-  };
   final draft = ComposeDraft.reply(
     msg: msg,
     bodyText: text,
     all: all,
-    ownAddresses: own,
-    from: _writtenTo(ref, msg),
+    ownAddresses: ownAddresses(
+      ref.read(accountsProvider).value ?? const <Account>[],
+    ),
+    from: writtenTo(_accountOf(ref, msg), msg),
     attribution: l.replyAttribution(
       formatFullDate(msg.date, locale: locale),
       msg.fromLabel,
     ),
     format: ref.read(defaultBodyFormatProvider),
   );
-  await openComposer(context, draft);
+  await openComposer(
+    context,
+    unsent == null ? draft : draft.unsent(unsent.text, unsent.clientId),
+  );
 }
 
 /// Opens the composer with a forward of [msg]: its text under a
@@ -127,7 +117,7 @@ Future<void> forwardMessage(
       : '${msg.fromName} <${msg.fromAddr}>';
   final draft = ComposeDraft.forward(
     msg: msg,
-    from: _writtenTo(ref, msg),
+    from: writtenTo(_accountOf(ref, msg), msg),
     header: [
       l.forwardedMessage,
       l.forwardFrom(from),

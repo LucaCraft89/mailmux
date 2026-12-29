@@ -33,11 +33,13 @@ class UndoSendController extends Notifier<int> {
   static const _path = ['sending', 'undo_secs'];
   static const defaultSecs = 10;
 
-  @override
-  int build() {
-    final v = ref.watch(uiPrefsProvider.select((p) => p.at(_path)));
+  static int of(UiPrefs p) {
+    final v = p.at(_path);
     return v is int && undoSendChoices.contains(v) ? v : defaultSecs;
   }
+
+  @override
+  int build() => ref.watch(uiPrefsProvider.select(of));
 
   Future<void> set(int secs) async {
     state = secs;

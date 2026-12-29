@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/theme/theme_controller.dart';
+import '../api/api_client.dart';
+import '../push/mail_notices.dart';
 import '../push/push_messages.dart';
 import 'desktop_app_none.dart'
     if (dart.library.io) 'desktop_app_io.dart'
@@ -21,6 +23,9 @@ abstract class DesktopApp {
   Future<void> quit();
 
   Future<void> notify(PushNotice notice);
+
+  /// Shows new mail for what it is; the buttons ask [api].
+  NoticeTray mail(MailmuxApi api);
 }
 
 /// Null in the browser and on phones.

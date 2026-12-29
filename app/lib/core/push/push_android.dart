@@ -8,10 +8,12 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:unifiedpush/unifiedpush.dart';
 
+import '../../features/compose/quick_reply.dart';
 import '../api/api_client.dart';
 import '../api/api_error.dart';
 import '../api/models.dart';
 import '../platform/platform_info.dart';
+import '../offline/letters.dart' show newUuid;
 import '../storage/credential_store.dart';
 import '../widgets/sender_avatar.dart' show initialOf, letterColors;
 import 'mail_notices.dart';
@@ -99,20 +101,10 @@ Future<void> _ensureNotifications() async {
 }
 
 void _onTapped(NotificationResponse? r) {
-  final payload = r?.payload;
-  if (payload == null || r?.actionId != null) return;
-  try {
-    final j = jsonDecode(payload) as Map<String, dynamic>;
-    openedNotice.value = (
-      account: j['account'] as String?,
-      threadId: j['thread'] as String?,
-      subject: j['subject'] as String? ?? '',
-    );
-  } catch (_) {
-    // One without a conversation just opens the app.
-  }
+  if (r?.actionId == null) openNotice(r?.payload);
 }
 
+const _reply = 'reply';
 const _archive = 'archive';
 const _star = 'star';
 const _read = 'read';
@@ -125,7 +117,12 @@ Future<void> onNoticeButton(NotificationResponse r) async {
     await _ensureNotifications();
     final j = jsonDecode(r.payload ?? '') as Map<String, dynamic>;
     final thread = j['thread'] as String;
-    await _AndroidTray().closeEmptyGroup(j['account'] as String, thread);
+    final tray = _AndroidTray();
+    final account = j['account'] as String;
+    if (r.actionId == _reply) {
+      return await _sendReply(tray, account, thread, j, r.input ?? '');
+    }
+    await tray.closeEmptyGroup(account, thread);
     final api = await _storedApi();
     if (api == null) return;
     try {
@@ -151,6 +148,67 @@ Future<void> onNoticeButton(NotificationResponse r) async {
     }
   } catch (e) {
     debugPrint('notification button failed: $e');
+  }
+}
+
+/// While it is on its way its notification holds the text, also if the
+/// system ends the app: tapped, it opens the answer in the composer.
+Future<void> _sendReply(
+  _AndroidTray tray,
+  String account,
+  String thread,
+  Map<String, dynamic> j,
+  String text,
+) async {
+  final l = deviceStrings();
+  final client = newUuid();
+  final payload = jsonEncode({...j, 'reply': text, 'client': client});
+  final subject = j['subject'] as String;
+  await tray.answered(thread, subject, l.pushReplySending, payload);
+  await tray.closeEmptyGroup(account, thread);
+  final api = await _storedApi();
+  try {
+    if (api == null) throw StateError('signed out');
+    await sendQuickReply(
+      api,
+      threadId: thread,
+      messageId: j['message'] as String,
+      text: text.trim(),
+      clientId: client,
+      l: l,
+      get: MailNotices.awake,
+    );
+    // Android keeps an answered notification that is cancelled before the
+    // change of it has been drawn: this one ends by itself.
+    await tray.answered(
+      thread,
+      subject,
+      l.pushReplySent,
+      jsonEncode(j),
+      ends: const Duration(seconds: 5),
+    );
+    // No harm if it stays unread.
+    await api.setThreadFlags(thread, seen: true).catchError((_) {});
+  } catch (e) {
+    debugPrint('answer from the notification: $e');
+    // One of its own, which stays when the conversation is read elsewhere.
+    await _show(
+      PushNotice(
+        title: subject,
+        body: l.pushReplyFailed,
+        tag: 'mailmux-reply',
+        renotify: true,
+      ),
+      id: noticeId(thread),
+      payload: payload,
+    );
+    await tray.answered(
+      thread,
+      subject,
+      l.pushReplyFailed,
+      payload,
+      ends: const Duration(seconds: 5),
+    );
   }
 }
 
@@ -223,11 +281,7 @@ class _AndroidTray implements NoticeTray {
       id: noticeId(n.threadId),
       title: n.sender,
       body: line,
-      payload: jsonEncode({
-        'thread': n.threadId,
-        'account': n.accountId,
-        'subject': n.subject,
-      }),
+      payload: noticePayload(n),
       notificationDetails: NotificationDetails(
         android: _details(
           n,
@@ -245,13 +299,24 @@ class _AndroidTray implements NoticeTray {
                   htmlFormatBigText: true,
                 ),
           actions: [
+            // There is room for three.
+            if (!n.risky && takesReplies(n.fromAddr))
+              AndroidNotificationAction(
+                _reply,
+                _l.reply,
+                semanticAction: SemanticAction.reply,
+                // [_sendReply] takes it away.
+                cancelNotification: false,
+                inputs: [AndroidNotificationActionInput(label: _l.reply)],
+              )
+            else
+              AndroidNotificationAction(
+                _read,
+                _l.actionMarkRead,
+                semanticAction: SemanticAction.markAsRead,
+              ),
             AndroidNotificationAction(_archive, _l.actionArchive),
             AndroidNotificationAction(_star, _l.star),
-            AndroidNotificationAction(
-              _read,
-              _l.actionMarkRead,
-              semanticAction: SemanticAction.markAsRead,
-            ),
           ],
         ),
       ),
@@ -308,6 +373,35 @@ class _AndroidTray implements NoticeTray {
       );
     }
   }
+
+  /// In place of the mail that was answered: how that goes. Outside of the
+  /// group, which would take it along when it goes.
+  Future<void> answered(
+    String thread,
+    String subject,
+    String body,
+    String payload, {
+    Duration? ends,
+  }) => _notifications.show(
+    id: noticeId(thread),
+    title: subject.isEmpty ? _l.noSubject : subject,
+    body: body,
+    payload: payload,
+    notificationDetails: NotificationDetails(
+      android: AndroidNotificationDetails(
+        'mail',
+        _l.pushChannelName,
+        channelDescription: _l.pushMailChannelDescription,
+        importance: Importance.high,
+        priority: Priority.high,
+        tag: _tag(thread),
+        silent: true,
+        timeoutAfter: ends?.inMilliseconds,
+        color: const Color(0xFF228B22),
+        category: AndroidNotificationCategory.email,
+      ),
+    ),
+  );
 
   /// After [gone] went with its button: an empty group goes as well.
   Future<void> closeEmptyGroup(String account, String gone) async {

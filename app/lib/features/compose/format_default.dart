@@ -16,14 +16,16 @@ final defaultBodyFormatProvider =
 class DefaultBodyFormatController extends Notifier<BodyFormat> {
   static const _path = ['sending', 'format'];
 
-  @override
-  BodyFormat build() {
-    final v = ref.watch(uiPrefsProvider.select((p) => p.at(_path)));
+  static BodyFormat of(UiPrefs p) {
+    final v = p.at(_path);
     return BodyFormat.values.firstWhere(
       (f) => f.name == v,
       orElse: () => BodyFormat.markdown,
     );
   }
+
+  @override
+  BodyFormat build() => ref.watch(uiPrefsProvider.select(of));
 
   Future<void> set(BodyFormat f) async {
     state = f;

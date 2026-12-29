@@ -43,10 +43,22 @@ int noticeId(String threadId) {
 /// Shows whom new mail is from. The push says only how many messages there
 /// are; the rest comes from the server.
 class MailNotices {
-  MailNotices(this._api, this._tray, this._prefs);
+  MailNotices(
+    this._api,
+    this._tray,
+    this._prefs, {
+    this.pictures = true,
+    this.most,
+  });
   final MailmuxApi _api;
   final NoticeTray _tray;
   final SharedPreferences _prefs;
+
+  /// Whether the tray shows pictures.
+  final bool pictures;
+
+  /// How many to show at once; for more, [onPush] leaves it at how many.
+  final int? most;
 
   /// What there has been a notification for: `<thread> <message>`.
   static const shownKey = 'push.android.shown';
@@ -66,12 +78,12 @@ class MailNotices {
 
   Future<List<MailNotice>> _fetch() => _api.mailNotices().timeout(_patience);
 
-  /// As [_fetch]. A phone that has just woken up or changed networks may not
-  /// get through at once.
-  Future<List<MailNotice>> _fetchAwake() async {
+  /// Asks the server. A phone that has just woken up or changed networks may
+  /// not get through at once.
+  static Future<T> awake<T>(Future<T> Function() ask) async {
     for (var left = 2; ; left--) {
       try {
-        return await _fetch();
+        return await ask().timeout(_patience);
       } on ApiException catch (e) {
         if (left == 0 || e.statusCode != 0) rethrow;
       } on TimeoutException {
@@ -86,12 +98,15 @@ class MailNotices {
     if (_prefs.getStringList(shownKey) == null) await _save(await _fetch());
   }
 
+  /// The user sees what is there now: no notifications for it.
+  Future<void> skip() async => _save(await _fetch());
+
   /// After a push about new mail. False if the server did not say what is
-  /// new.
+  /// new, or for more than [most].
   Future<bool> onPush() async {
     final List<MailNotice> list;
     try {
-      list = await _fetchAwake();
+      list = await awake(_api.mailNotices);
     } catch (e) {
       debugPrint('what the new mail is did not come: $e');
       return false;
@@ -105,12 +120,13 @@ class MailNotices {
     ];
     await _save(list);
     await _clear(shown.keys, list);
+    if (most case final most? when fresh.length > most) return false;
     // At once, the pictures when they are there. One sound for all.
     for (final n in fresh) {
       await _tray.show(n, alert: n == fresh.last);
     }
     await _tray.group(list, fresh: fresh);
-    await Future.wait(fresh.map(_addPictures));
+    if (pictures) await Future.wait(fresh.map(_addPictures));
     return true;
   }
 

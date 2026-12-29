@@ -40,5 +40,7 @@ that off. Two switches beside it:
   clock brings the window back, and its menu ends the app.
 - **Start with the computer**: in the background, without a window.
 
-Notices follow your [quiet hours](./ntfy#when-not-to-be-disturbed) and never show the sender or
-the subject. While the app does not run there are none.
+A notice shows the sender, the subject and the first line, with buttons to archive the mail or
+mark it read, and a click opens it. If others can see your screen, turn off **Sender and subject
+in notifications**. Notices follow your [quiet hours](./ntfy#when-not-to-be-disturbed), and while the app does not run there
+are none.
