@@ -27,6 +27,8 @@ class ComposeDraft {
     this.letter,
     this.sign = true,
     this.quoted = false,
+    this.replaces = const [],
+    this.written = '',
   });
 
   /// Reopens something the server does not have yet.
@@ -95,6 +97,28 @@ class ComposeDraft {
 
   /// [body] is the original message; the signature goes above it.
   final bool quoted;
+
+  /// What it was called when sending it was tried before, without knowing how
+  /// that went: the server then does not send it twice.
+  final List<String> replaces;
+
+  /// What the user has written already, above [body].
+  final String written;
+
+  /// This answer with [text] in it, tried before as [clientId].
+  ComposeDraft unsent(String text, String clientId) => ComposeDraft(
+    accountId: accountId,
+    from: from,
+    to: to,
+    cc: cc,
+    subject: subject,
+    written: writtenText(text, format ?? BodyFormat.markdown),
+    body: body,
+    inReplyToMessage: inReplyToMessage,
+    format: format,
+    quoted: quoted,
+    replaces: [clientId],
+  );
 
   /// Set when this is kept on the device only.
   final Letter? letter;

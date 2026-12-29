@@ -1,6 +1,9 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 
 import '../api/api_client.dart';
+import '../api/models.dart' show MailNotice;
 import 'device_push_io.dart'
     if (dart.library.js_interop) 'device_push_web.dart'
     as impl;
@@ -125,11 +128,53 @@ Future<bool> initPushBeforeRunApp(List<String> args) =>
 /// moved since.
 Future<void> tidyMailNotices(MailmuxApi api) => impl.tidyMailNotices(api);
 
+/// An answer written in a notification that did not get to the server, or
+/// not for certain: [clientId] is what it was sent as.
+typedef UnsentReply = ({String messageId, String text, String clientId});
+
+typedef OpenedNotice = ({
+  String? account,
+  String? threadId,
+  String subject,
+  UnsentReply? reply,
+});
+
 /// What the notification that was tapped is for, until the app shows it: a
 /// conversation, or without one the inbox of an account.
-final openedNotice =
-    ValueNotifier<({String? account, String? threadId, String subject})?>(null);
+final openedNotice = ValueNotifier<OpenedNotice?>(null);
 
-/// Preference: notifications on Android show sender and subject (yes unless
-/// false).
+/// Has the app show what the [payload] of a notification is for.
+void openNotice(String? payload) {
+  if (payload == null) return;
+  try {
+    final j = jsonDecode(payload) as Map<String, dynamic>;
+    openedNotice.value = (
+      account: j['account'] as String?,
+      threadId: j['thread'] as String?,
+      subject: j['subject'] as String? ?? '',
+      reply: switch (j) {
+        {
+          'message': final String message,
+          'reply': final String text,
+          'client': final String client,
+        } =>
+          (messageId: message, text: text, clientId: client),
+        _ => null,
+      },
+    );
+  } catch (_) {
+    // One without a conversation just opens the app.
+  }
+}
+
+/// The payload of a notification about [n].
+String noticePayload(MailNotice n) => jsonEncode({
+  'thread': n.threadId,
+  'account': n.accountId,
+  'message': n.messageId,
+  'subject': n.subject,
+});
+
+/// Preference: notifications about new mail show sender and subject (yes
+/// unless false).
 const noticeDetailsKey = 'push.android.details';

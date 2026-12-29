@@ -1,7 +1,10 @@
 import 'dart:async';
 
 import '../../core/brand.dart';
+import '../../core/desktop/desktop_app.dart';
 import '../../core/push/device_push.dart';
+import '../../core/push/mail_notices.dart';
+import '../theme/theme_controller.dart' show sharedPreferencesProvider;
 import '../../core/motion/motion.dart';
 import '../compose/composer_windows.dart';
 import '../compose/outside_host.dart';
@@ -116,7 +119,15 @@ class HomeShell extends ConsumerWidget {
     }
 
     ref.listen(unreadCountsProvider, (_, now) {
-      if (now.hasValue) unawaited(tidyMailNotices(ref.read(apiProvider)));
+      if (!now.hasValue) return;
+      final api = ref.read(apiProvider);
+      unawaited(tidyMailNotices(api));
+      if (ref.read(desktopAppProvider) case final desktop?) {
+        MailNotices(api, desktop.mail(api), ref.read(sharedPreferencesProvider))
+            .tidy()
+            // Offline: the next change tries again.
+            .ignore();
+      }
     });
 
     void openThread(ThreadSummary t) => openById(t.id, t.subject);

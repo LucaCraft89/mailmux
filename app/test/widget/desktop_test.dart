@@ -2,14 +2,18 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:mailmux/core/api/api_client.dart';
 import 'package:mailmux/core/desktop/desktop_app.dart';
 import 'package:mailmux/core/desktop/desktop_app_io.dart';
 import 'package:mailmux/core/providers.dart';
+import 'package:mailmux/core/push/device_push.dart';
+import 'package:mailmux/core/push/mail_notices.dart';
 import 'package:mailmux/core/push/push_messages.dart';
 import 'package:mailmux/core/sse/sse_client.dart';
 import 'package:mailmux/core/widgets/page_column.dart';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/fakes.dart';
 
@@ -38,6 +42,11 @@ class _FakeDesktop implements DesktopApp {
 
   @override
   Future<void> notify(PushNotice notice) async => notices.add(notice);
+
+  final mails = FakeTray();
+
+  @override
+  NoticeTray mail(MailmuxApi api) => mails;
 }
 
 void main() {
@@ -92,6 +101,73 @@ void main() {
     push.enabled = false;
     await notice('{"type":"new_mail","count":3}');
     expect(desktop.notices, hasLength(2));
+  });
+
+  testWidgets('says whom new mail is from, unless told not to', (tester) async {
+    final sse = SilentSse();
+    final desktop = _FakeDesktop();
+    final list = <Object>[];
+    void came(String id) => list.insert(0, {
+      'message_id': 'm$id',
+      'thread_id': 't$id',
+      'account_id': accountId,
+      'from_addr': '$id@x.example',
+      'subject': 'About $id',
+    });
+    came('old');
+    await pumpApp(
+      tester,
+      handler: (req) =>
+          req.url.path == '/api/v1/push/mail' ? jsonResponse(list) : route(req),
+      sse: sse,
+      stored: stored,
+      desktop: desktop,
+      overrides: [
+        devicePushProvider.overrideWithValue(FakeDevicePush(enabled: true)),
+      ],
+    );
+    Future<void> push(int count) async {
+      sse.controllers.last.add(
+        SseMessage(
+          '{"type":"notice","notice":{"type":"new_mail","count":$count}}',
+        ),
+      );
+      await settle(tester);
+    }
+
+    void window(AppLifecycleState s) =>
+        tester.binding.handleAppLifecycleStateChanged(s);
+    addTearDown(() => window(AppLifecycleState.resumed));
+    window(AppLifecycleState.resumed);
+    sse.controllers.last.add(const SseOpen());
+    await settle(tester);
+
+    // Seen in the window: not news later.
+    came('seen');
+    await push(1);
+    window(AppLifecycleState.inactive);
+    came('a');
+    came('b');
+    await push(2);
+    expect(desktop.mails.log, [
+      'a@x.example: About a',
+      'b@x.example: About b !',
+    ]);
+
+    // Too many to show each.
+    for (final id in ['c', 'd', 'e', 'f']) {
+      came(id);
+    }
+    await push(4);
+    expect(desktop.mails.log, hasLength(2));
+    expect(desktop.notices.single.body, '4 new messages');
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(noticeDetailsKey, false);
+    came('g');
+    await push(1);
+    expect(desktop.mails.log, hasLength(2));
+    expect(desktop.notices.last.body, '1 new message');
   });
 
   testWidgets('settings: run without the window, start with the computer', (

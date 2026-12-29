@@ -1,11 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:mailmux/core/api/api_client.dart';
-import 'package:mailmux/core/api/models.dart';
 import 'package:mailmux/core/push/device_push.dart';
 import 'package:mailmux/core/push/mail_notices.dart';
 import 'package:mailmux/features/accounts/account_scope.dart';
@@ -18,41 +17,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/fakes.dart';
-
-/// Writes down what the phone would show.
-class _Tray implements NoticeTray {
-  final log = <String>[];
-  final there = <String>{};
-
-  @override
-  Future<void> show(
-    MailNotice n, {
-    required bool alert,
-    Uint8List? avatar,
-    Uint8List? picture,
-  }) async {
-    there.add(n.threadId);
-    log.add(
-      '${n.sender}: ${n.subject}${alert ? ' !' : ''}'
-      '${avatar == null ? '' : ' +face'}${picture == null ? '' : ' +picture'}',
-    );
-  }
-
-  @override
-  Future<bool> has(String threadId) async => there.contains(threadId);
-
-  @override
-  Future<void> cancel(String threadId) async {
-    there.remove(threadId);
-    log.add('gone $threadId');
-  }
-
-  @override
-  Future<void> group(
-    List<MailNotice> all, {
-    List<MailNotice> fresh = const [],
-  }) async {}
-}
 
 void main() {
   Map<String, dynamic> notice(String thread, String message, {int? picture}) =>
@@ -83,7 +47,7 @@ void main() {
     var down = false;
     var unreachable = 0;
     MailNotices.retry = Duration.zero;
-    final tray = _Tray();
+    final tray = FakeTray();
     final api = MailmuxApi(
       server: Uri.parse('https://mail.example.com'),
       token: 'tok',
@@ -146,7 +110,12 @@ void main() {
   });
 
   testWidgets('a tapped notification opens its conversation', (tester) async {
-    openedNotice.value = (account: 'a1', threadId: 't9', subject: 'Lunch');
+    openedNotice.value = (
+      account: 'a1',
+      threadId: 't9',
+      subject: 'Lunch',
+      reply: null,
+    );
     await pumpApp(
       tester,
       size: const Size(400, 800),
@@ -176,7 +145,12 @@ void main() {
         .read(accountScopeProvider.notifier)
         .select(const AccountScope.account('other'));
     c.read(selectedViewProvider.notifier).selectFolder(Folder.sent);
-    openedNotice.value = (account: 'a1', threadId: null, subject: '');
+    openedNotice.value = (
+      account: 'a1',
+      threadId: null,
+      subject: '',
+      reply: null,
+    );
     await settle(tester);
     expect(find.byType(ThreadScreen), findsNothing);
     expect(c.read(selectedViewProvider).folder, Folder.inbox);
@@ -186,8 +160,94 @@ void main() {
     unawaited(openComposer(tester.element(find.byType(NoticeOpener))));
     await settle(tester);
     expect(find.byType(ComposeScreen), findsOneWidget);
-    openedNotice.value = (account: 'a1', threadId: null, subject: '');
+    openedNotice.value = (
+      account: 'a1',
+      threadId: null,
+      subject: '',
+      reply: null,
+    );
     await settle(tester);
     expect(find.byType(ComposeScreen), findsOneWidget);
   });
+
+  for (final there in [true, false]) {
+    testWidgets(
+      'an answer that was not sent opens, ${there ? 'with' : 'without'} the '
+      'original',
+      (tester) async {
+        final sent = <Map<String, dynamic>>[], saved = <Map<String, dynamic>>[];
+        openedNotice.value = (
+          account: accountId,
+          threadId: 't1',
+          subject: 'Keys',
+          reply: (messageId: 'm1', text: 'I do', clientId: 'c1'),
+        );
+        await pumpApp(
+          tester,
+          size: const Size(400, 800),
+          stored: {
+            'server_url': 'https://mail.example.com',
+            'session_token': 'tok',
+          },
+          initialPrefs: cachedPrefs({
+            'signatures': {
+              accountId: {'text': 'Luca'},
+            },
+          }),
+          handler: (req) => switch (req.url.path) {
+            '/api/v1/setup' => jsonResponse({'needs_setup': false}),
+            '/api/v1/auth/me' => jsonResponse(meJson()),
+            '/api/v1/accounts' => jsonResponse([accountJson()]),
+            '/api/v1/drafts' || '/api/v1/drafts/d1' => () {
+              if (req.method != 'GET') {
+                saved.add(jsonDecode(req.body) as Map<String, dynamic>);
+              }
+              return jsonResponse(draftJson('d1'));
+            }(),
+            '/api/v1/drafts/d1/send' || '/api/v1/send' => () {
+              sent.add(jsonDecode(req.body) as Map<String, dynamic>);
+              return jsonResponse({'outbox_id': 'o1'});
+            }(),
+            '/api/v1/threads/t1' when there => jsonResponse([
+              {
+                'id': 'm1',
+                'account_id': accountId,
+                'thread_id': 't1',
+                'subject': 'Keys',
+                'from_addr': 'marco@friends.example',
+                'date': '2026-12-29T07:19:00Z',
+              },
+            ]),
+            '/api/v1/messages/m1' when there => jsonResponse({
+              'id': 'm1',
+              'text': 'Who has them?',
+            }),
+            '/api/v1/threads/t1' ||
+            '/api/v1/messages/m1' => jsonResponse({'error': 'x'}, 502),
+            _ => jsonResponse(<Object>[]),
+          },
+        );
+        await settle(tester);
+        await settle(tester);
+        final body = tester
+            .widget<TextField>(find.byKey(const Key('compose.body')))
+            .controller!
+            .text;
+        expect(body, startsWith('I do\n\n'));
+        expect(body, contains('Luca'));
+        expect(
+          body,
+          there ? contains('> Who has them?') : isNot(contains('>')),
+        );
+        if (!there) {
+          return;
+        }
+        await tester.tap(find.byKey(const Key('compose.send')));
+        await settle(tester);
+        expect(sent.last['replaces'], ['c1']);
+        expect({...saved.last, ...sent.last}['in_reply_to_message'], 'm1');
+        await tester.pumpAndSettle(const Duration(seconds: 30));
+      },
+    );
+  }
 }

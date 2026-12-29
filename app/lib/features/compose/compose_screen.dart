@@ -108,7 +108,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
     text: widget.draft.subject,
   );
   late final TextEditingController _body = TextEditingController(
-    text: widget.draft.body,
+    text: '${widget.draft.written}${widget.draft.body}',
   );
   late bool _showCc = widget.draft.cc.isNotEmpty || widget.draft.bcc.isNotEmpty;
   String? _accountId;
@@ -217,7 +217,8 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
 
   /// What the letter is called on this device, and by the server once sent.
   late String _letterId = widget.draft.letter?.id ?? newUuid();
-  late List<String> _replaces = widget.draft.letter?.replaces ?? const [];
+  late List<String> _replaces =
+      widget.draft.letter?.replaces ?? widget.draft.replaces;
 
   /// What was last handed to the server under [_letterId].
   String? _triedAs;
@@ -287,8 +288,10 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
       }
     }
     _offline.letters.open(_letterId);
-    // A letter the server does not have yet is not saved.
-    _savedSnapshot = widget.draft.letter == null ? _snapshot(_content()) : '';
+    // A letter or a text the server does not have yet is not saved.
+    _savedSnapshot = widget.draft.letter == null && widget.draft.written.isEmpty
+        ? _snapshot(_content())
+        : '';
     for (final c in [_to, _cc, _bcc]) {
       c.addListener(_changed);
       c.addListener(_onEdit);

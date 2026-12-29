@@ -3718,5 +3718,9 @@
   "calendarAccounts": "Events from mail to",
   "calendarAccountsHint": "Events in mail to these accounts go here, all others to the main calendar.",
   "calendarAccountsMain": "Everything goes here that no other calendar is chosen for.",
-  "change": "Change"
+  "change": "Change",
+  "pushReplySending": "Sending your reply…",
+  "pushReplyFailed": "Your reply was not sent. Tap to open it.",
+  "pushDetailsHintComputer": "Shows each conversation with its first line and buttons. Off: only how many messages there are.",
+  "pushReplySent": "Your reply is on its way"
 }

@@ -225,12 +225,16 @@ class _NotificationsPanelState extends ConsumerState<NotificationsPanel> {
           ),
         if (push is PushWays && (enabled.value ?? false))
           _Way(onChange: _busy ? null : () => _toggle(true)),
-        if (isAndroidApp && push.isSupported && (enabled.value ?? false))
+        if ((isAndroidApp || desktop) &&
+            push.isSupported &&
+            (enabled.value ?? false))
           SwitchListTile(
             key: const Key('push.details'),
             contentPadding: EdgeInsets.zero,
             title: Text(l.pushDetails),
-            subtitle: Text(l.pushDetailsHint),
+            subtitle: Text(
+              desktop ? l.pushDetailsHintComputer : l.pushDetailsHint,
+            ),
             value:
                 ref.read(sharedPreferencesProvider).getBool(noticeDetailsKey) ??
                 true,

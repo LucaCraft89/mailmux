@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -9,11 +10,13 @@ import 'package:http/testing.dart';
 import 'package:mailmux/app.dart';
 import 'package:mailmux/core/desktop/desktop_app.dart';
 import 'package:mailmux/core/api/api_client.dart';
+import 'package:mailmux/core/api/models.dart' show MailNotice;
 import 'package:mailmux/core/load_failures.dart';
 import 'package:mailmux/core/offline/offline_cache.dart';
 import 'package:mailmux/core/offline/offline_store.dart';
 import 'package:mailmux/core/providers.dart';
 import 'package:mailmux/core/push/device_push.dart';
+import 'package:mailmux/core/push/mail_notices.dart';
 import 'package:mailmux/core/sse/sse_client.dart';
 import 'package:mailmux/core/storage/credential_store.dart';
 import 'package:mailmux/features/theme/theme_controller.dart';
@@ -217,3 +220,38 @@ class FakeDevicePush implements DevicePush {
 Map<String, Object> cachedPrefs(Map<String, dynamic> doc) => {
   'ui_prefs_cache:u1': jsonEncode({'revision': 1, 'doc': doc}),
 };
+
+/// Writes down what the device would show.
+class FakeTray implements NoticeTray {
+  final log = <String>[];
+  final there = <String>{};
+
+  @override
+  Future<void> show(
+    MailNotice n, {
+    required bool alert,
+    Uint8List? avatar,
+    Uint8List? picture,
+  }) async {
+    there.add(n.threadId);
+    log.add(
+      '${n.sender}: ${n.subject}${alert ? ' !' : ''}'
+      '${avatar == null ? '' : ' +face'}${picture == null ? '' : ' +picture'}',
+    );
+  }
+
+  @override
+  Future<bool> has(String threadId) async => there.contains(threadId);
+
+  @override
+  Future<void> cancel(String threadId) async {
+    there.remove(threadId);
+    log.add('gone $threadId');
+  }
+
+  @override
+  Future<void> group(
+    List<MailNotice> all, {
+    List<MailNotice> fresh = const [],
+  }) async {}
+}
