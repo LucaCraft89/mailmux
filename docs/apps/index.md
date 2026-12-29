@@ -7,7 +7,7 @@ description: 'Download the Mailmux apps: APK for Android, AppImage and .deb for 
 
 | | |
 | --- | --- |
-| [Android](./android) | An APK, with [notifications through ntfy](./ntfy) or another UnifiedPush app |
+| [Android](./android) | An APK, with [notifications](./android#notifications) of its own or through [ntfy](./ntfy) |
 | [Linux](./linux) | An AppImage and a package for Debian and Ubuntu, for x86-64 and ARM |
 | [Windows](./windows) | A folder in a zip file |
 | [Web](./web) | At the address of your server. Can be installed, on iPhone and iPad too |

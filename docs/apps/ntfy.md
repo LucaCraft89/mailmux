@@ -5,6 +5,11 @@ description: 'Get new mail notifications on Android without Google: set up ntfy 
 
 # Notifications with ntfy
 
+::: tip You may not need this
+On Android, Mailmux can [keep the connection itself](./android#notifications), without another
+app. ntfy is worth it if other apps on your phone use it too.
+:::
+
 [ntfy](https://ntfy.sh) is a free app that waits for news and wakes other apps.
 It works without Google, and you can use the public server or your own.
 
@@ -44,7 +49,8 @@ the next step.
 
 ## 4. Turn it on in Mailmux
 
-**Settings, Notifications, Notifications on this device**, and allow them.
+**Settings, Notifications, Notifications on this device**, allow them, and choose **ntfy**.
+If they are on already, tap **Change** below the switch.
 
 <Shot phone src="push-allow.webp" alt="Android asks whether Mailmux may send notifications" caption="Android asks once." />
 <Shot phone src="push-on.webp" alt="Notifications are on" caption="The phone is now in the list of devices." />
@@ -113,14 +119,13 @@ and a certificate from a public authority.
 
 Any distributor works: [NextPush](https://unifiedpush.org/users/distributors/nextpush/)
 for Nextcloud, Conversations, and [others](https://unifiedpush.org/users/distributors/).
-If several are installed, Mailmux asks which one. To change it later, turn the
-switch off and on again.
+Mailmux asks which one. To change it later, tap **Change** below the switch.
 
 ## It does not work
 
 | | |
 | --- | --- |
-| *Install a UnifiedPush distributor app* | ntfy is missing or was never opened |
+| Mailmux does not offer ntfy | ntfy is missing or was never opened |
 | *The push service did not answer* | ntfy cannot reach its server. Open ntfy and look for an error |
 | *Test sent: 0 delivered, 1 failed* | The **Mailmux server** cannot reach the ntfy server, or its address is not https |
 | *1 delivered*, but nothing shows | Battery optimisation: step 2. Opening ntfy brings the waiting notices |

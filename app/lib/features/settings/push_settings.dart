@@ -21,7 +21,8 @@ final pushEnabledProvider = FutureProvider.autoDispose<bool>(
 );
 
 /// The Android app: its notifications can show the mail itself.
-bool get _android => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+bool get isAndroidApp =>
+    !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
 const _kPushUser = 'push_user';
 
@@ -47,6 +48,14 @@ final pushFollowsUserProvider = FutureProvider.autoDispose<void>((ref) async {
   }
 });
 
+final _wayProvider = FutureProvider.autoDispose<(PushWay, bool)?>((ref) async {
+  final push = ref.watch(devicePushProvider);
+  if (push case final PushWays ways) {
+    return (await ways.way(), await ways.otherApps());
+  }
+  return null;
+});
+
 /// All of this user's devices that receive notifications.
 final pushDevicesProvider = FutureProvider.autoDispose<List<PushDevice>>(
   (ref) => ref.watch(apiProvider).pushSubscriptions(),
@@ -57,7 +66,7 @@ String describePushFailure(AppLocalizations l, PushSetupException e) =>
       PushFailure.unsupported =>
         e.detail == 'server' ? l.pushServerUnsupported : l.pushUnavailable,
       PushFailure.permissionDenied => l.pushPermissionDenied,
-      PushFailure.noDistributor => l.pushNoDistributor,
+      PushFailure.oldServer => l.pushOldServer,
       PushFailure.timeout => l.pushTimeout,
       PushFailure.cancelled || PushFailure.failed => l.pushSetupFailed,
     };
@@ -94,7 +103,11 @@ class _NotificationsPanelState extends ConsumerState<NotificationsPanel> {
               onPressed: () => Navigator.of(context).pop(a),
               child: ListTile(
                 title: Text(a.name),
-                subtitle: a.name == a.id ? null : Text(a.id),
+                subtitle: a == PushApp.own
+                    ? Text(context.l10n.pushOwnHint)
+                    : a.name == a.id
+                    ? null
+                    : Text(a.id),
               ),
             ),
         ],
@@ -110,6 +123,10 @@ class _NotificationsPanelState extends ConsumerState<NotificationsPanel> {
     try {
       if (on) {
         await push.enable(api, choose: _choose);
+        if (push case final PushWays ways) {
+          final now = await ways.way();
+          if (now.app == null && now.restricted) await ways.askUnrestricted();
+        }
         final me = ref.read(sessionProvider).user?.id;
         if (me != null) {
           await ref.read(sharedPreferencesProvider).setString(_kPushUser, me);
@@ -132,6 +149,7 @@ class _NotificationsPanelState extends ConsumerState<NotificationsPanel> {
         setState(() => _busy = false);
         ref.invalidate(pushEnabledProvider);
         ref.invalidate(pushDevicesProvider);
+        ref.invalidate(_wayProvider);
       }
     }
   }
@@ -190,7 +208,7 @@ class _NotificationsPanelState extends ConsumerState<NotificationsPanel> {
             subtitle: Text(
               desktop
                   ? l.pushThisComputerHint
-                  : _android
+                  : isAndroidApp
                   ? l.pushThisPhoneHint
                   : l.pushThisDeviceHint,
             ),
@@ -205,7 +223,9 @@ class _NotificationsPanelState extends ConsumerState<NotificationsPanel> {
             title: Text(l.pushThisDevice),
             subtitle: Text(l.pushUnavailable),
           ),
-        if (_android && push.isSupported && (enabled.value ?? false))
+        if (push is PushWays && (enabled.value ?? false))
+          _Way(onChange: _busy ? null : () => _toggle(true)),
+        if (isAndroidApp && push.isSupported && (enabled.value ?? false))
           SwitchListTile(
             key: const Key('push.details'),
             contentPadding: EdgeInsets.zero,
@@ -259,7 +279,8 @@ class _NotificationsPanelState extends ConsumerState<NotificationsPanel> {
                         key: Key('push.device.${d.id}'),
                         contentPadding: EdgeInsets.zero,
                         leading: Icon(
-                          d.kind == PushKind.unifiedpush
+                          d.kind == PushKind.unifiedpush ||
+                                  d.kind == PushKind.app
                               ? Icons.phone_android
                               : Icons.web,
                         ),
@@ -348,6 +369,82 @@ class _DesktopPanelState extends ConsumerState<DesktopPanel> {
               icon: const Icon(Icons.power_settings_new),
               label: Text(l.desktopQuit),
             ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Which app delivers notifications to this phone, and what may hold them up.
+class _Way extends ConsumerStatefulWidget {
+  const _Way({required this.onChange});
+  final VoidCallback? onChange;
+
+  @override
+  ConsumerState<_Way> createState() => _WayState();
+}
+
+class _WayState extends ConsumerState<_Way> {
+  // Back from the settings of the phone.
+  late final _resumed = AppLifecycleListener(
+    onResume: () => ref.invalidate(_wayProvider),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _resumed;
+  }
+
+  @override
+  void dispose() {
+    _resumed.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    final cs = Theme.of(context).colorScheme;
+    final value = ref.watch(_wayProvider).value;
+    if (value == null) return const SizedBox.shrink();
+    final (way, others) = value;
+    final ways = ref.read(devicePushProvider) as PushWays;
+    return Column(
+      children: [
+        ListTile(
+          key: const Key('push.way'),
+          contentPadding: EdgeInsets.zero,
+          title: Text(l.pushVia(way.app?.name ?? PushApp.own.name)),
+          subtitle: Text(way.app == null ? l.pushOwnHint : l.pushAppHint),
+          trailing: others || way.app != null
+              ? TextButton(
+                  key: const Key('push.way.change'),
+                  onPressed: widget.onChange,
+                  child: Text(l.change),
+                )
+              : null,
+        ),
+        if (way.restricted)
+          ListTile(
+            key: const Key('push.unrestricted'),
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.battery_alert_outlined, color: cs.error),
+            title: Text(l.pushRestricted),
+            subtitle: Text(l.pushRestrictedHint),
+            trailing: FilledButton.tonal(
+              onPressed: ways.askUnrestricted,
+              child: Text(l.pushAllow),
+            ),
+          ),
+        if (way.autostart)
+          ListTile(
+            key: const Key('push.autostart'),
+            contentPadding: EdgeInsets.zero,
+            title: Text(l.pushAutostart),
+            subtitle: Text(l.pushAutostartHint),
+            trailing: const Icon(Icons.open_in_new),
+            onTap: ways.openAutostart,
           ),
       ],
     );

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/services.dart' show MissingPluginException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -14,6 +15,44 @@ import 'compose_draft.dart';
 import 'compose_screen.dart';
 import 'outgoing.dart';
 
+/// What other apps asked for and nobody has opened yet. Kept here, since the
+/// home screen can be replaced while a request is on its way.
+class OutsideInbox extends Notifier<List<OutsideRequest>> {
+  late final OutsideRequests? _outside = ref.read(outsideRequestsProvider);
+
+  @override
+  List<OutsideRequest> build() {
+    final outside = _outside;
+    if (outside != null) {
+      final resumed = AppLifecycleListener(onResume: _take);
+      ref.onDispose(resumed.dispose);
+      outside.listen(_take);
+      Future.microtask(_take);
+    }
+    return const [];
+  }
+
+  Future<void> _take() async {
+    try {
+      final r = await _outside!.take();
+      if (r != null && ref.mounted) state = [...state, r];
+    } on MissingPluginException {
+      // In tests.
+    } catch (e) {
+      debugPrint('outside request: $e');
+    }
+  }
+
+  List<OutsideRequest> open() {
+    final all = state;
+    if (all.isNotEmpty) state = const [];
+    return all;
+  }
+}
+
+final outsideInboxProvider =
+    NotifierProvider<OutsideInbox, List<OutsideRequest>>(OutsideInbox.new);
+
 /// Opens the composer for what other apps bring: a tapped email address or
 /// something shared.
 class OutsideRequestHost extends ConsumerStatefulWidget {
@@ -25,41 +64,20 @@ class OutsideRequestHost extends ConsumerStatefulWidget {
 }
 
 class _OutsideRequestHostState extends ConsumerState<OutsideRequestHost> {
-  late final OutsideRequests? _outside = ref.read(outsideRequestsProvider);
-  AppLifecycleListener? _resumed;
-
-  /// Taken while this was being replaced, for the next one.
-  static OutsideRequest? _held;
-
   @override
   void initState() {
     super.initState();
-    final outside = _outside;
-    if (outside == null) return;
-    _resumed = AppLifecycleListener(onResume: _take);
-    outside.listen(_take);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _take());
+    ref.listenManual(outsideInboxProvider, (_, all) {
+      if (all.isEmpty) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        ref.read(outsideInboxProvider.notifier).open().forEach(_open);
+      });
+      WidgetsBinding.instance.scheduleFrame();
+    }, fireImmediately: true);
   }
 
-  @override
-  void dispose() {
-    _resumed?.dispose();
-    super.dispose();
-  }
-
-  Future<void> _take() async {
-    OutsideRequest? r = _held;
-    _held = null;
-    try {
-      r ??= await _outside!.take();
-    } catch (e) {
-      debugPrint('outside request: $e');
-    }
-    if (r == null) return;
-    if (!mounted) {
-      _held = r;
-      return;
-    }
+  void _open(OutsideRequest r) {
     final l = context.l10n;
     final files = <PickedFile>[];
     for (final f in r.files) {

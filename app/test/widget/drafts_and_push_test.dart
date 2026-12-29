@@ -213,6 +213,40 @@ void main() {
       expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
     });
 
+    testWidgets('says who delivers, and what holds them up', (tester) async {
+      final push = _Ways();
+      await openSettings(tester, push);
+      final toggle = find.byKey(const Key('push.toggle'));
+      await tester.ensureVisible(toggle);
+      await settle(tester);
+      await tester.tap(toggle);
+      await settle(tester);
+      // Asked at once, since they would be late.
+      expect(push.asked, 1);
+      expect(find.text('Delivered by Mailmux'), findsOneWidget);
+      expect(find.byKey(const Key('push.unrestricted')), findsOneWidget);
+      expect(find.byKey(const Key('push.way.change')), findsNothing);
+      await tester.ensureVisible(find.byKey(const Key('push.autostart')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('push.autostart')));
+      expect(push.autostarts, 1);
+
+      // Back from the settings of the phone, where ntfy came as well.
+      push
+        ..others = true
+        ..now = const PushWay();
+      tester.binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await settle(tester);
+      expect(find.byKey(const Key('push.unrestricted')), findsNothing);
+      await tester.ensureVisible(find.byKey(const Key('push.way.change')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('push.way.change')));
+      await settle(tester);
+      expect(push.enableCalls, 2);
+    });
+
     testWidgets('permission denied is explained', (tester) async {
       final push = FakeDevicePush(
         failWith: const PushSetupException(PushFailure.permissionDenied),
@@ -242,4 +276,23 @@ void main() {
       );
     });
   });
+}
+
+class _Ways extends FakeDevicePush implements PushWays {
+  PushWay now = const PushWay(restricted: true, autostart: true);
+  bool others = false;
+  int asked = 0;
+  int autostarts = 0;
+
+  @override
+  Future<PushWay> way() async => now;
+
+  @override
+  Future<bool> otherApps() async => others;
+
+  @override
+  Future<void> askUnrestricted() async => asked++;
+
+  @override
+  Future<void> openAutostart() async => autostarts++;
 }

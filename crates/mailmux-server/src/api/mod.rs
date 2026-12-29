@@ -200,6 +200,8 @@ pub fn router(state: AppState) -> Router {
         .route("/push/subscriptions", get(push::list).post(push::subscribe))
         .route("/push/subscriptions/{id}", axum::routing::delete(push::delete))
         .route("/push/unsubscribe", post(push::unsubscribe))
+        .route("/push/app", post(push::subscribe_app).delete(push::unsubscribe_app))
+        .route("/push/listen", get(push::listen))
         .route("/push/test", post(push::test))
         .route("/push/mail", get(push::mail))
         .route("/push/quiet", get(push::quiet).put(push::set_quiet))

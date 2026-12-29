@@ -22,6 +22,7 @@ import 'ai_private_screen.dart';
 import 'calendar_screen.dart';
 import 'contacts_screen.dart';
 import 'customize_screen.dart';
+import 'push_settings.dart' show isAndroidApp;
 import 'rules_screen.dart';
 import 'signatures_screen.dart';
 import 'tabs_screen.dart';
@@ -279,7 +280,7 @@ List<SettingsEntry> settingsEntries(AppLocalizations l, WidgetRef ref) {
     ),
     SettingsEntry(
       l.notifications,
-      hint: l.pushThisDeviceHint,
+      hint: isAndroidApp ? l.pushThisPhoneHint : l.pushThisDeviceHint,
       words: '${l.pushThisDevice} ${l.quietHours} push ntfy unifiedpush',
       targets: const ['section.notifications'],
     ),

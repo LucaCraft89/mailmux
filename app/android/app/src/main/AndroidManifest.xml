@@ -4,6 +4,14 @@
     <!-- Android 13+: needed to show new-mail notifications (asked at runtime
          when the user turns notifications on). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- Notifications without another app: a connection to the user's server that
+         stays, also after the phone starts and while it sleeps. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
     <application
         android:label="Mailmux"
         android:name="${applicationName}"
@@ -88,6 +96,22 @@
                 <action android:name="org.unifiedpush.android.connector.PUSH_EVENT"/>
             </intent-filter>
         </service>
+        <service
+            android:name=".ConnectionService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Waits for new mail on the user's own server"/>
+        </service>
+        <receiver
+            android:name=".ConnectionReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+            </intent-filter>
+        </receiver>
         <!-- The buttons of notifications. -->
         <receiver
             android:name="com.dexterous.flutterlocalnotifications.ActionBroadcastReceiver"
@@ -108,6 +132,8 @@
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
         </intent>
+        <!-- Xiaomi's list of apps that may start by themselves. -->
+        <package android:name="com.miui.securitycenter"/>
         <!-- Reading mail aloud. -->
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE"/>

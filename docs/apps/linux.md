@@ -50,6 +50,15 @@ Your sign-in stays.
 | WebKitGTK (`libwebkit2gtk-4.1-0`) | Draws formatted mail. Most desktops have it. Without it you see the text of a mail, and a hint |
 | The keyring (GNOME Keyring, KWallet) | Keeps your sign-in. Without one it is in a file that only you can read |
 
+## Mailmux as your mail app
+
+The `.deb` package, and an AppImage that is in your menu, can open email addresses from web
+pages: choose Mailmux under *Default applications, Mail* in your desktop's settings, or
+
+```bash
+xdg-settings set default-url-scheme-handler mailto io.github.lucacraft89.mailmux.desktop
+```
+
 ## Notifications
 
 The app notifies you of new mail while it runs; *Settings* → *Notifications* turns

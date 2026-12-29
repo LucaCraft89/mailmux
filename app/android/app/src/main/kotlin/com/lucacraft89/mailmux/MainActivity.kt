@@ -1,6 +1,10 @@
 package com.lucacraft89.mailmux
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -28,6 +32,18 @@ class MainActivity : FlutterActivity() {
                 result.notImplemented()
             }
         }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mailmux/connection").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "on" -> ConnectionService.turnOn(this).also { result.success(null) }
+                "off" -> ConnectionService.turnOff(this).also { result.success(null) }
+                "check" -> ConnectionService.check(this).also { result.success(null) }
+                "unrestricted" -> result.success(getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName))
+                "ask_unrestricted" -> result.success(open(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))))
+                "has_autostart" -> result.success(packageManager.resolveActivity(autostart, 0) != null)
+                "autostart" -> result.success(open(autostart))
+                else -> result.notImplemented()
+            }
+        }
         speech = Speech(this).also { MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mailmux/speech").setMethodCallHandler(it) }
         // The colour Android took from the wallpaper.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mailmux/device_color").setMethodCallHandler { _, result ->
@@ -45,6 +61,12 @@ class MainActivity : FlutterActivity() {
             }
         }
     }
+
+    /** Where Xiaomi phones say which apps may start by themselves. */
+    private val autostart
+        get() = Intent().setClassName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity")
+
+    private fun open(intent: Intent) = runCatching { startActivity(intent) }.isSuccess
 
     override fun onDestroy() {
         speech?.close()

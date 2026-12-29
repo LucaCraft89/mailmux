@@ -13,8 +13,8 @@ enum PushFailure {
   /// The user (or browser policy) blocked notifications.
   permissionDenied,
 
-  /// Android: no UnifiedPush distributor app is installed.
-  noDistributor,
+  /// Android: the server is too old for a connection of the app's own.
+  oldServer,
 
   /// The distributor never answered with an endpoint.
   timeout,
@@ -31,6 +31,33 @@ class PushApp {
   const PushApp(this.id, this.name);
   final String id;
   final String name;
+
+  /// Mailmux itself, with a connection to the server.
+  static const own = PushApp('', 'Mailmux');
+}
+
+/// How notifications reach this phone.
+class PushWay {
+  const PushWay({this.app, this.restricted = false, this.autostart = false});
+
+  /// The app that delivers them. Null: Mailmux itself.
+  final PushApp? app;
+
+  /// Android lets Mailmux sleep to save the battery, so they can be late.
+  final bool restricted;
+
+  /// The phone has a list of apps that may start by themselves (Xiaomi).
+  final bool autostart;
+}
+
+/// A [DevicePush] with more than one way for notifications.
+abstract interface class PushWays {
+  Future<PushWay> way();
+
+  /// Whether an app is installed that can deliver them as well.
+  Future<bool> otherApps();
+  Future<void> askUnrestricted();
+  Future<void> openAutostart();
 }
 
 /// Null when the user picked none.
@@ -47,7 +74,8 @@ class PushSetupException implements Exception {
 
 /// Push notifications for this device:
 /// * web: a service worker (`web/push_sw.js`) plus the Push API;
-/// * Android: UnifiedPush (a distributor app delivers Web Push messages);
+/// * Android: a connection of the app's own ([PushWays]), or UnifiedPush (a
+///   distributor app delivers Web Push messages);
 /// * Linux and Windows: the app itself, from its live connection;
 /// * elsewhere: unsupported (the app updates live while it is open).
 abstract class DevicePush {

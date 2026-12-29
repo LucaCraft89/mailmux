@@ -1,7 +1,9 @@
 //! Push notifications over Web Push (RFC 8030, RFC 8291 encryption, RFC 8292
 //! VAPID). Browsers subscribe through their vendor's push service; Android
 //! subscribes through a UnifiedPush distributor, which accepts the same
-//! requests. Nothing here depends on Google or Firebase.
+//! requests. An Android phone can also keep a connection to this server
+//! itself; what is for it then waits in the database until it has it.
+//! Nothing here depends on Google or Firebase.
 //!
 //! Every push is a content-free wake-up (plan: "Every push is a content-free
 //! wake-up"): an event type and counts, never senders or subjects. Clients
@@ -19,7 +21,7 @@ use chrono::Utc;
 use mailmux_store::push::{self, PushSubscription};
 use mailmux_store::quiet::{self, Held};
 use serde::Serialize;
-use tokio::sync::{mpsc, OnceCell};
+use tokio::sync::{broadcast, mpsc, OnceCell};
 use p256::ecdsa::signature::Signer;
 use p256::ecdsa::{Signature, SigningKey};
 use web_push_native::{Auth, WebPushBuilder};
@@ -70,6 +72,8 @@ pub struct Pusher {
     tx: mpsc::UnboundedSender<Cmd>,
     vapid: Arc<OnceCell<Arc<SigningKey>>>,
     http: reqwest::Client,
+    /// Users for whom something new waits, see `mailmux_store::push::queue`.
+    waiting: broadcast::Sender<UserId>,
 }
 
 pub struct PushWorker {
@@ -86,7 +90,8 @@ pub fn channel() -> (Pusher, PushWorker) {
         .user_agent(concat!("mailmux/", env!("CARGO_PKG_VERSION")))
         .build()
         .expect("http client");
-    (Pusher { tx, vapid: Arc::new(OnceCell::new()), http }, PushWorker { rx })
+    let (waiting, _) = broadcast::channel(256);
+    (Pusher { tx, vapid: Arc::new(OnceCell::new()), http, waiting }, PushWorker { rx })
 }
 
 impl Pusher {
@@ -102,6 +107,25 @@ impl Pusher {
     /// Send an event right away.
     pub fn send(&self, user: UserId, event: PushEvent) {
         let _ = self.tx.send(Cmd::Now(user, event));
+    }
+
+    /// Tells whom something new waits for that their phones fetch themselves.
+    pub fn listen(&self) -> broadcast::Receiver<UserId> {
+        self.waiting.subscribe()
+    }
+
+    /// The phones of `user` look whether they are still to listen.
+    pub fn look(&self, user: UserId) {
+        let _ = self.waiting.send(user);
+    }
+
+    /// Leaves `event` for a phone that keeps its own connection.
+    async fn queue(&self, st: &AppState, sub: &PushSubscription, event: &PushEvent) -> anyhow::Result<bool> {
+        let mut tx = st.store.user_tx(sub.user_id).await?;
+        let live = push::queue(&mut tx, sub.id, &serde_json::to_value(event)?).await?;
+        tx.commit().await?;
+        let _ = self.waiting.send(sub.user_id);
+        Ok(live)
     }
 
     /// The server's VAPID key pair, created on first use and stored encrypted.
@@ -150,7 +174,15 @@ impl Pusher {
         };
         let (mut ok, mut failed) = (0, 0);
         for sub in subs {
-            let outcome = self.deliver_one(&sub, &kp, &contact, &body, urgency).await;
+            let outcome = if sub.kind == push::APP {
+                match self.queue(st, &sub, event).await {
+                    Ok(true) => Outcome::Delivered,
+                    Ok(false) => Outcome::Gone,
+                    Err(e) => Outcome::Failed(e.to_string()),
+                }
+            } else {
+                self.deliver_one(&sub, &kp, &contact, &body, urgency).await
+            };
             let delivered = matches!(outcome, Outcome::Delivered);
             match &outcome {
                 Outcome::Delivered => ok += 1,

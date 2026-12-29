@@ -196,7 +196,15 @@
   "pushThisDeviceHint": "Ricevi un avviso quando arriva nuova posta, anche con Mailmux chiuso. Le notifiche non mostrano mai il mittente o l'oggetto.",
   "pushUnavailable": "Non disponibile su questo dispositivo. Mailmux si aggiorna in tempo reale mentre è aperto.",
   "pushPermissionDenied": "Le notifiche sono bloccate. Consentile nelle impostazioni del browser o del sistema, poi riprova.",
-  "pushNoDistributor": "Installa un'app distributore UnifiedPush (ad esempio ntfy) per ricevere le notifiche.",
+  "pushOldServer": "Aggiorna prima il server Mailmux: è troppo vecchio per le notifiche di questa app.",
+  "pushOwnHint": "Mantiene una propria connessione al tuo server. Nessun’altra app e nulla passa da Google. Android mostra un piccolo avviso mentre è attiva.",
+  "pushAppHint": "Questa app riceve gli avvisi per Mailmux.",
+  "pushVia": "Consegnate da {app}",
+  "pushRestricted": "Le notifiche possono tardare",
+  "pushRestrictedHint": "Android sospende Mailmux per risparmiare batteria.",
+  "pushAllow": "Consenti",
+  "pushAutostart": "Consenti l’avvio automatico",
+  "pushAutostartHint": "Questo telefono ferma le app che non sono nel suo elenco. Attiva Mailmux lì.",
   "pushTimeout": "Il servizio push non ha risposto. Riprova.",
   "pushServerUnsupported": "Questo server non supporta le notifiche push.",
   "pushSetupFailed": "Impossibile attivare le notifiche.",
@@ -1527,5 +1535,6 @@
   "calendarMakeMain": "Rendi principale",
   "calendarAccounts": "Eventi dalla posta di",
   "calendarAccountsHint": "Gli eventi nella posta di questi account vanno qui, tutti gli altri nel calendario principale.",
-  "calendarAccountsMain": "Qui va tutto ciò per cui non è scelto un altro calendario."
+  "calendarAccountsMain": "Qui va tutto ciò per cui non è scelto un altro calendario.",
+  "change": "Cambia"
 }

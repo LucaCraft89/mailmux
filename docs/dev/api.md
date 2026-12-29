@@ -232,6 +232,9 @@ says whether it wants NTLM or Basic.
 | POST | `/push/subscriptions` | `{"kind":"webpush"\|"unifiedpush","endpoint","keys":{"p256dh","auth"},"device_name"}` | subscription |
 | DELETE | `/push/subscriptions/{id}` | | `{"ok":true}` |
 | POST | `/push/unsubscribe` | `{"endpoint"}` | `{"ok":true}` |
+| POST | `/push/app` | `{"device_name"}`: this sign-in gets its pushes from `/push/listen` | subscription, `kind` `app` |
+| DELETE | `/push/app` | | `{"ok":true}` |
+| GET | `/push/listen` | SSE, header `Last-Event-ID` | the pushes for this sign-in, see Push; 404 without `/push/app` |
 | POST | `/push/test` | | `{"delivered","failed"}` |
 | GET | `/push/mail` | | `[{"message_id","thread_id","account_id","account","from_addr","from_name","sender_verified","risky","subject","snippet","date","picture"}]`: what the last `new_mail` notifications are for, newest first, one per conversation, at most 20: only what is still unread and in the inbox. `picture` is the part of the first attached image, or null |
 | GET | `/push/quiet` | | `{"on","starts","ends","weekends","utc_offset"}` or null: quiet hours, see Push |
@@ -336,6 +339,11 @@ conversations came back), `{"type":"account_needs_reauth","account_id"}`,
 `{"type":"new_login"}` (someone signed in to the user's account),
 `{"type":"test"}`. Endpoints must be https (http only for localhost). A subscription the
 push service reports gone (404/410) is removed; one that fails 10 times in a row is dropped.
+
+An app can do without a push service: after `POST /push/app` it keeps `GET /push/listen` open.
+Each event is a payload as above, with an `id`. The server keeps them for a day, at most 50, until
+the app connects again with the last one it handled as `Last-Event-ID`; what came after that is
+sent again. A comment comes every 50 seconds. The connection ends when the device is signed out.
 
 An app that wants to say more than how many there are asks `/push/mail` when `new_mail` comes.
 

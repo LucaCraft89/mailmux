@@ -282,7 +282,22 @@
   "pushThisDeviceHint": "Get a notice when new mail arrives, even while Mailmux is closed. Notifications never show the sender or the subject.",
   "pushUnavailable": "Not available on this device. Mailmux updates live while it is open.",
   "pushPermissionDenied": "Notifications are blocked. Allow them in the browser or system settings, then try again.",
-  "pushNoDistributor": "Install a UnifiedPush distributor app (for example ntfy) to receive notifications.",
+  "pushOldServer": "Update your Mailmux server first: this one is too old for this app’s notifications.",
+  "pushOwnHint": "Keeps its own connection to your server. No other app, and nothing goes through Google. Android shows a small notice while it is on.",
+  "pushAppHint": "This app receives the wake-ups for Mailmux.",
+  "pushVia": "Delivered by {app}",
+  "@pushVia": {
+    "placeholders": {
+      "app": {
+        "type": "String"
+      }
+    }
+  },
+  "pushRestricted": "Notifications can be late",
+  "pushRestrictedHint": "Android puts Mailmux to sleep to save the battery.",
+  "pushAllow": "Allow",
+  "pushAutostart": "Allow autostart",
+  "pushAutostartHint": "This phone stops apps that are not on its list. Turn Mailmux on there.",
   "pushTimeout": "The push service did not answer. Try again.",
   "pushServerUnsupported": "This server does not support push notifications.",
   "pushSetupFailed": "Could not turn on notifications.",
@@ -3702,5 +3717,6 @@
   "calendarMakeMain": "Make it the main one",
   "calendarAccounts": "Events from mail to",
   "calendarAccountsHint": "Events in mail to these accounts go here, all others to the main calendar.",
-  "calendarAccountsMain": "Everything goes here that no other calendar is chosen for."
+  "calendarAccountsMain": "Everything goes here that no other calendar is chosen for.",
+  "change": "Change"
 }

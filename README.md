@@ -38,7 +38,7 @@ record, no open port 25 and no fixed address.
 - **Sees through fakes**: explains why a sender, a link or a file looks wrong; blocks
   trackers; checks signatures
 - **Invitations, tickets and plans** in mail go to CalDAV or Google Calendar
-- **Notifications** through UnifiedPush and Web Push, encrypted, without Google
+- **Notifications** straight from your server, or through UnifiedPush and Web Push, without Google
 - **AI only if you want it**, on your own server or at a company you pick; assistants connect
   through MCP and never send without you
 - **Material 3** in any colour, light and dark, with your own fonts and pictures
