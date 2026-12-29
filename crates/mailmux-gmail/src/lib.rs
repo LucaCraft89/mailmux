@@ -39,7 +39,7 @@ use api::Api;
 use labels::{INBOX, SPAM, STARRED, TRASH, UNREAD};
 
 /// Default interval between profile history-id polls in [`MailProvider::wait_for_change`].
-pub const DEFAULT_POLL_INTERVAL: Duration = Duration::from_secs(30);
+pub const DEFAULT_POLL_INTERVAL: Duration = Duration::from_secs(10);
 
 struct LabelCache {
     mailboxes: Vec<RemoteMailbox>,

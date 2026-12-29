@@ -1560,5 +1560,7 @@
   "settingsAi": "IA e assistenti",
   "settingsAiHint": "Chi può leggere la tua posta",
   "settingsOfflineMail": "Posta offline",
-  "settingsAboutHint": "Versione, aggiornamenti, segnala un problema"
+  "settingsAboutHint": "Versione, aggiornamenti, segnala un problema",
+  "homeWidget": "Posta sulla schermata Home",
+  "homeWidgetHint": "Aggiunge un widget con i messaggi più recenti"
 }

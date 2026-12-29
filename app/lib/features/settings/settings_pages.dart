@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/home_widget/home_widget.dart';
 import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
 import '../../core/haptics.dart';
@@ -410,6 +411,14 @@ List<Widget> _ai(AppLocalizations l, WidgetRef ref) => [
 List<Widget> _device(AppLocalizations l, WidgetRef ref) => [
   SettingsGroup(
     rows: [
+      if (ref.watch(canAddHomeWidgetProvider).value ?? false)
+        ListTile(
+          key: const Key('home_widget.add'),
+          title: Text(l.homeWidget),
+          subtitle: Text(l.homeWidgetHint),
+          trailing: const Icon(Icons.add),
+          onTap: () => ref.read(homeWidgetProvider)?.add(),
+        ),
       if (ref.watch(offlineStoreProvider) != null)
         SwitchListTile(
           key: const Key('offline.toggle'),

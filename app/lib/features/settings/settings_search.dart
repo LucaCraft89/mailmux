@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/home_widget/home_widget.dart';
 import '../../core/haptics.dart';
 import '../../core/offline/offline_cache.dart';
 import '../../l10n/l10n.dart';
@@ -214,6 +215,15 @@ List<SettingsEntry> settingsEntries(AppLocalizations l, WidgetRef ref) {
       hint: l.expressiveStyleHint,
       targets: const ['settings.expressive'],
     ),
+    if (ref.watch(canAddHomeWidgetProvider).value ?? false)
+      SettingsEntry(
+        l.homeWidget,
+        within: l.thisDevice,
+        page: SettingsPage.device,
+        hint: l.homeWidgetHint,
+        words: 'widget',
+        targets: const ['home_widget.add'],
+      ),
     if (hapticsSupported)
       SettingsEntry(
         l.hapticFeedback,

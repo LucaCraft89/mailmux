@@ -31,7 +31,7 @@ use crate::state::{AppState, Event};
 
 const VAPID_KEY: &str = "push.vapid";
 /// Wait this long after the first new mail before pushing, to coalesce bursts.
-const COALESCE: Duration = Duration::from_secs(5);
+const COALESCE: Duration = Duration::from_secs(2);
 /// How long a push service keeps an undelivered message (device offline).
 const TTL: Duration = Duration::from_secs(24 * 3600);
 /// Consecutive delivery failures after which a subscription is dropped.
@@ -376,8 +376,12 @@ async fn hold(st: &AppState, user: UserId, held: &Held) -> anyhow::Result<bool> 
 /// Lets apps see the messages of a notification that goes out now.
 async fn show(st: &AppState, user: UserId, loud_only: bool) -> anyhow::Result<()> {
     let mut tx = st.store.user_tx(user).await?;
-    mailmux_store::notices::show(&mut tx, loud_only).await?;
+    let newest = mailmux_store::notices::show(&mut tx, loud_only).await?;
     tx.commit().await?;
+    if let Some(date) = newest {
+        // By the sender's clock. For whoever wonders where the time goes.
+        tracing::info!(secs_since_sent = (Utc::now() - date).num_seconds(), "notification about new mail");
+    }
     Ok(())
 }
 

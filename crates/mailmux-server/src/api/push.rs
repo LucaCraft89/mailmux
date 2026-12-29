@@ -131,6 +131,9 @@ pub async fn set_quiet(State(st): State<AppState>, user: AuthUser, Json(q): Json
 /// the phone up a little; proxies often end what is silent for a minute.
 const ALIVE: Duration = Duration::from_secs(50);
 
+/// A notification that a phone gets later than this is worth a line in the log.
+const LATE_SECS: i64 = 10;
+
 #[derive(Deserialize)]
 pub struct AppRequest {
     #[serde(default)]
@@ -165,7 +168,7 @@ struct Listening {
     last: i64,
     new: tokio::sync::broadcast::Receiver<mailmux_core::UserId>,
     events: tokio::sync::broadcast::Receiver<crate::state::UserEvent>,
-    ready: std::collections::VecDeque<(i64, serde_json::Value)>,
+    ready: std::collections::VecDeque<push::Waiting>,
     look: bool,
     quiet: u32,
 }
@@ -175,8 +178,12 @@ impl Listening {
     async fn next(&mut self) -> Option<SseEvent> {
         use tokio::sync::broadcast::error::RecvError;
         loop {
-            if let Some((id, notice)) = self.ready.pop_front() {
+            if let Some((id, notice, queued)) = self.ready.pop_front() {
                 self.last = id;
+                let waited = (chrono::Utc::now() - queued).num_seconds();
+                if waited >= LATE_SECS {
+                    tracing::info!(waited_secs = waited, "a notification waited for its phone to connect");
+                }
                 return Some(SseEvent::default().id(id.to_string()).data(notice.to_string()));
             }
             if std::mem::take(&mut self.look) {
@@ -217,7 +224,7 @@ impl Listening {
         }
     }
 
-    async fn waiting(&self) -> anyhow::Result<Option<Vec<(i64, serde_json::Value)>>> {
+    async fn waiting(&self) -> anyhow::Result<Option<Vec<push::Waiting>>> {
         let mut tx = self.st.store.user_tx(self.user.id).await?;
         let list = push::waiting(&mut tx, self.user.session_id, self.last).await?;
         tx.commit().await?;

@@ -2,6 +2,14 @@
 
 ## 0.1.0-beta.7
 
+- **Your inbox on the Android home screen**: a widget with sender, subject and first line. A tap
+  opens the mail, the pencil starts a new one. Add it in **Settings, This device**, or from the
+  phone's own list of widgets
+- **Notifications come sooner**. Mailmux asks Gmail every 10 seconds instead of 30 and passes new
+  mail on after 2 seconds instead of 5. On Android, a connection that died unnoticed while the
+  phone slept is replaced after about 3 minutes; it could take 10 to 17
+- If notifications are late all the same, the server's log says where the time went:
+  `secs_since_sent` when one goes out, and `waited_secs` when it had to wait for the phone
 - **Settings are shorter**: ten rows for every day, the rest behind six pages under *Advanced*, and
   password, passkeys and devices under your name at the top. Nothing is gone, and the search leads
   to each setting on its page. Mail accounts are there now too. *Appearance* is called *Look*, and

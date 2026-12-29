@@ -4,4 +4,17 @@
     <string name="connection_channel_description">Visibile mentre Mailmux attende da solo la nuova posta. Puoi disattivarla: la posta arriva lo stesso.</string>
     <string name="connection_fine">In attesa di nuova posta</string>
     <string name="connection_lost">Il tuo server non è raggiungibile. Nuovo tentativo in corso</string>
+    <string name="widget_name">Posta in arrivo</string>
+    <string name="widget_description">La posta più recente di tutti i tuoi account</string>
+    <string name="widget_inbox">Posta in arrivo</string>
+    <string name="widget_write">Nuovo messaggio</string>
+    <string name="widget_loading">Cerco la tua posta…</string>
+    <string name="widget_signed_out">Apri Mailmux per accedere</string>
+    <string name="widget_empty">Nessun messaggio</string>
+    <string name="widget_sample_one_who">Anna</string>
+    <string name="widget_sample_one_subject">Cena venerdì?</string>
+    <string name="widget_sample_one_snippet">Potremmo provare il posto nuovo</string>
+    <string name="widget_sample_two_who">Libreria</string>
+    <string name="widget_sample_two_subject">Il tuo ordine è in viaggio</string>
+    <string name="widget_sample_two_snippet">Arriva domani</string>
 </resources>

@@ -10,6 +10,7 @@ import 'core/assistants/assistant_link.dart';
 import 'core/browser_login/browser_login.dart';
 import 'core/desktop/desktop_app_none.dart'
     if (dart.library.io) 'core/desktop/desktop_app_io.dart';
+import 'core/home_widget/home_widget.dart';
 import 'core/load_failures.dart';
 import 'core/push/device_push.dart';
 import 'core/sso/sso.dart';
@@ -29,6 +30,7 @@ Future<void> main(List<String> args) async {
   registerFontLicenses();
   final prefs = await SharedPreferences.getInstance();
   await startDesktopApp(prefs, args);
+  startHomeWidget();
   runApp(
     ProviderScope(
       retry: noRetry,

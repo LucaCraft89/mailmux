@@ -10,6 +10,7 @@ import 'features/auth/session_controller.dart';
 import 'features/auth/setup_screen.dart';
 import 'features/auth/unreachable_screen.dart';
 import 'core/device_color/device_color.dart';
+import 'core/home_widget/home_widget.dart';
 import 'core/sso/sso.dart';
 import 'core/toast/toast.dart';
 import 'core/toast/toast_host.dart';
@@ -114,6 +115,11 @@ class AuthGate extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final phase = ref.watch(sessionProvider.select((s) => s.phase));
     if (phase == SessionPhase.loggedIn) ref.watch(liveEventsProvider);
+    ref.listen(sessionProvider.select((s) => s.phase), (_, now) {
+      if (now == SessionPhase.loggedOut || now == SessionPhase.needsServer) {
+        ref.read(homeWidgetProvider)?.clear();
+      }
+    });
     ref.listen(ssoOutcomeProvider, (_, o) {
       // Failed sign-ins show on the login screen instead.
       if (o == null || ref.read(sessionProvider).token == null) return;

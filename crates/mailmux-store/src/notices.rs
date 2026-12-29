@@ -26,14 +26,17 @@ pub async fn add(tx: &mut Tx, user: UserId, ids: &[Uuid], loud: &[Uuid]) -> Resu
     Ok(())
 }
 
-/// The notifications go out now: all that wait, or only the loud ones.
-pub async fn show(tx: &mut Tx, loud_only: bool) -> Result<()> {
+/// The notifications go out now: all that wait, or only the loud ones. Gives
+/// the date of the newest of these messages.
+pub async fn show(tx: &mut Tx, loud_only: bool) -> Result<Option<DateTime<Utc>>> {
     sqlx::query("DELETE FROM mail_notices WHERE shown_at < now() - interval '7 days'").execute(&mut **tx).await?;
-    sqlx::query("UPDATE mail_notices SET shown_at = now() WHERE shown_at IS NULL AND (loud OR NOT $1)")
-        .bind(loud_only)
-        .execute(&mut **tx)
-        .await?;
-    Ok(())
+    Ok(sqlx::query_scalar(
+        "WITH now_shown AS (UPDATE mail_notices SET shown_at = now() WHERE shown_at IS NULL AND (loud OR NOT $1) RETURNING message_id)
+         SELECT max(m.date) FROM messages m JOIN now_shown n ON n.message_id = m.id",
+    )
+    .bind(loud_only)
+    .fetch_one(&mut **tx)
+    .await?)
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
