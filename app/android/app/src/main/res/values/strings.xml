@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="connection_channel">Connection to your server</string>
+    <string name="connection_channel_description">Shown while Mailmux waits for new mail itself. You can turn this one off; new mail still arrives.</string>
+    <string name="connection_fine">Waiting for new mail</string>
+    <string name="connection_lost">Your server cannot be reached. Trying again</string>
+</resources>

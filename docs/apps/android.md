@@ -1,6 +1,6 @@
 ---
 title: 'Android mail app for your own server'
-description: 'Install the native Mailmux app for Android from an APK and connect it to your own server, with notifications that do not need Google.'
+description: 'Install the native Mailmux app for Android from an APK and connect it to your own server, with notifications that need neither Google nor another app.'
 ---
 
 # Android
@@ -27,11 +27,49 @@ Android 7 or newer.
 
 ## Notifications
 
-Android apps usually get theirs through Google. Mailmux uses
-[UnifiedPush](https://unifiedpush.org) instead: a small app of your choice keeps
-one connection for all apps that need it. Notifications show the sender, the subject and
-the first line, with buttons to archive or star right there. [Set it up with ntfy](./ntfy) in about
-five minutes.
+**Settings, Notifications, Notifications on this device**, and allow them. That is all:
+Mailmux keeps a connection to your server by itself, without Google and without another app.
+
+Android then asks whether Mailmux may run in the background. Say yes, or notifications can be
+late by a quarter of an hour and more while the phone lies still. If you said no, there is an
+**Allow** button in the same place.
+
+Notifications show the sender, the subject and the first line, with buttons to archive or star
+right there. If others can see your screen, turn off **Sender and subject in notifications**.
+
+While this is on, Android shows a quiet notice, *Waiting for new mail*. It has to, for every
+app that stays connected. To hide it, hold it down and turn off *Connection to your server*;
+new mail still arrives.
+
+::: warning Xiaomi, Redmi and POCO
+These phones stop apps that are not on a list of their own. Tap **Allow autostart** below the
+switch and turn on Mailmux there. Some other makers have such a list too;
+[dontkillmyapp.com](https://dontkillmyapp.com) shows where.
+:::
+
+### Or through ntfy
+
+If you already use [ntfy](./ntfy) or another app for [UnifiedPush](https://unifiedpush.org),
+Mailmux asks which of the two should deliver. One app then keeps one connection for all apps,
+which saves a little battery. **Change**, below the switch, takes you from one to the other.
+
+### They do not come
+
+| | |
+| --- | --- |
+| *Update your Mailmux server first* | This needs a server from 0.1.0-beta.6 on |
+| The quiet notice says *Your server cannot be reached* | The phone cannot open your server's address where it is now, for instance a home address on mobile data |
+| They come late | **Allow** below the switch, and autostart |
+| They come when the app opens | A proxy that holds answers back: turn off its [buffering](../install/proxy) |
+
+## Mailmux as your mail app
+
+Tap an email address on a web page or in another app, and Android offers Mailmux. Choose
+**Always** to keep it. If another app opens at once: in Android's settings, **Apps**, that
+app, **Open by default**, clear it, and tap the address again.
+
+**Share** in any app also lists Mailmux: photos and files become attachments of a new message
+(up to 25 MB each), text becomes its body.
 
 ## Updates
 

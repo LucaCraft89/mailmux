@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="connection_channel">Connessione al tuo server</string>
+    <string name="connection_channel_description">Visibile mentre Mailmux attende da solo la nuova posta. Puoi disattivarla: la posta arriva lo stesso.</string>
+    <string name="connection_fine">In attesa di nuova posta</string>
+    <string name="connection_lost">Il tuo server non è raggiungibile. Nuovo tentativo in corso</string>
+</resources>

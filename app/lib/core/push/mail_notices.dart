@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api/api_client.dart';
+import '../api/api_error.dart';
 import '../api/models.dart';
 
 /// A tray that shows new mail, one notification per conversation.
@@ -51,6 +52,9 @@ class MailNotices {
   static const shownKey = 'push.android.shown';
   static const _patience = Duration(seconds: 15);
 
+  @visibleForTesting
+  static Duration retry = const Duration(seconds: 3);
+
   Map<String, String> _shown() => {
     for (final s in _prefs.getStringList(shownKey) ?? const <String>[])
       if (s.split(' ') case [final thread, final message]) thread: message,
@@ -62,6 +66,21 @@ class MailNotices {
 
   Future<List<MailNotice>> _fetch() => _api.mailNotices().timeout(_patience);
 
+  /// As [_fetch]. A phone that has just woken up or changed networks may not
+  /// get through at once.
+  Future<List<MailNotice>> _fetchAwake() async {
+    for (var left = 2; ; left--) {
+      try {
+        return await _fetch();
+      } on ApiException catch (e) {
+        if (left == 0 || e.statusCode != 0) rethrow;
+      } on TimeoutException {
+        if (left == 0) rethrow;
+      }
+      await Future<void>.delayed(retry);
+    }
+  }
+
   /// Mail from before notifications were turned on gets none.
   Future<void> start() async {
     if (_prefs.getStringList(shownKey) == null) await _save(await _fetch());
@@ -72,7 +91,7 @@ class MailNotices {
   Future<bool> onPush() async {
     final List<MailNotice> list;
     try {
-      list = await _fetch();
+      list = await _fetchAwake();
     } catch (e) {
       debugPrint('what the new mail is did not come: $e');
       return false;

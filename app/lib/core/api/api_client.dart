@@ -2333,6 +2333,14 @@ class MailmuxApi {
         await _obj('POST', '/push/subscriptions', body: req.toJson()),
       );
 
+  /// This phone keeps a connection of its own, to [pushListenUrl].
+  Future<void> subscribePushApp(String deviceName) =>
+      _json('POST', '/push/app', body: {'device_name': deviceName});
+
+  Future<void> unsubscribePushApp() => _json('DELETE', '/push/app');
+
+  Uri get pushListenUrl => uri('/push/listen');
+
   Future<void> deletePushSubscription(String id) =>
       _json('DELETE', '/push/subscriptions/${Uri.encodeComponent(id)}');
 

@@ -4,6 +4,7 @@ import '../../core/brand.dart';
 import '../../core/push/device_push.dart';
 import '../../core/motion/motion.dart';
 import '../compose/composer_windows.dart';
+import '../compose/outside_host.dart';
 import '../compose/outbox.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -137,27 +138,29 @@ class HomeShell extends ConsumerWidget {
     );
 
     if (!twoPane) {
-      return MailShortcuts(
-        twoPane: false,
-        child: BackdropArea(
-          base: Theme.of(context).colorScheme.surface,
-          builder: (_, pane) => Scaffold(
-            backgroundColor: pane,
-            drawer: const MailDrawer(modal: true),
-            body: SafeArea(
-              child: Column(
-                children: [
-                  const LiveBanner(),
-                  const ReauthBanner(),
-                  const UnsentBanner(),
-                  const ApprovalBanner(),
-                  FollowUpBanner(onOpen: openById),
-                  const DigestBanner(),
-                  Expanded(child: listPane),
-                ],
+      return OutsideRequestHost(
+        child: MailShortcuts(
+          twoPane: false,
+          child: BackdropArea(
+            base: Theme.of(context).colorScheme.surface,
+            builder: (_, pane) => Scaffold(
+              backgroundColor: pane,
+              drawer: const MailDrawer(modal: true),
+              body: SafeArea(
+                child: Column(
+                  children: [
+                    const LiveBanner(),
+                    const ReauthBanner(),
+                    const UnsentBanner(),
+                    const ApprovalBanner(),
+                    FollowUpBanner(onOpen: openById),
+                    const DigestBanner(),
+                    Expanded(child: listPane),
+                  ],
+                ),
               ),
+              floatingActionButton: fab,
             ),
-            floatingActionButton: fab,
           ),
         ),
       );
@@ -258,56 +261,58 @@ class HomeShell extends ConsumerWidget {
     }
 
     return ComposerWindows(
-      child: MailShortcuts(
-        twoPane: true,
-        child: BackdropArea(
-          base: cs.surfaceContainer,
-          builder: (_, see) => Scaffold(
-            drawer: drawerOpen ? null : const MailDrawer(modal: true),
-            backgroundColor: Colors.transparent,
-            body: SafeArea(
-              child: Row(
-                children: [
-                  AnimatedSwitcher(
-                    duration: Durations.medium2,
-                    switchInCurve: Easing.emphasizedDecelerate,
-                    switchOutCurve: Easing.emphasizedAccelerate,
-                    transitionBuilder: (child, a) => SizeTransition(
-                      sizeFactor: a,
-                      axis: Axis.horizontal,
-                      alignment: AlignmentDirectional.centerStart,
-                      child: FadeTransition(opacity: a, child: child),
+      child: OutsideRequestHost(
+        child: MailShortcuts(
+          twoPane: true,
+          child: BackdropArea(
+            base: cs.surfaceContainer,
+            builder: (_, see) => Scaffold(
+              drawer: drawerOpen ? null : const MailDrawer(modal: true),
+              backgroundColor: Colors.transparent,
+              body: SafeArea(
+                child: Row(
+                  children: [
+                    AnimatedSwitcher(
+                      duration: Durations.medium2,
+                      switchInCurve: Easing.emphasizedDecelerate,
+                      switchOutCurve: Easing.emphasizedAccelerate,
+                      transitionBuilder: (child, a) => SizeTransition(
+                        sizeFactor: a,
+                        axis: Axis.horizontal,
+                        alignment: AlignmentDirectional.centerStart,
+                        child: FadeTransition(opacity: a, child: child),
+                      ),
+                      child: drawerOpen
+                          ? const SizedBox(
+                              key: ValueKey('drawer'),
+                              width: 300,
+                              child: MailDrawer(modal: false),
+                            )
+                          : _Rail(
+                              key: const ValueKey('rail'),
+                              canExpand: expanded,
+                            ),
                     ),
-                    child: drawerOpen
-                        ? const SizedBox(
-                            key: ValueKey('drawer'),
-                            width: 300,
-                            child: MailDrawer(modal: false),
-                          )
-                        : _Rail(
-                            key: const ValueKey('rail'),
-                            canExpand: expanded,
+                    Expanded(
+                      child: Column(
+                        children: [
+                          const LiveBanner(),
+                          const ReauthBanner(),
+                          const UnsentBanner(),
+                          const ApprovalBanner(),
+                          FollowUpBanner(onOpen: openById),
+                          const DigestBanner(),
+                          Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(0, 8, 8, 8),
+                              child: panes(see),
+                            ),
                           ),
-                  ),
-                  Expanded(
-                    child: Column(
-                      children: [
-                        const LiveBanner(),
-                        const ReauthBanner(),
-                        const UnsentBanner(),
-                        const ApprovalBanner(),
-                        FollowUpBanner(onOpen: openById),
-                        const DigestBanner(),
-                        Expanded(
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(0, 8, 8, 8),
-                            child: panes(see),
-                          ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

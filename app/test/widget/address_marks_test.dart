@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:mailmux/core/api/models.dart';
 import 'package:mailmux/core/prefs/ui_prefs.dart';
 import 'package:mailmux/features/accounts/accounts_controller.dart';
+import 'package:mailmux/core/widgets/sender_avatar.dart';
 import 'package:mailmux/features/accounts/address_marks.dart';
 import 'package:mailmux/features/mail/mail_view.dart';
 import 'package:mailmux/features/settings/customize_screen.dart';
@@ -108,6 +109,12 @@ void main() {
         colors.of(a, a.aliases.single),
       ],
     }, hasLength(8));
+    expect({
+      for (final a in accounts) ...[
+        colors.shapeOf(a).shape,
+        colors.shapeOf(a, a.aliases.single).shape,
+      ],
+    }, hasLength(8));
   });
 
   testWidgets('an alias has its own inbox and sends as itself', (tester) async {
@@ -160,6 +167,7 @@ void main() {
     await settle(tester);
     await tester.tap(find.byKey(const Key('customize.marks.fade')));
     await tester.tap(find.byKey(const Key('customize.marks.dot')));
+    await tester.tap(find.byKey(const Key('customize.marks.shape')));
     await settle(tester);
     await tester.tap(find.byKey(const Key('customize.mark.shop@example.com')));
     await settle(tester);
@@ -178,10 +186,14 @@ void main() {
     nav.pop();
     await settle(tester);
     expect(mark(tester).color, const Color(0xFF12AB34));
-    expect(mark(tester).style, {MarkStyle.bar, MarkStyle.dot});
+    expect(mark(tester).style, {MarkStyle.bar, MarkStyle.dot, MarkStyle.shape});
+    final avatar = tester.widget<SenderAvatar>(
+      find.byKey(const Key('avatar.t')),
+    );
+    expect(avatar.shape?.color, const Color(0xFF12AB34));
     await tester.pump(const Duration(seconds: 5));
     expect(prefs['marks'], {
-      'style': ['bar', 'dot'],
+      'style': ['bar', 'dot', 'shape'],
       'colors': {'shop@example.com': '#12ab34'},
     });
   });

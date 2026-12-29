@@ -731,6 +731,7 @@ class ThreadTile extends ConsumerWidget {
 
     Color? badge;
     Color? mark;
+    AvatarShape? shape;
     final marks = ref.watch(markStyleProvider);
     if (showAccount && thread.accountIds.isNotEmpty) {
       final id = thread.own?.accountId ?? thread.accountIds.first;
@@ -739,6 +740,11 @@ class ThreadTile extends ConsumerWidget {
           ? Color(colorForId(id))
           : ref.watch(addressColorsProvider).of(acc, thread.own?.address);
       if (marks.contains(MarkStyle.dot)) badge = mark;
+      if (acc != null && marks.contains(MarkStyle.shape)) {
+        shape = ref
+            .watch(addressColorsProvider)
+            .shapeOf(acc, thread.own?.address);
+      }
     }
 
     final who = thread.participants.isEmpty
@@ -763,6 +769,7 @@ class ThreadTile extends ConsumerWidget {
           selected: checked,
           badge: badge,
           badgeBorder: background,
+          shape: shape,
         ),
       ),
     );

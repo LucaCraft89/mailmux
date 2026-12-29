@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/api/models.dart';
 import '../../core/prefs/ui_prefs.dart';
+import '../../core/widgets/sender_avatar.dart' show AvatarShape;
 import '../mail/mail_view.dart';
 import '../theme/theme_settings.dart' show hexOf, parseHex;
 import 'accounts_controller.dart';
@@ -19,6 +20,10 @@ enum MarkStyle {
 
   /// A dot on the sender's picture.
   dot,
+
+  /// The sender's picture takes a shape and tone of the address, as Material 3
+  /// Expressive does: told apart without the colour as well.
+  shape,
 }
 
 const defaultMarks = {MarkStyle.bar, MarkStyle.fade};
@@ -74,8 +79,24 @@ void setAddressColor(WidgetRef ref, String address, Color? color) =>
 /// The colour of each of the user's addresses.
 @immutable
 class AddressColors {
-  const AddressColors(this._of);
+  const AddressColors(this._of, [this._shapes = const {}]);
   final Map<GroupAddress, Color> _of;
+  final Map<GroupAddress, RoundedPolygon> _shapes;
+
+  /// Shape and colour of [address]; null: the account's main one.
+  AvatarShape shapeOf(Account account, [String? address]) => (
+    color: of(account, address),
+    shape:
+        _shapes[(
+          accountId: account.id,
+          address: (address ?? account.email).toLowerCase(),
+        )] ??
+        _shapes[(
+          accountId: account.id,
+          address: account.email.toLowerCase(),
+        )] ??
+        addressShapes.first,
+  );
 
   /// [address] null: the account's main one.
   Color of(Account account, [String? address]) =>
@@ -87,10 +108,25 @@ class AddressColors {
       Color(account.colorValue);
 }
 
+/// Those that stay apart at the size of a picture in the list.
+final addressShapes = <RoundedPolygon>[
+  MaterialShapes.clover4Leaf,
+  MaterialShapes.sunny,
+  MaterialShapes.pentagon,
+  MaterialShapes.cookie9Sided,
+  MaterialShapes.square,
+  MaterialShapes.softBurst,
+  MaterialShapes.gem,
+  MaterialShapes.cookie4Sided,
+  MaterialShapes.cookie6Sided,
+];
+
 final addressColorsProvider = Provider<AddressColors>((ref) {
   final accounts = ref.watch(accountsProvider).value ?? const <Account>[];
   final picked = ref.watch(pickedColorsProvider);
   final out = <GroupAddress, Color>{};
+  final shapes = <GroupAddress, RoundedPolygon>{};
+  final free = [...addressShapes];
   final used = {
     ...picked.values,
     for (final a in accounts)
@@ -109,6 +145,12 @@ final addressColorsProvider = Provider<AddressColors>((ref) {
     }
     used.add(c);
     out[(accountId: a.id, address: address)] = c;
+    // The same goes for the shapes.
+    if (free.isEmpty) free.addAll(addressShapes);
+    final h = address.codeUnits.fold(0, (h, u) => (h * 31 + u) & 0x7fffffff);
+    shapes[(accountId: a.id, address: address)] = free.removeAt(
+      h % free.length,
+    );
   }
 
   for (final a in accounts) {
@@ -119,7 +161,7 @@ final addressColorsProvider = Provider<AddressColors>((ref) {
       give(a, x, colorForId(x));
     }
   }
-  return AddressColors(out);
+  return AddressColors(out, shapes);
 });
 
 /// Whether [view] can hold mail for more than one of the user's addresses.

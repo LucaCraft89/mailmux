@@ -119,3 +119,112 @@ pub async fn record_result(tx: &mut Tx, id: Uuid, ok: bool, max_failures: i32) -
     }
     Ok(())
 }
+
+/// The kind of a phone that keeps a connection of its own.
+pub const APP: &str = "app";
+
+/// Endpoint of such a phone: there is one for each sign-in.
+pub fn app_endpoint(session: Uuid) -> String {
+    format!("app:{session}")
+}
+
+/// Keep `notice` for a phone with its own connection, for a day as push
+/// services do. False: it is signed out.
+pub async fn queue(tx: &mut Tx, sub: Uuid, notice: &serde_json::Value) -> Result<bool> {
+    let live = sqlx::query(
+        "INSERT INTO push_waiting (user_id, subscription_id, notice)
+         SELECT p.user_id, p.id, $2 FROM push_subscriptions p
+         JOIN sessions s ON s.id = p.session_id AND NOT s.revoked AND s.expires_at > now()
+         WHERE p.id = $1",
+    )
+    .bind(sub)
+    .bind(notice)
+    .execute(&mut **tx)
+    .await?
+    .rows_affected()
+        > 0;
+    sqlx::query(
+        "DELETE FROM push_waiting WHERE subscription_id = $1 AND (created_at < now() - interval '1 day'
+           OR id <= (SELECT id FROM push_waiting WHERE subscription_id = $1 ORDER BY id DESC OFFSET 50 LIMIT 1))",
+    )
+    .bind(sub)
+    .execute(&mut **tx)
+    .await?;
+    Ok(live)
+}
+
+/// What waits for the phone signed in as `session` after the notice `after`,
+/// oldest first. None: it gets none (any more).
+pub async fn waiting(tx: &mut Tx, session: Uuid, after: i64) -> Result<Option<Vec<(i64, serde_json::Value)>>> {
+    let sub: Option<Uuid> = sqlx::query_scalar(
+        "SELECT p.id FROM push_subscriptions p JOIN sessions s ON s.id = p.session_id AND NOT s.revoked AND s.expires_at > now()
+         WHERE p.session_id = $1 AND p.kind = 'app'",
+    )
+    .bind(session)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(sub) = sub else { return Ok(None) };
+    let rows = sqlx::query("SELECT id, notice FROM push_waiting WHERE subscription_id = $1 AND id > $2 AND created_at > now() - interval '1 day' ORDER BY id")
+        .bind(sub)
+        .bind(after)
+        .fetch_all(&mut **tx)
+        .await?;
+    Ok(Some(rows.iter().map(|r| (r.get("id"), r.get("notice"))).collect()))
+}
+
+/// The phone has everything up to `last`.
+pub async fn got(tx: &mut Tx, session: Uuid, last: i64) -> Result<()> {
+    sqlx::query("DELETE FROM push_waiting w USING push_subscriptions p WHERE p.id = w.subscription_id AND p.session_id = $1 AND w.id <= $2")
+        .bind(session)
+        .bind(last)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::TimeDelta;
+    use serde_json::json;
+
+    use super::*;
+    use crate::users::{NewUser, Role};
+
+    #[tokio::test]
+    #[ignore = "needs postgres"]
+    async fn notices_wait_for_a_phone_until_it_has_them() {
+        let store = crate::testutil::store().await;
+        let n = Uuid::new_v4().simple().to_string();
+        let new = NewUser { id: UserId::new(), email: &format!("w{n}@example.com"), display_name: "", password_hash: None, role: Role::User, wrapped_dek: b"k" };
+        let u = store.create_user(new).await.unwrap().id;
+        let s = store.create_session(u, n.as_bytes(), "phone", Utc::now() + TimeDelta::days(1)).await.unwrap();
+        let mut tx = store.user_tx(u).await.unwrap();
+        assert!(waiting(&mut tx, s, 0).await.unwrap().is_none());
+        let sub = upsert(&mut tx, u, &NewSubscription { kind: APP, endpoint: &app_endpoint(s), p256dh: "", auth: "", device_name: "phone", session: s }).await.unwrap();
+        for i in 0..60 {
+            assert!(queue(&mut tx, sub.id, &json!({ "type": "new_mail", "count": i })).await.unwrap());
+        }
+        // Not without end.
+        let all = waiting(&mut tx, s, 0).await.unwrap().unwrap();
+        assert_eq!((all.len(), &all[0].1["count"], &all[49].1["count"]), (50, &json!(10), &json!(59)));
+        assert_eq!(waiting(&mut tx, s, all[47].0).await.unwrap().unwrap().len(), 2);
+        got(&mut tx, s, all[48].0).await.unwrap();
+        assert_eq!(waiting(&mut tx, s, 0).await.unwrap().unwrap(), [all[49].clone()]);
+        sqlx::query("UPDATE push_waiting SET created_at = now() - interval '25 hours'").execute(&mut *tx).await.unwrap();
+        assert!(waiting(&mut tx, s, 0).await.unwrap().unwrap().is_empty());
+        tx.commit().await.unwrap();
+
+        // Someone else's phone cannot be asked about.
+        let other = store.create_user(NewUser { id: UserId::new(), email: &format!("x{n}@example.com"), display_name: "", password_hash: None, role: Role::User, wrapped_dek: b"k" }).await.unwrap().id;
+        let mut tx = store.user_tx(other).await.unwrap();
+        assert!(waiting(&mut tx, s, 0).await.unwrap().is_none());
+        assert!(!queue(&mut tx, sub.id, &json!({})).await.unwrap());
+        drop(tx);
+
+        // Signed in no longer.
+        sqlx::query("UPDATE sessions SET expires_at = now() WHERE id = $1").bind(s).execute(store.pool()).await.unwrap();
+        let mut tx = store.user_tx(u).await.unwrap();
+        assert!(!queue(&mut tx, sub.id, &json!({ "type": "test" })).await.unwrap());
+        assert!(waiting(&mut tx, s, 0).await.unwrap().is_none());
+    }
+}

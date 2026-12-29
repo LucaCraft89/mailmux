@@ -50,7 +50,7 @@ Start with the log: `docker compose logs --tail 100 mailmux`, or without Docker
 
 ## Notifications do not come
 
-See [Notifications with ntfy](../apps/ntfy#it-does-not-work) for Android and
+See [Android](../apps/android#they-do-not-come), [ntfy](../apps/ntfy#it-does-not-work) and
 [Web and iPhone](../apps/web#notifications) for browsers.
 
 ## I forgot my password

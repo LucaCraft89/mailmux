@@ -283,6 +283,7 @@ class MarksPanel extends ConsumerWidget {
                     MarkStyle.bar => l.marksBar,
                     MarkStyle.fade => l.marksFade,
                     MarkStyle.dot => l.marksDot,
+                    MarkStyle.shape => l.marksShape,
                   }),
                   selected: style.contains(s),
                   onSelected: (on) => toggleMark(ref, s, on),
@@ -306,6 +307,9 @@ class MarksPanel extends ConsumerWidget {
                         size: 32,
                         badge: style.contains(MarkStyle.dot)
                             ? colors.of(a, address)
+                            : null,
+                        shape: style.contains(MarkStyle.shape)
+                            ? colors.shapeOf(a, address)
                             : null,
                       ),
                       title: Text(address, overflow: TextOverflow.ellipsis),

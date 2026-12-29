@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:ui' show DartPluginRegistrant;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:unifiedpush/unifiedpush.dart';
@@ -23,6 +23,8 @@ import 'push_strings.dart';
 // FCM-backed embedded distributor, ...) holds the connection and hands us
 // Web Push messages, already decrypted with the key set it generated for this
 // registration. We show them with flutter_local_notifications.
+// Or without such an app: `ConnectionService.kt` keeps a connection to the
+// user's server and starts [connectionMain] for what comes in.
 // In the background `MailPushService` starts `main` in a headless engine with
 // `--unifiedpush-bg`. New mail is then fetched from the server, so that the
 // push itself says nothing about it.
@@ -31,6 +33,10 @@ const _instance = 'mailmux';
 const _kEnabled = 'push.android.enabled';
 const _kEndpoint = 'push.android.endpoint';
 const _kVapid = 'push.android.vapid';
+
+/// Whether Mailmux keeps the connection itself.
+const _kOwn = 'push.android.own';
+const _connection = MethodChannel('mailmux/connection');
 
 // Same keys as SessionController uses in the credential store.
 const _kServer = 'server_url';
@@ -58,6 +64,12 @@ Future<bool> initAndroidPush(List<String> args) async {
       if (launch?.didNotificationLaunchApp ?? false) {
         _onTapped(launch!.notificationResponse);
       }
+    }
+    if (!background &&
+        (prefs.getBool(_kEnabled) ?? false) &&
+        (prefs.getBool(_kOwn) ?? false)) {
+      await _connection.invokeMethod<void>('check');
+      return false;
     }
     // The connector wants register() at every start while enabled.
     if (!background && (prefs.getBool(_kEnabled) ?? false)) {
@@ -405,6 +417,8 @@ void _onUnregistered(String instance) {
   if (instance != _instance) return;
   unawaited(() async {
     final prefs = await SharedPreferences.getInstance();
+    // Mailmux took over from that app.
+    if (prefs.getBool(_kOwn) ?? false) return;
     final old = prefs.getString(_kEndpoint);
     await prefs.setBool(_kEnabled, false);
     await prefs.remove(_kEndpoint);
@@ -418,17 +432,41 @@ void _onUnregistered(String instance) {
 
 void _onMessage(PushMessage message, String instance) {
   if (instance != _instance || !message.decrypted) return;
-  final notice = noticeForBytes(message.content, devicePushStrings());
+  unawaited(_showPush(message.content));
+}
+
+Future<void> _showPush(Uint8List content) async {
+  final notice = noticeForBytes(content, devicePushStrings());
   if (notice == null) return;
-  unawaited(() async {
-    try {
-      await _ensureNotifications();
-      if (notice.tag == PushNotice.newMailTag && await showNewMail()) return;
-      await _show(notice);
-    } catch (e) {
-      debugPrint('notification failed: $e');
+  try {
+    await _ensureNotifications();
+    if (notice.tag == PushNotice.newMailTag && await showNewMail()) return;
+    await _show(notice);
+  } catch (e) {
+    debugPrint('notification failed: $e');
+  }
+}
+
+/// What `ConnectionService.kt` starts, without a window: `ask` for where to
+/// listen, or `show` with a push.
+@pragma('vm:entry-point')
+Future<void> connectionMain(List<String> args) async {
+  WidgetsFlutterBinding.ensureInitialized();
+  DartPluginRegistrant.ensureInitialized();
+  Object? answer;
+  try {
+    switch (args) {
+      case ['ask']:
+        final api = await _storedApi();
+        answer = {'url': api?.pushListenUrl.toString(), 'token': api?.token};
+      case ['show', final push]:
+        await _showPush(utf8.encode(push));
     }
-  }());
+  } catch (e) {
+    debugPrint('connection: $e');
+  }
+  await const MethodChannel('mailmux/connection_app')
+      .invokeMethod<void>('done', answer);
 }
 
 Future<void> _show(PushNotice notice, {int id = 0, String? payload}) {
@@ -458,7 +496,7 @@ Future<String> _appName(String id) async {
   return await apps.invokeMethod<String>('name', id) ?? id;
 }
 
-class AndroidDevicePush implements DevicePush {
+class AndroidDevicePush implements DevicePush, PushWays {
   static const endpointTimeout = Duration(seconds: 30);
 
   @override
@@ -468,9 +506,35 @@ class AndroidDevicePush implements DevicePush {
   Future<bool> isEnabled() async {
     final prefs = await SharedPreferences.getInstance();
     if (!(prefs.getBool(_kEnabled) ?? false)) return false;
+    if (prefs.getBool(_kOwn) ?? false) return true;
     return await UnifiedPush.getDistributor() != null;
   }
 
+  @override
+  Future<PushWay> way() async {
+    final prefs = await SharedPreferences.getInstance();
+    final app = (prefs.getBool(_kOwn) ?? false)
+        ? null
+        : await UnifiedPush.getDistributor();
+    if (app != null) return PushWay(app: PushApp(app, await _appName(app)));
+    return PushWay(
+      restricted: await _connection.invokeMethod<bool>('unrestricted') == false,
+      autostart: await _connection.invokeMethod<bool>('has_autostart') == true,
+    );
+  }
+
+  @override
+  Future<void> askUnrestricted() =>
+      _connection.invokeMethod<void>('ask_unrestricted');
+
+  @override
+  Future<void> openAutostart() => _connection.invokeMethod<void>('autostart');
+
+  @override
+  Future<bool> otherApps() async =>
+      (await UnifiedPush.getDistributors()).isNotEmpty;
+
+  /// Again for the same way, for the start of the app; or as [choose] says.
   @override
   Future<void> enable(MailmuxApi api, {ChoosePushApp? choose}) async {
     await _ensureNotifications();
@@ -482,28 +546,70 @@ class AndroidDevicePush implements DevicePush {
     if (granted == false) {
       throw const PushSetupException(PushFailure.permissionDenied);
     }
+    final prefs = await SharedPreferences.getInstance();
+    String? app;
+    if (choose == null && await isEnabled()) {
+      if (!(prefs.getBool(_kOwn) ?? false)) {
+        app = await UnifiedPush.getDistributor();
+      }
+    } else if (choose != null) {
+      final others = await UnifiedPush.getDistributors();
+      if (others.isNotEmpty) {
+        final picked = await choose([
+          PushApp.own,
+          for (final id in others) PushApp(id, await _appName(id)),
+        ]);
+        if (picked == null) {
+          throw const PushSetupException(PushFailure.cancelled);
+        }
+        if (picked != PushApp.own) app = picked.id;
+      }
+    }
+    if (app == null) {
+      await _keepConnection(api, prefs);
+    } else {
+      await _useApp(api, prefs, app);
+    }
+    try {
+      await MailNotices(api, _AndroidTray(), prefs).start();
+    } catch (_) {
+      // An older server: the notifications say how many there are.
+    }
+  }
+
+  Future<void> _keepConnection(MailmuxApi api, SharedPreferences prefs) async {
+    try {
+      await api.subscribePushApp(deviceName());
+    } on NotFoundException {
+      throw const PushSetupException(PushFailure.oldServer);
+    }
+    final before = prefs.getString(_kEndpoint);
+    await prefs.setBool(_kOwn, true);
+    await prefs.setBool(_kEnabled, true);
+    await _connection.invokeMethod<void>('on');
+    if (before == null) return;
+    await prefs.remove(_kEndpoint);
+    try {
+      await UnifiedPush.unregister(_instance);
+      await api.unsubscribePush(before);
+    } catch (e) {
+      debugPrint('the app before this one: $e');
+    }
+  }
+
+  Future<void> _useApp(
+    MailmuxApi api,
+    SharedPreferences prefs,
+    String app,
+  ) async {
     final String vapid;
     try {
       vapid = await api.pushVapidKey();
     } on NotFoundException {
       throw const PushSetupException(PushFailure.unsupported, 'server');
     }
-    if (!await UnifiedPush.tryUseCurrentOrDefaultDistributor()) {
-      final all = await UnifiedPush.getDistributors();
-      if (all.isEmpty) {
-        throw const PushSetupException(PushFailure.noDistributor);
-      }
-      var id = all.first;
-      if (all.length > 1 && choose != null) {
-        final picked = await choose([
-          for (final id in all) PushApp(id, await _appName(id)),
-        ]);
-        if (picked == null) {
-          throw const PushSetupException(PushFailure.cancelled);
-        }
-        id = picked.id;
-      }
-      await UnifiedPush.saveDistributor(id);
+    if (await UnifiedPush.getDistributor() != app) {
+      await UnifiedPush.saveDistributor(app);
     }
     final pending = _pendingEndpoint = Completer<PushEndpoint>();
     final PushEndpoint endpoint;
@@ -516,14 +622,16 @@ class AndroidDevicePush implements DevicePush {
       _pendingEndpoint = null;
     }
     await _postEndpoint(api, endpoint);
-    final prefs = await SharedPreferences.getInstance();
+    final own = prefs.getBool(_kOwn) ?? false;
+    await prefs.setBool(_kOwn, false);
     await prefs.setBool(_kEnabled, true);
     await prefs.setString(_kVapid, vapid);
-    try {
-      await MailNotices(api, _AndroidTray(), prefs).start();
-    } catch (_) {
-      // An older server: the notifications say how many there are.
-    }
+    if (own) await _endConnection(api);
+  }
+
+  Future<void> _endConnection(MailmuxApi api) async {
+    await _connection.invokeMethod<void>('off');
+    await api.unsubscribePushApp();
   }
 
   @override
@@ -533,6 +641,10 @@ class AndroidDevicePush implements DevicePush {
     await prefs.setBool(_kEnabled, false);
     await prefs.remove(_kEndpoint);
     await prefs.remove(MailNotices.shownKey);
+    if (prefs.getBool(_kOwn) ?? false) {
+      await prefs.remove(_kOwn);
+      return _endConnection(api);
+    }
     await UnifiedPush.unregister(_instance);
     if (old != null) await api.unsubscribePush(old);
   }

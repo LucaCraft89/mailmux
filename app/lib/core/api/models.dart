@@ -2978,11 +2978,15 @@ class DraftSave {
 /// `kind` of a push subscription.
 enum PushKind {
   webpush,
-  unifiedpush;
+  unifiedpush,
+
+  /// A phone with a connection of its own.
+  app;
 
   static PushKind? parse(String s) => switch (s) {
     'webpush' => PushKind.webpush,
     'unifiedpush' => PushKind.unifiedpush,
+    'app' => PushKind.app,
     _ => null,
   };
 }

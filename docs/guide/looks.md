@@ -40,4 +40,6 @@ off *Same appearance on all devices*.
   settings turns this off for all.
 - **Customize**: what swiping does, the buttons in rows and in a conversation, the order
   of folders, and the colour of each of your addresses. Lists that mix addresses show whom
-  mail is for with a bar, a fade, a dot, any of them together or none.
+  mail is for with a bar, a fade, a dot or a shape, any of them together or none. *Shape* is the one made of
+  Material 3 Expressive parts: the picture of the sender takes a shape and a tone of the address, so
+  that you can tell addresses apart without the colour too.

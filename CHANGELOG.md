@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.0-beta.6
+
+- **Address colours** have a fourth style, made of Material 3 Expressive parts: *Shape* gives the
+  sender's picture a shape and a tone of the address the mail is for
+- **Android notifications need no other app**: Mailmux keeps a connection to your server itself.
+  Turn them on, allow it to run in the background, done. ntfy and other UnifiedPush apps work as
+  before; **Change** below the switch takes you from one to the other. Update the server first
+- **Mailmux as your mail app**: on Android and Linux it opens the email addresses you tap in other
+  apps, and on Android *Share* sends photos, files and text to a new message
+
 ## 0.1.0-beta.5
 
 - **Settings, More theme options** has Google Sans Flex as a font. It takes the place of the

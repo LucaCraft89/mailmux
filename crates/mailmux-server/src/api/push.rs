@@ -1,7 +1,13 @@
 //! Push subscription endpoints. See `crate::push` for delivery.
 
+use std::convert::Infallible;
+use std::time::Duration;
+
 use axum::extract::{Path, State};
+use axum::http::{HeaderMap, HeaderName};
+use axum::response::sse::{Event as SseEvent, Sse};
 use axum::Json;
+use futures::Stream;
 use mailmux_store::notices::{self, Notice};
 use mailmux_store::push::{self, NewSubscription, PushSubscription};
 use mailmux_store::quiet::{self, Quiet};
@@ -12,7 +18,7 @@ use uuid::Uuid;
 use crate::api::auth::AuthUser;
 use crate::error::{ApiError, ApiResult};
 use crate::push::{validate_subscription, PushEvent};
-use crate::state::AppState;
+use crate::state::{AppState, Event};
 
 /// What the notifications about new mail are for, for apps that show it. Only
 /// what is still unread, one per conversation, newest first.
@@ -77,6 +83,7 @@ pub async fn delete(State(st): State<AppState>, user: AuthUser, Path(id): Path<U
     let mut tx = st.store.user_tx(user.id).await?;
     let gone = push::delete(&mut tx, id).await?;
     tx.commit().await?;
+    st.push.look(user.id);
     if !gone {
         return Err(ApiError::NotFound);
     }
@@ -118,4 +125,121 @@ pub async fn set_quiet(State(st): State<AppState>, user: AuthUser, Json(q): Json
     quiet::set(&mut tx, user.id, &q).await?;
     tx.commit().await?;
     Ok(Json(json!({ "ok": true })))
+}
+
+/// How often a phone's connection says that it is still there. Each one wakes
+/// the phone up a little; proxies often end what is silent for a minute.
+const ALIVE: Duration = Duration::from_secs(50);
+
+#[derive(Deserialize)]
+pub struct AppRequest {
+    #[serde(default)]
+    device_name: String,
+}
+
+/// The phone with this sign-in will get its notifications from `listen`.
+pub async fn subscribe_app(State(st): State<AppState>, user: AuthUser, Json(req): Json<AppRequest>) -> ApiResult<Json<PushSubscription>> {
+    let name: String = req.device_name.chars().take(100).collect();
+    let mut tx = st.store.user_tx(user.id).await?;
+    let sub = push::upsert(
+        &mut tx,
+        user.id,
+        &NewSubscription { kind: push::APP, endpoint: &push::app_endpoint(user.session_id), p256dh: "", auth: "", device_name: &name, session: user.session_id },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Json(sub))
+}
+
+pub async fn unsubscribe_app(State(st): State<AppState>, user: AuthUser) -> ApiResult<Json<serde_json::Value>> {
+    let mut tx = st.store.user_tx(user.id).await?;
+    push::delete_endpoint(&mut tx, &push::app_endpoint(user.session_id)).await?;
+    tx.commit().await?;
+    st.push.look(user.id);
+    Ok(Json(json!({ "ok": true })))
+}
+
+struct Listening {
+    st: AppState,
+    user: AuthUser,
+    last: i64,
+    new: tokio::sync::broadcast::Receiver<mailmux_core::UserId>,
+    events: tokio::sync::broadcast::Receiver<crate::state::UserEvent>,
+    ready: std::collections::VecDeque<(i64, serde_json::Value)>,
+    look: bool,
+    quiet: u32,
+}
+
+impl Listening {
+    /// The next thing to say; None: this is over.
+    async fn next(&mut self) -> Option<SseEvent> {
+        use tokio::sync::broadcast::error::RecvError;
+        loop {
+            if let Some((id, notice)) = self.ready.pop_front() {
+                self.last = id;
+                return Some(SseEvent::default().id(id.to_string()).data(notice.to_string()));
+            }
+            if std::mem::take(&mut self.look) {
+                match self.waiting().await {
+                    Ok(Some(list)) => self.ready = list.into(),
+                    // Signed out, or turned off.
+                    Ok(None) => return None,
+                    Err(e) => {
+                        tracing::warn!(error = ?e, "cannot tell what waits for a phone");
+                        return None;
+                    }
+                }
+                continue;
+            }
+            let alive = tokio::time::sleep(ALIVE);
+            tokio::pin!(alive);
+            loop {
+                tokio::select! {
+                    u = self.new.recv() => match u {
+                        Ok(u) if u != self.user.id => {}
+                        Err(RecvError::Closed) => return None,
+                        // Or too many to tell.
+                        _ => { self.look = true; break }
+                    },
+                    e = self.events.recv() => match e {
+                        Ok(e) if matches!(e.event, Event::ServerGoingDown) => return None,
+                        Err(RecvError::Closed) => return None,
+                        _ => {}
+                    },
+                    _ = &mut alive => {
+                        // Now and then: is it still signed in?
+                        self.quiet += 1;
+                        self.look = self.quiet % 6 == 0;
+                        return Some(SseEvent::default().comment(""));
+                    }
+                }
+            }
+        }
+    }
+
+    async fn waiting(&self) -> anyhow::Result<Option<Vec<(i64, serde_json::Value)>>> {
+        let mut tx = self.st.store.user_tx(self.user.id).await?;
+        let list = push::waiting(&mut tx, self.user.session_id, self.last).await?;
+        tx.commit().await?;
+        Ok(list)
+    }
+}
+
+/// The connection of a phone: the pushes as events. `Last-Event-ID` names the
+/// last one it has; what came after it is sent (again).
+pub async fn listen(
+    State(st): State<AppState>,
+    user: AuthUser,
+    headers: HeaderMap,
+) -> ApiResult<([(HeaderName, &'static str); 1], Sse<impl Stream<Item = Result<SseEvent, Infallible>>>)> {
+    // Before looking, so that nothing falls in between.
+    let (new, events) = (st.push.listen(), st.events.subscribe());
+    let last: i64 = headers.get("last-event-id").and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok()).unwrap_or(0);
+    let mut tx = st.store.user_tx(user.id).await?;
+    push::got(&mut tx, user.session_id, last).await?;
+    let ready = push::waiting(&mut tx, user.session_id, last).await?.ok_or(ApiError::NotFound)?;
+    tx.commit().await?;
+    let listening = Listening { st, user, last, new, events, ready: ready.into(), look: false, quiet: 0 };
+    let stream = futures::stream::unfold(listening, |mut l| async move { l.next().await.map(|e| (Ok(e), l)) });
+    Ok(([(HeaderName::from_static("x-accel-buffering"), "no")], Sse::new(stream)))
 }
