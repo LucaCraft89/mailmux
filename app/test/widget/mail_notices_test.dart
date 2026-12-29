@@ -81,11 +81,17 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     var list = <Object>[notice('old', 'm0')];
     var down = false;
+    var unreachable = 0;
+    MailNotices.retry = Duration.zero;
     final tray = _Tray();
     final api = MailmuxApi(
       server: Uri.parse('https://mail.example.com'),
       token: 'tok',
       client: RecordingClient((req) {
+        if (unreachable > 0) {
+          unreachable--;
+          throw http.ClientException('no network');
+        }
         if (down) return jsonResponse({'error': 'x'}, 502);
         final p = req.url.path;
         if (p == '/api/v1/push/mail') return jsonResponse(list);
@@ -128,6 +134,12 @@ void main() {
     // Its push is still to come.
     await notices.onPush();
     expect(tray.log.last, 'From c: About m4 !');
+
+    // Just woken up: gets through at the third try, not later.
+    unreachable = 2;
+    expect(await notices.onPush(), isTrue);
+    unreachable = 3;
+    expect(await notices.onPush(), isFalse);
 
     down = true;
     expect(await notices.onPush(), isFalse);
