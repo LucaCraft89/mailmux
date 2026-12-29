@@ -21,7 +21,7 @@ and not your own server, Mailmux asks before the first message goes there.
 
 ## Keep mail from AI
 
-Settings, **Keep mail from AI**: people, labels and accounts that no AI outside your
+Settings, AI and agents, **Keep mail from AI**: people, labels and accounts that no AI outside your
 server gets to read, whoever asks.
 
 ## Assistants from outside
@@ -29,7 +29,7 @@ server gets to read, whoever asks.
 Claude and other programs that support MCP can work with your mail: *find the invoice from
 March and put it on my list*.
 
-1. **Settings, AI assistants, Connect assistant**.
+1. **Settings, AI and agents, AI assistants, Connect assistant**.
 2. Choose which accounts it sees, or only mail with certain labels, and whether it may
    organise mail and write drafts, or just read.
 3. Give the program the address and key you see. Those that can sign in, such as claude.ai,
@@ -49,4 +49,4 @@ What it reads goes to the company that runs it. And a mail can contain text that
 give the assistant orders. Give it as little as it needs.
 :::
 
-**Settings, Recent activity** shows what each one did.
+**Settings**, your name at the top, **Recent activity** shows what each one did.

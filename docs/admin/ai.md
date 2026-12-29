@@ -34,7 +34,7 @@ as filters. The start of each message is read (about 1,500 characters), not its 
 `MAILMUX_EMBED_MODEL` picks another of [Ollama's embedding models](https://ollama.com/search?c=embedding);
 all mail is then read again. `MAILMUX_AI_URL` may also point to another machine or to a
 different server with OpenAI's `/v1/embeddings`, which then gets to read your mail, except what users keep from AI outside
-the server (Settings, Keep mail from AI); that mail is then not found by meaning.
+the server (Settings, AI and agents, Keep mail from AI); that mail is then not found by meaning.
 
 ## Summaries, drafts and the assistant
 

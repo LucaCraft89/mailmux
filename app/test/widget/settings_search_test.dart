@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mailmux/features/settings/settings_pages.dart';
 import 'package:mailmux/features/settings/settings_screen.dart';
 import 'package:mailmux/features/settings/settings_search.dart';
 import 'package:mailmux/features/theme/theme_screen.dart';
@@ -63,5 +64,55 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await settle(tester);
     expect(find.byType(ThemeScreen), findsOneWidget);
+    await tester.pageBack();
+    await settle(tester);
+
+    // On a page of its own, scrolled to and marked.
+    await tester.enterText(field, 'reading pane wide');
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('settings.found.0')));
+    await settle(tester);
+    expect(find.widgetWithText(AppBar, 'Reading'), findsOneWidget);
+    expect(
+      find.byKey(const Key('layout.readingPane')).hitTestable(),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('every page opens, on a small phone with large text too', (
+    tester,
+  ) async {
+    await pumpApp(
+      tester,
+      stored: {'server_url': 'https://mail.example.com', 'session_token': 't'},
+      handler: (r) => switch (r.url.path) {
+        '/api/v1/setup' => jsonResponse({'needs_setup': false}),
+        '/api/v1/auth/me' => jsonResponse(meJson()),
+        '/api/v1/accounts' => jsonResponse([accountJson()]),
+        '/api/v1/threads' ||
+        '/api/v1/mailboxes' ||
+        '/api/v1/auth/sessions' => jsonResponse([]),
+        _ => jsonResponse({'error': 'not found'}, 404),
+      },
+      size: const Size(340, 640),
+    );
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    tester
+        .state<NavigatorState>(find.byType(Navigator).first)
+        .push(MaterialPageRoute<void>(builder: (_) => const SettingsScreen()));
+    await settle(tester);
+    expect(find.text('1 connected'), findsOneWidget);
+    for (final p in SettingsPage.values) {
+      final row = find.byKey(Key('settings.page.${p.name}'));
+      await tester.ensureVisible(row);
+      await settle(tester);
+      await tester.tap(row);
+      await settle(tester);
+      expect(find.byType(SettingsPageScreen), findsOneWidget, reason: p.name);
+      expect(tester.takeException(), isNull, reason: p.name);
+      await tester.pageBack();
+      await settle(tester);
+    }
   });
 }

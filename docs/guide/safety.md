@@ -38,8 +38,8 @@ Pictures from the web show at once. Your server fetches them, without tracking p
 senders do not learn your address or device. They can still tell that a mail was opened.
 In Spam and in likely scams pictures wait until you press **Show images**.
 
-Would you rather not tell senders anything? Turn on **Settings, Ask before showing
-pictures**. You then choose for each message, or always for a sender.
+Would you rather not tell senders anything? Turn on **Settings, Reading, Ask before
+showing pictures**. You then choose for each message, or always for a sender.
 
 ## Read receipts
 
@@ -52,7 +52,7 @@ S/MIME and OpenPGP signatures are checked and shown. Encrypted mail is not suppo
 
 ## Two-factor login
 
-**Settings, Security, Two-step verification**: scan the code with an app such as Aegis,
+**Settings**, your name at the top, **Two-step verification**: scan the code with an app such as Aegis,
 Ente Auth or Google Authenticator, and **save the recovery codes**. Each works once if you
 lose the phone. An admin can also reset it.
 
@@ -61,6 +61,6 @@ and code. In the apps for Android, Linux and Windows choose **Sign in with the b
 
 ## Devices
 
-**Settings, Security** shows where you are signed in and signs out devices, for instance a
+**Settings**, your name at the top, shows where you are signed in and signs out devices, for instance a
 lost phone. That also removes the mail they kept for offline use, the next time they
 connect, and stops their notifications. A new sign-in sends a notice to your other devices.

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.0-beta.7
+
+- **Settings are shorter**: ten rows for every day, the rest behind six pages under *Advanced*, and
+  password, passkeys and devices under your name at the top. Nothing is gone, and the search leads
+  to each setting on its page. Mail accounts are there now too. *Appearance* is called *Look*, and
+  *Customize* is *Swipes and buttons*
+- With large text on a small phone, the buttons beside password and passkeys fit the screen
+
 ## 0.1.0-beta.6
 
 - **Address colours** have a fourth style, made of Material 3 Expressive parts: *Shape* gives the

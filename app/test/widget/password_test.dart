@@ -38,8 +38,7 @@ void main() {
         return jsonResponse([]);
       },
     );
-    await tester.tap(find.text('Settings'));
-    await settle(tester);
+    await openSettingsPage(tester, 'signIn');
     await tester.tap(find.byKey(const Key('password.change')));
     await settle(tester);
     return reqs;

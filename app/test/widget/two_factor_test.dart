@@ -72,8 +72,7 @@ void main() {
         handler: handler,
         size: const Size(1400, 4000),
       );
-      await tester.tap(find.text('Settings'));
-      await settle(tester);
+      await openSettingsPage(tester, 'signIn');
     }
 
     testWidgets('enrol asks for the password and shows recovery codes', (

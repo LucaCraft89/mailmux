@@ -13,7 +13,7 @@ user who also sees **Administration** at the bottom of the navigation.
 1. **Save the master key** away from the server, if you have not yet. The setup
    showed it; it is in `secrets/mailmux_master_key` (Docker) or
    `/etc/mailmux/master.key`.
-2. **Turn on two-factor login** for yourself: Settings, Security. Or add a
+2. **Turn on two-factor login** for yourself: Settings, your name at the top. Or add a
    passkey there.
 3. **Let backups leave the machine**: Administration, Backups, *Copy backups to*.
    See [Backups](./backups).

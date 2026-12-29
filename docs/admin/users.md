@@ -13,7 +13,7 @@ password. Give them:
 - the password, in person or over a channel you trust,
 - the [apps](../apps/).
 
-They change the password in **Settings, Security** and add
+They change the password in **Settings**, under their name, and add
 [their mail accounts](../accounts/). The address is only for signing in; it does not
 have to be a mailbox in Mailmux.
 

@@ -73,8 +73,7 @@ void main() {
       },
     );
     expect(store.values, isNotEmpty);
-    await tester.tap(find.text('Settings').first);
-    await settle(tester);
+    await openSettingsPage(tester, 'device');
     await tester.tap(find.byKey(const Key('offline.toggle')));
     await settle(tester);
     expect(store.values, isEmpty);

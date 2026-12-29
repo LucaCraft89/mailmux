@@ -29,7 +29,7 @@ addresses. For more detail set `RUST_LOG=debug,sqlx=warn`.
 ## Who did what
 
 Mailmux keeps a log of sign-ins and security changes. Each user sees their own in
-**Settings, Recent activity**.
+**Settings**, under their name, **Recent activity**.
 
 ## Disk space
 
@@ -44,7 +44,7 @@ warning comes at three times that, and `0` turns both off.
 Only the disk with the `data` volume is watched. Docker keeps the database on
 the same disk unless you moved it; if you did, watch that one yourself.
 
-**Settings, Storage** shows each user what takes the room and finds large and old
+**Settings, Inbox and clean-up, Storage** shows each user what takes the room and finds large and old
 mail.
 
 ## Clock

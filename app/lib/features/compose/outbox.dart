@@ -55,7 +55,7 @@ class UndoSendPanel extends ConsumerWidget {
     final l = context.l10n;
     final secs = ref.watch(undoSendSecsProvider);
     return ListTile(
-      contentPadding: EdgeInsets.zero,
+      leading: const Icon(Icons.undo),
       title: Text(l.undoSend),
       subtitle: Text(l.undoSendHint),
       trailing: DropdownButton<int>(

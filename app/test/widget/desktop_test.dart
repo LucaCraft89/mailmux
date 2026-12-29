@@ -191,7 +191,7 @@ void main() {
       await settle(tester);
     }
 
-    await tap(find.text('Settings'));
+    await openSettingsPage(tester, 'notifications');
     final quit = find.byKey(const Key('desktop.quit'));
     expect(quit, findsNothing);
     await tap(find.byKey(const Key('desktop.keepRunning')));

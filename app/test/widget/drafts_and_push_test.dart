@@ -123,8 +123,7 @@ void main() {
         initialPrefs: prefs,
         overrides: [devicePushProvider.overrideWithValue(push)],
       );
-      await tester.tap(find.text('Settings'));
-      await settle(tester);
+      await openSettingsPage(tester, 'notifications');
     }
 
     testWidgets('toggle, test, device list and remove', (tester) async {

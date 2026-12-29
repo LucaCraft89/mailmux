@@ -127,7 +127,7 @@ void main() {
 
   testWidgets('adds one after the password, and removes it', (tester) async {
     await open(tester, loggedIn: true);
-    await tap(tester, find.text('Settings').first);
+    await openSettingsPage(tester, 'signIn');
     expect(find.byType(PasskeyPanel), findsOneWidget);
     await tap(tester, find.byKey(const Key('passkey.add')));
     await tester.enterText(find.byKey(const Key('passkey.name')), 'Laptop');

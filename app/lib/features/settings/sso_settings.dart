@@ -8,6 +8,7 @@ import '../../core/toast/toast.dart';
 import '../../core/util/dates.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
+import 'settings_layout.dart';
 
 final ssoStatusProvider = FutureProvider.autoDispose<SsoStatus>(
   (ref) => ref.watch(apiProvider).sso(),
@@ -52,56 +53,37 @@ class SsoPanel extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     ref.listen(ssoOutcomeProvider, (_, _) => ref.invalidate(ssoStatusProvider));
     final l = context.l10n;
-    final theme = Theme.of(context);
     final sso = ref.watch(ssoStatusProvider).value;
     final name = sso?.name;
     if (sso == null || name == null) return const SizedBox.shrink();
     final account = sso.account;
     final here = ref.watch(ssoBrowserProvider).supported;
-    return Column(
-      children: [
-        Row(
-          children: [
-            const Icon(Icons.login),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(l.ssoLogin(name), style: theme.textTheme.titleSmall),
-                  Text(
-                    account != null
-                        ? sso.lastUsedAt == null
-                              ? account
-                              : '$account · ${l.passkeyLastUsed(formatRelativeDate(sso.lastUsedAt, locale: Localizations.localeOf(context).toString()))}'
-                        : here
-                        ? l.ssoBody
-                        : l.ssoNeedBrowser,
-                    style: theme.textTheme.bodySmall,
-                  ),
-                ],
+    return SettingsAction(
+      icon: const Icon(Icons.login),
+      title: l.ssoLogin(name),
+      hint: account != null
+          ? sso.lastUsedAt == null
+                ? account
+                : '$account · ${l.passkeyLastUsed(formatRelativeDate(sso.lastUsedAt, locale: Localizations.localeOf(context).toString()))}'
+          : here
+          ? l.ssoBody
+          : l.ssoNeedBrowser,
+      button: account != null
+          ? TextButton(
+              key: const Key('sso.unlink'),
+              onPressed: () => _unlink(context, ref, name),
+              child: Text(l.ssoUnlink),
+            )
+          : here
+          ? FilledButton.tonal(
+              key: const Key('sso.link'),
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (_) => _LinkDialog(name),
               ),
-            ),
-            const SizedBox(width: 8),
-            if (account != null)
-              TextButton(
-                key: const Key('sso.unlink'),
-                onPressed: () => _unlink(context, ref, name),
-                child: Text(l.ssoUnlink),
-              )
-            else if (here)
-              FilledButton.tonal(
-                key: const Key('sso.link'),
-                onPressed: () => showDialog<void>(
-                  context: context,
-                  builder: (_) => _LinkDialog(name),
-                ),
-                child: Text(l.ssoLink),
-              ),
-          ],
-        ),
-        const Divider(height: 32),
-      ],
+              child: Text(l.ssoLink),
+            )
+          : null,
     );
   }
 }

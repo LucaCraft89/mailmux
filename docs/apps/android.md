@@ -90,6 +90,6 @@ and not sent yet are lost. In Obtainium, remove Mailmux and add it again.
 
 ## Good to know
 
-- Swiping a conversation archives or deletes it. **Settings, Customize** changes
+- Swiping a conversation archives or deletes it. **Settings, Swipes and buttons** changes
   what each side does.
 - The back gesture closes the conversation, then the app.

@@ -53,7 +53,6 @@ the next step.
 If they are on already, tap **Change** below the switch.
 
 <Shot phone src="push-allow.webp" alt="Android asks whether Mailmux may send notifications" caption="Android asks once." />
-<Shot phone src="push-on.webp" alt="Notifications are on" caption="The phone is now in the list of devices." />
 
 ## 5. Try it
 

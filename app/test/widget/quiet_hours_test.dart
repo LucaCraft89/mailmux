@@ -35,8 +35,7 @@ void main() {
 
   testWidgets('are set in the settings', (tester) async {
     final sent = await open(tester, null);
-    await tester.tap(find.text('Settings'));
-    await settle(tester);
+    await openSettingsPage(tester, 'notifications');
     expect(find.byKey(const Key('quiet.starts')), findsNothing);
     await tester.tap(find.byKey(const Key('quiet.on')));
     await settle(tester);
