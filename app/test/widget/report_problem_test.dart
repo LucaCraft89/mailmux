@@ -62,8 +62,7 @@ void main() {
           _ => jsonResponse({'error': 'not found'}, 404),
         },
       );
-      await tester.tap(find.text('Settings'));
-      await settle(tester);
+      await openSettingsPage(tester, 'about');
       final report = find.byKey(const Key('about.report'));
       await tester.scrollUntilVisible(
         report,

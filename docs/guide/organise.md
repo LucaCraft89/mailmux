@@ -35,7 +35,7 @@ Rules run on the server, so they work while all your devices are off.
 ## Tabs
 
 Drag mail to another tab, or **Move to tab** in its menu, and tick *All mail from this
-sender* to keep it that way. Settings, **Your tabs** makes new ones.
+sender* to keep it that way. Settings, Inbox and clean-up, **Your tabs** makes new ones.
 
 ## Sign-in codes
 
@@ -46,7 +46,7 @@ and in the message, for a day. Mail with a warning badge does not get the button
 
 - **Unsubscribe** next to the sender of a newsletter does what it says, with one tap
   where the sender supports it.
-- **Settings, Newsletters** lists who sends them, how much you read, and who still writes
+- **Settings, Inbox and clean-up, Newsletters** lists who sends them, how much you read, and who still writes
   after you left.
 - **Block sender** sends their mail to spam, for an address or a whole domain.
 - **Spam filter**, in the menu of an IMAP or POP3 account, learns from what you mark as
@@ -55,4 +55,4 @@ and in the message, for a day. Mail with a warning badge does not get the button
 ## Folders and space
 
 **Folders** in the account's menu creates, renames and deletes folders at your provider.
-**Settings, Storage** finds what takes up space.
+**Settings, Inbox and clean-up, Storage** finds what takes up space.

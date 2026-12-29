@@ -5,8 +5,9 @@ description: 'Change how Mailmux looks: Material 3 in any colour, dark and black
 
 # Looks and layout
 
-**Settings, Appearance**. Everything here follows you to your other devices, unless you turn
-off *Same appearance on all devices*.
+**Settings, Look** has the theme and the density, **Settings, Reading** how mail shows. It all
+follows you to your other devices, unless you turn off *Same appearance on all devices* in
+**Settings, This device**. The search at the top of the settings finds every one of them.
 
 <Shot src="theme-light.webp" dark="theme-dark.webp" alt="Theme settings" />
 
@@ -38,7 +39,7 @@ off *Same appearance on all devices*.
 - With a dark theme, mail is dark too: white pages turn dark, and other colours keep their
   hue. The sun button below a message shows it as it was made, and **Dark mail** in the
   settings turns this off for all.
-- **Customize**: what swiping does, the buttons in rows and in a conversation, the order
+- **Swipes and buttons**: what swiping does, the buttons in rows and in a conversation, the order
   of folders, and the colour of each of your addresses. Lists that mix addresses show whom
   mail is for with a bar, a fade, a dot or a shape, any of them together or none. *Shape* is the one made of
   Material 3 Expressive parts: the picture of the sender takes a shape and a tone of the address, so

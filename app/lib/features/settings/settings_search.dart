@@ -23,18 +23,23 @@ import 'calendar_screen.dart';
 import 'contacts_screen.dart';
 import 'customize_screen.dart';
 import 'push_settings.dart' show isAndroidApp;
+import 'away_screen.dart';
 import 'rules_screen.dart';
+import 'settings_layout.dart';
+import 'settings_pages.dart';
 import 'signatures_screen.dart';
 import 'tabs_screen.dart';
 
-/// Something the settings search finds: a page to [open], or a place on the
-/// settings page itself, the first of [targets] that is there.
+/// Something the settings search finds: a page to [open], or a place on [page]
+/// or, without one, on the settings page itself: the first of [targets] that
+/// is there.
 class SettingsEntry {
   const SettingsEntry(
     this.title, {
     this.within,
     this.hint = '',
     this.words = '',
+    this.page,
     this.targets = const [],
     this.open,
   });
@@ -46,6 +51,7 @@ class SettingsEntry {
 
   /// What else it is found by, such as the choices it offers.
   final String words;
+  final SettingsPage? page;
   final List<String> targets;
   final WidgetBuilder? open;
 }
@@ -83,6 +89,7 @@ String _fold(String s) {
 
 List<SettingsEntry> settingsEntries(AppLocalizations l, WidgetRef ref) {
   final look = l.appearance, more = l.themeTitle;
+  final inbox = l.settingsInbox, ai = l.settingsAi;
   final admin = ref.watch(currentUserProvider)?.isAdmin ?? false;
   SettingsEntry theme(String title, {String hint = '', String words = ''}) =>
       SettingsEntry(
@@ -99,13 +106,39 @@ List<SettingsEntry> settingsEntries(AppLocalizations l, WidgetRef ref) {
     open: (_) => const CustomizeScreen(),
   );
   return [
+    // What some of the pages were called before.
+    SettingsEntry(look, words: 'appearance theme', page: SettingsPage.look),
+    SettingsEntry(
+      l.settingsSignIn,
+      words: l.security,
+      page: SettingsPage.signIn,
+    ),
+    SettingsEntry(
+      l.settingsReading,
+      hint: l.settingsReadingHint,
+      page: SettingsPage.reading,
+    ),
+    SettingsEntry(
+      l.settingsWriting,
+      hint: l.settingsWritingHint,
+      page: SettingsPage.writing,
+    ),
+    SettingsEntry(inbox, hint: l.settingsInboxHint, page: SettingsPage.inbox),
+    SettingsEntry(ai, hint: l.settingsAiHint, page: SettingsPage.ai),
+    SettingsEntry(l.thisDevice, page: SettingsPage.device),
     SettingsEntry(
       l.themeMode,
-      within: look,
+      within: l.appearance,
+      page: SettingsPage.look,
       words: '${l.themeLight} ${l.themeDark} ${l.themeSystem}',
       targets: const ['theme.mode'],
     ),
-    SettingsEntry(l.seedColor, within: look, targets: const ['theme.mode']),
+    SettingsEntry(
+      l.seedColor,
+      within: l.appearance,
+      page: SettingsPage.look,
+      targets: const ['theme.seed'],
+    ),
     theme(more, hint: l.themeMoreHint),
     theme(
       l.themeContrast,
@@ -119,81 +152,92 @@ List<SettingsEntry> settingsEntries(AppLocalizations l, WidgetRef ref) {
     theme(l.themeShare, hint: l.themeShareHint),
     SettingsEntry(
       l.density,
-      within: look,
+      within: l.appearance,
+      page: SettingsPage.look,
       words: '${l.densityComfortable} ${l.densityStandard} ${l.densityCompact}',
       targets: const ['layout.density'],
     ),
     SettingsEntry(
       l.readingPane,
-      within: look,
+      within: l.settingsReading,
+      page: SettingsPage.reading,
       hint: l.readingPaneHint,
       targets: const ['layout.readingPane'],
     ),
     SettingsEntry(
       l.darkMail,
-      within: look,
+      within: l.settingsReading,
+      page: SettingsPage.reading,
       hint: l.darkMailHint,
       targets: const ['settings.darkMail'],
     ),
     SettingsEntry(
       l.wideMail,
-      within: look,
+      within: l.settingsReading,
+      page: SettingsPage.reading,
       hint: l.wideMailHint,
       targets: const ['settings.wideMail'],
     ),
     SettingsEntry(
       l.filePills,
-      within: look,
+      within: l.settingsReading,
+      page: SettingsPage.reading,
       hint: l.filePillsHint,
       targets: const ['settings.filePills'],
     ),
     SettingsEntry(
       l.askImages,
-      within: look,
+      within: l.settingsReading,
+      page: SettingsPage.reading,
       hint: l.askImagesHint,
       words: l.showImages,
       targets: const ['settings.askImages'],
     ),
     SettingsEntry(
       l.inboxTabs,
-      within: look,
+      within: l.settingsInbox,
+      page: SettingsPage.inbox,
       hint: l.inboxTabsHint,
       targets: const ['settings.inboxTabs'],
     ),
     if (ref.watch(canMoveToTabProvider))
       SettingsEntry(
         l.tabsManage,
-        within: look,
+        within: inbox,
         hint: l.tabsManageHint,
         open: (_) => const TabsScreen(),
       ),
     SettingsEntry(
       l.expressiveStyle,
-      within: look,
+      within: l.appearance,
+      page: SettingsPage.look,
       hint: l.expressiveStyleHint,
       targets: const ['settings.expressive'],
     ),
     if (hapticsSupported)
       SettingsEntry(
         l.hapticFeedback,
-        within: look,
+        within: l.thisDevice,
+        page: SettingsPage.device,
         hint: l.hapticFeedbackHint,
         targets: const ['haptics.switch'],
       ),
     SettingsEntry(
       l.appearanceSync,
-      within: look,
+      within: l.thisDevice,
+      page: SettingsPage.device,
       hint: l.appearanceSyncHint,
       targets: const ['theme.sync'],
     ),
     SettingsEntry(
-      l.accounts,
+      l.settingsAccounts,
       words: 'imap smtp pop3 gmail outlook',
       open: (_) => const AccountsScreen(),
     ),
     SettingsEntry(
       l.customize,
       hint: l.customizeHint,
+      words: 'customize',
       open: (_) => const CustomizeScreen(),
     ),
     custom(l.swipeActions, l.swipeHint),
@@ -210,7 +254,7 @@ List<SettingsEntry> settingsEntries(AppLocalizations l, WidgetRef ref) {
     SettingsEntry(
       l.awayTitle,
       hint: l.awayIntro,
-      targets: const ['settings.away'],
+      open: (_) => const AwayScreen(),
     ),
     SettingsEntry(
       l.calendarTitle,
@@ -219,62 +263,69 @@ List<SettingsEntry> settingsEntries(AppLocalizations l, WidgetRef ref) {
     ),
     SettingsEntry(
       l.newsletters,
+      within: inbox,
       hint: l.newslettersHint,
       open: (_) => const NewslettersScreen(),
     ),
     SettingsEntry(
       l.storage,
+      within: inbox,
       hint: l.storageSettingHint,
       open: (_) => const StorageScreen(),
     ),
     SettingsEntry(
       l.sendersTitle,
+      within: inbox,
       hint: l.sendersHint,
       open: (_) => const SendersScreen(),
     ),
     SettingsEntry(
       l.labelsManage,
+      within: inbox,
       hint: l.labelsManageHint,
       open: (_) => const LabelsScreen(),
     ),
     SettingsEntry(
       l.agentsTitle,
+      within: ai,
       hint: l.agentsHint,
       words: 'mcp',
       open: (_) => const AgentsScreen(),
     ),
     SettingsEntry(
       l.aiPrivateTitle,
+      within: ai,
       hint: l.aiPrivateHint,
       open: (_) => const AiPrivateScreen(),
     ),
     if (ref.watch(aiStatusProvider).value != null)
       SettingsEntry(
         l.aiShow,
+        within: l.settingsAi,
+        page: SettingsPage.ai,
         hint: l.aiShowHint,
         targets: const ['settings.ai'],
       ),
     SettingsEntry(
       l.undoSend,
-      within: l.sendingSection,
       hint: l.undoSendHint,
       targets: const ['settings.undoSend'],
     ),
     SettingsEntry(
       l.defaultFormat,
-      within: l.sendingSection,
+      within: l.settingsWriting,
+      page: SettingsPage.writing,
       hint: l.defaultFormatHint,
       targets: const ['settings.defaultFormat'],
     ),
     SettingsEntry(
       l.signatures,
-      within: l.sendingSection,
       hint: l.signaturesHint,
       open: (_) => const SignaturesScreen(),
     ),
     SettingsEntry(
       l.savedTexts,
-      within: l.sendingSection,
+      within: l.settingsWriting,
       hint: l.savedTextsHint,
       open: (_) => const SavedTextsScreen(),
     ),
@@ -282,33 +333,39 @@ List<SettingsEntry> settingsEntries(AppLocalizations l, WidgetRef ref) {
       l.notifications,
       hint: isAndroidApp ? l.pushThisPhoneHint : l.pushThisDeviceHint,
       words: '${l.pushThisDevice} ${l.quietHours} push ntfy unifiedpush',
-      targets: const ['section.notifications'],
+      page: SettingsPage.notifications,
     ),
     if (ref.watch(offlineStoreProvider) != null)
       SettingsEntry(
         l.offlineKeep,
-        within: l.offlineSection,
+        within: l.thisDevice,
+        page: SettingsPage.device,
         hint: l.offlineKeepHint,
         targets: const ['offline.toggle'],
       ),
     SettingsEntry(
       l.passwordChange,
-      within: l.security,
+      within: l.settingsSignIn,
+      page: SettingsPage.signIn,
       targets: const ['password.change', 'section.security'],
     ),
     SettingsEntry(
       l.passkeysTitle,
-      within: l.security,
+      within: l.settingsSignIn,
+      page: SettingsPage.signIn,
       targets: const ['passkey.add', 'section.security'],
     ),
     SettingsEntry(
       l.totpTitle,
-      within: l.security,
+      within: l.settingsSignIn,
+      page: SettingsPage.signIn,
       words: '2fa totp',
       targets: const ['totp.enable', 'totp.newCodes', 'section.security'],
     ),
     SettingsEntry(
       l.sessions,
+      within: l.settingsSignIn,
+      page: SettingsPage.signIn,
       words: l.sessionsRevokeOthers,
       targets: const ['section.sessions'],
     ),
@@ -322,7 +379,7 @@ List<SettingsEntry> settingsEntries(AppLocalizations l, WidgetRef ref) {
     SettingsEntry(
       l.about,
       words: '${l.aboutSource} ${l.aboutLibraries}',
-      targets: const ['section.about'],
+      page: SettingsPage.about,
     ),
     if (admin)
       for (final (tab, title, words) in [
@@ -350,22 +407,15 @@ class SettingsSearch extends ConsumerStatefulWidget {
   ConsumerState<SettingsSearch> createState() => _SettingsSearchState();
 }
 
-class _SettingsSearchState extends ConsumerState<SettingsSearch>
-    with SingleTickerProviderStateMixin {
+class _SettingsSearchState extends ConsumerState<SettingsSearch> {
   final _query = TextEditingController();
   final _focus = FocusNode();
-  final _page = GlobalKey();
-  late final _mark = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1800),
-  );
-  Rect? _marked;
+  final _scroll = GlobalKey<SettingsScrollState>();
 
   @override
   void dispose() {
     _query.dispose();
     _focus.dispose();
-    _mark.dispose();
     super.dispose();
   }
 
@@ -373,7 +423,11 @@ class _SettingsSearchState extends ConsumerState<SettingsSearch>
 
   void _open(SettingsEntry e) {
     _focus.unfocus();
-    if (e.open case final page?) {
+    final page = switch (e.page) {
+      final p? => (_) => SettingsPageScreen(p, targets: e.targets),
+      null => e.open,
+    };
+    if (page != null) {
       Navigator.of(context).push(MaterialPageRoute<void>(builder: page));
       return;
     }
@@ -381,52 +435,13 @@ class _SettingsSearchState extends ConsumerState<SettingsSearch>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       // The result that was tapped is gone, and the field got the focus back.
       _focus.unfocus();
-      _show(e.targets);
+      _scroll.currentState?.show(e.targets);
     });
-  }
-
-  Future<void> _show(List<String> targets) async {
-    final root = _page.currentContext;
-    if (!mounted || root == null) return;
-    Element? found;
-    for (final t in targets) {
-      final key = Key(t);
-      void look(Element e) {
-        if (found != null) return;
-        if (e.widget.key == key) {
-          found = e;
-        } else {
-          e.visitChildren(look);
-        }
-      }
-
-      root.visitChildElements(look);
-      if (found != null) break;
-    }
-    final at = found;
-    if (at == null) return;
-    await Scrollable.ensureVisible(
-      at,
-      alignment: 0.2,
-      duration: const Duration(milliseconds: 300),
-      curve: Curves.easeInOutCubicEmphasized,
-    );
-    if (!mounted || !at.mounted) return;
-    final box = at.findRenderObject()! as RenderBox;
-    final page = _page.currentContext!.findRenderObject()! as RenderBox;
-    setState(
-      () =>
-          _marked = (box.localToGlobal(Offset.zero, ancestor: page) & box.size)
-              .inflate(6),
-    );
-    await _mark.forward(from: 0).orCancel.catchError((_) {});
-    if (mounted) setState(() => _marked = null);
   }
 
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
-    final cs = Theme.of(context).colorScheme;
     final searching = _query.text.trim().isNotEmpty;
     final all = settingsEntries(l, ref);
     final found = findSettings(all, _query.text);
@@ -472,36 +487,7 @@ class _SettingsSearchState extends ConsumerState<SettingsSearch>
               children: [
                 Offstage(
                   offstage: searching,
-                  child: SingleChildScrollView(
-                    child: Stack(
-                      key: _page,
-                      children: [
-                        widget.child,
-                        if (_marked case final r?)
-                          Positioned.fromRect(
-                            rect: r,
-                            child: IgnorePointer(
-                              child: FadeTransition(
-                                opacity: CurvedAnimation(
-                                  parent: ReverseAnimation(_mark),
-                                  curve: Curves.easeOut,
-                                ),
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    color: cs.primary.withValues(alpha: 0.12),
-                                    border: Border.all(
-                                      color: cs.primary,
-                                      width: 2,
-                                    ),
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
+                  child: SettingsScroll(key: _scroll, child: widget.child),
                 ),
                 if (searching)
                   found.isEmpty
@@ -532,7 +518,7 @@ class _SettingsSearchState extends ConsumerState<SettingsSearch>
                                         maxLines: 2,
                                         overflow: TextOverflow.ellipsis,
                                       ),
-                                trailing: e.open == null
+                                trailing: e.open == null && e.page == null
                                     ? null
                                     : const Icon(Icons.chevron_right),
                                 onTap: () => _open(e),

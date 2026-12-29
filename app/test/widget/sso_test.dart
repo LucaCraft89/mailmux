@@ -129,7 +129,7 @@ void main() {
   testWidgets('links after the password, and unlinks', (tester) async {
     final b = FakeBrowser();
     await open(tester, b, loggedIn: true);
-    await tap(tester, find.text('Settings').first);
+    await openSettingsPage(tester, 'signIn');
     await tap(tester, find.byKey(const Key('sso.link')));
     await tester.enterText(find.byKey(const Key('sso.password')), 'wrong');
     await tap(tester, find.byKey(const Key('sso.submit')));
@@ -144,7 +144,7 @@ void main() {
     finish = ({'ok': true}, 200);
     await open(tester, FakeBrowser(back(link: true)), loggedIn: true);
     expect(find.text('Account linked'), findsOneWidget);
-    await tap(tester, find.text('Settings').first);
+    await openSettingsPage(tester, 'signIn');
     expect(find.text('ann@id.example'), findsOneWidget);
     await tap(tester, find.byKey(const Key('sso.unlink')));
     await tap(tester, find.byKey(const Key('sso.unlink.confirm')));

@@ -5,6 +5,7 @@ import '../../core/api/api_error.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import '../../core/toast/toast.dart';
+import 'settings_layout.dart';
 
 const minPasswordLength = 12;
 
@@ -15,31 +16,23 @@ class PasswordPanel extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
-    return Row(
-      children: [
-        const Icon(Icons.key_outlined),
-        const SizedBox(width: 16),
-        Expanded(
-          child: Text(
-            l.password,
-            style: Theme.of(context).textTheme.titleSmall,
-          ),
-        ),
-        FilledButton.tonal(
-          key: const Key('password.change'),
-          onPressed: () async {
-            final totp = ref.read(currentUserProvider)?.totpEnabled ?? false;
-            final ok = await showDialog<bool>(
-              context: context,
-              builder: (_) => ChangePasswordDialog(needsCode: totp),
-            );
-            if (ok == true && context.mounted) {
-              context.toasts.show(l.passwordChanged);
-            }
-          },
-          child: Text(l.passwordChange),
-        ),
-      ],
+    return SettingsAction(
+      icon: const Icon(Icons.key_outlined),
+      title: l.password,
+      button: FilledButton.tonal(
+        key: const Key('password.change'),
+        onPressed: () async {
+          final totp = ref.read(currentUserProvider)?.totpEnabled ?? false;
+          final ok = await showDialog<bool>(
+            context: context,
+            builder: (_) => ChangePasswordDialog(needsCode: totp),
+          );
+          if (ok == true && context.mounted) {
+            context.toasts.show(l.passwordChanged);
+          }
+        },
+        child: Text(l.passwordChange),
+      ),
     );
   }
 }

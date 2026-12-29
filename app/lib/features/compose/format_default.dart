@@ -41,7 +41,7 @@ class DefaultFormatPanel extends ConsumerWidget {
     final l = context.l10n;
     final format = ref.watch(defaultBodyFormatProvider);
     return ListTile(
-      contentPadding: EdgeInsets.zero,
+      leading: const Icon(Icons.text_format),
       title: Text(l.defaultFormat),
       subtitle: Text(l.defaultFormatHint),
       trailing: DropdownButton<BodyFormat>(

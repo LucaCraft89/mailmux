@@ -76,7 +76,7 @@ does.
 
 ### 4. Link your user
 
-Each person does this once, in the browser: **Settings → Security → Link**, then type the
+Each person does this once, in the browser: **Settings → your name → Link**, then type the
 Mailmux password and sign in to Authentik.
 
 From then on the sign-in page shows **Sign in with Authentik**. In the apps for Android,
@@ -104,7 +104,7 @@ The steps are the same everywhere:
 2. At the provider, create a **confidential** web client for the **authorization code** flow
    with that redirect URI, and the scopes `openid`, `email` and `profile`.
 3. Enter the issuer address, client ID and client secret in Mailmux.
-4. Everyone links their user in **Settings → Security**.
+4. Everyone links their user in **Settings → your name**.
 
 | Provider | Issuer address |
 | --- | --- |

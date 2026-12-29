@@ -10,6 +10,7 @@ import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import '../../core/toast/toast.dart';
 import '../theme/theme_settings.dart';
+import 'settings_layout.dart';
 
 /// Two-factor login: turn on (QR + password + code, then recovery codes),
 /// new recovery codes, turn off. Every change asks for the password again so
@@ -92,32 +93,20 @@ class TotpPanel extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Icon(
-              enabled ? Icons.verified_user : Icons.shield_outlined,
-              color: enabled ? theme.colorScheme.primary : null,
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(l.totpTitle, style: theme.textTheme.titleSmall),
-                  Text(
-                    enabled ? l.totpOn : l.totpOff,
-                    style: theme.textTheme.bodySmall,
-                  ),
-                ],
-              ),
-            ),
-            if (!enabled)
-              FilledButton.tonal(
-                key: const Key('totp.enable'),
-                onPressed: () => _enroll(context, ref),
-                child: Text(l.totpEnable),
-              ),
-          ],
+        SettingsAction(
+          icon: Icon(
+            enabled ? Icons.verified_user : Icons.shield_outlined,
+            color: enabled ? theme.colorScheme.primary : null,
+          ),
+          title: l.totpTitle,
+          hint: enabled ? l.totpOn : l.totpOff,
+          button: enabled
+              ? null
+              : FilledButton.tonal(
+                  key: const Key('totp.enable'),
+                  onPressed: () => _enroll(context, ref),
+                  child: Text(l.totpEnable),
+                ),
         ),
         if (enabled) ...[
           const SizedBox(height: 8),

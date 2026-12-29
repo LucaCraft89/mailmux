@@ -255,3 +255,15 @@ class FakeTray implements NoticeTray {
     List<MailNotice> fresh = const [],
   }) async {}
 }
+
+/// Opens the settings and there the page behind the row [name], a
+/// `SettingsPage`.
+Future<void> openSettingsPage(WidgetTester tester, String name) async {
+  await tester.tap(find.text('Settings').first);
+  await settle(tester);
+  final row = find.byKey(Key('settings.page.$name'));
+  await tester.ensureVisible(row);
+  await settle(tester);
+  await tester.tap(row);
+  await settle(tester);
+}

@@ -9,6 +9,7 @@ import '../../core/toast/toast.dart';
 import '../../core/util/dates.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
+import 'settings_layout.dart';
 
 final passkeyListProvider = FutureProvider.autoDispose<List<PasskeyInfo>>(
   (ref) => ref.watch(apiProvider).passkeys(),
@@ -65,7 +66,6 @@ class PasskeyPanel extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
-    final theme = Theme.of(context);
     final locale = Localizations.localeOf(context).toString();
     final here = ref.watch(passkeysProvider).supported;
     final usable = ref.watch(passkeysUsableProvider).value;
@@ -73,35 +73,21 @@ class PasskeyPanel extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            const Icon(Icons.fingerprint),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(l.passkeysTitle, style: theme.textTheme.titleSmall),
-                  Text(
-                    !here
-                        ? l.passkeysNeedBrowser
-                        : usable == false
-                        ? l.passkeysNeedUrl
-                        : l.passkeysBody,
-                    style: theme.textTheme.bodySmall,
-                  ),
-                ],
-              ),
-            ),
-            if (usable ?? false) ...[
-              const SizedBox(width: 8),
-              FilledButton.tonal(
-                key: const Key('passkey.add'),
-                onPressed: () => _add(context, ref),
-                child: Text(l.passkeyAdd),
-              ),
-            ],
-          ],
+        SettingsAction(
+          icon: const Icon(Icons.fingerprint),
+          title: l.passkeysTitle,
+          hint: !here
+              ? l.passkeysNeedBrowser
+              : usable == false
+              ? l.passkeysNeedUrl
+              : l.passkeysBody,
+          button: usable ?? false
+              ? FilledButton.tonal(
+                  key: const Key('passkey.add'),
+                  onPressed: () => _add(context, ref),
+                  child: Text(l.passkeyAdd),
+                )
+              : null,
         ),
         for (final k in keys)
           ListTile(

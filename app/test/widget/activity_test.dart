@@ -39,8 +39,7 @@ void main() {
         };
       },
     );
-    await tester.tap(find.text('Settings'));
-    await settle(tester);
+    await openSettingsPage(tester, 'signIn');
     expect(find.textContaining('Device '), findsNWidgets(4));
     expect(find.text('Device 0'), findsOneWidget);
     await tester.tap(find.text('Show 5 more'));

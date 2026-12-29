@@ -5,7 +5,7 @@ description: 'Scheduled send, undo send, aliases, signatures and large attachmen
 
 # Writing and sending
 
-- **Format**: Markdown with a preview, formatted text, or plain text. Settings, Sending
+- **Format**: Markdown with a preview, formatted text, or plain text. Settings, Writing
   picks the one you start with.
 - **From**: the account that was written to, or its alias. You can change it. Gmail's
   addresses under *Send mail as* are there by themselves, with their names.

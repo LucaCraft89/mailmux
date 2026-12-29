@@ -9,7 +9,7 @@
   "addImapAccount": "Add IMAP, POP3, JMAP or Exchange account",
   "admin": "Administration",
   "appPasswordHint": "This provider requires an app password when two-step verification is on.",
-  "appearance": "Appearance",
+  "appearance": "Look",
   "attachmentUnnamed": "attachment",
   "back": "Back",
   "bannerGoingDown": "The server is restarting. Changes will sync when it is back.",
@@ -525,7 +525,6 @@
   "passwordKeepHint": "Leave empty to keep the current password (same servers only)",
   "passwordRequired": "Enter the password: the server settings changed",
   "dontSuggest": "Don't suggest",
-  "sendingSection": "Sending",
   "undoSend": "Undo send",
   "undoSendHint": "How long a sent message can still be taken back",
   "defaultFormat": "Default format",
@@ -716,8 +715,8 @@
   "actionReadUnread": "Read / unread",
   "actionNone": "Nothing",
   "actionAuto": "Folder's main action",
-  "customize": "Customize",
-  "customizeHint": "Swipes, row and toolbar buttons, and the navigation list",
+  "customize": "Swipes and buttons",
+  "customizeHint": "Swipe actions, toolbar, menu",
   "swipeActions": "Swipe actions",
   "swipeRight": "Swipe right",
   "swipeLeft": "Swipe left",
@@ -822,7 +821,7 @@
     }
   },
   "rules": "Rules",
-  "rulesHint": "Sort, label or archive new mail as it arrives",
+  "rulesHint": "Sort, label or archive new mail",
   "rulesIntro": "Rules act on new mail as it arrives, in this order. A rule is a search: anything that works in the search bar works here.",
   "rulesEmpty": "No rules yet",
   "rulesImport": "Import filters",
@@ -1174,7 +1173,7 @@
     }
   },
   "contactsTitle": "Contacts",
-  "contactsHint": "Your address book: names, added addresses and vCard import",
+  "contactsHint": "Address book, import and sync",
   "contactsSearch": "Search names and addresses",
   "contactsAll": "Everyone",
   "contactsSaved": "Saved",
@@ -1642,7 +1641,7 @@
   "ssoUnlinkBody": "You can still sign in with your password. Devices already signed in stay signed in.",
   "ssoLinked": "Account linked",
   "ssoTaken": "That account is already linked to another user",
-  "ssoUnlinked": "That account isn't linked to a Mailmux user yet. Sign in with your password, then link it in Settings, under Security.",
+  "ssoUnlinked": "That account isn't linked to a Mailmux user yet. Sign in with your password, then link it in Settings, under your name.",
   "ssoFailed": "Single sign-on didn't work. Try again.",
   "ssoUnreachable": "The sign-in provider can't be reached right now",
   "ssoAdminIntro": "Lets people sign in through Authentik, Keycloak, Authelia, Google or another OpenID Connect provider. Create a confidential web application there with this redirect URI. Each user then links their own account in Settings.",
@@ -2345,7 +2344,6 @@
   "sendErrorInterrupted": "sending was interrupted. Check Sent before trying again",
   "pushNotSent": "A message was not sent",
   "bannerOffline": "Server unreachable. Showing the mail saved on this device.",
-  "offlineSection": "Offline",
   "offlineKeep": "Keep recent mail on this device",
   "offlineKeepHint": "Read the newest conversations and anything you opened without a connection. Signing out removes them. Turn off on a shared device.",
   "changeQueued": "Will be done when the server is back",
@@ -2510,7 +2508,7 @@
     }
   },
   "signatures": "Signatures",
-  "signaturesHint": "Added to new messages and replies, one for each account",
+  "signaturesHint": "Below your messages, one per account",
   "signatureNone": "No signature",
   "signatureSame": "Same as for new messages",
   "signatureOther": "A different one",
@@ -3722,5 +3720,41 @@
   "pushReplySending": "Sending your reply…",
   "pushReplyFailed": "Your reply was not sent. Tap to open it.",
   "pushDetailsHintComputer": "Shows each conversation with its first line and buttons. Off: only how many messages there are.",
-  "pushReplySent": "Your reply is on its way"
+  "pushReplySent": "Your reply is on its way",
+  "settingsEveryday": "Everyday",
+  "settingsAdvanced": "Advanced",
+  "settingsSignIn": "Sign-in and devices",
+  "settingsSignInHint": "Password, two-factor, devices",
+  "settingsAccounts": "Mail accounts",
+  "settingsConnected": "{count, plural, =0{None yet} =1{1 connected} other{{count} connected}}",
+  "@settingsConnected": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "settingsLikeDevice": "Like the device",
+  "settingsLookHint": "{mode}, colours, font, density",
+  "@settingsLookHint": {
+    "placeholders": {
+      "mode": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsPushOn": "On for this device",
+  "settingsPushOff": "Off for this device",
+  "settingsReading": "Reading",
+  "settingsReadingHint": "Dark mail, pictures, reading pane",
+  "settingsWriting": "Writing",
+  "settingsWritingHint": "Format, saved texts",
+  "settingsInbox": "Inbox and clean-up",
+  "settingsInboxHint": "Tabs, labels, blocking, storage",
+  "settingsOrder": "Order",
+  "settingsCleanUp": "Clean-up",
+  "settingsAi": "AI and agents",
+  "settingsAiHint": "What may read your mail",
+  "settingsOfflineMail": "Offline mail",
+  "settingsAboutHint": "Version, updates, report a problem"
 }

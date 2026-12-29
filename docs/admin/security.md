@@ -31,7 +31,7 @@ refuses to start as a database superuser, for whom that wall does not exist.
 - [Two-factor codes, passkeys](../guide/safety#two-factor-login) and
   [single sign-on](./sso).
 - Every new sign-in sends a notice to the user's other devices. **Settings,
-  Security** lists the devices and signs them out.
+  Sign-in and devices**, under your name, lists them and signs them out.
 - The setup page works only until the first user exists. Create yours right after
   the installation.
 
