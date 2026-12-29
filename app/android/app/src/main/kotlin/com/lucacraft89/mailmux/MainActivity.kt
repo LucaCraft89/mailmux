@@ -19,6 +19,15 @@ class MainActivity : FlutterActivity() {
                 result.notImplemented()
             }
         }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mailmux/outside").setMethodCallHandler { call, result ->
+            if (call.method == "take") {
+                val request = OutsideActivity.waiting
+                OutsideActivity.waiting = null
+                if (request == null) result.success(null) else request.whenReady(result::success)
+            } else {
+                result.notImplemented()
+            }
+        }
         speech = Speech(this).also { MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mailmux/speech").setMethodCallHandler(it) }
         // The colour Android took from the wallpaper.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mailmux/device_color").setMethodCallHandler { _, result ->

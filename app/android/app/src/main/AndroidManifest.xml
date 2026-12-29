@@ -29,6 +29,12 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- "Open your email app" in other apps. -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.APP_EMAIL"/>
+            </intent-filter>
         </activity>
         <!-- Signing in through the browser ends here. -->
         <activity
@@ -44,6 +50,31 @@
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <!-- The older name: servers of any version send browsers here. -->
                 <data android:scheme="io.github.lucacraft89.mailmux" android:host="signed-in"/>
+            </intent-filter>
+        </activity>
+        <!-- Email addresses tapped and things shared in other apps. -->
+        <activity
+            android:name=".OutsideActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SENDTO"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:scheme="mailto"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="mailto"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <action android:name="android.intent.action.SEND_MULTIPLE"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="*/*"/>
             </intent-filter>
         </activity>
         <!-- Gets the pushes, in place of the plugin's own service. -->

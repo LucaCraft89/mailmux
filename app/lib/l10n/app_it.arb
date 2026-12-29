@@ -330,6 +330,7 @@
   "removeAttachment": "Rimuovi",
   "uploading": "Caricamento…",
   "plainText": "Testo semplice",
+  "sharedFileUnreadable": "Impossibile leggere {name}",
   "fileTooLarge": "{name} supera i 25 MB",
   "uploadFailed": "Caricamento non riuscito: {error}",
   "accountGroups": "Gruppi",

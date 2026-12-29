@@ -592,6 +592,14 @@
   "removeAttachment": "Remove",
   "uploading": "Uploading…",
   "plainText": "Plain text",
+  "sharedFileUnreadable": "{name} could not be read",
+  "@sharedFileUnreadable": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "fileTooLarge": "{name} is larger than 25 MB",
   "@fileTooLarge": {
     "placeholders": {

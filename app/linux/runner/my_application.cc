@@ -14,6 +14,9 @@ struct _MyApplication {
   GtkWindow* window;
   FlMethodChannel* channel;
   FlMethodChannel* device_color;
+  FlMethodChannel* outside;
+  // A mailto link that the app has not taken yet.
+  gchar* mailto;
   // Started without a window, which shows when it is asked for.
   gboolean background;
   // Closing the window hides it.
@@ -114,6 +117,37 @@ static void device_color_call_cb(FlMethodChannel*, FlMethodCall* call,
   fl_method_call_respond_success(call, value, nullptr);
 }
 
+// The channel "mailmux/outside": take. "changed" goes the other way.
+static void outside_call_cb(FlMethodChannel*, FlMethodCall* call,
+                            gpointer data) {
+  MyApplication* self = MY_APPLICATION(data);
+  if (strcmp(fl_method_call_get_name(call), "take") != 0) {
+    fl_method_call_respond_not_implemented(call, nullptr);
+    return;
+  }
+  g_autoptr(FlValue) value = nullptr;
+  if (self->mailto == nullptr) {
+    value = fl_value_new_null();
+  } else {
+    value = fl_value_new_map();
+    fl_value_set_string_take(value, "mailto",
+                             fl_value_new_string(self->mailto));
+    g_clear_pointer(&self->mailto, g_free);
+  }
+  fl_method_call_respond_success(call, value, nullptr);
+}
+
+// The action "mailto", also from a second start.
+static void mailto_cb(GSimpleAction*, GVariant* link, gpointer data) {
+  MyApplication* self = MY_APPLICATION(data);
+  g_free(self->mailto);
+  self->mailto = g_variant_dup_string(link, nullptr);
+  if (self->outside != nullptr) {
+    fl_method_channel_invoke_method(self->outside, "changed", nullptr, nullptr,
+                                    nullptr, nullptr);
+  }
+}
+
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
@@ -167,6 +201,11 @@ static void my_application_activate(GApplication* application) {
   fl_method_channel_set_method_call_handler(
       self->device_color, device_color_call_cb, self, nullptr);
 
+  self->outside = fl_method_channel_new(messenger, "mailmux/outside",
+                                        FL_METHOD_CODEC(codec));
+  fl_method_channel_set_method_call_handler(self->outside, outside_call_cb,
+                                            self, nullptr);
+
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
 
@@ -196,6 +235,14 @@ static gboolean my_application_local_command_line(GApplication* application,
     return TRUE;
   }
   self->background = g_strv_contains(args, "--background");
+  for (gchar** a = args; *a != nullptr; a++) {
+    if (g_ascii_strncasecmp(*a, "mailto:", 7) == 0 &&
+        g_utf8_validate(*a, -1, nullptr)) {
+      g_action_group_activate_action(G_ACTION_GROUP(application), "mailto",
+                                     g_variant_new_string(*a));
+      break;
+    }
+  }
   if (!(self->background && remote)) {
     g_application_activate(application);
   }
@@ -211,6 +258,10 @@ static void my_application_startup(GApplication* application) {
   g_signal_connect_swapped(quit, "activate", G_CALLBACK(g_application_quit),
                            application);
   g_action_map_add_action(G_ACTION_MAP(application), G_ACTION(quit));
+  g_autoptr(GSimpleAction) mailto =
+      g_simple_action_new("mailto", G_VARIANT_TYPE_STRING);
+  g_signal_connect(mailto, "activate", G_CALLBACK(mailto_cb), application);
+  g_action_map_add_action(G_ACTION_MAP(application), G_ACTION(mailto));
   const gchar* keys[] = {"<Control>q", nullptr};
   gtk_application_set_accels_for_action(GTK_APPLICATION(application),
                                         "app.quit", keys);
@@ -231,6 +282,8 @@ static void my_application_dispose(GObject* object) {
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
   g_clear_object(&self->channel);
   g_clear_object(&self->device_color);
+  g_clear_object(&self->outside);
+  g_clear_pointer(&self->mailto, g_free);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }
 

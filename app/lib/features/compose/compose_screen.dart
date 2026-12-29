@@ -296,6 +296,11 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
     for (final c in _texts) {
       c.addListener(_onEdit);
     }
+    if (widget.draft.files.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _ingest(widget.draft.files, inlineImages: false),
+      );
+    }
     final title = widget.title;
     if (title != null) {
       void sync() => title.value = _subject.text.trim();

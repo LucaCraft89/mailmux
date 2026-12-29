@@ -3,6 +3,7 @@ import 'dart:convert';
 import '../../core/api/models.dart';
 import '../../core/offline/letters.dart';
 import '../../core/util/emails.dart';
+import 'body_editor.dart' show PickedFile;
 import 'outgoing.dart';
 
 /// Initial composer content. Built for new mail, reply and reply-all.
@@ -22,6 +23,7 @@ class ComposeDraft {
     this.revision,
     this.format,
     this.attachments = const [],
+    this.files = const [],
     this.letter,
     this.sign = true,
     this.quoted = false,
@@ -121,6 +123,9 @@ class ComposeDraft {
   /// How [body] is written; null for the user's default (new mail).
   final BodyFormat? format;
   final List<Attachment> attachments;
+
+  /// Attached when the composer opens.
+  final List<PickedFile> files;
 
   /// `Re:` once, case-insensitively (also recognises Italian `R:`).
   static String replySubject(String s) {
