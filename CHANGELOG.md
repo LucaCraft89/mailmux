@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-beta.6
+
+- **Address colours** have a fourth style, made of Material 3 Expressive parts: *Shape* gives the
+  sender's picture a shape and a tone of the address the mail is for
+
 ## 0.1.0-beta.5
 
 - **Settings, More theme options** has Google Sans Flex as a font. It takes the place of the

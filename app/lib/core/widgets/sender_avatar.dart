@@ -2,6 +2,8 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_color_utilities/material_color_utilities.dart'
+    show Blend;
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/auth/session_controller.dart';
@@ -53,10 +55,33 @@ String initialOf(String name, String address) {
   return '?';
 }
 
+/// A shape of the Material library in the tone of [color].
+typedef AvatarShape = ({Color color, RoundedPolygon shape});
+
+final _tones = <(int, int, Brightness), (Color, Color)>{};
+
+/// Container and content colour for [color], drawn toward the theme.
+(Color, Color) avatarTones(ColorScheme cs, Color color) {
+  final key = (color.toARGB32(), cs.primary.toARGB32(), cs.brightness);
+  if (_tones.length > 200) _tones.clear();
+  return _tones[key] ??= () {
+    final s = ColorScheme.fromSeed(
+      seedColor: Color(Blend.harmonize(key.$1, key.$2)),
+      brightness: cs.brightness,
+    );
+    // The container of light themes is too pale next to a tinted row.
+    return (
+      cs.brightness == Brightness.dark ? s.primaryContainer : s.inversePrimary,
+      s.onPrimaryContainer,
+    );
+  }();
+}
+
 /// A sender's picture: a letter circle, replaced by the server's picture
 /// (brand logo, Gravatar or site icon) when there is one. When [selected] it
 /// flips over to a check mark. [badge] is the account colour, shown as a
-/// small dot on the corner in views that mix accounts.
+/// small dot on the corner in views that mix accounts. [shape] says the same
+/// with the outline: a letter fills it, a picture sits on it.
 class SenderAvatar extends ConsumerWidget {
   const SenderAvatar({
     super.key,
@@ -67,6 +92,7 @@ class SenderAvatar extends ConsumerWidget {
     this.selected = false,
     this.badge,
     this.badgeBorder,
+    this.shape,
   });
 
   final String address;
@@ -80,6 +106,7 @@ class SenderAvatar extends ConsumerWidget {
 
   /// Ring around the badge: the colour behind the avatar.
   final Color? badgeBorder;
+  final AvatarShape? shape;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -88,7 +115,31 @@ class SenderAvatar extends ConsumerWidget {
     final image = addr.isEmpty
         ? null
         : ref.watch(avatarProvider((email: addr, verified: verified))).value;
-    final (bg, fg) = letterColors(addr, Theme.of(context).brightness);
+    final shape = this.shape;
+    final (bg, fg) = shape != null
+        ? avatarTones(cs, shape.color)
+        : letterColors(addr, Theme.of(context).brightness);
+    // Shapes look smaller than a circle of their size, but for the square.
+    final grow = shape == null || shape.shape == MaterialShapes.square
+        ? 0.0
+        : size * 0.15;
+    Widget outlined(Color color, Widget child) => shape == null
+        ? child
+        : OverflowBox(
+            maxWidth: size + grow,
+            maxHeight: size + grow,
+            child: Container(
+              width: size + grow,
+              height: size + grow,
+              alignment: Alignment.center,
+              decoration: ShapeDecoration(
+                color: color,
+                shape: MaterialShapeBorder(shape: shape.shape),
+              ),
+              child: child,
+            ),
+          );
+    final inner = shape == null || image == null ? size : size * 0.75;
     final letter = Container(
       key: const ValueKey('letter'),
       color: bg,
@@ -103,9 +154,9 @@ class SenderAvatar extends ConsumerWidget {
         ),
       ),
     );
-    final front = ClipOval(
+    final picture = ClipOval(
       child: SizedBox.square(
-        dimension: size,
+        dimension: inner,
         child: AnimatedSwitcher(
           duration: Durations.medium2,
           child: image == null
@@ -125,11 +176,22 @@ class SenderAvatar extends ConsumerWidget {
         ),
       ),
     );
-    final back = Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(color: cs.primary, shape: BoxShape.circle),
-      child: Icon(Icons.check, color: cs.onPrimary, size: size * 0.55),
+    final front = SizedBox.square(
+      dimension: size,
+      child: outlined(bg, picture),
+    );
+    final check = Icon(Icons.check, color: cs.onPrimary, size: size * 0.55);
+    final back = SizedBox.square(
+      dimension: size,
+      child: shape != null
+          ? outlined(cs.primary, check)
+          : DecoratedBox(
+              decoration: BoxDecoration(
+                color: cs.primary,
+                shape: BoxShape.circle,
+              ),
+              child: check,
+            ),
     );
     return SizedBox.square(
       dimension: size,

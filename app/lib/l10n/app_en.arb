@@ -3661,6 +3661,7 @@
   "marksBar": "Bar",
   "marksFade": "Fade",
   "marksDot": "Dot",
+  "marksShape": "Shape",
   "marksChange": "Change colour",
   "pushThisPhoneHint": "Get a notice when new mail arrives, even while Mailmux is closed.",
   "pushDetails": "Sender and subject in notifications",
