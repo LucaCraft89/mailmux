@@ -12,6 +12,7 @@ import '../../features/compose/quick_reply.dart';
 import '../api/api_client.dart';
 import '../api/api_error.dart';
 import '../api/models.dart';
+import '../home_widget/home_widget_io.dart';
 import '../platform/platform_info.dart';
 import '../offline/letters.dart' show newUuid;
 import '../storage/credential_store.dart';
@@ -532,17 +533,35 @@ void _onMessage(PushMessage message, String instance) {
 Future<void> _showPush(Uint8List content) async {
   final notice = noticeForBytes(content, devicePushStrings());
   if (notice == null) return;
+  final widget = notice.tag == PushNotice.newMailTag
+      ? _refreshWidget()
+      : Future.value(true);
   try {
     await _ensureNotifications();
     if (notice.tag == PushNotice.newMailTag && await showNewMail()) return;
     await _show(notice);
   } catch (e) {
     debugPrint('notification failed: $e');
+  } finally {
+    // The engine may end with this.
+    await widget;
   }
 }
 
-/// What `ConnectionService.kt` starts, without a window: `ask` for where to
-/// listen, or `show` with a push.
+Future<bool> _refreshWidget() async {
+  try {
+    final api = await _storedApi();
+    if (api != null) return await homeWidget()?.refresh(api) ?? true;
+    await homeWidget()?.clear();
+    return true;
+  } catch (e) {
+    debugPrint('home screen widget: $e');
+    return false;
+  }
+}
+
+/// What `Headless.kt` starts, without a window: `ask` for where to listen,
+/// `show` with a push, or `widget` for the one on the home screen.
 @pragma('vm:entry-point')
 Future<void> connectionMain(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -555,6 +574,8 @@ Future<void> connectionMain(List<String> args) async {
         answer = {'url': api?.pushListenUrl.toString(), 'token': api?.token};
       case ['show', final push]:
         await _showPush(utf8.encode(push));
+      case ['widget']:
+        answer = await _refreshWidget();
     }
   } catch (e) {
     debugPrint('connection: $e');

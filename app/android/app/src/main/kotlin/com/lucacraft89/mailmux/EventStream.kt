@@ -29,6 +29,8 @@ class EventStream(address: String, private val token: String, private val last: 
     /** When something last came in (`elapsedRealtime`). */
     @Volatile var heard = SystemClock.elapsedRealtime()
         private set
+    /** For how long nothing has. */
+    val silent get() = SystemClock.elapsedRealtime() - heard
     private var opened = 0L
     val lasted get() = if (opened == 0L) 0 else heard - opened
 

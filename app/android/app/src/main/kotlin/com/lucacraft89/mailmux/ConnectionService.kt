@@ -19,13 +19,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
-import io.flutter.FlutterInjector
-import io.flutter.embedding.engine.FlutterEngine
-import io.flutter.embedding.engine.dart.DartExecutor.DartEntrypoint
-import io.flutter.plugin.common.MethodChannel
 import java.io.IOException
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /**
@@ -79,7 +73,7 @@ class ConnectionService : Service() {
         }
         if (!foreground()) return
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(networks)
-        alarm(true)
+        alarm(CHECK_MS)
         thread(name = "connection") { run() }
     }
 
@@ -102,7 +96,7 @@ class ConnectionService : Service() {
             again()
         }
         runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networks) }
-        if (!state.getBoolean(ON, false)) alarm(false)
+        if (!state.getBoolean(ON, false)) alarm(null)
         super.onDestroy()
     }
 
@@ -161,26 +155,32 @@ class ConnectionService : Service() {
 
     /**
      * Timers stand still while the phone sleeps, so nobody would notice that a
-     * connection is dead: an alarm looks at it now and then.
+     * connection is dead, or try again: an alarm sees to it.
      */
     private fun check() {
-        alarm(true)
-        synchronized(lock) {
-            val s = stream
-            if (s != null && SystemClock.elapsedRealtime() - s.heard < DEAD_MS) return
-            awake.acquire(30_000)
-            again()
-        }
+        val s = synchronized(lock) { stream }
+        if (s != null && s.silent < DEAD_MS) return alarm(DEAD_MS - s.silent)
+        alarm(CHECK_MS)
+        awake.acquire(AWAKE_MS)
+        // What came in while the phone slept may not have been read yet.
+        main.postDelayed({
+            synchronized(lock) {
+                if (stream === s && (s == null || s.silent >= DEAD_MS)) again()
+            }
+        }, if (s == null) 0 else 3_000)
     }
 
-    private fun alarm(on: Boolean) {
+    /** Has [check] called in so long. Null: not any more. */
+    private fun alarm(wait: Long?) {
         val check = PendingIntent.getBroadcast(this, 0, Intent(this, ConnectionReceiver::class.java), PendingIntent.FLAG_IMMUTABLE)
         val alarms = getSystemService(AlarmManager::class.java)
-        if (on) {
-            alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + CHECK_MS, check)
-        } else {
-            alarms.cancel(check)
-        }
+        if (wait == null) return alarms.cancel(check)
+        val at = SystemClock.elapsedRealtime() + maxOf(wait, 30_000)
+        // On time, which Android allows apps that may use the battery freely.
+        // Otherwise it can take it nearly twice as long.
+        val exact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarms.canScheduleExactAlarms()
+        if (exact && runCatching { alarms.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, check) }.isSuccess) return
+        alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, check)
     }
 
     private fun run() {
@@ -218,6 +218,8 @@ class ConnectionService : Service() {
                     else -> throw IOException("the server answered ${s.status}")
                 }
                 tell(true)
+                alarm(DEAD_MS)
+                awake.release()
                 while (true) {
                     val (id, notice) = s.next() ?: break
                     fails = 0
@@ -240,7 +242,18 @@ class ConnectionService : Service() {
                 fails++
                 val wait = if (network == null) CHECK_MS else minOf(FIRST_MS shl minOf(fails - 1, 6), LONGEST_MS)
                 if (fails > 2) tell(false)
-                if (!kicked && !ended) lock.wait(wait)
+                // The phone must not fall asleep over the first tries, and
+                // later ones need the alarm.
+                if (kicked || ended) return@synchronized
+                if (network != null && fails <= AWAKE_TRIES) {
+                    awake.acquire(AWAKE_MS)
+                    // Should it do so over a slow one.
+                    alarm(AWAKE_MS)
+                } else {
+                    alarm(wait)
+                    awake.release()
+                }
+                lock.wait(wait)
             }
         }
     }
@@ -251,33 +264,7 @@ class ConnectionService : Service() {
         main.post { stopSelf() }
     }
 
-    /** Runs the app without a window for one thing. Null: that failed. */
-    private fun app(vararg what: String): Any? {
-        val done = CountDownLatch(1)
-        var answer: Any? = null
-        var engine: FlutterEngine? = null
-        main.post {
-            runCatching {
-                val e = FlutterEngine(this).also { engine = it }
-                NoticePictures.register(e.dartExecutor.binaryMessenger)
-                MethodChannel(e.dartExecutor.binaryMessenger, "mailmux/connection_app").setMethodCallHandler { call, result ->
-                    answer = call.arguments
-                    result.success(null)
-                    done.countDown()
-                }
-                e.dartExecutor.executeDartEntrypoint(
-                    DartEntrypoint(FlutterInjector.instance().flutterLoader().findAppBundlePath(), "package:mailmux/core/push/push_android.dart", "connectionMain"),
-                    what.toList(),
-                )
-            }.onFailure {
-                Log.w(TAG, "the app does not start", it)
-                done.countDown()
-            }
-        }
-        done.await(SHOW_MS, TimeUnit.MILLISECONDS)
-        main.post { engine?.destroy() }
-        return answer
-    }
+    private fun app(vararg what: String) = Headless.run(this, SHOW_MS, *what)
 
     companion object {
         private const val TAG = "MailmuxConnection"
@@ -294,6 +281,8 @@ class ConnectionService : Service() {
 
         private const val CHECK_MS = 10 * 60_000L
         private const val DEAD_MS = 150_000L
+        private const val AWAKE_MS = 60_000L
+        private const val AWAKE_TRIES = 4
         private const val SHOW_MS = 60_000L
         private const val FIRST_MS = 3_000L
         private const val LONGEST_MS = 3 * 60_000L

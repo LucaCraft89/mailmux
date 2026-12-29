@@ -4,4 +4,17 @@
     <string name="connection_channel_description">Shown while Mailmux waits for new mail itself. You can turn this one off; new mail still arrives.</string>
     <string name="connection_fine">Waiting for new mail</string>
     <string name="connection_lost">Your server cannot be reached. Trying again</string>
+    <string name="widget_name">Inbox</string>
+    <string name="widget_description">The newest mail of all your accounts</string>
+    <string name="widget_inbox">Inbox</string>
+    <string name="widget_write">New message</string>
+    <string name="widget_loading">Looking for your mail…</string>
+    <string name="widget_signed_out">Open Mailmux to sign in</string>
+    <string name="widget_empty">No mail here</string>
+    <string name="widget_sample_one_who">Anna</string>
+    <string name="widget_sample_one_subject">Dinner on Friday?</string>
+    <string name="widget_sample_one_snippet">We could try the new place</string>
+    <string name="widget_sample_two_who">Bookshop</string>
+    <string name="widget_sample_two_subject">Your order is on its way</string>
+    <string name="widget_sample_two_snippet">It arrives tomorrow</string>
 </resources>

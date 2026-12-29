@@ -3,6 +3,7 @@ package com.lucacraft89.mailmux
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
@@ -11,10 +12,23 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var speech: Speech? = null
+    private var widget: MethodChannel? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        // Started again after it was put away: that one is done.
+        if (savedInstanceState == null) MailWidget.take(intent)
+        super.onCreate(savedInstanceState)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (MailWidget.take(intent)) widget?.invokeMethod("opened", null)
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         NoticePictures.register(flutterEngine.dartExecutor.binaryMessenger)
+        widget = MailWidget.register(this, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mailmux/sign_in").setMethodCallHandler { call, result ->
             if (call.method == "take") {
                 result.success(SignInReturnActivity.address)

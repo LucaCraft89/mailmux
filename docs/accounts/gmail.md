@@ -74,7 +74,7 @@ edit info**. It has nothing to do with Mailmux.
 
 ## Notes
 
-- Sync polls Gmail's history every ~30 s. Pub/Sub push is planned, not required.
+- Sync polls Gmail's history every ~10 s. Pub/Sub push is planned, not required.
 - Labels are real Gmail labels: changes made in Mailmux show up in Gmail and vice versa.
 - Sending goes through the Gmail API, so Gmail keeps the Sent copy.
 - Workspace accounts work if the Workspace admin allows third-party apps (best effort).

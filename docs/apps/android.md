@@ -62,6 +62,24 @@ which saves a little battery. **Change**, below the switch, takes you from one t
 | They come late | **Allow** below the switch, and autostart |
 | They come when the app opens | A proxy that holds answers back: turn off its [buffering](../install/proxy) |
 
+To see where the time goes, look at the [server's log](../admin/monitoring) after a late one:
+
+| The log says | Where the time went |
+| --- | --- |
+| `notification about new mail secs_since_sent=240` | The mail came late, or Mailmux heard of it late: see the page of your provider under [accounts](../accounts/) |
+| `a notification waited for its phone to connect waited_secs=240` | The phone was not connected: **Allow** and autostart, as above |
+| Neither, or small numbers | The phone had it in time, and showed it late |
+
+## On the home screen
+
+**Settings, This device, Inbox on the home screen** adds a widget with your newest mail: the
+same conversations as at the top of your inbox, from all accounts. Tap one to open it, or the
+pencil to write. Some home screens do not let apps add widgets; there, hold down an empty
+spot, choose **Widgets** and look for Mailmux.
+
+It follows the colours of your phone, and changes when a notification comes, while you use
+the app, and otherwise every half hour.
+
 ## Mailmux as your mail app
 
 Tap an email address on a web page or in another app, and Android offers Mailmux. Choose

@@ -153,9 +153,12 @@ pub async fn queue(tx: &mut Tx, sub: Uuid, notice: &serde_json::Value) -> Result
     Ok(live)
 }
 
+/// A notice with its number and when it was queued.
+pub type Waiting = (i64, serde_json::Value, DateTime<Utc>);
+
 /// What waits for the phone signed in as `session` after the notice `after`,
 /// oldest first. None: it gets none (any more).
-pub async fn waiting(tx: &mut Tx, session: Uuid, after: i64) -> Result<Option<Vec<(i64, serde_json::Value)>>> {
+pub async fn waiting(tx: &mut Tx, session: Uuid, after: i64) -> Result<Option<Vec<Waiting>>> {
     let sub: Option<Uuid> = sqlx::query_scalar(
         "SELECT p.id FROM push_subscriptions p JOIN sessions s ON s.id = p.session_id AND NOT s.revoked AND s.expires_at > now()
          WHERE p.session_id = $1 AND p.kind = 'app'",
@@ -164,12 +167,12 @@ pub async fn waiting(tx: &mut Tx, session: Uuid, after: i64) -> Result<Option<Ve
     .fetch_optional(&mut **tx)
     .await?;
     let Some(sub) = sub else { return Ok(None) };
-    let rows = sqlx::query("SELECT id, notice FROM push_waiting WHERE subscription_id = $1 AND id > $2 AND created_at > now() - interval '1 day' ORDER BY id")
+    let rows = sqlx::query("SELECT id, notice, created_at FROM push_waiting WHERE subscription_id = $1 AND id > $2 AND created_at > now() - interval '1 day' ORDER BY id")
         .bind(sub)
         .bind(after)
         .fetch_all(&mut **tx)
         .await?;
-    Ok(Some(rows.iter().map(|r| (r.get("id"), r.get("notice"))).collect()))
+    Ok(Some(rows.iter().map(|r| (r.get("id"), r.get("notice"), r.get("created_at"))).collect()))
 }
 
 /// The phone has everything up to `last`.

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import '../../core/brand.dart';
 import '../../core/desktop/desktop_app.dart';
+import '../../core/home_widget/home_widget.dart';
 import '../../core/push/device_push.dart';
 import '../../core/push/mail_notices.dart';
 import '../theme/theme_controller.dart' show sharedPreferencesProvider;
@@ -122,6 +123,10 @@ class HomeShell extends ConsumerWidget {
       if (!now.hasValue) return;
       final api = ref.read(apiProvider);
       unawaited(tidyMailNotices(api));
+      ref
+          .read(homeWidgetProvider)
+          ?.refresh(api, tabs: ref.read(inboxTabsProvider))
+          .ignore();
       if (ref.read(desktopAppProvider) case final desktop?) {
         MailNotices(api, desktop.mail(api), ref.read(sharedPreferencesProvider))
             .tidy()
