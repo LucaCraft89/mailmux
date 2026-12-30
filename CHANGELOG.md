@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-beta.8
+
+- Building the Docker image yourself works in an unprivileged LXC container too. It stopped with
+  *Cannot change ownership*
+
 ## 0.1.0-beta.7
 
 - **Your inbox on the Android home screen**: a widget with sender, subject and first line. A tap
