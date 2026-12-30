@@ -6,7 +6,9 @@
 FROM buildpack-deps:bookworm AS web
 ARG FLUTTER_VERSION=3.50.3
 RUN git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git /opt/flutter
-ENV PATH=/opt/flutter/bin:$PATH FLUTTER_SUPPRESS_ANALYTICS=true
+# Flutter's archives name owners that do not exist where Docker runs in an
+# unprivileged container: tar must not try to keep them.
+ENV PATH=/opt/flutter/bin:$PATH FLUTTER_SUPPRESS_ANALYTICS=true TAR_OPTIONS=--no-same-owner
 RUN flutter --disable-analytics && flutter precache --web --no-android --no-ios --no-linux --no-windows --no-macos
 WORKDIR /app
 COPY app/pubspec.yaml app/pubspec.lock ./
