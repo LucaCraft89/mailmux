@@ -26,7 +26,7 @@ people you know and senders whose address is verified, and keeps up with changes
 With more than one connected:
 
 - One is the **main** calendar. Everything goes there unless you say otherwise.
-- **Events from mail to** gives a mail account its own calendar, so that invitations to your
+- **Events from mail to** gives a mail account or a single address its own calendar, so that invitations to your
   work address go to the calendar of your work.
 - The arrow next to **Add to calendar** puts a single event into any other. If it was in one
   already, it moves.

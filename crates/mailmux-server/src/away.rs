@@ -56,8 +56,9 @@ async fn one(st: &AppState, user: UserId, id: MessageId) -> anyhow::Result<bool>
     let now = Utc::now();
     let Some(away) = store::get(&mut tx, user).await?.filter(|a| a.on_at(now)) else { return Ok(true) };
     let row = messages::get_message(&mut tx, id).await?;
+    let some = away.accounts.contains(&row.account_id.0) || away.addresses.iter().any(|a| a.account_id == row.account_id.0);
     let old = row.date.is_some_and(|d| d < now - MAX_AGE || d < away.starts);
-    if old || !away.accounts.contains(&row.account_id.0) || !crate::auto_calendar::in_reach(&row.mailboxes) {
+    if old || !some || !crate::auto_calendar::in_reach(&row.mailboxes) {
         return Ok(true);
     }
     let dkim = messages::dkim_domain(&mut tx, id).await?;
@@ -88,7 +89,8 @@ async fn one(st: &AppState, user: UserId, id: MessageId) -> anyhow::Result<bool>
         return Ok(true);
     }
     // From the address they wrote to.
-    let Some(me) = std::iter::once(&acc.email).chain(&acc.aliases).find(|a| names(&parsed, a)).cloned() else {
+    let mine = |a: &&String| away.covers(acc.id.0, a) && names(&parsed, a);
+    let Some(me) = std::iter::once(&acc.email).chain(&acc.aliases).find(mine).cloned() else {
         return Ok(true);
     };
     let acc = acc.writing_as(&me);

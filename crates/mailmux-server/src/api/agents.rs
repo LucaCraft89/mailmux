@@ -3,6 +3,7 @@
 
 use axum::extract::{Path, State};
 use axum::Json;
+use mailmux_store::groups::{own_addresses, GroupAddress};
 use mailmux_store::{accounts, agents, labels, Tx};
 use serde::Deserialize;
 use serde_json::json;
@@ -28,6 +29,10 @@ pub struct NewAgent {
     pub(super) name: String,
     /// Accounts it may read; null: all, also ones added later.
     account_ids: Option<Vec<Uuid>>,
+    /// Single addresses of further accounts; only next to `account_ids`,
+    /// which can be empty then.
+    #[serde(default)]
+    addresses: Vec<GroupAddress>,
     /// Only conversations with one of these labels; null: no such limit.
     label_ids: Option<Vec<Uuid>>,
     /// May also organise mail and write drafts.
@@ -42,7 +47,7 @@ pub struct UpdateAgent {
 
 impl NewAgent {
     pub(super) fn limits(&self) -> agents::Limits<'_> {
-        agents::Limits { accounts: self.account_ids.as_deref(), labels: self.label_ids.as_deref(), can_change: self.can_change }
+        agents::Limits { accounts: self.account_ids.as_deref(), addresses: &self.addresses, labels: self.label_ids.as_deref(), can_change: self.can_change }
     }
 }
 
@@ -54,9 +59,16 @@ pub(super) async fn checked(tx: &mut Tx, req: &mut NewAgent) -> ApiResult<()> {
     }
     if let Some(ids) = &req.account_ids {
         let own = accounts::list_accounts(tx).await?;
-        if ids.is_empty() || !ids.iter().all(|id| own.iter().any(|a| a.id.0 == *id)) {
+        let addresses = own_addresses(tx, ids, &req.addresses).await?;
+        if addresses.len() != req.addresses.len() {
+            return Err(ApiError::BadRequest("addresses: some of your addresses, not of accounts in account_ids".into()));
+        }
+        req.addresses = addresses;
+        if (ids.is_empty() && req.addresses.is_empty()) || !ids.iter().all(|id| own.iter().any(|a| a.id.0 == *id)) {
             return Err(ApiError::BadRequest("account_ids: some of your accounts".into()));
         }
+    } else if !req.addresses.is_empty() {
+        return Err(ApiError::BadRequest("addresses: only with account_ids".into()));
     }
     if let Some(ids) = &req.label_ids {
         let own = labels::list(tx).await?;

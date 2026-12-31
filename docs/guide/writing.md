@@ -40,5 +40,6 @@ stays in the **Outbox** until you decide.
 
 ## Out of office
 
-Settings, **Out of office**: a text, the first and last day, and which accounts answer.
+Settings, **Out of office**: a text, the first and last day, and which accounts
+or single addresses answer.
 Each person gets it once. Newsletters and lists get none.

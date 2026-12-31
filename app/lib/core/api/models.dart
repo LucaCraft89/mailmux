@@ -592,6 +592,11 @@ class MailRule {
 /// One address of an account, in a group without the rest of the account.
 typedef GroupAddress = ({String accountId, String address});
 
+List<GroupAddress> groupAddresses(Object? list) => [
+  for (final a in asJsonList(list))
+    (accountId: jString(a, 'account_id'), address: jString(a, 'address')),
+];
+
 /// A user-defined set of accounts with its own inbox (`/account-groups`).
 @immutable
 class AccountGroup {
@@ -742,6 +747,7 @@ class Agent {
     required this.id,
     required this.name,
     this.accountIds,
+    this.addresses = const [],
     this.labelIds,
     this.canChange = false,
     this.lastUsed,
@@ -751,6 +757,9 @@ class Agent {
 
   /// Null: every account.
   final List<String>? accountIds;
+
+  /// Single addresses of further accounts.
+  final List<GroupAddress> addresses;
 
   /// Only conversations with one of these labels; null: no such limit.
   final List<String>? labelIds;
@@ -763,6 +772,7 @@ class Agent {
     id: jString(j, 'id'),
     name: jString(j, 'name'),
     accountIds: (j['account_ids'] as List?)?.whereType<String>().toList(),
+    addresses: groupAddresses(j['addresses']),
     labelIds: (j['label_ids'] as List?)?.whereType<String>().toList(),
     canChange: j['can_change'] == true,
     lastUsed: jDate(j, 'last_used'),
@@ -786,6 +796,7 @@ class Away {
     required this.subject,
     required this.text,
     required this.accounts,
+    this.addresses = const [],
     this.knownOnly = false,
     this.answered = 0,
     this.answeredWho = const [],
@@ -804,6 +815,9 @@ class Away {
 
   /// Ids of the accounts whose mail is answered.
   final List<String> accounts;
+
+  /// Single addresses of further accounts.
+  final List<GroupAddress> addresses;
 
   /// Only people the user wrote to or has in the address book.
   final bool knownOnly;
@@ -825,6 +839,7 @@ class Away {
     subject: jString(j, 'subject'),
     text: jString(j, 'text'),
     accounts: jStringList(j, 'accounts'),
+    addresses: groupAddresses(j['addresses']),
     knownOnly: jBool(j, 'known_only'),
     answered: jInt(j, 'answered'),
     answeredWho: jStringList(j, 'answered_who'),
@@ -836,6 +851,7 @@ class CalendarTarget {
   const CalendarTarget({
     this.id = '',
     this.accounts = const [],
+    this.addresses = const [],
     this.kind = 'caldav',
     this.auto = false,
     this.error,
@@ -850,6 +866,9 @@ class CalendarTarget {
 
   /// Mail accounts whose events go here rather than to the main one.
   final List<String> accounts;
+
+  /// The same for single addresses, which win over their account.
+  final List<GroupAddress> addresses;
 
   /// `caldav`, `google` or `microsoft`.
   final String kind;
@@ -882,6 +901,7 @@ class CalendarTarget {
   factory CalendarTarget.fromJson(Json j) => CalendarTarget(
     id: jString(j, 'id'),
     accounts: jStringList(j, 'accounts'),
+    addresses: groupAddresses(j['addresses']),
     kind: jString(j, 'kind'),
     url: jString(j, 'url'),
     username: jString(j, 'username'),

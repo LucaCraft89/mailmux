@@ -1,7 +1,7 @@
 //! Account groups (`account_groups`): named sets of accounts, or of single
 //! addresses of them, with their own inbox view and a `group:` search operator.
 
-use mailmux_core::UserId;
+use mailmux_core::{MessageId, UserId};
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use uuid::Uuid;
@@ -9,7 +9,7 @@ use uuid::Uuid;
 use crate::{Result, StoreError, Tx};
 
 /// One address of an account, in a group without the rest of the account.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct GroupAddress {
     pub account_id: Uuid,
     pub address: String,
@@ -104,8 +104,8 @@ async fn own_accounts(tx: &mut Tx, ids: &[Uuid]) -> Result<Vec<Uuid>> {
 }
 
 /// `list` in lower case, without repeats, addresses that are not the
-/// account's, and accounts that are in the group as a whole.
-async fn own_addresses(tx: &mut Tx, whole: &[Uuid], list: &[GroupAddress]) -> Result<Vec<GroupAddress>> {
+/// account's, and accounts that are there as a `whole`.
+pub async fn own_addresses(tx: &mut Tx, whole: &[Uuid], list: &[GroupAddress]) -> Result<Vec<GroupAddress>> {
     let own: Vec<(Uuid, String)> = sqlx::query_as("SELECT account_id, email FROM own_addresses").fetch_all(&mut **tx).await?;
     let mut out: Vec<GroupAddress> = Vec::new();
     for a in list {
@@ -116,6 +116,19 @@ async fn own_addresses(tx: &mut Tx, whole: &[Uuid], list: &[GroupAddress]) -> Re
         }
     }
     Ok(out)
+}
+
+/// The user's address that a message is for or from; the main one of its
+/// account when it names none.
+pub async fn address_of(tx: &mut Tx, id: MessageId) -> Result<GroupAddress> {
+    let row: Option<(Uuid, String)> = sqlx::query_as(
+        "SELECT m.account_id, (mm_own(array_prepend(lower(a.email), a.aliases), m.from_addr, m.to_addrs || m.cc_addrs || m.bcc_addrs))[1]
+         FROM messages m JOIN accounts a ON a.id = m.account_id WHERE m.id = $1",
+    )
+    .bind(id.0)
+    .fetch_optional(&mut **tx)
+    .await?;
+    row.map(|(account_id, address)| GroupAddress { account_id, address }).ok_or(StoreError::NotFound)
 }
 
 fn name_taken(e: sqlx::Error) -> StoreError {

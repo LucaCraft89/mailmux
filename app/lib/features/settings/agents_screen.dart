@@ -12,6 +12,7 @@ import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import '../mail/labels.dart';
 import '../accounts/accounts_controller.dart';
+import '../accounts/address_picker.dart';
 import '../../core/widgets/page_column.dart';
 import '../../core/widgets/loading.dart';
 import '../theme/theme_settings.dart';
@@ -95,7 +96,11 @@ class AgentsScreen extends ConsumerWidget {
     String reads(Agent a) {
       final ids = a.accountIds;
       if (ids == null) return l.agentAllAccounts;
-      final known = [for (final id in ids) ?accounts[id]?.email];
+      final known = [
+        for (final id in ids) ?accounts[id]?.email,
+        for (final x in a.addresses)
+          if (accounts.containsKey(x.accountId)) x.address,
+      ];
       return known.isEmpty ? l.agentNoAccounts : known.join(', ');
     }
 
@@ -230,7 +235,7 @@ class _AddAgentDialogState extends ConsumerState<_AddAgentDialog> {
   bool _limit = false;
   final _labels = <String>{};
   bool _canChange = false;
-  final _picked = <String>{};
+  Picked _picked = (accounts: const {}, addresses: const {});
   bool _busy = false;
   String? _error;
 
@@ -266,13 +271,17 @@ class _AddAgentDialogState extends ConsumerState<_AddAgentDialog> {
 
   Future<Object> _create(MailmuxApi api) {
     final name = _name.text.trim();
-    final accounts = _all ? null : _picked.toList();
+    final accounts = _all ? null : _picked.accounts.toList();
+    final addresses = _all
+        ? const <GroupAddress>[]
+        : _picked.addresses.toList();
     final labels = _limit ? _labels.toList() : null;
     final id = widget.id;
     return id == null
         ? api.createAgent(
             name,
             accounts,
+            addresses: addresses,
             labelIds: labels,
             canChange: _canChange,
           )
@@ -280,6 +289,7 @@ class _AddAgentDialogState extends ConsumerState<_AddAgentDialog> {
             id,
             name,
             accounts,
+            addresses: addresses,
             labelIds: labels,
             canChange: _canChange,
           );
@@ -296,13 +306,12 @@ class _AddAgentDialogState extends ConsumerState<_AddAgentDialog> {
     final l = context.l10n;
     final t = Theme.of(context);
     final request = widget.request;
-    final accounts = ref.watch(accountsProvider).value ?? const <Account>[];
     final labels = ref.watch(labelsProvider).value ?? const <MailLabel>[];
     final ready =
         !_busy &&
         !_gone &&
         _name.text.trim().isNotEmpty &&
-        (_all || _picked.isNotEmpty) &&
+        (_all || _picked.accounts.isNotEmpty || _picked.addresses.isNotEmpty) &&
         (!_limit || _labels.isNotEmpty);
     return AlertDialog(
       scrollable: true,
@@ -344,16 +353,12 @@ class _AddAgentDialogState extends ConsumerState<_AddAgentDialog> {
               onChanged: (v) => setState(() => _all = v),
             ),
             if (!_all)
-              for (final a in accounts)
-                CheckboxListTile(
-                  key: Key('agents.account.${a.id}'),
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(a.email, overflow: TextOverflow.ellipsis),
-                  value: _picked.contains(a.id),
-                  onChanged: (v) => setState(
-                    () => v == true ? _picked.add(a.id) : _picked.remove(a.id),
-                  ),
-                ),
+              AddressPicker(
+                name: 'agents',
+                single: ref.watch(singleAddressesProvider),
+                picked: _picked,
+                onChanged: (p) => setState(() => _picked = p),
+              ),
             if (labels.isNotEmpty)
               SwitchListTile(
                 key: const Key('agents.limit'),

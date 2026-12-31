@@ -7,6 +7,7 @@ import '../../core/api/models.dart';
 import '../../core/toast/toast.dart';
 import '../../l10n/l10n.dart';
 import '../accounts/accounts_controller.dart';
+import '../accounts/address_picker.dart';
 import '../auth/session_controller.dart';
 import '../../core/widgets/page_column.dart';
 import 'dav_sign_in_dialog.dart';
@@ -250,6 +251,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
       String? calendar,
       bool? auto,
       List<String>? accounts,
+      List<GroupAddress>? addresses,
       bool main = false,
     }) => _run(
       context,
@@ -261,6 +263,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
             calendar: calendar,
             auto: auto,
             accounts: accounts,
+            addresses: addresses,
             main: main,
           ),
     );
@@ -306,31 +309,35 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
               ],
             ),
           ),
-          if (several && t.id.isNotEmpty && accounts.length > 1) ...[
+          if (several &&
+              t.id.isNotEmpty &&
+              (accounts.length > 1 ||
+                  accounts.any((a) => a.aliases.isNotEmpty))) ...[
             heading(l.calendarAccounts),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    children: [
-                      for (final a in accounts)
-                        FilterChip(
-                          key: Key('calendar.for.${a.email}'),
-                          label: Text(a.label),
-                          selected: t.accounts.contains(a.id),
-                          onSelected: (on) => change(
-                            accounts: [
-                              for (final x in t.accounts)
-                                if (x != a.id) x,
-                              if (on) a.id,
-                            ],
-                          ),
-                        ),
-                    ],
+                  AddressPicker(
+                    name: 'calendar.for',
+                    single: ref.watch(singleAddressesProvider),
+                    picked: (
+                      accounts: t.accounts.toSet(),
+                      addresses: t.addresses.toSet(),
+                    ),
+                    elsewhere: {
+                      for (final o
+                          in ref.watch(calendarsProvider).value ??
+                              const <CalendarTarget>[])
+                        if (o.id != t.id) ...o.addresses,
+                    },
+                    onChanged: (p) => change(
+                      accounts: p.accounts.toList(),
+                      addresses: ref.read(singleAddressesProvider)
+                          ? p.addresses.toList()
+                          : null,
+                    ),
                   ),
                   const SizedBox(height: 4),
                   Text(

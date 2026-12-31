@@ -7,6 +7,7 @@ use serde::Serialize;
 use sqlx::Row;
 use uuid::Uuid;
 
+use crate::groups::GroupAddress;
 use crate::{Result, Tx};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -17,10 +18,18 @@ pub struct Away {
     pub subject: String,
     pub text: String,
     pub accounts: Vec<Uuid>,
+    /// Addresses of further accounts.
+    pub addresses: Vec<GroupAddress>,
     pub known_only: bool,
 }
 
 impl Away {
+    /// Whether mail for this address gets it.
+    pub fn covers(&self, account: Uuid, address: &str) -> bool {
+        self.accounts.contains(&account)
+            || self.addresses.iter().any(|a| a.account_id == account && a.address.eq_ignore_ascii_case(address))
+    }
+
     pub fn on_at(&self, t: DateTime<Utc>) -> bool {
         self.enabled && self.starts <= t && t < self.ends
     }
@@ -35,6 +44,7 @@ pub async fn get(tx: &mut Tx, user: UserId) -> Result<Option<Away>> {
         subject: r.get("subject"),
         text: r.get("text"),
         accounts: r.get("accounts"),
+        addresses: serde_json::from_value(r.get("addresses")).unwrap_or_default(),
         known_only: r.get("known_only"),
     }))
 }
@@ -50,10 +60,11 @@ pub async fn put(tx: &mut Tx, user: UserId, a: &Away) -> Result<()> {
         sqlx::query("DELETE FROM away_queue WHERE user_id = $1").bind(user.0).execute(&mut **tx).await?;
     }
     sqlx::query(
-        "INSERT INTO away (user_id, enabled, starts, ends, subject, text, accounts, known_only)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        "INSERT INTO away (user_id, enabled, starts, ends, subject, text, accounts, known_only, addresses)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
          ON CONFLICT (user_id) DO UPDATE SET enabled = excluded.enabled, starts = excluded.starts, ends = excluded.ends,
-             subject = excluded.subject, text = excluded.text, accounts = excluded.accounts, known_only = excluded.known_only",
+             subject = excluded.subject, text = excluded.text, accounts = excluded.accounts, known_only = excluded.known_only,
+             addresses = excluded.addresses",
     )
     .bind(user.0)
     .bind(a.enabled)
@@ -63,6 +74,7 @@ pub async fn put(tx: &mut Tx, user: UserId, a: &Away) -> Result<()> {
     .bind(&a.text)
     .bind(&a.accounts)
     .bind(a.known_only)
+    .bind(sqlx::types::Json(&a.addresses))
     .execute(&mut **tx)
     .await?;
     Ok(())
@@ -168,7 +180,8 @@ mod tests {
             ends: now + TimeDelta::days(1),
             subject: "Away".into(),
             text: "Back soon".into(),
-            accounts: vec![acc.id.0],
+            accounts: vec![],
+            addresses: vec![GroupAddress { account_id: acc.id.0, address: "shop@x.example".into() }],
             known_only: true,
         };
         let waits = |r: Vec<(UserId, MessageId)>| r.contains(&(u, id));
@@ -184,7 +197,8 @@ mod tests {
         assert!(!waits(due(&mut tx, 100).await.unwrap()), "off, or not yet");
         a.starts = now - TimeDelta::days(1);
         put(&mut tx, u, &a).await.unwrap();
-        assert_eq!(get(&mut tx, u).await.unwrap().unwrap().accounts, a.accounts);
+        assert_eq!(get(&mut tx, u).await.unwrap().unwrap().addresses, a.addresses);
+        assert!(a.covers(acc.id.0, "Shop@x.example") && !a.covers(acc.id.0, "b@x.example") && !a.covers(id.0, "shop@x.example"));
         enqueue(&mut tx, u, id).await.unwrap();
         assert!(!waits(due(&mut tx, 100).await.unwrap()), "rules go first");
         sqlx::query(soon).execute(&mut *tx).await.unwrap();

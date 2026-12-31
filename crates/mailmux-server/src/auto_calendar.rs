@@ -119,6 +119,7 @@ async fn one(
     let again = store::auto_calendar(&mut tx, id).await?;
     let dkim = messages::dkim_domain(&mut tx, id).await?;
     // Back here because the user answered it.
+    let own = mailmux_store::groups::address_of(&mut tx, id).await?;
     let answer = messages::invite_answer(&mut tx, id).await?;
     let again = answer.filter(|_| again.is_some());
     tx.commit().await?;
@@ -157,7 +158,7 @@ async fn one(
         let mut tx = st.store.user_tx(user).await?;
         let place = store::place(&mut tx, user, &uid).await?;
         tx.commit().await?;
-        let Some(t) = pick(targets, row.account_id, place).filter(|t| t.auto) else { continue };
+        let Some(t) = pick(targets, &own, place).filter(|t| t.auto) else { continue };
         if failed.contains(&t.id) {
             return Ok(Done::Later);
         }

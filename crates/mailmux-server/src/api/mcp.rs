@@ -424,11 +424,26 @@ pub(super) async fn list_accounts(st: &AppState, agent: &Agent) -> ApiResult<Str
     let l = accounts::list_accounts(&mut tx).await?;
     tx.commit().await?;
     let l: Vec<Value> = l
-        .into_iter()
-        .filter(|a| agent.may_read(a.id.0))
-        .map(|a| json!({ "address": a.email, "name": a.display_name, "provider": a.provider }))
+        .iter()
+        .flat_map(|a| shown_as(agent, a).map(|x| json!({ "address": x, "name": a.display_name, "provider": a.provider })))
         .collect();
     Ok(serde_json::to_string_pretty(&l).map_err(anyhow::Error::from)?)
+}
+
+/// The addresses an assistant knows the account by: the main one, or the
+/// single ones it may read.
+fn shown_as<'a>(agent: &'a Agent, a: &'a accounts::Account) -> impl Iterator<Item = &'a str> {
+    let whole = agent.reads_all(a.id.0);
+    whole.then_some(a.email.as_str()).into_iter().chain(agent.of(a.id.0).filter(move |_| !whole))
+}
+
+/// The address it writes from, `asked` or its own choice; `None` when it may
+/// not. `Some(None)`: the user's usual one.
+fn writes_as(agent: &Agent, a: &accounts::Account, asked: Option<&str>) -> Option<Option<String>> {
+    if agent.reads_all(a.id.0) {
+        return asked.is_none_or(|x| a.is_me(x)).then_some(None);
+    }
+    agent.of(a.id.0).find(|x| asked.is_none_or(|y| x.eq_ignore_ascii_case(y))).map(|x| Some(x.to_string()))
 }
 
 fn bad(m: &str) -> ApiError {
@@ -470,7 +485,7 @@ pub(super) async fn search_mail(st: &AppState, agent: &Agent, args: &Value) -> A
     let account = match args["account"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
         Some(a) => Some(
             own.iter()
-                .find(|o| agent.may_read(o.id.0) && o.email.eq_ignore_ascii_case(a))
+                .find(|o| shown_as(agent, o).any(|x| x.eq_ignore_ascii_case(a)))
                 .ok_or_else(|| bad("account: not one you may read; see list_accounts"))?
                 .id
                 .0,
@@ -503,7 +518,7 @@ pub(super) async fn search_mail(st: &AppState, agent: &Agent, args: &Value) -> A
                 "id": m.id, "conversation_id": m.thread_id, "date": m.date, "from": address(m), "to": m.to_addrs,
                 "subject": m.subject, "snippet": m.snippet, "unread": !m.is_seen, "starred": m.is_flagged,
                 "attachments": m.attachment_names,
-                "account": own.iter().find(|a| a.id == m.account_id).map(|a| &a.email),
+                "account": own.iter().find(|a| a.id == m.account_id).and_then(|a| shown_as(agent, a).next()),
             })
         })
         .collect();
@@ -766,12 +781,20 @@ pub(super) async fn composed(st: &AppState, agent: &Agent, args: &Value) -> ApiR
         }
         None => None,
     };
+    let answered = match &original {
+        Some(m) => Some(mailmux_store::groups::address_of(&mut tx, m.id).await?),
+        None => None,
+    };
     tx.commit().await?;
     let account = match args["account"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
-        Some(a) => own.iter().find(|o| agent.may_read(o.id.0) && o.is_me(a)).map(|o| o.id),
-        None => original.as_ref().map(|m| m.account_id),
+        Some(a) => own.iter().find_map(|o| Some((o.id, writes_as(agent, o, Some(a))?))),
+        // From the address it was written to, if that is one of its own.
+        None => answered.and_then(|a| {
+            let o = own.iter().find(|o| o.id.0 == a.account_id)?;
+            Some((o.id, writes_as(agent, o, Some(&a.address)).or_else(|| writes_as(agent, o, None))?))
+        }),
     };
-    let account = account.ok_or_else(|| bad("account: one of list_accounts"))?;
+    let (account, from) = account.ok_or_else(|| bad("account: one of list_accounts"))?;
     if let Some(m) = &original {
         if to.is_empty() {
             to = vec![m.from_addr.clone()];
@@ -785,6 +808,7 @@ pub(super) async fn composed(st: &AppState, agent: &Agent, args: &Value) -> ApiR
         cc,
         subject,
         text,
+        from,
         in_reply_to_message: original.map(|m| m.id.0),
         format: Some("plain".into()),
         ..Default::default()
