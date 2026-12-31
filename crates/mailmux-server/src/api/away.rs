@@ -6,6 +6,7 @@ use chrono::{DateTime, TimeDelta, Utc};
 use mailmux_core::AccountId;
 use mailmux_store::away::{self as store, Away};
 use mailmux_store::accounts;
+use mailmux_store::groups::{own_addresses, GroupAddress};
 use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
@@ -38,6 +39,8 @@ pub struct Put {
     subject: String,
     text: String,
     accounts: Vec<Uuid>,
+    /// Addresses of further accounts. Missing in older apps: as they are.
+    addresses: Option<Vec<GroupAddress>>,
     #[serde(default)]
     known_only: bool,
 }
@@ -53,7 +56,7 @@ fn check(req: &Put, now: DateTime<Utc>) -> Result<(), &'static str> {
         if req.ends <= now {
             return Err("the end is in the past");
         }
-        if req.subject.trim().is_empty() || req.text.trim().is_empty() || req.accounts.is_empty() {
+        if req.subject.trim().is_empty() || req.text.trim().is_empty() || (req.accounts.is_empty() && req.addresses.as_ref().is_none_or(Vec::is_empty)) {
             return Err("a subject, a text and an account are needed");
         }
     }
@@ -61,10 +64,15 @@ fn check(req: &Put, now: DateTime<Utc>) -> Result<(), &'static str> {
 }
 
 pub async fn put(State(st): State<AppState>, user: AuthUser, Json(mut req): Json<Put>) -> ApiResult<Json<serde_json::Value>> {
-    check(&req, Utc::now()).map_err(|e| ApiError::BadRequest(e.into()))?;
     req.accounts.sort();
     req.accounts.dedup();
     let mut tx = st.store.user_tx(user.id).await?;
+    let addresses = match req.addresses.take() {
+        Some(l) => l,
+        None => store::get(&mut tx, user.id).await?.map(|a| a.addresses).unwrap_or_default(),
+    };
+    req.addresses = Some(own_addresses(&mut tx, &req.accounts, &addresses).await?);
+    check(&req, Utc::now()).map_err(|e| ApiError::BadRequest(e.into()))?;
     for a in &req.accounts {
         // 404 for an account that is not the user's.
         accounts::get_account(&mut tx, AccountId(*a)).await?;
@@ -76,6 +84,7 @@ pub async fn put(State(st): State<AppState>, user: AuthUser, Json(mut req): Json
         subject: req.subject.trim().to_string(),
         text: req.text.trim().to_string(),
         accounts: req.accounts,
+        addresses: req.addresses.unwrap_or_default(),
         known_only: req.known_only,
     };
     store::put(&mut tx, user.id, &a).await?;
@@ -97,6 +106,7 @@ mod tests {
             subject: "Away".into(),
             text: text.into(),
             accounts: vec![Uuid::nil()],
+            addresses: None,
             known_only: false,
         };
         assert!(check(&put(true, -1, 1, "Back soon"), now).is_ok());
@@ -108,5 +118,9 @@ mod tests {
         let mut p = put(true, 0, 1, "Back soon");
         p.accounts.clear();
         assert!(check(&p, now).is_err());
+        p.addresses = Some(vec![]);
+        assert!(check(&p, now).is_err());
+        p.addresses = Some(vec![GroupAddress { account_id: Uuid::nil(), address: "a@x.example".into() }]);
+        assert!(check(&p, now).is_ok());
     }
 }

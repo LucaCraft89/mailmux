@@ -29,7 +29,17 @@ void main() {
         return switch (req.url.path) {
           '/api/v1/setup' => jsonResponse({'needs_setup': false}),
           '/api/v1/auth/me' => jsonResponse(meJson()),
-          '/api/v1/accounts' => jsonResponse([accountJson()]),
+          '/api/v1/accounts' => jsonResponse([
+            {
+              ...accountJson(),
+              'aliases': ['shop@example.com', 'club@example.com'],
+            },
+          ]),
+          '/api/v1/tabs' => jsonResponse({
+            'tabs': <Object>[],
+            'senders': <Object>[],
+            'quiet': <Object>[],
+          }),
           '/api/v1/mailboxes' => jsonResponse(<Object>[]),
           '/api/v1/threads' => jsonResponse(<Object>[]),
           '/api/v1/prefs' => jsonResponse({
@@ -70,6 +80,35 @@ void main() {
     expect(sent!['accounts'], [accountId]);
     expect(sent!['enabled'], isTrue);
     expect(find.text('Automatic replies are set'), findsWidgets);
+  });
+
+  testWidgets('only some addresses answer', (tester) async {
+    stored = null;
+    await open(tester, const AwayScreen());
+    Future<void> tap(String key) async {
+      await tester.ensureVisible(find.byKey(Key(key)));
+      await settle(tester);
+      await tester.tap(find.byKey(Key(key)));
+      await settle(tester);
+    }
+
+    await tap('away.address.shop@example.com');
+    await tap('away.save');
+    expect(sent!['accounts'], isEmpty);
+    expect(sent!['addresses'], [
+      {'account_id': accountId, 'address': 'me@example.com'},
+      {'account_id': accountId, 'address': 'club@example.com'},
+    ]);
+
+    // And back: all of them are the account.
+    await open(tester, const AwayScreen());
+    final shop = find.byKey(const Key('away.address.shop@example.com'));
+    await tester.ensureVisible(shop);
+    expect(tester.widget<CheckboxListTile>(shop).value, isFalse);
+    await tap('away.address.shop@example.com');
+    await tap('away.save');
+    expect(sent!['accounts'], [accountId]);
+    expect(sent!['addresses'], isEmpty);
   });
 
   testWidgets('one that is over starts off, with its text and new dates', (

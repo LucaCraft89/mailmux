@@ -58,6 +58,7 @@ fn own_agent(user: UserId, outside: bool) -> Agent {
         user_id: user,
         name: "Mailmux".into(),
         account_ids: None,
+        addresses: vec![],
         label_ids: None,
         can_change: true,
         outside,

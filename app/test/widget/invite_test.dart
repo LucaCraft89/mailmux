@@ -393,7 +393,7 @@ void main() {
       expect(textContaining('Main · home-user'), findsWidgets);
       await tester.tap(find.text('office.example'));
       await settle(tester);
-      await tester.tap(find.byKey(const Key('calendar.for.work@x.example')));
+      await tester.tap(find.byKey(const Key('calendar.for.account.a2')));
       await settle(tester);
       expect(chosen, {
         'id': 'office',

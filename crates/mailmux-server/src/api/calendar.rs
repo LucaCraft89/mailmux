@@ -6,9 +6,10 @@ use std::time::Duration;
 
 use axum::extract::{Path, Query, State};
 use axum::Json;
-use mailmux_core::{AccountId, MessageId, ProviderError, UserId};
+use mailmux_core::{MessageId, ProviderError, UserId};
 use mailmux_graph::CalendarClient;
 use mailmux_store::calendar::{self as store, Target};
+use mailmux_store::groups::{address_of, own_addresses, GroupAddress};
 use reqwest::Url;
 use serde::Deserialize;
 use serde_json::json;
@@ -98,6 +99,7 @@ async fn save(
             calendars,
             calendar: first,
             accounts: Vec::new(),
+            addresses: vec![],
             auto: false,
             error: None,
         },
@@ -239,6 +241,8 @@ pub struct Choose {
     auto: Option<bool>,
     /// Mail accounts whose events go here.
     accounts: Option<Vec<Uuid>>,
+    /// Single addresses whose events go here.
+    addresses: Option<Vec<GroupAddress>>,
     /// Make it the main one.
     #[serde(default)]
     main: bool,
@@ -266,10 +270,15 @@ pub async fn choose(State(st): State<AppState>, user: AuthUser, Json(req): Json<
         let own = mailmux_store::accounts::list_accounts(&mut tx).await?;
         t.accounts = own.iter().map(|a| a.id.0).filter(|a| accounts.contains(a)).collect();
     }
+    if let Some(addresses) = req.addresses {
+        // One of an account that is here as a whole may come from elsewhere.
+        t.addresses = own_addresses(&mut tx, &[], &addresses).await?;
+    }
     if req.main {
         store::set_main(&mut tx, user.id, t.id).await?;
     }
     store::put(&mut tx, user.id, &t).await?;
+    t.addresses.retain(|a| !t.accounts.contains(&a.account_id));
     tx.commit().await?;
     Ok(Json(t))
 }
@@ -302,8 +311,8 @@ pub async fn add_invite(
     Path(id): Path<Uuid>,
     Query(to): Query<Choice>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    let (account, ics, me) = super::mail::invite_for_calendar(&st, &user, MessageId(id)).await?;
-    to_calendar(&st, &user, account, ics, me, to).await
+    let (_, ics, me) = super::mail::invite_for_calendar(&st, &user, MessageId(id)).await?;
+    to_calendar(&st, &user, MessageId(id), ics, me, to).await
 }
 
 /// The same for the message's nth booking.
@@ -313,8 +322,8 @@ pub async fn add_booking(
     Path((id, n)): Path<(Uuid, usize)>,
     Query(to): Query<Choice>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    let (account, ics) = super::mail::booking_for_calendar(&st, &user, MessageId(id), n).await?;
-    to_calendar(&st, &user, account, Some(ics), None, to).await
+    let (_, ics) = super::mail::booking_for_calendar(&st, &user, MessageId(id), n).await?;
+    to_calendar(&st, &user, MessageId(id), Some(ics), None, to).await
 }
 
 #[derive(Deserialize)]
@@ -334,23 +343,24 @@ pub async fn add_plan(
     Query(to): Query<Choice>,
     Json(req): Json<PlanEvent>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    let mut tx = st.store.user_tx(user.id).await?;
-    let row = mailmux_store::messages::get_message(&mut tx, MessageId(id)).await?;
-    tx.commit().await?;
     let uid = format!("{id}-{n}@plan.mailmux");
     let ics = mailmux_mime::event_file(&uid, &req.title, &req.start, req.end.as_deref(), req.location.as_deref(), chrono::Utc::now())
         .ok_or_else(|| ApiError::BadRequest("a title, and start and end as two dates or two times with an offset, are needed".into()))?;
-    to_calendar(&st, &user, row.account_id, Some(ics), None, to).await
+    to_calendar(&st, &user, MessageId(id), Some(ics), None, to).await
 }
 
-/// Where an event from mail to `account` goes: where it is already, else to
-/// that account's calendar, else to the main one.
-pub(crate) fn pick(targets: &[Target], account: AccountId, place: Option<(Uuid, String)>) -> Option<Target> {
+/// Where an event from mail to `own` goes: where it is already, else to that
+/// address's calendar, else to its account's, else to the main one.
+pub(crate) fn pick(targets: &[Target], own: &GroupAddress, place: Option<(Uuid, String)>) -> Option<Target> {
     let at = |(id, calendar): (Uuid, String)| {
         let t = targets.iter().find(|t| t.id == id)?;
         t.calendars.iter().any(|c| c.url == calendar).then(|| Target { calendar, ..t.clone() })
     };
-    place.and_then(at).or_else(|| targets.iter().find(|t| t.accounts.contains(&account.0)).or(targets.first()).cloned())
+    let its = || {
+        let address = targets.iter().find(|t| t.addresses.contains(own));
+        address.or_else(|| targets.iter().find(|t| t.accounts.contains(&own.account_id))).or(targets.first()).cloned()
+    };
+    place.and_then(at).or_else(its)
 }
 
 /// Remembers where the event `uid` is after `outcome`.
@@ -369,7 +379,7 @@ pub(crate) async fn keep_place(st: &AppState, user: UserId, uid: &str, t: &Targe
 async fn to_calendar(
     st: &AppState,
     user: &AuthUser,
-    account: AccountId,
+    id: MessageId,
     ics: Option<String>,
     me: Option<(String, String)>,
     to: Choice,
@@ -380,10 +390,11 @@ async fn to_calendar(
     let mut tx = st.store.user_tx(user.id).await?;
     let targets = store::list(&mut tx, user.id).await?;
     let place = store::place(&mut tx, user.id, &uid).await?;
+    let own = address_of(&mut tx, id).await?;
     tx.commit().await?;
-    let before = place.clone().and_then(|p| pick(&targets, account, Some(p)));
+    let before = place.clone().and_then(|p| pick(&targets, &own, Some(p)));
     let t = match to.target {
-        None => pick(&targets, account, place).ok_or_else(|| ApiError::BadRequest("no_calendar".into()))?,
+        None => pick(&targets, &own, place).ok_or_else(|| ApiError::BadRequest("no_calendar".into()))?,
         Some(id) => {
             let t = which(targets, Some(id))?;
             let calendar = to.calendar.unwrap_or_else(|| t.calendar.clone());
@@ -457,7 +468,8 @@ mod tests {
 
     #[test]
     fn an_event_goes_where_it_belongs() {
-        let work = AccountId(Uuid::new_v4());
+        let mail = |account_id, a: &str| GroupAddress { account_id, address: a.into() };
+        let work = mail(Uuid::new_v4(), "me@x.example");
         let target = |accounts: Vec<Uuid>, urls: &[&str]| Target {
             id: Uuid::new_v4(),
             kind: "caldav".into(),
@@ -467,16 +479,20 @@ mod tests {
             calendars: urls.iter().map(|u| store::Calendar { url: u.to_string(), name: u.to_string() }).collect(),
             calendar: urls[0].into(),
             accounts,
+            addresses: vec![],
             auto: false,
             error: None,
         };
-        let all = [target(vec![], &["home", "family"]), target(vec![work.0], &["work"])];
-        let at = |account, place| pick(&all, account, place).map(|t| t.calendar).unwrap();
-        assert_eq!(at(AccountId(Uuid::new_v4()), None), "home");
-        assert_eq!(at(work, None), "work");
-        assert_eq!(at(work, Some((all[0].id, "family".into()))), "family", "where it is");
-        assert_eq!(at(work, Some((all[0].id, "deleted".into()))), "work");
-        assert_eq!(at(work, Some((Uuid::new_v4(), "home".into()))), "work");
-        assert!(pick(&[], work, None).is_none());
+        let mut all = vec![target(vec![], &["home", "family"]), target(vec![work.account_id], &["work"])];
+        let shop = mail(work.account_id, "shop@x.example");
+        all.push(Target { addresses: vec![shop.clone()], ..target(vec![], &["shop"]) });
+        let at = |own: &GroupAddress, place| pick(&all, own, place).map(|t| t.calendar).unwrap();
+        assert_eq!(at(&mail(Uuid::new_v4(), "shop@x.example"), None), "home");
+        assert_eq!(at(&shop, None), "shop");
+        assert_eq!(at(&work, None), "work");
+        assert_eq!(at(&work, Some((all[0].id, "family".into()))), "family", "where it is");
+        assert_eq!(at(&work, Some((all[0].id, "deleted".into()))), "work");
+        assert_eq!(at(&work, Some((Uuid::new_v4(), "home".into()))), "work");
+        assert!(pick(&[], &work, None).is_none());
     }
 }

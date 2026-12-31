@@ -7,6 +7,7 @@ use sqlx::types::Json;
 use sqlx::Row;
 use uuid::Uuid;
 
+use crate::groups::GroupAddress;
 use crate::{Result, Tx};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,6 +31,8 @@ pub struct Target {
     pub calendar: String,
     /// Mail accounts whose events go here rather than to the main target.
     pub accounts: Vec<Uuid>,
+    /// The same for single addresses. They win over their account.
+    pub addresses: Vec<GroupAddress>,
     /// Events in new mail are added without being asked.
     pub auto: bool,
     /// Why that last failed: an API error code.
@@ -53,6 +56,7 @@ pub async fn list(tx: &mut Tx, user: UserId) -> Result<Vec<Target>> {
             calendars: r.get::<Json<Vec<Calendar>>, _>("calendars").0,
             calendar: r.get("calendar"),
             accounts: r.get("accounts"),
+            addresses: serde_json::from_value(r.get("addresses")).unwrap_or_default(),
             auto: r.get("auto"),
             error: r.get("error"),
         })
@@ -62,11 +66,12 @@ pub async fn list(tx: &mut Tx, user: UserId) -> Result<Vec<Target>> {
 /// Saves the target. What waits for a calendar is tried again.
 pub async fn put(tx: &mut Tx, user: UserId, t: &Target) -> Result<()> {
     sqlx::query(
-        "INSERT INTO calendar_targets (user_id, url, username, password_enc, calendars, calendar, kind, auto, error, id, accounts)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+        "INSERT INTO calendar_targets (user_id, url, username, password_enc, calendars, calendar, kind, auto, error, id, accounts, addresses)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
          ON CONFLICT (id) DO UPDATE SET url = excluded.url, username = excluded.username,
              password_enc = excluded.password_enc, calendars = excluded.calendars, calendar = excluded.calendar,
-             kind = excluded.kind, auto = excluded.auto, error = excluded.error, accounts = excluded.accounts",
+             kind = excluded.kind, auto = excluded.auto, error = excluded.error, accounts = excluded.accounts,
+             addresses = excluded.addresses",
     )
     .bind(user.0)
     .bind(&t.url)
@@ -79,9 +84,10 @@ pub async fn put(tx: &mut Tx, user: UserId, t: &Target) -> Result<()> {
     .bind(&t.error)
     .bind(t.id)
     .bind(&t.accounts)
+    .bind(Json(t.addresses.iter().filter(|a| !t.accounts.contains(&a.account_id)).collect::<Vec<_>>()))
     .execute(&mut **tx)
     .await?;
-    // A mail account's events go to one place.
+    // A mail account's events go to one place, and so do an address's.
     sqlx::query(
         "UPDATE calendar_targets SET accounts = array(SELECT a FROM unnest(accounts) a WHERE a <> ALL($3))
          WHERE user_id = $1 AND id <> $2 AND accounts && $3",
@@ -89,6 +95,16 @@ pub async fn put(tx: &mut Tx, user: UserId, t: &Target) -> Result<()> {
     .bind(user.0)
     .bind(t.id)
     .bind(&t.accounts)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        "UPDATE calendar_targets SET addresses =
+             (SELECT coalesce(jsonb_agg(a), '[]') FROM jsonb_array_elements(addresses) a WHERE NOT $3::jsonb @> jsonb_build_array(a))
+         WHERE user_id = $1 AND id <> $2 AND addresses <> '[]'",
+    )
+    .bind(user.0)
+    .bind(t.id)
+    .bind(Json(&t.addresses))
     .execute(&mut **tx)
     .await?;
     sqlx::query("UPDATE calendar_queue SET next_at = least(next_at, now()) WHERE user_id = $1").bind(user.0).execute(&mut **tx).await?;
@@ -246,6 +262,7 @@ mod tests {
         let mut t = Target {
             id: Uuid::new_v4(),
             accounts: vec![users[0].0],
+            addresses: vec![],
             kind: "caldav".into(),
             url: "https://x.example/".into(),
             username: "u".into(),
@@ -269,6 +286,17 @@ mod tests {
         let two = Target { id: Uuid::new_v4(), ..t.clone() };
         put(&mut tx, users[0], &two).await.unwrap();
         assert_eq!(list(&mut tx, users[0]).await.unwrap().iter().map(|t| (t.id, t.accounts.len())).collect::<Vec<_>>(), [(t.id, 0), (two.id, 1)]);
+        // An address that moves; one under its whole account is not kept twice.
+        let (a, b) = (GroupAddress { account_id: t.id, address: "a@x.example".into() }, GroupAddress { account_id: t.id, address: "b@x.example".into() });
+        let one = Target { accounts: vec![], addresses: vec![a.clone(), b.clone()], ..t.clone() };
+        put(&mut tx, users[0], &one).await.unwrap();
+        put(&mut tx, users[0], &Target { addresses: vec![a], ..two.clone() }).await.unwrap();
+        let both = list(&mut tx, users[0]).await.unwrap();
+        assert_eq!((both[0].addresses.as_slice(), both[1].addresses.len()), (std::slice::from_ref(&b), 1));
+        put(&mut tx, users[0], &Target { accounts: vec![t.id], ..one }).await.unwrap();
+        let both = list(&mut tx, users[0]).await.unwrap();
+        assert_eq!((both[0].addresses.len(), both[1].addresses.len()), (0, 0));
+        set_secret(&mut tx, t.id, &[7]).await.unwrap();
         set_main(&mut tx, users[0], two.id).await.unwrap();
         assert_eq!(list(&mut tx, users[0]).await.unwrap()[0].id, two.id);
         set_place(&mut tx, users[0], "u-1", Some(&t)).await.unwrap();
@@ -313,7 +341,7 @@ mod tests {
 
         enqueue(&mut tx, u, id).await.unwrap();
         let mut t = Target {
-            id: Uuid::new_v4(), accounts: vec![], kind: "caldav".into(), url: "u".into(), username: "u".into(), password_enc: vec![], calendars: vec![], calendar: "c".into(), auto: false, error: None,
+            id: Uuid::new_v4(), accounts: vec![], addresses: vec![], kind: "caldav".into(), url: "u".into(), username: "u".into(), password_enc: vec![], calendars: vec![], calendar: "c".into(), auto: false, error: None,
         };
         put(&mut tx, u, &t).await.unwrap();
         enqueue(&mut tx, u, id).await.unwrap();

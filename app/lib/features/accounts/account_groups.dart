@@ -7,6 +7,7 @@ import '../../core/motion/motion.dart';
 import '../../l10n/l10n.dart';
 import 'address_marks.dart';
 import 'accounts_controller.dart';
+import 'address_picker.dart';
 import '../../core/toast/toast.dart';
 
 /// Up to three overlapping account colour dots: the icon of a group.
@@ -73,11 +74,9 @@ class _GroupDialogState extends ConsumerState<_GroupDialog> {
   late final _name = TextEditingController(text: widget.group?.name ?? '');
 
   /// Whole accounts, and single addresses of the others.
-  late final Set<String> _selected = {...?widget.group?.accountIds};
-  late final Set<GroupAddress> _addresses = {...?widget.group?.addresses};
+  late Set<String> _selected = {...?widget.group?.accountIds};
+  late Set<GroupAddress> _addresses = {...?widget.group?.addresses};
 
-  /// Accounts whose addresses are shown, when the user opened or closed them.
-  final _open = <String, bool>{};
   bool _saving = false;
   String? _error;
 
@@ -91,24 +90,6 @@ class _GroupDialogState extends ConsumerState<_GroupDialog> {
       _name.text.trim().isNotEmpty &&
       (_selected.isNotEmpty || _addresses.isNotEmpty);
 
-  static List<GroupAddress> _all(Account a) => [
-    for (final e in [a.email.toLowerCase(), ...a.aliases])
-      (accountId: a.id, address: e),
-  ];
-
-  void _pickAccount(Account a, bool on) => setState(() {
-    _addresses.removeAll(_all(a));
-    on ? _selected.add(a.id) : _selected.remove(a.id);
-  });
-
-  void _pickAddress(Account a, GroupAddress address, bool on) => setState(() {
-    final all = _all(a);
-    if (_selected.remove(a.id)) _addresses.addAll(all);
-    on ? _addresses.add(address) : _addresses.remove(address);
-    // All of them: the account, with addresses it gets later.
-    if (_addresses.containsAll(all)) _pickAccount(a, true);
-  });
-
   Future<void> _save(List<Account> accounts) async {
     final l = context.l10n;
     final nav = Navigator.of(context);
@@ -120,7 +101,8 @@ class _GroupDialogState extends ConsumerState<_GroupDialog> {
     ];
     final addresses = [
       for (final a in accounts)
-        if (!_selected.contains(a.id)) ..._all(a).where(_addresses.contains),
+        if (!_selected.contains(a.id))
+          ...addressesOf(a).where(_addresses.contains),
     ];
     setState(() {
       _saving = true;
@@ -151,77 +133,6 @@ class _GroupDialogState extends ConsumerState<_GroupDialog> {
             : describeError(l, e);
       });
     }
-  }
-
-  List<Widget> _account(AppLocalizations l, Account a) {
-    final cs = Theme.of(context).colorScheme;
-    final all = _all(a);
-    final whole = _selected.contains(a.id);
-    final some = all.any(_addresses.contains);
-    final several = all.length > 1;
-    final open = several && (_open[a.id] ?? (some || all.length <= 6));
-    return [
-      Row(
-        children: [
-          Expanded(
-            child: CheckboxListTile(
-              key: Key('group.account.${a.id}'),
-              contentPadding: EdgeInsets.zero,
-              controlAffinity: ListTileControlAffinity.leading,
-              tristate: some,
-              value: whole ? true : (some ? null : false),
-              onChanged: (_) => _pickAccount(a, !whole),
-              title: Row(
-                children: [
-                  Flexible(
-                    child: Text(a.label, overflow: TextOverflow.ellipsis),
-                  ),
-                  const SizedBox(width: 8),
-                  Icon(
-                    Icons.circle,
-                    size: 12,
-                    color: ref.watch(addressColorsProvider).of(a),
-                  ),
-                ],
-              ),
-              subtitle: several
-                  ? Text(l.groupAddressCount(all.length))
-                  : a.label == a.email
-                  ? null
-                  : Text(a.email, overflow: TextOverflow.ellipsis),
-            ),
-          ),
-          if (several)
-            MotionIconButton(
-              key: Key('group.open.${a.id}'),
-              tooltip: open ? l.groupHideAddresses : l.groupShowAddresses,
-              icon: open ? Icons.expand_less : Icons.expand_more,
-              onPressed: () => setState(() => _open[a.id] = !open),
-            ),
-        ],
-      ),
-      if (open) ...[
-        for (final x in all)
-          CheckboxListTile(
-            key: Key('group.address.${x.address}'),
-            contentPadding: const EdgeInsetsDirectional.only(start: 32),
-            controlAffinity: ListTileControlAffinity.leading,
-            dense: true,
-            value: whole || _addresses.contains(x),
-            onChanged: (v) => _pickAddress(a, x, v == true),
-            title: Text(x.address, overflow: TextOverflow.ellipsis),
-          ),
-        if (!whole && _addresses.contains(all.first))
-          Padding(
-            padding: const EdgeInsetsDirectional.only(start: 40, bottom: 8),
-            child: Text(
-              l.groupMainHint(a.email),
-              style: Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(color: cs.onSurfaceVariant),
-            ),
-          ),
-      ],
-    ];
   }
 
   @override
@@ -256,7 +167,14 @@ class _GroupDialogState extends ConsumerState<_GroupDialog> {
                 l.groupAccounts,
                 style: Theme.of(context).textTheme.titleSmall,
               ),
-              for (final a in accounts) ..._account(l, a),
+              AddressPicker(
+                name: 'group',
+                picked: (accounts: _selected, addresses: _addresses),
+                onChanged: (p) => setState(() {
+                  _selected = p.accounts;
+                  _addresses = p.addresses;
+                }),
+              ),
             ],
           ),
         ),

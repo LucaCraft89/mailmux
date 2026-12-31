@@ -7,6 +7,7 @@ import '../../core/api/models.dart';
 import '../../core/toast/toast.dart';
 import '../../l10n/l10n.dart';
 import '../accounts/accounts_controller.dart';
+import '../accounts/address_picker.dart';
 import '../auth/session_controller.dart';
 import '../../core/widgets/page_column.dart';
 
@@ -82,7 +83,8 @@ class _FormState extends ConsumerState<_Form> {
   late bool _knownOnly = widget.was?.knownOnly ?? false;
   late DateTime _first;
   late DateTime _last;
-  late final Set<String> _accounts;
+  late Set<String> _accounts;
+  late Set<GroupAddress> _addresses;
   final _subject = TextEditingController();
   late final _text = TextEditingController(text: widget.was?.text);
   var _filled = false;
@@ -104,6 +106,10 @@ class _FormState extends ConsumerState<_Form> {
     }
     final all = {for (final a in widget.accounts) a.id};
     _accounts = was == null ? all : was.accounts.toSet().intersection(all);
+    _addresses = {
+      for (final a in widget.accounts)
+        ...addressesOf(a).where((x) => was?.addresses.contains(x) ?? false),
+    };
   }
 
   @override
@@ -146,7 +152,7 @@ class _FormState extends ConsumerState<_Form> {
       !_on ||
       (_subject.text.trim().isNotEmpty &&
           _text.text.trim().isNotEmpty &&
-          _accounts.isNotEmpty);
+          (_accounts.isNotEmpty || _addresses.isNotEmpty));
 
   Future<void> _save() async {
     final l = context.l10n;
@@ -164,6 +170,7 @@ class _FormState extends ConsumerState<_Form> {
               subject: _subject.text.trim(),
               text: _text.text.trim(),
               accounts: _accounts.toList(),
+              addresses: _addresses.toList(),
               knownOnly: _knownOnly,
             ),
           );
@@ -269,7 +276,9 @@ class _FormState extends ConsumerState<_Form> {
                 value: _knownOnly,
                 onChanged: (v) => setState(() => _knownOnly = v),
               ),
-              if (widget.accounts.length > 1) ...[
+              if (widget.accounts.length > 1 ||
+                  (ref.watch(singleAddressesProvider) &&
+                      widget.accounts.any((a) => a.aliases.isNotEmpty))) ...[
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
                   child: Text(
@@ -279,15 +288,20 @@ class _FormState extends ConsumerState<_Form> {
                     ),
                   ),
                 ),
-                for (final a in widget.accounts)
-                  CheckboxListTile(
-                    key: Key('away.account.${a.id}'),
-                    title: Text(a.email),
-                    value: _accounts.contains(a.id),
-                    onChanged: (v) => setState(
-                      () => v! ? _accounts.add(a.id) : _accounts.remove(a.id),
-                    ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: AddressPicker(
+                    name: 'away',
+                    single: ref.watch(singleAddressesProvider),
+                    // Mail that names no address is not answered.
+                    mainHint: false,
+                    picked: (accounts: _accounts, addresses: _addresses),
+                    onChanged: (p) => setState(() {
+                      _accounts = p.accounts;
+                      _addresses = p.addresses;
+                    }),
                   ),
+                ),
               ],
               if (was != null && was.answered > 0)
                 ExpansionTile(

@@ -1376,6 +1376,10 @@ class MailmuxApi {
   Future<List<AccountGroup>> accountGroups() async =>
       (await _list('/account-groups')).map(AccountGroup.fromJson).toList();
 
+  static List<Json> _addresses(List<GroupAddress> l) => [
+    for (final a in l) {'account_id': a.accountId, 'address': a.address},
+  ];
+
   static Json _groupBody(
     String name,
     List<String> accountIds,
@@ -1383,10 +1387,7 @@ class MailmuxApi {
   ) => {
     'name': name,
     'account_ids': accountIds,
-    'addresses': [
-      for (final a in addresses)
-        {'account_id': a.accountId, 'address': a.address},
-    ],
+    'addresses': _addresses(addresses),
   };
 
   Future<AccountGroup> createAccountGroup(
@@ -1698,6 +1699,7 @@ class MailmuxApi {
       'subject': a.subject,
       'text': a.text,
       'accounts': a.accounts,
+      'addresses': _addresses(a.addresses),
       'known_only': a.knownOnly,
     },
   );
@@ -1733,6 +1735,7 @@ class MailmuxApi {
     String? calendar,
     bool? auto,
     List<String>? accounts,
+    List<GroupAddress>? addresses,
     bool main = false,
   }) => _obj(
     'POST',
@@ -1742,6 +1745,7 @@ class MailmuxApi {
       'calendar': ?calendar,
       'auto': ?auto,
       'accounts': ?accounts,
+      if (addresses != null) 'addresses': _addresses(addresses),
       if (main) 'main': true,
     },
   );
@@ -1830,11 +1834,13 @@ class MailmuxApi {
   Json _agentBody(
     String name,
     List<String>? accountIds,
+    List<GroupAddress> addresses,
     List<String>? labelIds,
     bool canChange,
   ) => {
     'name': name,
     'account_ids': accountIds,
+    if (addresses.isNotEmpty) 'addresses': _addresses(addresses),
     'label_ids': labelIds,
     'can_change': canChange,
   };
@@ -1843,13 +1849,14 @@ class MailmuxApi {
   Future<NewAgent> createAgent(
     String name,
     List<String>? accountIds, {
+    List<GroupAddress> addresses = const [],
     List<String>? labelIds,
     bool canChange = false,
   }) async {
     final j = await _obj(
       'POST',
       '/agents',
-      body: _agentBody(name, accountIds, labelIds, canChange),
+      body: _agentBody(name, accountIds, addresses, labelIds, canChange),
     );
     return (agent: Agent.fromJson(asJson(j['agent'])), key: jString(j, 'key'));
   }
@@ -1867,13 +1874,14 @@ class MailmuxApi {
     String id,
     String name,
     List<String>? accountIds, {
+    List<GroupAddress> addresses = const [],
     List<String>? labelIds,
     bool canChange = false,
   }) async => jString(
     await _obj(
       'POST',
       _agentRequest(id),
-      body: _agentBody(name, accountIds, labelIds, canChange),
+      body: _agentBody(name, accountIds, addresses, labelIds, canChange),
     ),
     'url',
   );
