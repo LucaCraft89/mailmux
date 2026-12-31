@@ -9,8 +9,9 @@ import 'outgoing.dart';
 /// Longest signature kept (the synced preferences have room for all).
 const maxSignature = 2000;
 
-/// An account's signature, written in Markdown. Synced
-/// (`signatures.{account id}`).
+/// An address's signature, written in Markdown. Synced
+/// (`signatures.{account id}`, for another address of the account
+/// `signatures.{account id}/{address}`).
 class MailSignature {
   const MailSignature({this.text = '', this.reply});
 
@@ -35,7 +36,25 @@ class MailSignature {
   Json toPatch() => {'text': text, 'reply': reply};
 }
 
-/// By account id.
+/// Where the signature of [account] is kept, or of another [address] of it.
+String signatureKey(Account account, [String? address]) =>
+    address == null || address.toLowerCase() == account.email.toLowerCase()
+    ? account.id
+    : '${account.id}/${address.toLowerCase()}';
+
+/// The signature under mail from [address]: its own, else its account's.
+/// [saved]: what is kept under a key.
+MailSignature signatureOf(
+  Object? Function(String key) saved,
+  Account account,
+  String? address,
+) {
+  final own = saved(signatureKey(account, address));
+  return MailSignature.fromJson(own is Map ? own : saved(account.id));
+}
+
+/// By [signatureKey]. An empty one of another address stands for none; of
+/// one that is not here, the account's counts.
 final signaturesProvider = Provider<Map<String, MailSignature>>((ref) {
   final v = ref.watch(uiPrefsProvider.select((p) => p.at(['signatures'])));
   return {
@@ -43,12 +62,36 @@ final signaturesProvider = Provider<Map<String, MailSignature>>((ref) {
   };
 });
 
-void saveSignature(WidgetRef ref, Iterable<String> accounts, MailSignature s) {
+/// Null: like the account's.
+void saveSignature(
+  WidgetRef ref,
+  Account account,
+  String? address,
+  MailSignature? s,
+) {
+  final key = signatureKey(account, address);
+  final none = s == null || (s.isEmpty && key == account.id);
+  ref
+      .read(uiPrefsProvider.notifier)
+      .set(['signatures'], {key: none ? null : s.toPatch()});
+}
+
+/// The same for every address there is.
+void saveSignatureEverywhere(
+  WidgetRef ref,
+  Iterable<Account> accounts,
+  MailSignature s,
+) {
+  final saved = ref.read(signaturesProvider).keys;
   ref
       .read(uiPrefsProvider.notifier)
       .set(
         ['signatures'],
-        {for (final a in accounts) a: s.isEmpty ? null : s.toPatch()},
+        {
+          for (final k in saved)
+            if (k.contains('/')) k: null,
+          for (final a in accounts) a.id: s.isEmpty ? null : s.toPatch(),
+        },
       );
 }
 

@@ -14,6 +14,7 @@ import '../../core/api/models.dart';
 import '../../core/util/emails.dart';
 import '../../l10n/l10n.dart';
 import '../accounts/account_scope.dart';
+import '../../core/prefs/ui_prefs.dart';
 import '../accounts/accounts_controller.dart';
 import '../auth/session_controller.dart';
 import 'body_editor.dart';
@@ -160,10 +161,11 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
     final d = widget.draft;
     final block = signatureBlock(
       fillSignature(
-        ref
-                .read(signaturesProvider)[id]
-                ?.pick(reply: d.inReplyToMessage != null) ??
-            '',
+        signatureOf(
+          (k) => ref.read(uiPrefsProvider).at(['signatures', k]),
+          (ref.read(accountByIdProvider)[id])!,
+          _from,
+        ).pick(reply: d.inReplyToMessage != null),
         account: account,
         userName: ref.read(currentUserProvider)?.displayName ?? '',
         locale: Localizations.localeOf(context).toLanguageTag(),

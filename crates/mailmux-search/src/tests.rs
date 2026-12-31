@@ -638,3 +638,10 @@ fn words_are_split_from_filters() {
     assert_eq!(split("from:a OR rent"), (String::new(), 2));
     assert!(crate::split_words(&parse("from:a").unwrap()).0.is_empty());
 }
+
+#[test]
+fn an_equals_sign_asks_for_the_whole_value() {
+    let f = sql(r#"from:=shop@x.example subject:("=50% off" OR sale) to:= -cc:=a_b@x.example"#, 1);
+    let want = ["shop@x.example", "50\\% off", "%sale%", "%=%", "a\\_b@x.example"];
+    assert_eq!(f.params, want.map(|s| SqlParam::Text(s.into())));
+}

@@ -27,11 +27,14 @@ fn validate(input: &RuleInput) -> ApiResult<()> {
     if input.name.trim().is_empty() || input.name.len() > 200 {
         return Err(ApiError::BadRequest("name: 1 to 200 characters".into()));
     }
-    if input.query.trim().is_empty() || input.query.len() > 2000 {
-        return Err(ApiError::BadRequest("query: 1 to 2000 characters".into()));
+    if input.query.len() > 2000 {
+        return Err(ApiError::BadRequest("query: at most 2000 characters".into()));
+    }
+    if input.address.as_deref().is_some_and(|a| input.account_id.is_none() || !a.contains('@') || a.len() > 320) {
+        return Err(ApiError::BadRequest("address: one of the account account_id".into()));
     }
     let node = mailmux_search::parse(&input.query).map_err(|e| ApiError::BadRequest(format!("query: {e}")))?;
-    if matches_everything(&node) {
+    if matches_everything(&node) && !all_of_account(&input.query, input.account_id) {
         return Err(ApiError::BadRequest("query: it would match every message".into()));
     }
     if input.actions.is_empty() || input.actions.len() > 10 {
@@ -43,6 +46,11 @@ fn validate(input: &RuleInput) -> ApiResult<()> {
 /// A query with nothing to filter on (`""`, `from:`) matches all mail.
 fn matches_everything(node: &mailmux_search::Node) -> bool {
     mailmux_search::build_where(node, 2).sql.trim() == "TRUE"
+}
+
+/// Left empty on purpose: every message of the account or address.
+fn all_of_account(query: &str, account: Option<Uuid>) -> bool {
+    query.trim().is_empty() && account.is_some()
 }
 
 /// An address rules may call. One saved before the admin's list got
@@ -135,11 +143,19 @@ pub async fn update(
     State(st): State<AppState>,
     user: AuthUser,
     Path(id): Path<Uuid>,
-    Json(input): Json<RuleInput>,
+    Json(req): Json<serde_json::Value>,
 ) -> ApiResult<Json<Rule>> {
+    let old_app = req.get("address").is_none();
+    let mut input: RuleInput = serde_json::from_value(req).map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    let mut tx = st.store.user_tx(user.id).await?;
+    if old_app {
+        // It does not know of the address: the rule must not grow to all
+        // mail of the account.
+        let old = rules::get(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+        input.address = old.address.filter(|_| old.account_id == input.account_id);
+    }
     validate(&input)?;
     check_webhooks(&st, &input)?;
-    let mut tx = st.store.user_tx(user.id).await?;
     check_refs(&mut tx, &input).await?;
     let r = rules::update(&mut tx, id, &input).await?.ok_or(ApiError::NotFound)?;
     tx.commit().await?;
@@ -286,14 +302,16 @@ impl Run {
     /// Match `rule` against `ids` and act on the matches. Returns how many matched.
     async fn rule(&mut self, tx: &mut Tx, user: UserId, rule: &Rule, ids: &[Uuid]) -> ApiResult<usize> {
         let node = mailmux_search::parse(&rule.query).map_err(|e| ApiError::BadRequest(e.to_string()))?;
-        if matches_everything(&node) {
+        if matches_everything(&node) && !all_of_account(&rule.query, rule.account_id) {
             return Ok(0);
         }
         let filter = mailmux_search::build_where(&node, 2);
         let mut where_sql = filter.sql.clone();
-        if let Some(a) = rule.account_id {
+        match (rule.account_id, &rule.address) {
+            (Some(a), Some(x)) => where_sql.push_str(&format!(" AND {}", mailmux_store::groups::address_filter(a, x))),
             // A Uuid prints as hex and dashes: safe to inline.
-            where_sql.push_str(&format!(" AND m.account_id = '{a}'::uuid"));
+            (Some(a), None) => where_sql.push_str(&format!(" AND m.account_id = '{a}'::uuid")),
+            (None, _) => {}
         }
         let params = filter.params.clone();
         let hits = rules::matching(
@@ -512,6 +530,7 @@ pub async fn import(
             enabled: true,
             query: f.query.clone(),
             account_id: req.account_id,
+            address: None,
             actions,
         };
         if input.actions.is_empty() {
@@ -550,6 +569,8 @@ mod tests {
         for q in ["", "from:", "from:(", "   "] {
             assert!(matches_everything(&mailmux_search::parse(q).unwrap()), "{q:?}");
         }
+        assert!(all_of_account(" ", Some(Uuid::nil())));
+        assert!(!all_of_account("", None) && !all_of_account("from:", Some(Uuid::nil())));
         for q in ["hello", "from:a@b.c", "-from:x", "is:unread"] {
             assert!(!matches_everything(&mailmux_search::parse(q).unwrap()), "{q:?}");
         }

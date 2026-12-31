@@ -40,6 +40,8 @@ pub struct Rule {
     pub enabled: bool,
     pub query: String,
     pub account_id: Option<Uuid>,
+    /// Only mail from or to this address of the account.
+    pub address: Option<String>,
     pub actions: Vec<RuleAction>,
     pub hits: i64,
     pub last_hit_at: Option<DateTime<Utc>>,
@@ -56,6 +58,8 @@ pub struct RuleInput {
     pub query: String,
     #[serde(default)]
     pub account_id: Option<Uuid>,
+    #[serde(default)]
+    pub address: Option<String>,
     pub actions: Vec<RuleAction>,
 }
 
@@ -63,7 +67,7 @@ fn yes() -> bool {
     true
 }
 
-const SELECT: &str = "SELECT id, name, enabled, query, account_id, actions, hits, last_hit_at, webhook_error FROM rules";
+const SELECT: &str = "SELECT id, name, enabled, query, account_id, address, actions, hits, last_hit_at, webhook_error FROM rules";
 
 fn row(r: &sqlx::postgres::PgRow) -> Rule {
     let actions: serde_json::Value = r.get("actions");
@@ -73,6 +77,7 @@ fn row(r: &sqlx::postgres::PgRow) -> Rule {
         enabled: r.get("enabled"),
         query: r.get("query"),
         account_id: r.get("account_id"),
+        address: r.get("address"),
         // Unknown action types (from a newer server) are dropped, not fatal.
         actions: actions
             .as_array()
@@ -98,8 +103,8 @@ pub async fn get(tx: &mut Tx, id: Uuid) -> Result<Option<Rule>> {
 pub async fn create(tx: &mut Tx, user: UserId, input: &RuleInput) -> Result<Rule> {
     let id = Uuid::now_v7();
     sqlx::query(
-        "INSERT INTO rules (id, user_id, name, enabled, query, account_id, actions, position)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, (SELECT coalesce(max(position) + 1, 0) FROM rules))",
+        "INSERT INTO rules (id, user_id, name, enabled, query, account_id, address, actions, position)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, (SELECT coalesce(max(position) + 1, 0) FROM rules))",
     )
     .bind(id)
     .bind(user.0)
@@ -107,6 +112,7 @@ pub async fn create(tx: &mut Tx, user: UserId, input: &RuleInput) -> Result<Rule
     .bind(input.enabled)
     .bind(&input.query)
     .bind(input.account_id)
+    .bind(&input.address)
     .bind(serde_json::to_value(&input.actions).unwrap_or_default())
     .execute(&mut **tx)
     .await?;
@@ -115,14 +121,15 @@ pub async fn create(tx: &mut Tx, user: UserId, input: &RuleInput) -> Result<Rule
 
 pub async fn update(tx: &mut Tx, id: Uuid, input: &RuleInput) -> Result<Option<Rule>> {
     let n = sqlx::query(
-        "UPDATE rules SET name = $2, enabled = $3, query = $4, account_id = $5, actions = $6,
-             webhook_error = CASE WHEN actions = $6 THEN webhook_error END WHERE id = $1",
+        "UPDATE rules SET name = $2, enabled = $3, query = $4, account_id = $5, address = $6, actions = $7,
+             webhook_error = CASE WHEN actions = $7 THEN webhook_error END WHERE id = $1",
     )
     .bind(id)
     .bind(&input.name)
     .bind(input.enabled)
     .bind(&input.query)
     .bind(input.account_id)
+    .bind(&input.address)
     .bind(serde_json::to_value(&input.actions).unwrap_or_default())
     .execute(&mut **tx)
     .await?

@@ -148,10 +148,11 @@ says whether it wants NTLM or Basic.
 | POST | `/threads/snooze` | `{"thread_ids":[...≤1000],"until": RFC 3339 \| null}`. Local only (no provider has snooze): the inbox hides the conversations until `until` (at most ten years ahead), then they return at the top. `null` brings them back now, in their place | `{"changed":n}` |
 | POST | `/threads/labels` | `{"thread_ids":[...≤1000],"label_id","add":bool}`. Puts a Mailmux label on every message of the conversations, or takes it off. Local only: no provider is told | `{"changed":n}` |
 | POST | `/threads/tab` | `{"thread_ids":[…],"tab":"promotions"\|own tab id\|null,"senders":false}` | `{"senders":[address]}`. Shows conversations in another inbox tab; `null`: where they go by themselves. `senders`: all mail of who wrote in them too, stored and to come. Kept in Mailmux, Gmail's own tabs do not change |
-| GET | `/tabs` | | `{"tabs":[{"id","name"}],"senders":[{"address","tab"}]}`: own inbox tabs, and senders with a fixed one. `category` in `/threads`, `/unread` and `ThreadSummary` is a built-in word or the id of an own tab |
+| GET | `/tabs` | | `{"tabs":[{"id","name"}],"senders":[{"address","tab"}],"quiet":["promotions",…]}`: own inbox tabs, senders with a fixed one, and tabs whose mail does not notify (built-in words or ids). `category` in `/threads`, `/unread` and `ThreadSummary` is a built-in word or the id of an own tab |
 | POST | `/tabs` | `{"name"}` | the tab; 409 if the name is taken. At most 20 |
 | PATCH/DELETE | `/tabs/{id}` | `{"name"}` | the tab / `{"ok":true}`. Mail in a deleted tab goes back to the others |
 | POST | `/tabs/senders` | `{"address","tab":…\|null}` | `{"ok":true}` |
+| POST | `/tabs/quiet` | `{"tab","quiet":bool}` | `{"ok":true}`. Rules with `notify` still notify |
 | GET | `/senders` | | `[SenderEntry]` |
 | POST | `/senders` | `{"pattern","kind":"block"\|"allow","apply"?: bool (default true)}` | `{"entry":SenderEntry,"moved":n}`. Blocking sends the sender's new mail to Spam (no rule touches it) and, with `apply`, moves the newest 2000 already in the inbox; allowing takes their mail out of Spam, now and as it arrives. Nothing is deleted. An address entry wins over its domain's |
 | DELETE | `/senders/{pattern}` | | `{"ok":true}` |
@@ -366,7 +367,7 @@ A rule is a search query (the same language as `/search`) plus actions. Enabled 
 | POST | `/rules/webhook/test` | `{"url"}`: calls it with an example (`"event":"test"`) | `{"error"}`: null, the status it answered with, `blocked` or `unreachable` |
 | POST | `/rules/import` | `{"format":"gmail"\|"thunderbird","text":"…","account_id":"…"?}` (`xml` is accepted for `text`) | `{"created":[Rule],"skipped":[{"query","reason"}],"notes":[{"rule_id","dropped":[…]}]}`: turns a Gmail filters export (Settings › Filters › Export) or a Thunderbird `msgFilterRules.dat` into rules. Disabled Thunderbird filters are left out; "move to folder" becomes a label (looked up by the folder's name) plus archive, and is dropped when there is no such folder; "is", "begins with" and "ends with" match as "contains". Criteria become a search; archive, mark read, star, delete and a label (looked up by name in `account_id`) carry over; forwarding, categories and importance do not and are listed in `notes` |
 
-- `RuleInput = {"name","enabled"?: bool (default true),"query","account_id"?: uuid|null,"actions":[RuleAction] (1 to 10)}`
+- `RuleInput = {"name","enabled"?: bool (default true),"query","account_id"?: uuid|null,"address"?: string|null,"actions":[RuleAction] (1 to 10)}`: `address` is one address of the account `account_id`. `query` may be empty with an `account_id`: all its mail. A `PUT` without the key `address` leaves it as it is
 - `Rule = RuleInput + {"id","hits","last_hit_at","webhook_error"}`
 - `SenderEntry = {"pattern","kind","created_at"}`: `pattern` is a lowercase address or `@domain` (which covers its subdomains); `kind` is `block` or `allow`.
 - `Label = {"id","name","color","created_at"}`: a Mailmux label, kept on the server and usable on mail of any account (IMAP and POP3 included). Membership follows the message's Message-ID, so it survives a re-sync, a folder move and a restore from backup. `color` is a palette name (`red`, `orange`, `amber`, `green`, `teal`, `blue`, `indigo`, `purple`, `pink`, `brown`) or `#rrggbb`. Search with `label:name`.

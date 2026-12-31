@@ -35,6 +35,21 @@ pub async fn senders(tx: &mut Tx) -> Result<Vec<TabSender>> {
     Ok(rows.iter().map(|r| TabSender { address: r.get("address"), tab: r.get("tab") }).collect())
 }
 
+/// Tabs whose mail does not notify.
+pub async fn quiet(tx: &mut Tx) -> Result<Vec<String>> {
+    Ok(sqlx::query_scalar("SELECT tab FROM quiet_tabs ORDER BY tab").fetch_all(&mut **tx).await?)
+}
+
+pub async fn set_quiet(tx: &mut Tx, user: UserId, tab: &str, quiet: bool) -> Result<()> {
+    let sql = if quiet {
+        "INSERT INTO quiet_tabs (user_id, tab) VALUES ($1, $2) ON CONFLICT DO NOTHING"
+    } else {
+        "DELETE FROM quiet_tabs WHERE user_id = $1 AND tab = $2"
+    };
+    sqlx::query(sql).bind(user.0).bind(tab).execute(&mut **tx).await?;
+    Ok(())
+}
+
 /// Is `tab` a built-in one or one of the user's?
 pub async fn exists(tx: &mut Tx, tab: &str) -> Result<bool> {
     if BUILT_IN.contains(&tab) {
@@ -89,6 +104,7 @@ pub async fn delete(tx: &mut Tx, user: UserId, id: Uuid) -> Result<()> {
     let tab = id.to_string();
     sqlx::query("DELETE FROM tab_senders WHERE tab = $1").bind(&tab).execute(&mut **tx).await?;
     sqlx::query("DELETE FROM tab_moves WHERE tab = $1").bind(&tab).execute(&mut **tx).await?;
+    set_quiet(tx, user, &tab, false).await?;
     let ids: Vec<Uuid> =
         sqlx::query_scalar("SELECT id FROM messages WHERE category_set = $1").bind(&tab).fetch_all(&mut **tx).await?;
     refresh(tx, user, &ids).await?;
@@ -296,9 +312,27 @@ mod tests {
         let d = put(&mut tx, "d", "SHOP@x.example", None).await;
         assert_eq!(shown(&mut tx, "primary").await, sorted(vec![a, b, d]));
 
+        // A quiet tab: only what a rule is loud about.
+        let all = messages_of(&mut tx, &[a.0, b.0, c.0, d.0]).await.unwrap();
+        let of_c = messages_of(&mut tx, &[c.0]).await.unwrap();
+        assert_eq!(all.len(), 5);
+        let ring = async |tx: &mut Tx, loud: &[Uuid]| crate::messages::to_notify(tx, &all, loud, &[]).await.unwrap().len();
+        assert_eq!(ring(&mut tx, &[]).await, 5);
+        for _ in 0..2 {
+            set_quiet(&mut tx, u.id, &work_id, true).await.unwrap();
+        }
+        assert_eq!(quiet(&mut tx).await.unwrap(), std::slice::from_ref(&work_id));
+        assert_eq!(ring(&mut tx, &[]).await, 3);
+        assert_eq!(ring(&mut tx, &of_c[..1]).await, 4);
+        set_quiet(&mut tx, u.id, "primary", true).await.unwrap();
+        assert_eq!(ring(&mut tx, &[]).await, 0);
+        set_quiet(&mut tx, u.id, "primary", false).await.unwrap();
+        assert_eq!(ring(&mut tx, &[]).await, 3);
+
         // Back to what the headers say.
         delete(&mut tx, u.id, work.id).await.unwrap();
         assert_eq!(shown(&mut tx, "promotions").await, [c]);
+        assert!(quiet(&mut tx).await.unwrap().is_empty());
         set_senders(&mut tx, u.id, &["shop@x.example".into()], None).await.unwrap();
         assert_eq!(shown(&mut tx, "promotions").await, sorted(vec![a, b, c, d]));
         tx.rollback().await.unwrap();

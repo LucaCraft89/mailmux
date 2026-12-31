@@ -93,6 +93,7 @@ class _AiPrivateScreenState extends ConsumerState<AiPrivateScreen> {
     final l = context.l10n;
     final t = Theme.of(context);
     final accounts = ref.watch(accountsProvider).value ?? const <Account>[];
+    final aliases = {for (final a in accounts) ...a.aliases};
     final labels = ref.watch(labelsProvider).value ?? const <MailLabel>[];
     final ai = ref.watch(aiStatusProvider).value;
     final own = {
@@ -146,22 +147,23 @@ class _AiPrivateScreenState extends ConsumerState<AiPrivateScreen> {
             ),
           ),
           for (final who in p.people)
-            ListTile(
-              key: Key('aiPrivate.person.$who'),
-              leading: Icon(
-                who.startsWith('@') ? Icons.domain : Icons.person_outline,
+            if (!aliases.contains(who))
+              ListTile(
+                key: Key('aiPrivate.person.$who'),
+                leading: Icon(
+                  who.startsWith('@') ? Icons.domain : Icons.person_outline,
+                ),
+                title: Text(who),
+                trailing: IconButton(
+                  tooltip: l.remove,
+                  icon: const Icon(Icons.close),
+                  onPressed: _busy
+                      ? null
+                      : () => _save(
+                          p.copyWith(people: _with(p.people, who, false)),
+                        ),
+                ),
               ),
-              title: Text(who),
-              trailing: IconButton(
-                tooltip: l.remove,
-                icon: const Icon(Icons.close),
-                onPressed: _busy
-                    ? null
-                    : () => _save(
-                        p.copyWith(people: _with(p.people, who, false)),
-                      ),
-              ),
-            ),
           if (labels.isNotEmpty) title(l.aiPrivateLabels),
           for (final x in labels)
             CheckboxListTile(
@@ -176,7 +178,7 @@ class _AiPrivateScreenState extends ConsumerState<AiPrivateScreen> {
                     ),
             ),
           if (accounts.isNotEmpty) title(l.aiPrivateAccounts),
-          for (final a in accounts)
+          for (final a in accounts) ...[
             CheckboxListTile(
               key: Key('aiPrivate.account.${a.id}'),
               secondary: const Icon(Icons.alternate_email),
@@ -188,6 +190,23 @@ class _AiPrivateScreenState extends ConsumerState<AiPrivateScreen> {
                       p.copyWith(accountIds: _with(p.accountIds, a.id, on!)),
                     ),
             ),
+            // Kept as people: mail from or to them.
+            for (final x in a.aliases)
+              CheckboxListTile(
+                key: Key('aiPrivate.address.$x'),
+                dense: true,
+                contentPadding: const EdgeInsetsDirectional.only(
+                  start: 56,
+                  end: 24,
+                ),
+                title: Text(x, overflow: TextOverflow.ellipsis),
+                value: p.accountIds.contains(a.id) || p.people.contains(x),
+                onChanged: _busy || p.accountIds.contains(a.id)
+                    ? null
+                    : (on) =>
+                          _save(p.copyWith(people: _with(p.people, x, on!))),
+              ),
+          ],
         ],
       ),
     );

@@ -13,17 +13,23 @@ well and stay with their provider.
 
 ## Rules
 
-Settings, **Rules**: *when new mail matches this search, then do that*.
+Settings, **Rules**: *when new mail is like this, then do that*. Fill in the conditions
+and choose what happens.
 
 | When | Then |
 | --- | --- |
-| `from:news@shop.com` | Archive, mark as read |
-| `subject:invoice has:attachment` | Label *Bills*, star |
-| `to:info@club.example` | Move to a folder or tab |
-| `from:school.example` | Always notify, even in quiet hours |
+| From contains *news@shop.example* | Archive, mark as read |
+| Subject contains *invoice*, Attachment: yes | Label *Bills*, star |
+| All mail of *club@home.example* | Move to a folder or tab |
+| From contains *school.example* | Always notify, even in quiet hours |
+| From contains *shop.example*, Subject does not contain *order, tracking, shipping* | Don't notify |
 
-- Everything that works in [search](./search) works here, and you see at once what it
-  would catch.
+- Put commas between several words or addresses: one of them is enough. With *does not
+  contain*, none of them may be there.
+- **Account or address** keeps a rule to one account, or to a single address of it.
+- You see at once what it would catch.
+- **Write it as a search** takes everything that works in [search](./search), for what the
+  form cannot say.
 - **Also apply to matching mail already here** tidies up what is there.
 - **Create a rule** in the menu of a conversation starts with its sender.
 - **Import filters** takes those of Gmail and Thunderbird.
@@ -36,6 +42,10 @@ Rules run on the server, so they work while all your devices are off.
 
 Drag mail to another tab, or **Move to tab** in its menu, and tick *All mail from this
 sender* to keep it that way. Settings, Inbox and clean-up, **Your tabs** makes new ones.
+
+Tired of notifications for Promotions or Updates? Settings, Notifications, **Notify me
+about** has a switch for each tab, for all your devices. A rule with *Always notify* still
+gets through.
 
 ## Sign-in codes
 

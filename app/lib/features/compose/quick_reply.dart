@@ -77,8 +77,11 @@ Future<void> sendQuickReply(
   );
   final signature = signatureBlock(
     fillSignature(
-      MailSignature.fromJson(prefs.at(['signatures', account.id]))
-          .pick(reply: true),
+      signatureOf(
+        (k) => prefs.at(['signatures', k]),
+        account,
+        from,
+      ).pick(reply: true),
       account: account.copyWith(email: from),
       userName: me.displayName,
       locale: l.localeName,

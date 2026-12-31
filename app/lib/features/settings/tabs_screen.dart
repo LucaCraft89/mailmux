@@ -9,6 +9,7 @@ import '../mail/inbox_tabs.dart';
 import '../mail/tabs.dart';
 import '../../core/widgets/page_column.dart';
 import '../../core/widgets/loading.dart';
+import 'settings_pages.dart';
 
 /// Own inbox tabs, and the senders whose mail always goes in one tab.
 class TabsScreen extends ConsumerWidget {
@@ -98,6 +99,17 @@ class TabsScreen extends ConsumerWidget {
                     title: Text(l.tabNew),
                     onTap: () => newTab(context, ref),
                   ),
+                  if (data.quiet != null)
+                    ListTile(
+                      key: const Key('tabs.notices'),
+                      leading: const Icon(Icons.notifications_outlined),
+                      title: Text(l.noticePerTab),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: SettingsPage.notifications.open,
+                        ),
+                      ),
+                    ),
                   heading(l.tabsSenders),
                   if (data.senders.isEmpty)
                     Padding(

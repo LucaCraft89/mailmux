@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:mailmux/features/compose/body_editor.dart';
 import 'package:mailmux/features/settings/rules_screen.dart';
+import 'package:mailmux/features/settings/settings_pages.dart';
 import 'package:mailmux/features/shell/home_shell.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -15,7 +16,11 @@ void main() {
   late List<Map<String, dynamic>> rules;
   late List<http.Request> writes;
   late List<Map<String, dynamic>> imports;
+  late List<Map<String, String>> searches;
+  Set<String>? quiet;
   setUp(() {
+    searches = [];
+    quiet = {};
     rules = [
       {
         'id': 'r1',
@@ -64,7 +69,23 @@ void main() {
       case '/api/v1/auth/me':
         return jsonResponse(meJson());
       case '/api/v1/accounts':
-        return jsonResponse([accountJson()]);
+        return jsonResponse([
+          {
+            ...accountJson(),
+            'aliases': ['shop@example.com'],
+          },
+        ]);
+      case '/api/v1/tabs':
+        return jsonResponse({
+          'tabs': <Object>[],
+          'senders': <Object>[],
+          'quiet': ?quiet?.toList(),
+        });
+      case '/api/v1/tabs/quiet':
+        final body = jsonDecode(req.body) as Map<String, dynamic>;
+        final tab = body['tab'] as String;
+        body['quiet'] == true ? quiet!.add(tab) : quiet!.remove(tab);
+        return jsonResponse({'ok': true});
       case '/api/v1/threads':
         return jsonResponse([]);
       case '/api/v1/mailboxes':
@@ -79,6 +100,7 @@ void main() {
           },
         ]);
       case '/api/v1/search':
+        searches.add(req.url.queryParameters);
         return jsonResponse({
           'threads': [threadJson('t1', 'Your invoice')],
           'highlight': [],
@@ -150,6 +172,17 @@ void main() {
     await settle(tester);
   }
 
+  /// Picks [text] in a dropdown.
+  Future<void> pick(WidgetTester tester, String key, String text) async {
+    final box = find.byKey(Key(key));
+    await tester.ensureVisible(box);
+    await settle(tester);
+    await tester.tap(box);
+    await settle(tester);
+    await tester.tap(find.text(text).last);
+    await settle(tester);
+  }
+
   testWidgets('lists rules with what they do; toggling saves', (tester) async {
     await openRules(tester);
     expect(find.text('Shop'), findsOneWidget);
@@ -169,10 +202,8 @@ void main() {
     await openRules(tester);
     await tester.tap(find.byKey(const Key('rules.add')));
     await settle(tester);
-    await tester.enterText(
-      find.byKey(const Key('rule.query')),
-      'subject:invoice',
-    );
+    await pick(tester, 'rule.field.0', 'Subject');
+    await tester.enterText(find.byKey(const Key('rule.text.0')), 'invoice');
     await tester.pump(const Duration(milliseconds: 500));
     await settle(tester);
     expect(find.byKey(const Key('rule.preview')), findsOneWidget);
@@ -184,25 +215,24 @@ void main() {
     expect(find.byKey(const Key('rule.error')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('rule.action.mark_read')));
-    await tester.tap(find.byKey(const Key('rule.action.star')));
+    final star = find.byKey(const Key('rule.action.star'));
+    await tester.ensureVisible(star);
+    await settle(tester);
+    await tester.tap(star);
     await settle(tester);
     // One replaces the other.
-    for (final t in ['silent', 'notify']) {
-      final box = find.byKey(Key('rule.action.$t'));
-      await tester.ensureVisible(box);
-      await settle(tester);
-      await tester.tap(box);
-      await settle(tester);
-    }
+    await pick(tester, 'rule.notify', "Don't notify");
+    await pick(tester, 'rule.notify', 'Always notify');
     await tester.tap(find.byKey(const Key('rule.save')));
     await settle(tester);
 
     final post = writes.singleWhere((r) => r.method == 'POST');
     expect(jsonDecode(post.body), {
-      'name': 'subject:invoice',
+      'name': 'Subject contains invoice',
       'enabled': true,
       'query': 'subject:invoice',
       'account_id': null,
+      'address': null,
       'actions': [
         {'type': 'mark_read'},
         {'type': 'star'},
@@ -210,7 +240,128 @@ void main() {
       ],
     });
     expect(find.byType(RuleEditor), findsNothing);
-    expect(find.text('subject:invoice'), findsWidgets);
+    expect(find.text('Subject contains invoice'), findsWidgets);
+  });
+
+  testWidgets('conditions, an address, and the search behind them', (
+    tester,
+  ) async {
+    await openRules(tester);
+    await tester.tap(find.byKey(const Key('rules.add')));
+    await settle(tester);
+    Finder k(String x) => find.byKey(Key(x));
+    // Nothing said yet.
+    await tester.tap(k('rule.save'));
+    await settle(tester);
+    expect(textContaining('Say which mail'), findsWidgets);
+
+    await tester.enterText(k('rule.text.0'), 'aliexpress');
+    await tester.tap(k('rule.condition.add'));
+    await settle(tester);
+    await pick(tester, 'rule.op.1', 'does not contain');
+    await tester.enterText(k('rule.text.1'), 'order, on its way');
+    await pick(tester, 'rule.account', 'shop@example.com');
+    await pick(tester, 'rule.notify', "Don't notify");
+    await tester.pump(const Duration(milliseconds: 500));
+    await settle(tester);
+    expect(searches.last['address'], 'shop@example.com');
+    expect(
+      searches.last['q'],
+      'from:aliexpress -subject:(order OR "on its way")',
+    );
+
+    // As text, and back.
+    await tester.drag(find.byType(ListView).last, const Offset(0, 1500));
+    await settle(tester);
+    await tester.tap(k('rule.advanced'));
+    await settle(tester);
+    expect(k('rule.text.0'), findsNothing);
+    await tester.enterText(k('rule.query'), 'from:aliexpress is:unread');
+    await settle(tester);
+    expect(tester.widget<ButtonStyleButton>(k('rule.simple')).enabled, isFalse);
+    await tester.enterText(
+      k('rule.query'),
+      'from:=a@x.example OR subject:sale OR has:attachment',
+    );
+    await settle(tester);
+    await tester.tap(k('rule.simple'));
+    await settle(tester);
+    expect(find.text('is exactly'), findsOneWidget);
+    expect(k('rule.text.2'), findsNothing);
+    await tester.tap(k('rule.remove.2'));
+    await settle(tester);
+    await tester.tap(k('rule.save'));
+    await settle(tester);
+    final body = jsonDecode(writes.single.body) as Map;
+    expect(body['query'], 'from:=a@x.example OR subject:sale');
+    expect(body['account_id'], accountId);
+    expect(body['address'], 'shop@example.com');
+    expect(body['actions'], [
+      {'type': 'silent'},
+    ]);
+    expect(textContaining('shop@example.com'), findsWidgets);
+    expect(
+      textContaining('From is exactly a@x.example or Subject contains sale'),
+      findsWidgets,
+    );
+  });
+
+  testWidgets('all mail of an address; a rule left alone keeps its search', (
+    tester,
+  ) async {
+    rules.first['query'] = 'label:work OR (a b)';
+    await openRules(tester);
+    await tester.tap(find.text('Shop'));
+    await settle(tester);
+    expect(find.byKey(const Key('rule.query')), findsOneWidget);
+    await pick(tester, 'rule.account', 'shop@example.com');
+    await tester.tap(find.byKey(const Key('rule.save')));
+    await settle(tester);
+    expect(jsonDecode(writes.last.body)['query'], 'label:work OR (a b)');
+
+    await tester.tap(find.byKey(const Key('rules.add')));
+    await settle(tester);
+    await pick(tester, 'rule.account', 'shop@example.com');
+    await pick(tester, 'rule.notify', "Don't notify");
+    await tester.tap(find.byKey(const Key('rule.save')));
+    await settle(tester);
+    final body = jsonDecode(writes.last.body) as Map;
+    expect(body['query'], '');
+    expect(body['name'], 'All new mail');
+  });
+
+  testWidgets('an older server gets nothing it does not know', (tester) async {
+    quiet = null;
+    await openRules(tester);
+    await tester.tap(find.byKey(const Key('rules.add')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('rule.account')));
+    await settle(tester);
+    expect(find.text('shop@example.com'), findsNothing);
+    await tester.tap(find.text('All accounts').last);
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('rule.op.0')));
+    await settle(tester);
+    expect(find.text('is exactly'), findsNothing);
+  });
+
+  testWidgets('tabs that do not notify', (tester) async {
+    await openRules(tester);
+    Navigator.of(
+      tester.element(find.byType(RulesScreen)),
+    ).push(MaterialPageRoute<void>(builder: SettingsPage.notifications.open));
+    await settle(tester);
+    final row = find.byKey(const Key('notice.tab.promotions'));
+    await tester.ensureVisible(row);
+    await settle(tester);
+    expect(tester.widget<SwitchListTile>(row).value, isTrue);
+    await tester.tap(row);
+    await settle(tester);
+    expect(quiet, {'promotions'});
+    expect(tester.widget<SwitchListTile>(row).value, isFalse);
+    await tester.tap(row);
+    await settle(tester);
+    expect(quiet, isEmpty);
   });
 
   testWidgets('a Mailmux label action is shown and kept on edit', (

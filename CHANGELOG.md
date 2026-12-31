@@ -2,6 +2,15 @@
 
 ## 0.1.0-beta.8
 
+- **Notifications per tab**: Settings, Notifications has a switch for Promotions, Updates and each
+  other tab, for all your devices. A rule that always notifies still gets through
+- **Rules have a form**: From, To, Subject, words, attachment or size, that contain, do not contain
+  or are exactly something. Writing a search is still there, as **Write it as a search**. The choice
+  to notify always or never is now near the top
+- **Single addresses**, not only whole accounts, in rules, signatures and *Keep mail from AI*. An
+  address signs like its account until you give it a signature of its own
+- In the search, `from:=anna@home.example` finds exactly that address; it works for `to:`,
+  `subject:` and the like too
 - Building the Docker image yourself works in an unprivileged LXC container too. It stopped with
   *Cannot change ownership*
 
