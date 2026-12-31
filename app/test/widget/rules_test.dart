@@ -215,7 +215,10 @@ void main() {
     expect(find.byKey(const Key('rule.error')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('rule.action.mark_read')));
-    await tester.tap(find.byKey(const Key('rule.action.star')));
+    final star = find.byKey(const Key('rule.action.star'));
+    await tester.ensureVisible(star);
+    await settle(tester);
+    await tester.tap(star);
     await settle(tester);
     // One replaces the other.
     await pick(tester, 'rule.notify', "Don't notify");
