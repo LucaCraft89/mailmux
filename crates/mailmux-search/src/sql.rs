@@ -66,6 +66,14 @@ pub fn escape_like(s: &str) -> String {
     out
 }
 
+/// Anywhere in the text; with `=` in front, all of it.
+fn value_pattern(s: &str) -> String {
+    match s.strip_prefix('=').map(str::trim) {
+        Some(all) if !all.is_empty() => escape_like(all),
+        _ => contains_pattern(s),
+    }
+}
+
 fn contains_pattern(s: &str) -> String {
     format!("%{}%", escape_like(s))
 }
@@ -146,7 +154,7 @@ impl Builder {
     }
 
     fn array_ilike(&mut self, column: &str, value: &str) -> String {
-        let p = self.text(contains_pattern(value));
+        let p = self.text(value_pattern(value));
         format!("EXISTS (SELECT 1 FROM unnest({column}) AS x(v) WHERE x.v ILIKE {p})")
     }
 
@@ -175,7 +183,7 @@ impl Builder {
                 format!("m.search_tsv @@ phraseto_tsquery('simple', unaccent({p}))")
             }
             Term::From(s) => {
-                let p = self.text(contains_pattern(s));
+                let p = self.text(value_pattern(s));
                 format!("(m.from_addr ILIKE {p} OR unaccent(m.from_name) ILIKE unaccent({p}))")
             }
             Term::To(s) => self.array_ilike("m.to_addrs", s),
@@ -183,7 +191,7 @@ impl Builder {
             Term::Bcc(s) => self.array_ilike("m.bcc_addrs", s),
             Term::Filename(s) => self.array_ilike("m.attachment_names", s),
             Term::Subject(s) => {
-                let p = self.text(contains_pattern(s));
+                let p = self.text(value_pattern(s));
                 format!("unaccent(m.subject) ILIKE unaccent({p})")
             }
             Term::Label(s) => self.label(s),

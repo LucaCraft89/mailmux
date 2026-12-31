@@ -17,6 +17,7 @@ Type words, and combine them with operators as in Gmail:
 | `a OR b`, `(a b)` | with either; brackets group |
 | `from:`, `to:`, `cc:`, `bcc:` | by a name, an address or a domain |
 | `subject:` | by the subject |
+| `from:=anna@home.example` | with `=`, the whole value and nothing more. Also for the others above and `filename:` |
 | `has:attachment`, `filename:pdf` | with files |
 | `in:inbox`, `in:sent`, `in:archive`, `in:trash`, `in:spam`, `in:anywhere` | in a folder. The name of your own folder works too |
 | `is:unread`, `is:read`, `is:starred`, `is:important`, `is:muted`, `is:snoozed` | in this state |

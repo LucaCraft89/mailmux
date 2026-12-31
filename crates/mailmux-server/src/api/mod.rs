@@ -220,6 +220,7 @@ pub fn router(state: AppState) -> Router {
         .route("/threads/tab", post(tabs::move_threads))
         .route("/tabs", get(tabs::list).post(tabs::create))
         .route("/tabs/senders", post(tabs::set_sender))
+        .route("/tabs/quiet", post(tabs::set_quiet))
         .route("/tabs/{id}", axum::routing::patch(tabs::rename).delete(tabs::delete))
         .route("/labels", get(labels::list).post(labels::create))
         .route("/senders", get(senders::list).post(senders::set))

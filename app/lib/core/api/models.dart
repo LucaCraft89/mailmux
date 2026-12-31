@@ -522,6 +522,7 @@ class MailRule {
     required this.query,
     required this.actions,
     this.accountId,
+    this.address,
     this.hits = 0,
     this.lastHitAt,
     this.webhookError,
@@ -533,6 +534,9 @@ class MailRule {
 
   /// Only this account's mail; null for every account.
   final String? accountId;
+
+  /// Only mail from or to this address of the account.
+  final String? address;
   final List<RuleAction> actions;
   final int hits;
   final DateTime? lastHitAt;
@@ -547,12 +551,14 @@ class MailRule {
     required bool enabled,
     required String query,
     required String? accountId,
+    String? address,
     required List<RuleAction> actions,
   }) => {
     'name': name,
     'enabled': enabled,
     'query': query,
     'account_id': accountId,
+    'address': address,
     'actions': [for (final a in actions) a.toJson()],
   };
 
@@ -561,6 +567,7 @@ class MailRule {
     enabled: enabled ?? this.enabled,
     query: query,
     accountId: accountId,
+    address: address,
     actions: actions,
   );
 
@@ -570,6 +577,7 @@ class MailRule {
     enabled: jBool(j, 'enabled', true),
     query: jString(j, 'query'),
     accountId: jStringOrNull(j, 'account_id'),
+    address: jStringOrNull(j, 'address'),
     actions: [
       if (j['actions'] case final List<Object?> list)
         for (final a in list)
@@ -1190,9 +1198,13 @@ class MailTab {
 /// Own tabs, and senders whose mail always goes in one tab (a built-in word
 /// or the id of an own one).
 class MailTabs {
-  const MailTabs({this.tabs = const [], this.senders = const []});
+  const MailTabs({this.tabs = const [], this.senders = const [], this.quiet});
   final List<MailTab> tabs;
   final List<({String address, String tab})> senders;
+
+  /// Tabs whose mail does not notify. Null on servers before 0.1.0-beta.8,
+  /// which have no rules for single addresses nor `from:=` either.
+  final Set<String>? quiet;
 }
 
 class MessageRow {

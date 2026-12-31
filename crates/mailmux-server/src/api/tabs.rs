@@ -27,11 +27,13 @@ fn clean_name(name: &str) -> ApiResult<String> {
 pub struct Tabs {
     tabs: Vec<Tab>,
     senders: Vec<TabSender>,
+    /// Whose mail does not notify.
+    quiet: Vec<String>,
 }
 
 pub async fn list(State(st): State<AppState>, user: AuthUser) -> ApiResult<Json<Tabs>> {
     let mut tx = st.store.user_tx(user.id).await?;
-    let out = Tabs { tabs: tabs::list(&mut tx).await?, senders: tabs::senders(&mut tx).await? };
+    let out = Tabs { tabs: tabs::list(&mut tx).await?, senders: tabs::senders(&mut tx).await?, quiet: tabs::quiet(&mut tx).await? };
     tx.commit().await?;
     Ok(Json(out))
 }
@@ -116,6 +118,21 @@ pub async fn set_sender(State(st): State<AppState>, user: AuthUser, Json(req): J
     let mut tx = st.store.user_tx(user.id).await?;
     check(&mut tx, req.tab.as_deref()).await?;
     tabs::set_senders(&mut tx, user.id, &[req.address], req.tab.as_deref()).await?;
+    tx.commit().await?;
+    st.notify(user.id, Event::Changed { seq_hint: None });
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+pub struct SetQuiet {
+    tab: String,
+    quiet: bool,
+}
+
+pub async fn set_quiet(State(st): State<AppState>, user: AuthUser, Json(req): Json<SetQuiet>) -> ApiResult<Json<serde_json::Value>> {
+    let mut tx = st.store.user_tx(user.id).await?;
+    check(&mut tx, Some(&req.tab)).await?;
+    tabs::set_quiet(&mut tx, user.id, &req.tab, req.quiet).await?;
     tx.commit().await?;
     st.notify(user.id, Event::Changed { seq_hint: None });
     Ok(Json(json!({ "ok": true })))

@@ -1290,8 +1290,13 @@ class MailmuxApi {
         for (final s in r['senders'] as List? ?? const [])
           (address: jString(s as Json, 'address'), tab: jString(s, 'tab')),
       ],
+      quiet: (r['quiet'] as List?)?.cast<String>().toSet(),
     );
   }
+
+  /// Whether new mail in [tab] notifies.
+  Future<void> setTabQuiet(String tab, bool quiet) =>
+      _json('POST', '/tabs/quiet', body: {'tab': tab, 'quiet': quiet});
 
   Future<MailTab> createTab(String name) async =>
       MailTab.fromJson(await _obj('POST', '/tabs', body: {'name': name}));

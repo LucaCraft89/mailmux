@@ -24,6 +24,7 @@ pub const TABLES: &[(&str, &str)] = &[
     ("inbox_tabs", "TRUE"),
     ("tab_senders", "TRUE"),
     ("tab_moves", "TRUE"),
+    ("quiet_tabs", "TRUE"),
     ("contacts", "TRUE"),
     ("contact_groups", "TRUE"),
     ("carddav_sources", "TRUE"),

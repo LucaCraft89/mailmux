@@ -37,6 +37,7 @@ import 'password_settings.dart';
 import 'push_settings.dart';
 import 'settings_layout.dart';
 import 'sso_settings.dart';
+import 'tab_notices.dart';
 import 'tabs_screen.dart';
 import 'totp_settings.dart';
 
@@ -100,6 +101,7 @@ class SettingsPageScreen extends ConsumerWidget {
                     SettingsGroup(
                       rows: [SettingsBox(child: NotificationsPanel())],
                     ),
+                    TabNotices(),
                   ],
                   SettingsPage.reading => _reading(context, l, ref),
                   SettingsPage.writing => _writing(l),

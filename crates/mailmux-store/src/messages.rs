@@ -1417,16 +1417,20 @@ pub async fn add_file_text(tx: &mut Tx, id: MessageId, text: &str) -> Result<()>
 }
 
 /// Which of the new messages `ids` to notify about: unread ones in an inbox
-/// but not `silent`, and `loud` ones anywhere but in Spam and Trash.
+/// but not `silent` nor in a quiet tab, and `loud` ones anywhere but in Spam
+/// and Trash.
 pub async fn to_notify(tx: &mut Tx, ids: &[Uuid], loud: &[Uuid], silent: &[Uuid]) -> Result<Vec<Uuid>> {
-    Ok(sqlx::query_scalar(
+    Ok(sqlx::query_scalar(concat!(
         "SELECT m.id FROM messages m WHERE m.id = ANY($1) AND NOT m.is_seen
            AND NOT EXISTS (SELECT 1 FROM message_mailboxes mm JOIN mailboxes mb ON mb.id = mm.mailbox_id
                            WHERE mm.message_id = m.id AND mb.role IN ('spam', 'trash'))
            AND (m.id = ANY($2) OR (NOT m.id = ANY($3)
+                AND NOT EXISTS (SELECT 1 FROM quiet_tabs q WHERE q.tab = coalesce(",
+        msg_category!(),
+        ", 'primary'))
                 AND EXISTS (SELECT 1 FROM message_mailboxes mm JOIN mailboxes mb ON mb.id = mm.mailbox_id
-                            WHERE mm.message_id = m.id AND mb.role = 'inbox')))",
-    )
+                            WHERE mm.message_id = m.id AND mb.role = 'inbox')))"
+    ))
     .bind(ids)
     .bind(loud)
     .bind(silent)

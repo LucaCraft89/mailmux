@@ -75,6 +75,7 @@ there: it is Mailmux's line.
 ## When not to be disturbed
 
 - **Quiet hours**, below the switch: notices wait and come as one at the end.
+- **Notify me about**, on the same page, turns single inbox tabs off, such as Promotions.
 - A [rule](../guide/organise#rules) can always notify, or never, for certain mail.
 
 ## Your own ntfy server

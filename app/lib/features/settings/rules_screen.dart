@@ -9,6 +9,7 @@ import '../../core/api/models.dart';
 import '../../core/toast/toast.dart';
 import '../../l10n/l10n.dart';
 import '../accounts/accounts_controller.dart';
+import '../accounts/address_marks.dart';
 import '../auth/session_controller.dart';
 import '../compose/body_editor.dart' show filePickerProvider;
 import '../mail/mail_controllers.dart';
@@ -17,6 +18,7 @@ import '../mail/labels.dart';
 import '../mail/tabs.dart';
 import '../../core/widgets/page_column.dart';
 import '../../core/widgets/loading.dart';
+import 'rule_form.dart';
 
 final rulesProvider = FutureProvider.autoDispose<List<MailRule>>(
   (ref) => ref.watch(apiProvider).rules(),
@@ -159,10 +161,10 @@ class RulesScreen extends ConsumerWidget {
                   subtitle: Text.rich(
                     TextSpan(
                       text: [
-                        r.query,
+                        describeQuery(l, r.query),
                         describeActions(l, r.actions, boxes, labels, tabs),
                         if (r.accountId case final id?)
-                          accounts[id]?.label ?? '',
+                          r.address ?? accounts[id]?.label ?? '',
                         if (r.hits > 0) l.ruleHits(r.hits),
                       ].join('\n'),
                       children: [
@@ -522,6 +524,65 @@ class _RuleEditorState extends ConsumerState<RuleEditor> {
     text: widget.rule?.query ?? widget.initialQuery ?? '',
   );
   late String? _account = widget.rule?.accountId ?? widget.initialAccount;
+  late String? _address = widget.rule?.address;
+
+  /// The conditions; null while the search is written by hand. The text in
+  /// [_query] is what counts, and only an edit here changes it.
+  late RuleForm? _conditions = _formOf(_query.text);
+
+  /// For the fields of the conditions, which come and go.
+  late List<TextEditingController> _texts = _controllers();
+
+  static RuleForm? _formOf(String query) {
+    final f = RuleForm.parse(query);
+    return f != null && f.conditions.isEmpty
+        ? const RuleForm([RuleCondition(RuleField.from, RuleOp.contains)])
+        : f;
+  }
+
+  List<TextEditingController> _controllers() => [
+    for (final c in _conditions?.conditions ?? const <RuleCondition>[])
+      TextEditingController(text: c.text),
+  ];
+
+  void _setForm(List<RuleCondition> conditions, {bool? any}) {
+    final f = RuleForm(conditions, any: any ?? _conditions!.any);
+    setState(() => _conditions = f);
+    _query.text = f.query;
+  }
+
+  void _setCondition(int i, RuleCondition c) => _setForm([
+    for (final (n, x) in _conditions!.conditions.indexed) n == i ? c : x,
+  ]);
+
+  void _addCondition() {
+    _texts.add(TextEditingController());
+    _setForm([
+      ..._conditions!.conditions,
+      const RuleCondition(RuleField.subject, RuleOp.contains),
+    ]);
+  }
+
+  void _removeCondition(int i) {
+    final gone = _texts.removeAt(i);
+    _setForm([..._conditions!.conditions]..removeAt(i));
+    WidgetsBinding.instance.addPostFrameCallback((_) => gone.dispose());
+  }
+
+  /// Between the form and the search as text.
+  void _switchForm() {
+    final old = _texts;
+    setState(() {
+      _conditions = _conditions == null ? _formOf(_query.text) : null;
+      _texts = _controllers();
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      for (final c in old) {
+        c.dispose();
+      }
+    });
+  }
+
   late final Set<String> _flags = {
     for (final a in widget.rule?.actions ?? const <RuleAction>[])
       if (a.type != 'label' && a.type != 'add_label' && a.type != 'tab') a.type,
@@ -547,7 +608,6 @@ class _RuleEditorState extends ConsumerState<RuleEditor> {
   bool _testing = false;
   bool _applyExisting = false;
   bool _busy = false;
-  String? _error;
 
   /// Search preview of the query: conversations it matches today.
   List<ThreadSummary>? _preview;
@@ -566,6 +626,9 @@ class _RuleEditorState extends ConsumerState<RuleEditor> {
     _debounce?.cancel();
     _name.dispose();
     _query.dispose();
+    for (final c in _texts) {
+      c.dispose();
+    }
     _hook.dispose();
     super.dispose();
   }
@@ -584,7 +647,7 @@ class _RuleEditorState extends ConsumerState<RuleEditor> {
     try {
       final r = await ref
           .read(apiProvider)
-          .search(q, limit: 6, account: _account);
+          .search(q, limit: 6, account: _account, address: _address);
       if (!mounted || q != _query.text.trim()) return;
       setState(() {
         _previewMore = r.threads.length > 5;
@@ -636,21 +699,27 @@ class _RuleEditorState extends ConsumerState<RuleEditor> {
   Future<void> _save() async {
     final l = context.l10n;
     if (!_form.currentState!.validate()) return;
-    if (_actions.isEmpty) {
-      setState(() => _error = l.ruleNeedsAction);
+    final query = _query.text.trim();
+    final beta8 = ref.read(tabsProvider).value?.quiet != null;
+    if (query.isEmpty && (_account == null || !beta8)) {
+      context.toasts.error(l.ruleNeedsCondition, key: const Key('rule.error'));
       return;
     }
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
+    if (_actions.isEmpty) {
+      context.toasts.error(l.ruleNeedsAction, key: const Key('rule.error'));
+      return;
+    }
+    setState(() => _busy = true);
     final api = ref.read(apiProvider);
     final toasts = context.toasts;
     final input = MailRule.input(
-      name: _name.text.trim().isEmpty ? _query.text.trim() : _name.text.trim(),
+      name: _name.text.trim().isEmpty
+          ? describeQuery(l, query).characters.take(100).toString()
+          : _name.text.trim(),
       enabled: widget.rule?.enabled ?? true,
-      query: _query.text.trim(),
+      query: query,
       accountId: _account,
+      address: _address,
       actions: _actions,
     );
     try {
@@ -666,14 +735,153 @@ class _RuleEditorState extends ConsumerState<RuleEditor> {
       ref.invalidate(rulesProvider);
       if (mounted) Navigator.of(context).pop();
     } on ApiException catch (e) {
-      if (mounted) {
-        setState(() {
-          _busy = false;
-          _error = describeError(l, e);
-        });
-      }
+      toasts.error(describeError(l, e), key: const Key('rule.error'));
+      if (mounted) setState(() => _busy = false);
     }
   }
+
+  /// The conditions, one card each.
+  List<Widget> _formFields(
+    AppLocalizations l,
+    ThemeData t,
+    RuleForm f,
+    bool beta8,
+  ) => [
+    if (f.conditions.length > 1) ...[
+      SegmentedButton<bool>(
+        key: const Key('rule.match'),
+        showSelectedIcon: false,
+        segments: [
+          ButtonSegment(value: false, label: Text(l.ruleMatchAll)),
+          ButtonSegment(value: true, label: Text(l.ruleMatchAny)),
+        ],
+        selected: {f.any},
+        onSelectionChanged: (v) => _setForm(f.conditions, any: v.first),
+      ),
+      const SizedBox(height: 8),
+    ],
+    for (final (i, c) in f.conditions.indexed)
+      Card.outlined(
+        key: ObjectKey(_texts[i]),
+        margin: const EdgeInsets.only(bottom: 8),
+        child: Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 4, 12),
+          child: Column(
+            children: [
+              Row(
+                spacing: 8,
+                children: [
+                  Expanded(
+                    flex: 4,
+                    child: _picker(
+                      'rule.field.$i',
+                      RuleField.values,
+                      c.field,
+                      (x) => x.label(l),
+                      (x) => _setCondition(i, c.copyWith(field: x)),
+                    ),
+                  ),
+                  Expanded(
+                    flex: 5,
+                    child: _picker(
+                      'rule.op.$i',
+                      [
+                        for (final o in c.field.ops)
+                          if (beta8 || !o.exact || o == c.op) o,
+                      ],
+                      c.op,
+                      (x) => x.label(l),
+                      (x) => _setCondition(i, c.copyWith(op: x)),
+                    ),
+                  ),
+                  IconButton(
+                    key: Key('rule.remove.$i'),
+                    tooltip: l.remove,
+                    icon: const Icon(Icons.close),
+                    onPressed: f.conditions.length > 1
+                        ? () => _removeCondition(i)
+                        : null,
+                  ),
+                ],
+              ),
+              if (c.field != RuleField.attachment)
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(end: 12),
+                  child: TextField(
+                    key: Key('rule.text.$i'),
+                    controller: _texts[i],
+                    autocorrect: false,
+                    keyboardType: switch (c.field) {
+                      RuleField.size => TextInputType.number,
+                      RuleField.from ||
+                      RuleField.to ||
+                      RuleField.cc => TextInputType.emailAddress,
+                      _ => TextInputType.text,
+                    },
+                    decoration: InputDecoration(
+                      isDense: true,
+                      hintText: switch (c.field) {
+                        RuleField.from ||
+                        RuleField.to ||
+                        RuleField.cc => l.ruleHintAddress,
+                        RuleField.size => null,
+                        _ => l.ruleHintWords,
+                      },
+                      suffixText: c.field == RuleField.size ? 'MB' : null,
+                    ),
+                    onChanged: (v) => _setCondition(i, c.copyWith(text: v)),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    Text(
+      l.ruleCommas,
+      style: t.textTheme.bodySmall?.copyWith(
+        color: t.colorScheme.onSurfaceVariant,
+      ),
+    ),
+    Wrap(
+      spacing: 8,
+      children: [
+        TextButton.icon(
+          key: const Key('rule.condition.add'),
+          onPressed: _addCondition,
+          icon: const Icon(Icons.add),
+          label: Text(l.ruleAddCondition),
+        ),
+        TextButton.icon(
+          key: const Key('rule.advanced'),
+          onPressed: _switchForm,
+          icon: const Icon(Icons.code),
+          label: Text(l.ruleAdvanced),
+        ),
+      ],
+    ),
+  ];
+
+  Widget _picker<T>(
+    String key,
+    List<T> values,
+    T value,
+    String Function(T) label,
+    ValueChanged<T> onChanged,
+  ) => DropdownButtonHideUnderline(
+    child: DropdownButton<T>(
+      key: Key(key),
+      value: value,
+      isExpanded: true,
+      items: [
+        for (final v in values)
+          DropdownMenuItem(
+            value: v,
+            child: Text(label(v), overflow: TextOverflow.ellipsis),
+          ),
+      ],
+      onChanged: (v) => v == null ? null : onChanged(v),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -693,6 +901,21 @@ class _RuleEditorState extends ConsumerState<RuleEditor> {
     if (mmLabelsAsync.hasValue && !mmLabels.any((x) => x.id == _mmLabel)) {
       _mmLabel = null;
     }
+    final beta8 = ref.watch(tabsProvider).value?.quiet != null;
+    // All mail, whole accounts and, under them, their single addresses.
+    final places = <(String?, String?, String)>[
+      (null, null, l.allAccounts),
+      for (final a in accounts) ...[
+        (a.id, null, a.label),
+        if (beta8 && a.aliases.isNotEmpty)
+          for (final x in [a.email.toLowerCase(), ...a.aliases]) (a.id, x, x),
+        // One that the account has no more.
+        if (a.id == _account)
+          if (_address case final x?
+              when !beta8 || a.aliases.isEmpty || !a.isMe(x))
+            (a.id, x, x),
+      ],
+    ];
     Widget check(String type, String label, IconData icon) => CheckboxListTile(
       key: Key('rule.action.$type'),
       contentPadding: EdgeInsets.zero,
@@ -704,8 +927,6 @@ class _RuleEditorState extends ConsumerState<RuleEditor> {
         // Trash and spam replace each other.
         if (v == true && type == 'trash') _flags.remove('spam');
         if (v == true && type == 'spam') _flags.remove('trash');
-        if (v == true && type == 'notify') _flags.remove('silent');
-        if (v == true && type == 'silent') _flags.remove('notify');
       }),
     );
 
@@ -730,27 +951,41 @@ class _RuleEditorState extends ConsumerState<RuleEditor> {
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              if (_error != null) ...[
-                Text(
-                  _error!,
-                  key: const Key('rule.error'),
-                  style: TextStyle(color: t.colorScheme.error),
+              Text(l.ruleWhen, style: t.textTheme.titleSmall),
+              const SizedBox(height: 8),
+              if (_conditions case final f?)
+                ..._formFields(l, t, f, beta8)
+              else ...[
+                TextFormField(
+                  key: const Key('rule.query'),
+                  controller: _query,
+                  decoration: InputDecoration(
+                    labelText: l.ruleSearch,
+                    helperText: l.ruleQueryHint,
+                    helperMaxLines: 2,
+                    prefixIcon: const Icon(Icons.search),
+                  ),
                 ),
-                const SizedBox(height: 12),
+                ListenableBuilder(
+                  listenable: _query,
+                  builder: (context, _) {
+                    final can = RuleForm.parse(_query.text) != null;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        TextButton.icon(
+                          key: const Key('rule.simple'),
+                          onPressed: can ? _switchForm : null,
+                          icon: const Icon(Icons.tune),
+                          label: Text(l.ruleSimple),
+                        ),
+                        if (!can)
+                          Text(l.ruleTooComplex, style: t.textTheme.bodySmall),
+                      ],
+                    );
+                  },
+                ),
               ],
-              TextFormField(
-                key: const Key('rule.query'),
-                controller: _query,
-                autofocus: widget.rule == null && widget.initialQuery == null,
-                decoration: InputDecoration(
-                  labelText: l.ruleQuery,
-                  helperText: l.ruleQueryHint,
-                  helperMaxLines: 2,
-                  prefixIcon: const Icon(Icons.search),
-                ),
-                validator: (v) =>
-                    (v == null || v.trim().isEmpty) ? l.fieldRequired : null,
-              ),
               const SizedBox(height: 12),
               if (_preview case final p?)
                 Card.filled(
@@ -783,23 +1018,62 @@ class _RuleEditorState extends ConsumerState<RuleEditor> {
                   ),
                 ),
               const SizedBox(height: 12),
-              DropdownButtonFormField<String?>(
+              DropdownButtonFormField<(String?, String?)>(
                 key: const Key('rule.account'),
-                initialValue: byId.containsKey(_account) ? _account : null,
+                initialValue: byId.containsKey(_account)
+                    ? (_account, _address)
+                    : (null, null),
+                isExpanded: true,
                 decoration: InputDecoration(labelText: l.ruleAccount),
+                selectedItemBuilder: (_) => [
+                  for (final (_, _, text) in places)
+                    Text(text, overflow: TextOverflow.ellipsis),
+                ],
                 items: [
-                  DropdownMenuItem(value: null, child: Text(l.allAccounts)),
-                  for (final a in accounts)
-                    DropdownMenuItem(value: a.id, child: Text(a.label)),
+                  for (final (id, address, text) in places)
+                    DropdownMenuItem(
+                      key: Key('rule.account.${address ?? id ?? 'all'}'),
+                      value: (id, address),
+                      child: Padding(
+                        padding: EdgeInsetsDirectional.only(
+                          start: address == null ? 0 : 16,
+                        ),
+                        child: Row(
+                          spacing: 12,
+                          children: [
+                            if (byId[id] case final a?)
+                              CircleAvatar(
+                                radius: address == null ? 6 : 4,
+                                backgroundColor: ref
+                                    .watch(addressColorsProvider)
+                                    .of(
+                                      address == null
+                                          ? a
+                                          : a.copyWith(email: address),
+                                    ),
+                              ),
+                            Expanded(
+                              child: Text(
+                                text,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                 ],
                 onChanged: (v) {
-                  setState(() => _account = v);
+                  setState(() {
+                    _account = v?.$1;
+                    _address = v?.$2;
+                  });
                   _schedulePreview();
                 },
               ),
               const SizedBox(height: 24),
               Text(l.ruleThen, style: t.textTheme.titleSmall),
-              const SizedBox(height: 4),
+              const SizedBox(height: 12),
               DropdownButtonFormField<String?>(
                 key: const Key('rule.label'),
                 initialValue: _label,
@@ -869,6 +1143,34 @@ class _RuleEditorState extends ConsumerState<RuleEditor> {
                   onChanged: (v) => setState(() => _tab = v),
                 ),
               ],
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String?>(
+                key: const Key('rule.notify'),
+                initialValue: [
+                  'notify',
+                  'silent',
+                ].where(_flags.contains).firstOrNull,
+                isExpanded: true,
+                decoration: InputDecoration(
+                  labelText: l.ruleNotify,
+                  prefixIcon: const Icon(Icons.notifications_outlined),
+                ),
+                items: [
+                  DropdownMenuItem(child: Text(l.ruleNotifyUsual)),
+                  DropdownMenuItem(
+                    value: 'notify',
+                    child: Text(l.ruleActionNotify),
+                  ),
+                  DropdownMenuItem(
+                    value: 'silent',
+                    child: Text(l.ruleActionSilent),
+                  ),
+                ],
+                onChanged: (v) => setState(() {
+                  _flags.removeAll(const ['notify', 'silent']);
+                  if (v != null) _flags.add(v);
+                }),
+              ),
               const SizedBox(height: 8),
               check('archive', l.ruleActionArchive, Icons.archive_outlined),
               check(
@@ -879,16 +1181,6 @@ class _RuleEditorState extends ConsumerState<RuleEditor> {
               check('star', l.ruleActionStar, Icons.star_border),
               check('trash', l.ruleActionTrash, Icons.delete_outline),
               check('spam', l.ruleActionSpam, Icons.report_outlined),
-              check(
-                'notify',
-                l.ruleActionNotify,
-                Icons.notifications_active_outlined,
-              ),
-              check(
-                'silent',
-                l.ruleActionSilent,
-                Icons.notifications_off_outlined,
-              ),
               check('webhook', l.ruleActionWebhook, Icons.webhook),
               if (_flags.contains('webhook'))
                 Padding(

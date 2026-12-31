@@ -106,6 +106,7 @@ mod tests {
             enabled: true,
             query: "a".into(),
             account_id: None,
+            address: None,
             actions: vec![RuleAction::Webhook { url: url.into() }],
         };
         let rule = rules::create(&mut tx, u.id, &input("https://h.example/1")).await.unwrap();

@@ -10,6 +10,7 @@ import '../admin/admin_screen.dart';
 import '../ai/ai.dart';
 import '../auth/session_controller.dart';
 import '../compose/saved_texts.dart';
+import '../mail/inbox_tabs.dart';
 import '../mail/labels.dart';
 import '../mail/mail_actions.dart';
 import '../mail/newsletters.dart';
@@ -345,6 +346,17 @@ List<SettingsEntry> settingsEntries(AppLocalizations l, WidgetRef ref) {
       words: '${l.pushThisDevice} ${l.quietHours} push ntfy unifiedpush',
       page: SettingsPage.notifications,
     ),
+    if (ref.watch(tabsProvider).value?.quiet != null)
+      SettingsEntry(
+        l.noticePerTab,
+        within: l.notifications,
+        words: [
+          l.noticeTabs,
+          for (final c in inboxCategories) categoryLabel(l, c),
+        ].join(' '),
+        page: SettingsPage.notifications,
+        targets: const ['section.tabNotices'],
+      ),
     if (ref.watch(offlineStoreProvider) != null)
       SettingsEntry(
         l.offlineKeep,

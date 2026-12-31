@@ -33,7 +33,12 @@ void main() {
         ]),
         '/setup' => jsonResponse({'needs_setup': false}),
         '/auth/me' => jsonResponse(meJson()),
-        '/accounts' => jsonResponse([accountJson()]),
+        '/accounts' => jsonResponse([
+          {
+            ...accountJson(),
+            'aliases': ['shop@example.com'],
+          },
+        ]),
         '/ai' => jsonResponse({'model': 'qwen', 'host': 'ollama', 'own': true}),
         '/ai/digest' => jsonResponse({'making': false, 'seen': true}),
         '/prefs' => jsonResponse({'revision': 1, 'doc': <String, dynamic>{}}),
@@ -78,6 +83,22 @@ void main() {
         matching: find.byIcon(Icons.close),
       ),
     );
+    await settle(tester);
+    expect(now['people'], ['anna@x.example']);
+
+    // A single address of an account.
+    final alias = find.byKey(const Key('aiPrivate.address.shop@example.com'));
+    await tester.ensureVisible(alias);
+    await settle(tester);
+    await tester.tap(alias);
+    await settle(tester);
+    expect(now['people'], ['anna@x.example', 'shop@example.com']);
+    expect(tester.widget<CheckboxListTile>(alias).value, isTrue);
+    expect(
+      find.byKey(const Key('aiPrivate.person.shop@example.com')),
+      findsNothing,
+    );
+    await tester.tap(alias);
     await settle(tester);
     expect(now['people'], ['anna@x.example']);
   });

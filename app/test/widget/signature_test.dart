@@ -63,12 +63,19 @@ void main() {
     },
   };
 
-  Future<void> pump(WidgetTester tester, [ComposeDraft? draft]) async {
+  Future<void> pump(
+    WidgetTester tester, [
+    ComposeDraft? draft,
+    Map<String, Object?> signed = const {},
+  ]) async {
+    final doc = {
+      'signatures': {...signatures['signatures']!, ...signed},
+    };
     writes.clear();
     await pumpApp(
       tester,
       stored: {'server_url': 'https://mail.example.com', 'session_token': 't'},
-      initialPrefs: cachedPrefs(signatures),
+      initialPrefs: cachedPrefs(doc),
       handler: (req) {
         if (req.method != 'GET') writes.add(req);
         return switch ((req.method, req.url.path)) {
@@ -80,7 +87,7 @@ void main() {
           ('POST', '/api/v1/drafts') => jsonResponse(draftJson('d1')),
           ('PATCH', '/api/v1/prefs') => jsonResponse({
             'revision': 2,
-            'doc': signatures,
+            'doc': doc,
           }),
           _ => jsonResponse({'error': 'not found'}, 404),
         };
@@ -148,6 +155,54 @@ void main() {
     await from(tester, 'me@example.com');
     expect(text(tester), '\n\nLuca\nme@example.com$quote');
     await tester.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('another address signs its own, or nothing', (tester) async {
+    accounts.first['aliases'] = ['shop@example.com', 'club@example.com'];
+    addTearDown(() => accounts.first.remove('aliases'));
+    await pump(tester, const ComposeDraft(), {
+      '$accountId/shop@example.com': {'text': 'The shop'},
+      '$accountId/club@example.com': {'text': ''},
+    });
+    await from(tester, 'shop@example.com');
+    expect(text(tester), '\n\n-- \nThe shop\n');
+    await from(tester, 'club@example.com');
+    expect(text(tester), '');
+    await tester.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('an address without one signs as the account', (tester) async {
+    accounts.first['aliases'] = ['shop@example.com'];
+    addTearDown(() => accounts.first.remove('aliases'));
+    await pump(tester, const ComposeDraft());
+    await from(tester, 'shop@example.com');
+    expect(text(tester), '\n\n-- \nLuca\nshop@example.com\n');
+  });
+
+  testWidgets('settings: an address with one of its own', (tester) async {
+    accounts.first['aliases'] = ['shop@example.com'];
+    addTearDown(() => accounts.first.remove('aliases'));
+    const key = '$accountId/shop@example.com';
+    await pump(tester);
+    Navigator.of(
+      tester.element(find.byType(Scaffold).last),
+    ).push(MaterialPageRoute<void>(builder: (_) => const SignaturesScreen()));
+    await settle(tester);
+    expect(find.text('Same as me@example.com'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('signature.$key')));
+    await settle(tester);
+    expect(find.byKey(const Key('signature.text')), findsNothing);
+    await tester.tap(find.byKey(const Key('signature.likeMain')));
+    await settle(tester);
+    expect(find.text('Luca\nshop@example.com'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('signature.text')), 'Shop');
+    await tester.tap(find.byKey(const Key('signature.save')));
+    await settle(tester);
+    expect(jsonDecode(writes.last.body), {
+      'signatures': {
+        key: {'text': 'Shop', 'reply': null},
+      },
+    });
   });
 
   testWidgets('a reopened draft is not signed again', (tester) async {
