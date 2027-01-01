@@ -189,7 +189,7 @@
   "discard": "Elimina",
   "draftDiscarded": "Bozza eliminata",
   "continueDraft": "Continua a scrivere",
-  "draftPlain": "Grassetto, link e altra formattazione della bozza non vengono mantenuti",
+  "draftPlain": "Immagini, tabelle e colori del testo non vengono conservati",
   "mailmuxDrafts": "Bozze di Mailmux",
   "providerDrafts": "Dai tuoi account",
   "noRecipients": "(nessun destinatario)",
@@ -1740,5 +1740,17 @@
   "inviteJoin": "Partecipa su {host}",
   "inviteOccurrence": "Solo questa data della serie; le altre restano come sono",
   "inviteChangedLater": "Un messaggio successivo ha modificato questo evento",
-  "inviteCancelledLater": "Un messaggio successivo ha annullato questo evento"
+  "inviteCancelledLater": "Un messaggio successivo ha annullato questo evento",
+  "sendAgain": "Invia di nuovo",
+  "bounceFailed": "Non consegnato",
+  "bounceDelayed": "Non ancora consegnato, si riprova",
+  "bounceAddress": "L'indirizzo non esiste. Controlla che sia scritto bene",
+  "bounceDomain": "Ciò che segue la @ non esiste o non riceve posta",
+  "bounceFull": "La casella è piena",
+  "bounceDisabled": "La casella è disattivata",
+  "bounceSize": "Il messaggio è troppo grande per il destinatario",
+  "bounceRefused": "Il destinatario lo ha rifiutato",
+  "bounceUnreachable": "Il server di posta del destinatario non è raggiungibile",
+  "bounceOther": "Il server di posta del destinatario lo ha respinto",
+  "bounceDetails": "Che cosa ha detto il server"
 }

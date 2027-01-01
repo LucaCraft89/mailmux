@@ -94,10 +94,27 @@ Future<void> replyToMessage(
   );
 }
 
-final _formatted = RegExp(
-  '<(b|strong|i|em|u|a|img|table|font|ul|ol|h[1-6])[ >]',
-  caseSensitive: false,
-);
+final _formatted = RegExp('<(img|table|font)[ >]', caseSensitive: false);
+
+/// Opens the composer with a copy of a message the user sent. With [to], for
+/// those who did not get it.
+Future<void> sendAgain(
+  BuildContext context,
+  WidgetRef ref,
+  String messageId, {
+  List<String>? to,
+}) async {
+  final l = context.l10n;
+  final toasts = context.toasts;
+  try {
+    final api = ref.read(apiProvider);
+    final draft = await api.sendAgain(messageId, to: to);
+    if (!context.mounted) return;
+    await openComposer(context, ComposeDraft.fromDraft(draft));
+  } on ApiException catch (e) {
+    toasts.error(describeError(l, e));
+  }
+}
 
 /// Goes on with a draft that another mail program saved.
 Future<void> continueDraft(

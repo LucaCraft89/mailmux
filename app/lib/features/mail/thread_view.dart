@@ -43,6 +43,7 @@ import 'thread_list.dart' show copyLoginCode;
 import 'signed_mail.dart';
 import 'trust_badge.dart';
 import 'booking_card.dart';
+import 'bounce_card.dart';
 import 'certified_mail.dart';
 import 'parcel_card.dart';
 import 'plan_card.dart';
@@ -882,6 +883,14 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
                     ),
                   ),
                 ),
+              if (body.bounce case final bounce?)
+                BounceCard(
+                  bounce: bounce,
+                  onSendAgain: bounce.message == null
+                      ? null
+                      : (to) =>
+                            sendAgain(context, ref, bounce.message!, to: to),
+                ),
               FollowUpLine(messageId: message.id),
               if (body.readBy.isNotEmpty) ReadByLine(readers: body.readBy),
               if (body.opens case final opens?)
@@ -1123,6 +1132,13 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
                           onPressed: () =>
                               readAloud(context, ref, message, body),
                           child: Text(l.readAloud),
+                        ),
+                      if (ownAddress && !message.isDraft)
+                        MenuItemButton(
+                          key: Key('sendAgain.${message.id}'),
+                          leadingIcon: const Icon(Icons.replay),
+                          onPressed: () => sendAgain(context, ref, message.id),
+                          child: Text(l.sendAgain),
                         ),
                       if (canPrintMail)
                         MenuItemButton(

@@ -275,7 +275,7 @@
   "discard": "Discard",
   "draftDiscarded": "Draft discarded",
   "continueDraft": "Continue writing",
-  "draftPlain": "Bold, links and other formatting of the draft are not kept",
+  "draftPlain": "Pictures, tables and colours in the text are not kept",
   "mailmuxDrafts": "Mailmux drafts",
   "providerDrafts": "From your accounts",
   "noRecipients": "(no recipients)",
@@ -4161,5 +4161,17 @@
   },
   "inviteOccurrence": "Only this date of a series; the others stay as they are",
   "inviteChangedLater": "A later message changed this event",
-  "inviteCancelledLater": "A later message cancelled this event"
+  "inviteCancelledLater": "A later message cancelled this event",
+  "sendAgain": "Send again",
+  "bounceFailed": "Not delivered",
+  "bounceDelayed": "Not delivered yet, still trying",
+  "bounceAddress": "There is no such address. Check the spelling",
+  "bounceDomain": "What comes after the @ does not exist, or takes no mail",
+  "bounceFull": "The mailbox is full",
+  "bounceDisabled": "The mailbox is switched off",
+  "bounceSize": "The message is too big for the other side",
+  "bounceRefused": "The other side refused it",
+  "bounceUnreachable": "The other mail server cannot be reached",
+  "bounceOther": "The other mail server turned it down",
+  "bounceDetails": "What the server said"
 }

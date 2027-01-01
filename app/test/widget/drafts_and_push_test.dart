@@ -55,7 +55,7 @@ void main() {
             '/api/v1/messages/m1' => jsonResponse({
               ...row,
               'text': 'The ridge?',
-              'html': '<p>The <b>ridge</b>?</p>',
+              'html': '<p>The <b>ridge</b>?</p><img src="data:,">',
               'attachments': [],
             }),
             '/api/v1/messages/m1/draft' => jsonResponse({
@@ -67,7 +67,8 @@ void main() {
               ),
               'account_id': accountId,
               'text': 'The ridge?',
-              'format': 'plain',
+              'format': 'markdown',
+              'source': 'The **ridge**?',
               'draft_of': 'm1',
             }),
             '/api/v1/drafts/d1' => jsonResponse({
@@ -98,7 +99,7 @@ void main() {
     await tester.tap(find.byKey(const Key('continueDraft.m1')));
     await settle(tester, 20);
     expect(find.byType(ComposeScreen), findsOneWidget);
-    expect(find.textContaining('formatting of the draft'), findsOneWidget);
+    expect(find.textContaining('are not kept'), findsOneWidget);
     await tester.enterText(
       find.byKey(const Key('compose.subject')),
       'Hike on Saturday',
@@ -108,6 +109,7 @@ void main() {
       requests.lastWhere((r) => r.url.path == '/api/v1/drafts/d1').body,
     );
     expect(saved, containsPair('draft_of', 'm1'));
+    expect(saved, containsPair('source', 'The **ridge**?'));
     expect(saved, containsPair('subject', 'Hike on Saturday'));
   });
 

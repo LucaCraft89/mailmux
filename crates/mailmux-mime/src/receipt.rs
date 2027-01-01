@@ -24,7 +24,7 @@ pub fn receipt_to(p: &ParsedMessage, raw: &[u8]) -> Option<String> {
 }
 
 /// `a@b.example` or `Name <a@b.example>`, and nothing next to it.
-fn address(s: &str) -> Option<String> {
+pub(crate) fn address(s: &str) -> Option<String> {
     let s = s.trim();
     let a = match s.strip_suffix('>') {
         Some(t) => t.rsplit_once('<')?.1.trim(),

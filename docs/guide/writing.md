@@ -34,11 +34,19 @@ program of the recipient loads from your server. Nobody is asked. See
 If the server of your provider refuses a message, the notice says why, and the message
 stays in the **Outbox** until you decide.
 
+## When a message does not arrive
+
+Sometimes the refusal comes later, as a mail from a *Mail Delivery System*. Mailmux puts it with the message
+it is about and says above it who did not get it and why: no such address, a full mailbox, a file
+too big. **Send again** there opens a copy for those people only, so that you can correct the address.
+
+Any message you sent has **Send again** in the menu under it (three dots).
+
 ## Drafts from other programs
 
 What you began in another mail program or on your provider's website is in *Drafts* too. Open it
 and press **Continue writing**: recipients, text and files move into Mailmux's composer. Bold text,
-links and other formatting are not kept. The original goes to Trash once the message is sent, and stays
+links, lists and quotes stay; pictures in the text, tables and colours do not. The original goes to Trash once the message is sent, and stays
 where it is if you change your mind.
 
 ## Less typing

@@ -7,6 +7,7 @@
 
 mod booking;
 mod auto_reply;
+mod bounce;
 mod category;
 mod certified;
 mod charset;
@@ -14,6 +15,7 @@ mod delivery;
 pub mod cms;
 mod invite;
 mod code;
+mod markdown;
 mod parcel;
 mod plain_event;
 mod plans;
@@ -38,6 +40,8 @@ pub use charset::decode_text;
 pub use delivery::{delivery, Delivery};
 pub use booking::{event_file, bookings, Booking};
 pub use code::login_code;
+pub use bounce::{bounce, Bounce, Undelivered};
+pub use markdown::markdown;
 pub use parcel::{parcels, Parcel};
 pub use plans::{plans, Plan};
 pub use plain_event::{plain_events, Moment, PlainEvent, Repeat};
@@ -332,6 +336,12 @@ fn parse_inner(raw: &[u8]) -> ParsedMessage {
         let about = raw_header(&msg, "X-Riferimento-Message-ID").and_then(|v| normalize_message_id(&v));
         references.extend(about.filter(|id| !references.contains(id)));
         // That says what belongs together. Two with the same subject do not.
+        normalized_subject.clear();
+    }
+    if let Some(about) = bounce::of(&msg).and_then(|b| normalize_message_id(&b.message_id?)) {
+        if !references.contains(&about) {
+            references.push(about);
+        }
         normalized_subject.clear();
     }
     let snippet = make_snippet(&text_body);
