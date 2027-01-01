@@ -39,7 +39,7 @@ pub use parcel::{parcels, Parcel};
 pub use plans::{plans, Plan};
 pub use plain_event::{plain_events, Moment, PlainEvent, Repeat};
 pub use receipt::{read_receipt, receipt_to, ReadReceipt};
-pub use protected::{protected, single_from, Protected};
+pub use protected::{protected, single_from, enclosed_keys, with_content, Protected};
 pub use invite::{as_cancelled, calendar_change, calendar_file, has_event, invite, invite_reply, invite_uid, organizer, repeats, without_details, without_people, Attendee, CalendarChange, Invite};
 pub use trust::{assess as assess_trust, AuthSummary, Trust, TrustContext, TrustLevel, TrustReason};
 
@@ -412,7 +412,8 @@ fn attachments(msg: &Message<'_>) -> Vec<Attachment> {
             };
             let content_type = content_type_of(part);
             // What a read receipt says to the mail program (`read_receipt`).
-            if content_type == "message/disposition-notification" {
+            // Nor the note that an encrypted message follows.
+            if matches!(content_type.as_str(), "message/disposition-notification" | "application/pgp-encrypted") {
                 return None;
             }
             let is_inline = matches!(part.body, PartType::InlineBinary(_))
@@ -582,6 +583,9 @@ fn raw_header(msg: &Message<'_>, name: &str) -> Option<String> {
 }
 
 fn make_snippet(text: &str) -> String {
+    if text.trim_start().starts_with(protected::PGP_MESSAGE) {
+        return String::new();
+    }
     let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if collapsed.chars().count() <= SNIPPET_LEN {
         collapsed

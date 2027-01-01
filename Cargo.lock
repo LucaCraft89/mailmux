@@ -3465,6 +3465,7 @@ dependencies = [
  "uuid",
  "web-push-native",
  "webauthn-rs",
+ "zeroize",
  "zip",
 ]
 
@@ -3476,10 +3477,12 @@ dependencies = [
  "hex",
  "mailmux-mime",
  "pgp",
+ "rand 0.10.5",
  "rustls-pki-types",
  "rustls-webpki",
  "serde",
  "sha2 0.10.9",
+ "zeroize",
 ]
 
 [[package]]

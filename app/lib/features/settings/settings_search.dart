@@ -31,6 +31,7 @@ import 'settings_layout.dart';
 import 'settings_pages.dart';
 import 'signatures_screen.dart';
 import 'tabs_screen.dart';
+import 'pgp_keys.dart';
 
 /// Something the settings search finds: a page to [open], or a place on [page]
 /// or, without one, on the settings page itself: the first of [targets] that
@@ -333,6 +334,13 @@ List<SettingsEntry> settingsEntries(AppLocalizations l, WidgetRef ref) {
       l.signatures,
       hint: l.signaturesHint,
       open: (_) => const SignaturesScreen(),
+    ),
+    SettingsEntry(
+      l.pgpTitle,
+      within: l.security,
+      hint: l.pgpHint,
+      words: 'openpgp gpg key',
+      open: (_) => const PgpKeysScreen(),
     ),
     SettingsEntry(
       l.savedTexts,

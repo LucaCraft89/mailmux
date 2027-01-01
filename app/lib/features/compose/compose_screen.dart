@@ -1,4 +1,5 @@
 import '../ai/ai.dart';
+import '../settings/pgp_keys.dart';
 import '../../core/motion/motion.dart';
 
 import 'dart:async';
@@ -27,6 +28,7 @@ import 'send_toasts.dart';
 import 'outgoing.dart';
 import 'recipient_field.dart';
 import 'saved_texts.dart';
+import 'encrypt_bar.dart';
 import 'signature.dart';
 import '../settings/contacts_screen.dart' show contactGroupsProvider;
 import '../../core/offline/letters.dart';
@@ -120,6 +122,97 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
   /// Days to wait for an answer before the message comes up again.
   late int? _remindDays = widget.draft.remindDays;
   late bool _askReceipt = widget.draft.askReceipt;
+
+  // ---- Encryption ----
+  late bool _encrypt = widget.draft.encrypt;
+
+  /// Who has no key; null while they are looked up.
+  List<String>? _keyless;
+  bool _keysFailed = false;
+
+  /// The addresses [_keyless] is about.
+  String? _keysFor;
+  Timer? _keyTimer;
+
+  void _checkKeys({bool again = false}) {
+    if (!_encrypt) return;
+    final all = {
+      for (final c in [_to, _cc, _bcc]) ...c.items.map(bareAddress),
+    }.toList()..sort();
+    final now = all.join(',');
+    if (!again && now == _keysFor) return;
+    _keysFor = now;
+    _keyTimer?.cancel();
+    setState(() {
+      _keysFailed = false;
+      _keyless = all.isEmpty ? const [] : null;
+    });
+    if (all.isEmpty) return;
+    _keyTimer = Timer(const Duration(milliseconds: 400), () async {
+      List<String>? missing;
+      try {
+        missing = await _api.pgpMissing(all);
+      } on ApiException {
+        missing = null;
+      }
+      if (!mounted || now != _keysFor) return;
+      setState(() {
+        _keyless = missing;
+        _keysFailed = missing == null;
+      });
+    });
+  }
+
+  Future<void> _setEncrypt(bool on) async {
+    final l = context.l10n;
+    final d = widget.draft;
+    if (!on && d.secret) {
+      if (d.isForward) {
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: Text(l.forwardDecryptedTitle),
+            content: Text(l.forwardDecryptedBody),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: Text(l.cancel),
+              ),
+              FilledButton(
+                key: const Key('forward.decrypted'),
+                onPressed: () => Navigator.pop(context, true),
+                child: Text(l.encryptOff),
+              ),
+            ],
+          ),
+        );
+        if (ok != true || !mounted) return;
+      } else if (d.body.isNotEmpty && _body.text.contains(d.body)) {
+        _body.text = _body.text.replaceFirst(d.body, '');
+        context.toasts.show(l.replyNotEncrypted);
+      }
+    }
+    // The real subject was a secret too.
+    if (d.openSubject case final open? when open != d.subject) {
+      if (!on && _subject.text == d.subject) _subject.text = open;
+      if (on && _subject.text == open) _subject.text = d.subject;
+    }
+    setState(() {
+      _encrypt = on;
+      _error = null;
+      _keysFor = null;
+    });
+    _checkKeys();
+    _onEdit();
+  }
+
+  Future<void> _addKeyOf(String address) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => TheirKeyDialog(address),
+    );
+    if (ok == true && mounted) _checkKeys(again: true);
+  }
 
   /// The account, with the address that is written from.
   Account? get _account {
@@ -318,6 +411,8 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
     super.didChangeDependencies();
     _accountId ??= ref.read(accountsProvider).value?.firstOrNull?.id;
     _sign();
+    _api = ref.read(apiProvider);
+    _checkKeys();
   }
 
   void _close() {
@@ -329,11 +424,15 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
     }
   }
 
-  void _changed() => setState(() {});
+  void _changed() {
+    setState(() {});
+    _checkKeys();
+  }
 
   @override
   void dispose() {
     _timer?.cancel();
+    _keyTimer?.cancel();
     // Leaving the composer: save what is not saved yet (fire and forget).
     if (!_finished && !_conflict && _hasUnsavedChanges) {
       unawaited(_save(_content()));
@@ -361,6 +460,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
       from: _from,
       remindDays: _remindDays,
       askReceipt: _askReceipt,
+      encrypt: _encrypt,
       to: _recipients(_to),
       cc: _recipients(_cc),
       bcc: _recipients(_bcc),
@@ -564,6 +664,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
       _from = d.from;
       _remindDays = d.remindDays;
       _askReceipt = d.askReceipt;
+      _encrypt = d.encrypt;
       if (d.cc.isNotEmpty || d.bcc.isNotEmpty) _showCc = true;
       _revision = d.revision;
       _savedSnapshot = _snapshot(_content());
@@ -688,6 +789,10 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
       setState(() => _error = context.l10n.composeInvalid);
       return;
     }
+    if (_encrypt && (_keyless?.isNotEmpty ?? false)) {
+      context.toasts.error(context.l10n.encryptMissing(_keyless!.join(', ')));
+      return;
+    }
     if (!await _nothingForgotten() || !mounted) return;
     setState(() {
       _sending = true;
@@ -744,6 +849,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
             from: _from,
             remindDays: _remindDays,
             askReceipt: _askReceipt,
+            encrypt: _encrypt,
             to: _to.addresses,
             cc: _cc.addresses,
             bcc: _bcc.addresses,
@@ -882,7 +988,8 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
     final l = context.l10n;
     _api = ref.watch(apiProvider);
     final helpers = [
-      if (ref.watch(aiProvider) != null)
+      // What is encrypted is not for an AI service to read.
+      if (!_encrypt && !widget.draft.secret && ref.watch(aiProvider) != null)
         OutlinedButton.icon(
           key: const Key('compose.ai'),
           icon: const Icon(Icons.auto_awesome_outlined),
@@ -937,6 +1044,15 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
                 _onEdit();
               },
       ),
+      // For those who have set it up.
+      if (!_encrypt &&
+          (ref.watch(pgpKeysProvider).value ?? const []).isNotEmpty)
+        OutlinedButton.icon(
+          key: const Key('compose.encrypt'),
+          icon: const Icon(Icons.lock_open),
+          label: Text(l.encrypt),
+          onPressed: _sending ? null : () => _setEncrypt(true),
+        ),
     ];
     ref.listen(liveEventsProvider.select((s) => s.connected), (_, up) {
       if (up && _status == _SaveStatus.kept && !_sending) unawaited(_save());
@@ -1151,6 +1267,15 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
                     onHide: _hideContact,
                     controller: _bcc,
                     label: l.bccLabel,
+                  ),
+                ],
+                if (_encrypt) ...[
+                  const SizedBox(height: 12),
+                  EncryptBar(
+                    missing: _keyless,
+                    failed: _keysFailed,
+                    onAddKey: _addKeyOf,
+                    onOff: () => _setEncrypt(false),
                   ),
                 ],
                 const SizedBox(height: 12),

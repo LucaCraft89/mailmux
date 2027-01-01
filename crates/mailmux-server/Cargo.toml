@@ -49,6 +49,7 @@ hmac = "0.12"
 hex.workspace = true
 base64.workspace = true
 rand.workspace = true
+zeroize.workspace = true
 sqlx = { version = "0.8", default-features = false, features = ["postgres", "runtime-tokio"] }
 toml = "0.8"
 ipnet = "2"

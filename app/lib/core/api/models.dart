@@ -2223,6 +2223,7 @@ class MessageBody {
     this.trust,
     this.details,
     this.signature,
+    this.encryption,
     this.invite,
     this.bookings = const [],
     this.parcels = const [],
@@ -2256,6 +2257,10 @@ class MessageBody {
 
   /// Null for mail that is not signed or encrypted.
   final MessageSignature? signature;
+
+  /// Null for mail not encrypted with OpenPGP, and from a server before
+  /// 0.1.0-beta.9.
+  final MailEncryption? encryption;
   final Invite? invite;
   final List<Booking> bookings;
   final List<Parcel> parcels;
@@ -2300,6 +2305,9 @@ class MessageBody {
           : null,
       signature: j['signature'] is Map<String, dynamic>
           ? MessageSignature.fromJson(j['signature'] as Json)
+          : null,
+      encryption: j['encryption'] is Map<String, dynamic>
+          ? MailEncryption.fromJson(j['encryption'] as Json)
           : null,
       autoCalendar: jStringOrNull(j, 'auto_calendar'),
       spamFiltered: jBool(j, 'spam_filtered'),
@@ -2439,6 +2447,50 @@ class MessageSignature {
   );
 }
 
+/// What became of a message encrypted with OpenPGP (`Encryption` in
+/// docs/dev/api.md).
+@immutable
+class MailEncryption {
+  const MailEncryption(this.status, this.subject);
+
+  /// `opened`, `no_key`, `unprotected` or `damaged`.
+  final String status;
+
+  /// The real one, when only a stand-in travels in the open.
+  final String? subject;
+
+  bool get opened => status == 'opened';
+
+  MailEncryption? get ifOpened => opened ? this : null;
+
+  factory MailEncryption.fromJson(Json j) =>
+      MailEncryption(jString(j, 'status'), jStringOrNull(j, 'subject'));
+}
+
+/// One of the user's own OpenPGP keys.
+@immutable
+class PgpKey {
+  const PgpKey({
+    required this.fingerprint,
+    required this.addresses,
+    required this.publicKey,
+    this.madeAt,
+  });
+  final String fingerprint;
+  final List<String> addresses;
+
+  /// The half for others, armoured.
+  final String publicKey;
+  final DateTime? madeAt;
+
+  factory PgpKey.fromJson(Json j) => PgpKey(
+    fingerprint: jString(j, 'fingerprint'),
+    addresses: jStringList(j, 'addresses'),
+    publicKey: jString(j, 'public_key'),
+    madeAt: DateTime.tryParse(jString(j, 'made_at')),
+  );
+}
+
 /// Trust badge of a message (`Trust` in docs/dev/api.md).
 @immutable
 class Trust {
@@ -2562,6 +2614,7 @@ class SendRequest {
     this.from,
     this.remindDays,
     this.askReceipt = false,
+    this.encrypt = false,
     this.inReplyToMessage,
     this.attachments = const [],
     this.format,
@@ -2583,6 +2636,9 @@ class SendRequest {
 
   /// Ask the recipients to confirm that they read it.
   final bool askReceipt;
+
+  /// Encrypt to the keys of all recipients, and sign.
+  final bool encrypt;
   final String? inReplyToMessage;
   final List<Attachment> attachments;
 
@@ -2604,6 +2660,7 @@ class SendRequest {
     'from': ?from,
     'remind_days': ?remindDays,
     if (askReceipt) 'ask_receipt': true,
+    if (encrypt) 'encrypt': true,
     'format': ?format,
     'source': ?source,
   };
@@ -2620,6 +2677,7 @@ class SendRequest {
     from: jStringOrNull(j, 'from'),
     remindDays: jInt(j, 'remind_days') > 0 ? jInt(j, 'remind_days') : null,
     askReceipt: jBool(j, 'ask_receipt'),
+    encrypt: jBool(j, 'encrypt'),
     inReplyToMessage: jStringOrNull(j, 'in_reply_to_message'),
     attachments: Attachment.listFrom(j),
     format: jStringOrNull(j, 'format'),
@@ -2864,6 +2922,7 @@ class Draft {
     this.from,
     this.remindDays,
     this.askReceipt = false,
+    this.encrypt = false,
     this.inReplyToMessage,
     this.attachments = const [],
     this.format,
@@ -2894,6 +2953,9 @@ class Draft {
 
   /// Ask the recipients to confirm that they read it.
   final bool askReceipt;
+
+  /// Encrypt to the keys of all recipients, and sign.
+  final bool encrypt;
   final String? inReplyToMessage;
   final List<Attachment> attachments;
   final String? format;
@@ -2920,6 +2982,7 @@ class Draft {
     from: jStringOrNull(j, 'from'),
     remindDays: jInt(j, 'remind_days') > 0 ? jInt(j, 'remind_days') : null,
     askReceipt: jBool(j, 'ask_receipt'),
+    encrypt: jBool(j, 'encrypt'),
     inReplyToMessage: jStringOrNull(j, 'in_reply_to_message'),
     attachments: Attachment.listFrom(j),
     format: jStringOrNull(j, 'format'),
@@ -2944,6 +3007,7 @@ class Draft {
     'from': ?from,
     'remind_days': ?remindDays,
     if (askReceipt) 'ask_receipt': true,
+    if (encrypt) 'encrypt': true,
     'attachments': [for (final a in attachments) a.toJson()],
     'format': ?format,
     'source': ?source,
@@ -2963,6 +3027,7 @@ class DraftSave {
     this.from,
     this.remindDays,
     this.askReceipt = false,
+    this.encrypt = false,
     this.inReplyToMessage,
     this.attachments = const [],
     this.format,
@@ -2985,6 +3050,9 @@ class DraftSave {
 
   /// Ask the recipients to confirm that they read it.
   final bool askReceipt;
+
+  /// Encrypt to the keys of all recipients, and sign.
+  final bool encrypt;
   final String? inReplyToMessage;
   final List<Attachment> attachments;
   final String? format;
@@ -3004,6 +3072,7 @@ class DraftSave {
     'from': ?from,
     'remind_days': ?remindDays,
     if (askReceipt) 'ask_receipt': true,
+    if (encrypt) 'encrypt': true,
     'attachments': [for (final a in attachments) a.toJson()],
     'format': ?format,
     'source': ?source,

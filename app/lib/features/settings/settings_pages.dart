@@ -33,6 +33,7 @@ import 'activity_screen.dart';
 import 'agents_screen.dart';
 import 'ai_private_screen.dart';
 import 'passkey_settings.dart';
+import 'pgp_keys.dart';
 import 'password_settings.dart';
 import 'push_settings.dart';
 import 'settings_layout.dart';
@@ -131,6 +132,14 @@ List<Widget> _signIn(AppLocalizations l, WidgetRef ref) => [
       if (ref.watch(ssoStatusProvider).value?.name != null)
         const SettingsBox(child: SsoPanel()),
       const SettingsBox(child: TotpPanel()),
+      if (ref.watch(pgpKeysProvider).value != null)
+        SettingsRow(
+          key: const Key('settings.pgp'),
+          icon: Icons.enhanced_encryption_outlined,
+          title: l.pgpTitle,
+          hint: l.pgpHint,
+          page: (_) => const PgpKeysScreen(),
+        ),
     ],
   ),
   SettingsGroup(

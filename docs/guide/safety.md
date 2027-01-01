@@ -1,6 +1,6 @@
 ---
 title: 'Phishing warnings and tracker blocking'
-description: 'How Mailmux checks senders, links and attachments, blocks trackers and verifies S/MIME and OpenPGP signatures.'
+description: 'How Mailmux checks senders, links and attachments, blocks trackers, verifies signatures and opens OpenPGP-encrypted mail.'
 ---
 
 # Safety and privacy
@@ -48,7 +48,38 @@ Nothing is sent unless you press **Send receipt**. Likely scams and mail in Spam
 
 ## Signed mail
 
-S/MIME and OpenPGP signatures are checked and shown. Encrypted mail is not supported yet.
+S/MIME and OpenPGP signatures are checked and shown.
+
+## Encrypted mail
+
+Mail encrypted with OpenPGP (PGP, GPG) opens like any other once Mailmux has your private key, and
+you can write encrypted yourself:
+**Settings**, your name at the top, **Encrypted mail**.
+
+- **Add your key**: export the *private* key from the program that has it (Thunderbird, Kleopatra,
+  GnuPG, Proton) and choose the file. The passphrase is used once and not kept.
+- **Make a new key** if you have none. Give the public key to people who should write to you
+  encrypted, and save the whole key somewhere safe.
+
+With GnuPG on a computer this writes the file:
+
+```bash
+gpg --armor --export-secret-keys you@example.com > key.asc
+```
+
+Good to know:
+
+- **Your server opens the mail**, with a key it stores encrypted. That suits a server of your own.
+  If somebody else runs it, they could read that mail too.
+- Encrypted mail **cannot be searched** by its text, is not kept on your devices, and assistants and
+  AI features never see what is in it.
+- **To write encrypted**, press **Encrypt** in the composer. Mailmux looks for the recipients' public
+  keys at their mail domain, then at keys.openpgp.org. For somebody whose key is in neither place,
+  choose **Add their key**.
+- Subject, text and files are encrypted, and the message is signed. Who writes to whom, and when, is
+  not hidden. Each message carries your public key, so the others can answer encrypted.
+- Answers to encrypted mail are encrypted too. Without encryption, the original text is left out.
+- Messages that were changed on the way stay closed. So does mail encrypted with S/MIME, for now.
 
 ## Two-factor login
 

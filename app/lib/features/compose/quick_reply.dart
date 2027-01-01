@@ -66,6 +66,7 @@ Future<void> sendQuickReply(
   final draft = ComposeDraft.reply(
     msg: msg,
     bodyText: body.text,
+    encryption: body.encryption?.ifOpened,
     all: false,
     ownAddresses: ownAddresses(accounts),
     from: from,
@@ -87,7 +88,7 @@ Future<void> sendQuickReply(
       locale: l.localeName,
     ),
     format,
-    aboveQuote: true,
+    aboveQuote: draft.quoted,
   );
   final source = '${writtenText(text, format)}$signature${draft.body}';
   final out = renderOutgoing(source, format, const []);
@@ -100,6 +101,7 @@ Future<void> sendQuickReply(
         subject: draft.subject,
         text: out.text,
         html: out.html,
+        encrypt: draft.encrypt,
         inReplyToMessage: msg.id,
         format: format.name,
         source: format == BodyFormat.plain ? null : source,

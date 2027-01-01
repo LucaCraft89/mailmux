@@ -2598,7 +2598,6 @@
   "signedNoKeyHelp": "To check it, Mailmux needs the sender's key. Looking it up asks the sender's domain, then keys.openpgp.org. They can tell that someone reads this mail.",
   "signedChangedHelp": "The text or an attachment was changed after it was signed. Mailing lists do this too, but so does a forger.",
   "signedUnsupportedHelp": "The signature is damaged, or made in a way that is too old or too rare. Treat the message as not signed.",
-  "encryptedMailHelp": "Mailmux never has your private keys, so it can't read it. Open it in the mail app that has your key.",
   "signedFindKey": "Look up the key",
   "signedKeyNotFound": "No key is published for {address}",
   "@signedKeyNotFound": {
@@ -3846,7 +3845,7 @@
   "ruleLaterArchiveAfter": "Archive after",
   "ruleLaterTrashAfter": "Delete after",
   "ruleLaterDays": "Days",
-  "ruleLaterHint": "Starred conversations and those you wrote in stay. Deleted mail goes to the Trash.",
+  "ruleLaterHint": "Starred conversations, those you wrote in and mail you filed in a folder or under a label stay. Deleted mail goes to the Trash.",
   "ruleLaterArchive": "{days, plural, =1{Archive after 1 day} other{Archive after {days} days}}",
   "@ruleLaterArchive": {
     "placeholders": {
@@ -3889,5 +3888,88 @@
       }
     }
   },
-  "savedTextBlankExample": "order number"
+  "savedTextBlankExample": "order number",
+  "pgpTitle": "Encrypted mail",
+  "pgpHint": "Your OpenPGP keys, to read and send encrypted mail",
+  "pgpIntro": "Mail encrypted with OpenPGP (PGP, GPG) opens like any other once Mailmux has your key, and you can encrypt what you write.",
+  "pgpStored": "Your keys are stored encrypted on your Mailmux server, which opens the mail for you. If you do not run the server yourself, its operator could read that mail too.",
+  "pgpImport": "Add your key",
+  "pgpImportHelp": "Export the private key from the program that has it (Thunderbird, Kleopatra, GnuPG, Proton) and choose the file here.",
+  "pgpChooseFile": "Choose file",
+  "pgpPaste": "Or paste the key here",
+  "pgpPassphrase": "Passphrase of the key",
+  "pgpPassphraseHelp": "Used once to unlock it. Empty if it has none.",
+  "pgpAdd": "Add",
+  "pgpAdded": "Key added",
+  "pgpNew": "Make a new key",
+  "pgpMake": "Make",
+  "pgpNewHelp": "For those who have no key yet. Give the public key to the people who should write to you encrypted, and save the whole key somewhere safe: without it, nobody can open that mail again.",
+  "pgpFor": "For",
+  "pgpMade": "Made {date}",
+  "@pgpMade": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "pgpCopyPublic": "Copy public key",
+  "pgpSavePublic": "Save public key",
+  "pgpSaveWhole": "Save the whole key",
+  "pgpExportHelp": "The file opens your encrypted mail and can sign as you. It is locked with a passphrase that you choose now.",
+  "pgpNewPassphrase": "New passphrase",
+  "pgpNewPassphraseHelp": "At least 8 characters",
+  "pgpRemoveTitle": "Remove this key?",
+  "pgpRemoveBody": "Mail encrypted for it can no longer be read here. If you have no other copy of the key, that mail is lost for good.",
+  "pgpWrongPassphrase": "That is not the passphrase of this key.",
+  "pgpPublicOnly": "This is the public key. Export the private (secret) key instead.",
+  "pgpCannotDecrypt": "This key can only sign. It cannot open encrypted mail.",
+  "pgpUnreadable": "This is not an OpenPGP key in text form (.asc).",
+  "encryptedOpened": "Came encrypted, opened with your key",
+  "encryptedNoKey": "It is for an OpenPGP key that Mailmux does not have. With your private key it opens here.",
+  "encryptedDamaged": "It was changed or cut off on the way, so Mailmux does not open it.",
+  "encryptedUnprotected": "It was encrypted in an old way that hides changes made on the way, so Mailmux does not open it.",
+  "encryptedSmime": "Mailmux cannot open S/MIME encryption yet. Open it in the mail app that has your certificate.",
+  "replyNotEncrypted": "Your answer is not encrypted, so the original text is left out",
+  "forwardDecryptedTitle": "Forward without encryption?",
+  "forwardDecryptedBody": "This message came encrypted. Forwarding sends its text and files in the open.",
+  "pgpOtherAddress": "This key is for another address.",
+  "pgpCannotEncrypt": "This key has expired, was withdrawn or can only sign. Ask for the current one.",
+  "encrypt": "Encrypt",
+  "encryptOn": "Encrypted, subject and files too. Only the recipients can read it.",
+  "encryptOff": "Send without encryption",
+  "encryptLooking": "Looking for the recipients' keys…",
+  "encryptCheckLater": "Encrypted. The recipients' keys are looked up when it is sent.",
+  "encryptMissing": "No OpenPGP key is known for {addresses}",
+  "@encryptMissing": {
+    "placeholders": {
+      "addresses": {
+        "type": "String"
+      }
+    }
+  },
+  "encryptAddKey": "Add their key",
+  "encryptAddKeyOf": "Add the key of {address}",
+  "@encryptAddKeyOf": {
+    "placeholders": {
+      "address": {
+        "type": "String"
+      }
+    }
+  },
+  "encryptAddKeyHelp": "Ask them for their public key, best not by mail only, and choose the file here.",
+  "encryptNoOwnKey": "You have no OpenPGP key yet. Add or make one under Encrypted mail in Settings.",
+  "encryptTooLarge": "This provider does not take an encrypted message of this size. Send smaller files.",
+  "enclosedKeyTitle": "Use the key from this message?",
+  "enclosedKeyBody": "No key is published for {address}, but one came with the message. It proves who wrote only if it is really theirs: compare the fingerprint with them, by phone for example.",
+  "@enclosedKeyBody": {
+    "placeholders": {
+      "address": {
+        "type": "String"
+      }
+    }
+  },
+  "enclosedKeyUse": "Use this key",
+  "signedKeyGiven": "You accepted it",
+  "signedKeyOwn": "Your own key"
 }

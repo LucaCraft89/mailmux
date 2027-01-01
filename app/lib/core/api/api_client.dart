@@ -116,7 +116,10 @@ class MailmuxApi {
         query: query,
         within: saved == null ? null : _awayTimeout,
       );
-      unawaited(cache.write(key, res.bodyBytes, epoch));
+      // Opened for the reader only, such as encrypted mail.
+      if (res.headers['cache-control'] != 'no-store') {
+        unawaited(cache.write(key, res.bodyBytes, epoch));
+      }
       if (path == '/threads' && epoch == cache.epoch) {
         final now = parseHttpDate(res.headers['date']);
         if (now != null) cache.setAsOf(now.toIso8601String());
@@ -1442,16 +1445,70 @@ class MailmuxApi {
   Future<void> unsubscribe(String messageId) =>
       _obj('POST', '/messages/${Uri.encodeComponent(messageId)}/unsubscribe');
 
+  /// The user's own OpenPGP keys.
+  Future<List<PgpKey>> pgpKeys() async =>
+      (await _list('/keys')).map(PgpKey.fromJson).toList();
+
+  Future<PgpKey> addPgpKey(String key, String passphrase) async =>
+      PgpKey.fromJson(
+        await _obj(
+          'POST',
+          '/keys',
+          body: {'key': key, 'passphrase': passphrase},
+        ),
+      );
+
+  /// Which of [addresses] mail cannot be encrypted to. Looks up keys that are
+  /// not known yet.
+  Future<List<String>> pgpMissing(List<String> addresses) async => jStringList(
+    await _obj('POST', '/keys/people', body: {'addresses': addresses}),
+    'missing',
+  );
+
+  /// Takes the public [key] of somebody else.
+  Future<void> giveKey(String address, String key) =>
+      _obj('PUT', '/keys/people', body: {'address': address, 'key': key});
+
+  Future<PgpKey> newPgpKey(String address, String name) async =>
+      PgpKey.fromJson(
+        await _obj(
+          'POST',
+          '/keys/new',
+          body: {'address': address, 'name': name},
+        ),
+      );
+
+  /// The whole key as a file, locked with [passphrase].
+  Future<String> exportPgpKey(String fingerprint, String passphrase) async =>
+      jString(
+        await _obj(
+          'POST',
+          '/keys/${Uri.encodeComponent(fingerprint)}/export',
+          body: {'passphrase': passphrase},
+        ),
+        'key',
+      );
+
+  Future<void> removePgpKey(String fingerprint) =>
+      _json('DELETE', '/keys/${Uri.encodeComponent(fingerprint)}');
+
   /// Looks up the OpenPGP key of a signed message's sender: whether one is
   /// published, and what the signature is worth now.
-  Future<({bool found, String status})> findSigningKey(String messageId) async {
+  /// `enclosed` is the key that came with the message and made the signature;
+  /// with [accept], its fingerprint, it is taken for the sender's.
+  Future<({bool found, String status, String? enclosed})> findSigningKey(
+    String messageId, {
+    String? accept,
+  }) async {
     final j = await _obj(
       'POST',
       '/messages/${Uri.encodeComponent(messageId)}/signature/key',
+      query: {'accept': ?accept},
     );
     final signature = j['signature'];
     return (
       found: j['found'] == true,
+      enclosed: jStringOrNull(j, 'enclosed'),
       status: signature is Map<String, dynamic>
           ? jString(signature, 'status')
           : '',

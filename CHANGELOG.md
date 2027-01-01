@@ -2,17 +2,30 @@
 
 ## 0.1.0-beta.9
 
+- **Encrypted mail opens in Mailmux**: add your OpenPGP (PGP, GPG) private key, or make a new one,
+  under Settings, your name, *Encrypted mail*. Subject, text, files and signature inside are shown
+  like those of any other message. It stays out of search, of AI features and of your devices'
+  storage
+- **Write encrypted**: once you have a key, the composer has an *Encrypt* button. The recipients' keys
+  are looked up, or added from a file. Subject, text and files are encrypted, and the message is signed
+- **Signature keys that come with a message** can be accepted when none is published
 - **Notifications per account or address**: Settings, Notifications, **Accounts and addresses**.
   Turn off an account or only one of its addresses, for all your devices
 - **Notifications from this sender**, in the menu of a conversation: as usual, always or never, or
   only for some of its mail
-- **Rules can clean up**: archive or delete mail some days after it came. Starred conversations and
-  those you wrote in stay
+- **Rules can clean up**: archive or delete mail some days after it came. Starred conversations,
+  those you wrote in, and mail you filed in a folder or under a label stay
 - **Search helps along**: recent searches, people, and filters such as *Unread* to tap
 - **Saved texts** can bring a subject, and blanks such as `{order number}` that are asked for when
   you insert them
 - Android: the back button returns from a search, a folder or a selection to the inbox. It closed
   the app
+- In the browser, emoji and Chinese, Japanese, Korean, Arabic, Hebrew, Hindi, Thai and other scripts
+  show in subjects and names. They were empty boxes. The fonts come from your server (36 MB), never
+  from Google
+- Copying works in the browser over plain `http://` too. The buttons did nothing
+- Much faster searches with `label:`, `is:muted` and `group:`: on 40,000 messages they took two
+  seconds, now a twentieth of one
 
 ## 0.1.0-beta.8
 

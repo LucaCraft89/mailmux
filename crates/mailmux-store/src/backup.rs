@@ -41,6 +41,7 @@ pub const TABLES: &[(&str, &str)] = &[
     ("unsubscribed", "TRUE"),
     ("rules", "TRUE"),
     ("signing_keys", "TRUE"),
+    ("private_keys", "TRUE"),
     ("thread_overrides", "TRUE"),
     ("ui_prefs", "TRUE"),
     ("theme_files", "TRUE"),

@@ -59,7 +59,7 @@ createuser mailmux && createdb -O mailmux mailmux && psql -d mailmux -c 'CREATE 
 ```
 
 ```bash
-(cd app && flutter build web --release --no-web-resources-cdn)
+(cd app && flutter build web --release --no-web-resources-cdn && sh tool/web_fonts.sh)
 ```
 
 ```bash

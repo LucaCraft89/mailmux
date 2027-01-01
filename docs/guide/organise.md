@@ -29,8 +29,9 @@ and choose what happens.
 - **Account or address** keeps a rule to one account, or to a single address of it.
 - You see at once what it would catch.
 - **Clean up** archives or deletes the mail some days after it came: codes after a day, offers
-  after a month. Starred conversations and those you wrote in stay, and deleted mail goes to
-  the Trash first.
+  after a month. Starred conversations, those you wrote in, and mail you
+  filed in a folder or under a label stay. If you change what a rule is about, it lets go of
+  mail that no longer fits. Deleted mail goes to the Trash first.
 - **Write it as a search** takes everything that works in [search](./search), for what the
   form cannot say.
 - **Also apply to matching mail already here** tidies up what is there.

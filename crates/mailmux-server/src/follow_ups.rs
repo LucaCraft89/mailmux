@@ -21,7 +21,8 @@ pub async fn add(st: &AppState, user: UserId, account: AccountId, message_id: &s
     let open: Vec<&String> = req.to.iter().chain(&req.cc).collect();
     let named = if open.is_empty() { req.bcc.iter().collect() } else { open };
     let recipients: Vec<String> = named.into_iter().filter_map(|a| parse_recipient(a)).map(|(n, a)| n.unwrap_or(a)).take(10).collect();
-    let new = store::New { message_id_hdr: message_id, subject: &req.subject, recipients: &recipients, due: Utc::now() + TimeDelta::days(days.into()) };
+    let subject = if req.encrypt { "..." } else { &req.subject };
+    let new = store::New { message_id_hdr: message_id, subject, recipients: &recipients, due: Utc::now() + TimeDelta::days(days.into()) };
     let mut tx = st.store.user_tx(user).await?;
     store::add(&mut tx, user, account, &new).await?;
     tx.commit().await?;

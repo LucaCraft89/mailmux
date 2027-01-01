@@ -47,6 +47,16 @@ Account? _accountOf(WidgetRef ref, MessageRow msg) =>
         .where((a) => a.id == msg.accountId)
         .firstOrNull;
 
+/// How [msg] came encrypted, if it was opened for the user to read.
+Future<MailEncryption?> _encryption(WidgetRef ref, MessageRow msg) async {
+  try {
+    final body = await ref.read(messageBodyProvider(msg.id).future);
+    return body.encryption?.ifOpened;
+  } on ApiException {
+    return null; // then it has not been read either
+  }
+}
+
 /// Opens the composer with a reply (or reply-all) to [msg]. [bodyText] is
 /// fetched when not given. [unsent] is what the user has written already.
 Future<void> replyToMessage(
@@ -59,11 +69,14 @@ Future<void> replyToMessage(
 }) async {
   final text = await _bodyText(context, ref, msg, bodyText);
   if (text == null || !context.mounted) return;
+  final encryption = await _encryption(ref, msg);
+  if (!context.mounted) return;
   final l = context.l10n;
   final locale = Localizations.localeOf(context).toLanguageTag();
   final draft = ComposeDraft.reply(
     msg: msg,
     bodyText: text,
+    encryption: encryption,
     all: all,
     ownAddresses: ownAddresses(
       ref.read(accountsProvider).value ?? const <Account>[],
@@ -95,6 +108,8 @@ Future<void> forwardMessage(
   final toasts = context.toasts;
   final text = asAttachment ? '' : await _bodyText(context, ref, msg, bodyText);
   if (text == null || !context.mounted) return;
+  final encryption = asAttachment ? null : await _encryption(ref, msg);
+  if (!context.mounted) return;
   final ForwardFiles files;
   try {
     files = await ref
@@ -122,13 +137,14 @@ Future<void> forwardMessage(
       l.forwardedMessage,
       l.forwardFrom(from),
       l.forwardDate(formatFullDate(msg.date, locale: locale)),
-      l.forwardSubject(msg.subject),
+      l.forwardSubject(encryption?.subject ?? msg.subject),
       l.forwardTo(msg.toAddrs.join(', ')),
       if (msg.ccAddrs.isNotEmpty) l.forwardCc(msg.ccAddrs.join(', ')),
     ],
     bodyText: text,
     attachments: files.attachments,
     asAttachment: asAttachment,
+    encryption: encryption,
     format: ref.read(defaultBodyFormatProvider),
   );
   await openComposer(context, draft);
