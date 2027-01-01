@@ -301,7 +301,7 @@ pub async fn run_on_new(st: &AppState, user: UserId, ids: &[MessageId]) -> anyho
 /// Accounts with queued provider actions, and whether anything changed.
 #[derive(Default)]
 pub(crate) struct Run {
-    touched: BTreeSet<AccountId>,
+    pub(crate) touched: BTreeSet<AccountId>,
     pub(crate) changed: bool,
     /// Messages a rule wants a notification for, or none.
     loud: Vec<Uuid>,

@@ -6,8 +6,8 @@
 use axum::extract::{Path, Query, State};
 use axum::Json;
 use chrono::{DateTime, Utc};
-use mailmux_core::{AccountId, UserId};
-use mailmux_store::{accounts, contacts, drafts, StoreError};
+use mailmux_core::{AccountId, MessageId, UserId};
+use mailmux_store::{accounts, contacts, drafts, messages, StoreError};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
@@ -55,6 +55,9 @@ pub struct DraftContent {
     /// As in a send request.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub track_opens: bool,
+    /// As in a send request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft_of: Option<Uuid>,
     /// As in a send request.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub encrypt: bool,
@@ -208,6 +211,57 @@ pub async fn delete(State(st): State<AppState>, user: AuthUser, Path(id): Path<U
     Ok(Json(json!({ "ok": true })))
 }
 
+/// `POST /messages/{id}/draft`: a draft from another mail program, to go on
+/// writing here. The one made of it before, if there is one.
+pub async fn of_message(State(st): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> ApiResult<Json<Draft>> {
+    let (row, raw, encrypted) = crate::openpgp::load_open(&st, user.id, MessageId(id)).await?;
+    if !row.is_draft {
+        return Err(ApiError::BadRequest("the message is no draft".into()));
+    }
+    let mut tx = st.store.user_tx(user.id).await?;
+    let known = drafts::list(&mut tx, false, 500).await?;
+    let acc = accounts::get_account(&mut tx, row.account_id).await?;
+    tx.commit().await?;
+    for r in known {
+        let d = open(&st, user.id, r).await?;
+        if d.content.draft_of == Some(id) {
+            return Ok(Json(d));
+        }
+    }
+    let (files, parsed) = crate::api::uploads::files_of(&st, user.id, raw, false).await?;
+    let list = |l: &[mailmux_mime::EmailAddress]| -> Vec<String> {
+        l.iter()
+            .map(|a| match &a.name {
+                Some(n) if !n.is_empty() => format!("{} <{}>", n.replace(['"', '<', '>'], ""), a.address),
+                _ => a.address.clone(),
+            })
+            .filter(|a| parse_recipient(a).is_some())
+            .collect()
+    };
+    let mut tx = st.store.user_tx(user.id).await?;
+    let answers = match parsed.in_reply_to.first() {
+        Some(id) => messages::by_message_id(&mut tx, id).await?,
+        None => None,
+    };
+    tx.commit().await?;
+    let content = DraftContent {
+        to: list(&parsed.to),
+        cc: list(&parsed.cc),
+        bcc: list(&parsed.bcc),
+        subject: parsed.subject.clone().unwrap_or_default(),
+        text: parsed.text_body.replace("\r\n", "\n"),
+        from: parsed.from.map(|f| f.address.to_lowercase()).filter(|f| acc.aliases.contains(f)),
+        in_reply_to_message: answers.map(|m| m.0),
+        attachments: files.attachments,
+        format: Some("plain".into()),
+        draft_of: Some(id),
+        encrypt: encrypted.is_some(),
+        ..Default::default()
+    };
+    let row = add(&st, user.id, Some(row.account_id.0), &content).await?;
+    Ok(Json(open(&st, user.id, row).await?))
+}
+
 #[derive(Deserialize)]
 pub struct SendDraft {
     /// Only if the draft is still at this revision, the one the user saw.
@@ -243,6 +297,7 @@ pub async fn send(
         remind_days: c.remind_days,
         ask_receipt: c.ask_receipt,
         track_opens: c.track_opens && !c.encrypt,
+        draft_of: c.draft_of,
         encrypt: c.encrypt,
         to: c.to,
         cc: c.cc,

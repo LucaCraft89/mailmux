@@ -212,6 +212,7 @@ class FoldersScreen extends ConsumerWidget {
       body: ref
           .watch(mailboxesProvider)
           .when(
+            skipLoadingOnReload: true,
             skipLoadingOnRefresh: true,
             loading: () => const Loading(),
             error: (e, _) => Center(child: Text(describeError(l, e))),

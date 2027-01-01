@@ -94,6 +94,32 @@ Future<void> replyToMessage(
   );
 }
 
+final _formatted = RegExp(
+  '<(b|strong|i|em|u|a|img|table|font|ul|ol|h[1-6])[ >]',
+  caseSensitive: false,
+);
+
+/// Goes on with a draft that another mail program saved.
+Future<void> continueDraft(
+  BuildContext context,
+  WidgetRef ref,
+  MessageRow msg,
+  MessageBody body,
+) async {
+  final l = context.l10n;
+  final toasts = context.toasts;
+  final Draft draft;
+  try {
+    draft = await ref.read(apiProvider).draftOfMessage(msg.id);
+  } on ApiException catch (e) {
+    toasts.error(describeError(l, e));
+    return;
+  }
+  if (!context.mounted) return;
+  if (_formatted.hasMatch(body.html ?? '')) toasts.show(l.draftPlain);
+  await openComposer(context, ComposeDraft.fromDraft(draft));
+}
+
 /// Opens the composer with a forward of [msg]: its text under a
 /// "Forwarded message" header and copies of its files, or with
 /// [asAttachment] the whole original as an `.eml`.

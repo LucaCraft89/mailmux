@@ -1396,6 +1396,11 @@ pub async fn set_local_flags(tx: &mut Tx, user: UserId, id: MessageId, seen: Opt
     Ok(())
 }
 
+pub async fn by_message_id(tx: &mut Tx, message_id_hdr: &str) -> Result<Option<MessageId>> {
+    let id: Option<Uuid> = sqlx::query_scalar("SELECT id FROM messages WHERE message_id_hdr = $1 LIMIT 1").bind(message_id_hdr).fetch_optional(&mut **tx).await?;
+    Ok(id.map(MessageId))
+}
+
 /// The user answered `id`.
 pub async fn set_answered(tx: &mut Tx, id: MessageId) -> Result<()> {
     sqlx::query("UPDATE messages SET is_answered = true WHERE id = $1").bind(id.0).execute(&mut **tx).await?;

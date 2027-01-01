@@ -188,6 +188,8 @@
   "discardDraftConfirm": "Eliminare questa bozza? L'operazione non si può annullare.",
   "discard": "Elimina",
   "draftDiscarded": "Bozza eliminata",
+  "continueDraft": "Continua a scrivere",
+  "draftPlain": "Grassetto, link e altra formattazione della bozza non vengono mantenuti",
   "mailmuxDrafts": "Bozze di Mailmux",
   "providerDrafts": "Dai tuoi account",
   "noRecipients": "(nessun destinatario)",

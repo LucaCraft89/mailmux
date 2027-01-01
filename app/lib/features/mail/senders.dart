@@ -205,6 +205,7 @@ class SendersScreen extends ConsumerWidget {
       body: PageColumn(
         maxWidth: 640,
         child: async.when(
+          skipLoadingOnReload: true,
           loading: () => const Loading(),
           error: (e, _) => Center(child: Text(describeError(l, e))),
           data: (all) {

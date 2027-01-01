@@ -33,6 +33,7 @@ class NewslettersScreen extends ConsumerWidget {
       body: ref
           .watch(newslettersProvider)
           .when(
+            skipLoadingOnReload: true,
             skipLoadingOnRefresh: true,
             loading: () => const Loading(),
             error: (e, _) => Center(

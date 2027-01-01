@@ -174,6 +174,9 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
     final l = context.l10n;
     final async = ref.watch(threadMessagesProvider(widget.threadId));
     return async.when(
+      // What is read stays while it is asked for anew, on any change.
+      skipLoadingOnReload: true,
+      skipError: true,
       loading: () => const Loading(),
       error: (e, _) => Center(
         child: Column(
@@ -1038,47 +1041,57 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
               Wrap(
                 spacing: 8,
                 children: [
-                  HoverSpring(
-                    builder: (context, t) => OutlinedButton.icon(
-                      key: Key('reply.${message.id}'),
-                      onPressed: () => replyToMessage(
-                        context,
-                        ref,
-                        message,
-                        all: false,
-                        bodyText: body.text,
+                  if (message.isDraft)
+                    FilledButton.icon(
+                      key: Key('continueDraft.${message.id}'),
+                      onPressed: () =>
+                          continueDraft(context, ref, message, body),
+                      icon: const Icon(Icons.edit_outlined),
+                      label: Text(l.continueDraft),
+                    )
+                  else ...[
+                    HoverSpring(
+                      builder: (context, t) => OutlinedButton.icon(
+                        key: Key('reply.${message.id}'),
+                        onPressed: () => replyToMessage(
+                          context,
+                          ref,
+                          message,
+                          all: false,
+                          bodyText: body.text,
+                        ),
+                        icon: MotionIcon(Icons.reply, t: t),
+                        label: Text(l.reply),
                       ),
-                      icon: MotionIcon(Icons.reply, t: t),
-                      label: Text(l.reply),
                     ),
-                  ),
-                  HoverSpring(
-                    builder: (context, t) => OutlinedButton.icon(
-                      key: Key('replyAll.${message.id}'),
-                      onPressed: () => replyToMessage(
-                        context,
-                        ref,
-                        message,
-                        all: true,
-                        bodyText: body.text,
+                    HoverSpring(
+                      builder: (context, t) => OutlinedButton.icon(
+                        key: Key('replyAll.${message.id}'),
+                        onPressed: () => replyToMessage(
+                          context,
+                          ref,
+                          message,
+                          all: true,
+                          bodyText: body.text,
+                        ),
+                        icon: MotionIcon(Icons.reply_all, t: t),
+                        label: Text(l.replyAll),
                       ),
-                      icon: MotionIcon(Icons.reply_all, t: t),
-                      label: Text(l.replyAll),
                     ),
-                  ),
-                  HoverSpring(
-                    builder: (context, t) => OutlinedButton.icon(
-                      key: Key('forward.${message.id}'),
-                      onPressed: () => forwardMessage(
-                        context,
-                        ref,
-                        message,
-                        bodyText: body.text,
+                    HoverSpring(
+                      builder: (context, t) => OutlinedButton.icon(
+                        key: Key('forward.${message.id}'),
+                        onPressed: () => forwardMessage(
+                          context,
+                          ref,
+                          message,
+                          bodyText: body.text,
+                        ),
+                        icon: MotionIcon(Icons.forward, t: t),
+                        label: Text(l.forward),
                       ),
-                      icon: MotionIcon(Icons.forward, t: t),
-                      label: Text(l.forward),
                     ),
-                  ),
+                  ],
                   if (dark && body.html != null)
                     IconButton(
                       key: Key('ownColors.${message.id}'),

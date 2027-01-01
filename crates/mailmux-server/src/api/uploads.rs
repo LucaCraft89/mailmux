@@ -117,7 +117,7 @@ pub struct ForwardFilesRequest {
 
 #[derive(Serialize)]
 pub struct ForwardFiles {
-    attachments: Vec<AttachmentRef>,
+    pub(crate) attachments: Vec<AttachmentRef>,
     /// Files left out because the total would pass [`MAX_UPLOAD_BYTES`].
     skipped: Vec<String>,
     /// Files left out because the scanner found a virus in them.
@@ -188,13 +188,18 @@ pub async fn forward_files(
     } else {
         crate::openpgp::load_open(&st, user.id, id).await?.1
     };
+    Ok(Json(files_of(&st, user.id, raw, req.as_attachment).await?.0))
+}
+
+/// The files of `raw`, or all of it as one, as new uploads.
+pub(crate) async fn files_of(st: &AppState, user: mailmux_core::UserId, raw: Vec<u8>, as_attachment: bool) -> ApiResult<(ForwardFiles, mailmux_mime::ParsedMessage)> {
     let (raw, parsed) = tokio::task::spawn_blocking(move || {
         let parsed = mailmux_mime::parse(&raw);
         (raw, parsed)
     })
     .await
     .map_err(anyhow::Error::from)?;
-    let (parts, skipped) = forward_parts(&parsed, raw.len(), req.as_attachment);
+    let (parts, skipped) = forward_parts(&parsed, raw.len(), as_attachment);
     let mut attachments = Vec::with_capacity(parts.len());
     let mut infected = Vec::new();
     for (part, filename, content_type, _) in parts {
@@ -211,7 +216,7 @@ pub async fn forward_files(
                 continue;
             }
         }
-        let row = store(&st, user.id, &filename, &content_type, &data).await?;
+        let row = store(st, user, &filename, &content_type, &data).await?;
         attachments.push(AttachmentRef {
             upload_id: row.id,
             inline: false,
@@ -220,7 +225,7 @@ pub async fn forward_files(
             size: row.size,
         });
     }
-    Ok(Json(ForwardFiles { attachments, skipped, infected }))
+    Ok((ForwardFiles { attachments, skipped, infected }, parsed))
 }
 
 /// `GET /uploads/{id}`: the bytes, always as a download.

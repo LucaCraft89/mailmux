@@ -2814,6 +2814,7 @@ class SendRequest {
     this.remindDays,
     this.askReceipt = false,
     this.trackOpens = false,
+    this.draftOf,
     this.encrypt = false,
     this.inReplyToMessage,
     this.attachments = const [],
@@ -2840,6 +2841,10 @@ class SendRequest {
   /// Put a picture in that tells when the message is opened.
   final bool trackOpens;
 
+  /// The draft in the account's Drafts this goes on with: it goes to Trash
+  /// when this is sent.
+  final String? draftOf;
+
   /// Encrypt to the keys of all recipients, and sign.
   final bool encrypt;
   final String? inReplyToMessage;
@@ -2864,6 +2869,7 @@ class SendRequest {
     'remind_days': ?remindDays,
     if (askReceipt) 'ask_receipt': true,
     if (trackOpens) 'track_opens': true,
+    'draft_of': ?draftOf,
     if (encrypt) 'encrypt': true,
     'format': ?format,
     'source': ?source,
@@ -2882,6 +2888,7 @@ class SendRequest {
     remindDays: jInt(j, 'remind_days') > 0 ? jInt(j, 'remind_days') : null,
     askReceipt: jBool(j, 'ask_receipt'),
     trackOpens: jBool(j, 'track_opens'),
+    draftOf: jStringOrNull(j, 'draft_of'),
     encrypt: jBool(j, 'encrypt'),
     inReplyToMessage: jStringOrNull(j, 'in_reply_to_message'),
     attachments: Attachment.listFrom(j),
@@ -3128,6 +3135,7 @@ class Draft {
     this.remindDays,
     this.askReceipt = false,
     this.trackOpens = false,
+    this.draftOf,
     this.encrypt = false,
     this.inReplyToMessage,
     this.attachments = const [],
@@ -3163,6 +3171,10 @@ class Draft {
   /// Put a picture in that tells when the message is opened.
   final bool trackOpens;
 
+  /// The draft in the account's Drafts this goes on with: it goes to Trash
+  /// when this is sent.
+  final String? draftOf;
+
   /// Encrypt to the keys of all recipients, and sign.
   final bool encrypt;
   final String? inReplyToMessage;
@@ -3192,6 +3204,7 @@ class Draft {
     remindDays: jInt(j, 'remind_days') > 0 ? jInt(j, 'remind_days') : null,
     askReceipt: jBool(j, 'ask_receipt'),
     trackOpens: jBool(j, 'track_opens'),
+    draftOf: jStringOrNull(j, 'draft_of'),
     encrypt: jBool(j, 'encrypt'),
     inReplyToMessage: jStringOrNull(j, 'in_reply_to_message'),
     attachments: Attachment.listFrom(j),
@@ -3218,6 +3231,7 @@ class Draft {
     'remind_days': ?remindDays,
     if (askReceipt) 'ask_receipt': true,
     if (trackOpens) 'track_opens': true,
+    'draft_of': ?draftOf,
     if (encrypt) 'encrypt': true,
     'attachments': [for (final a in attachments) a.toJson()],
     'format': ?format,
@@ -3239,6 +3253,7 @@ class DraftSave {
     this.remindDays,
     this.askReceipt = false,
     this.trackOpens = false,
+    this.draftOf,
     this.encrypt = false,
     this.inReplyToMessage,
     this.attachments = const [],
@@ -3266,6 +3281,10 @@ class DraftSave {
   /// Put a picture in that tells when the message is opened.
   final bool trackOpens;
 
+  /// The draft in the account's Drafts this goes on with: it goes to Trash
+  /// when this is sent.
+  final String? draftOf;
+
   /// Encrypt to the keys of all recipients, and sign.
   final bool encrypt;
   final String? inReplyToMessage;
@@ -3288,6 +3307,7 @@ class DraftSave {
     'remind_days': ?remindDays,
     if (askReceipt) 'ask_receipt': true,
     if (trackOpens) 'track_opens': true,
+    'draft_of': ?draftOf,
     if (encrypt) 'encrypt': true,
     'attachments': [for (final a in attachments) a.toJson()],
     'format': ?format,
