@@ -54,6 +54,34 @@ void main() {
         ),
       );
 
+  testWidgets('joins the video call, unless it is long over', (tester) async {
+    final now = DateTime.now();
+    Map<String, dynamic> at(
+      Duration d, [
+      Map<String, dynamic> more = const {},
+    ]) => {
+      'method': 'request',
+      'title': 'Budget',
+      'join': 'https://meet.google.com/abc',
+      'start': now.add(d).toIso8601String(),
+      ...more,
+    };
+    final button = find.byKey(const Key('invite.join'));
+    await show(tester, at(const Duration(days: 1)));
+    expect(button, findsOneWidget);
+    expect(find.text('Join on meet.google.com'), findsOneWidget);
+    await show(tester, at(const Duration(hours: -1)));
+    expect(button, findsOneWidget);
+    await show(tester, at(const Duration(days: -9), {'repeats': 'weekly'}));
+    expect(button, findsOneWidget);
+    await show(tester, at(const Duration(days: -1)));
+    expect(button, findsNothing);
+    await show(tester, at(const Duration(days: 1), {'method': 'cancel'}));
+    expect(button, findsNothing);
+    await show(tester, at(const Duration(days: 1), {'join': 'javascript:x'}));
+    expect(button, findsNothing);
+  });
+
   testWidgets('shows an invitation, an answer and a cancellation', (
     tester,
   ) async {
