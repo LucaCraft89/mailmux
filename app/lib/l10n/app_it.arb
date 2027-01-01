@@ -1737,5 +1737,8 @@
   "trackAuto": "Caricata in automatico da {program}, {date}. Forse non è stata letta.",
   "rowTo": "A: {names}",
   "searchBegins": "Nessuna mail contiene esattamente queste parole. Queste hanno parole che iniziano così.",
-  "inviteJoin": "Partecipa su {host}"
+  "inviteJoin": "Partecipa su {host}",
+  "inviteOccurrence": "Solo questa data della serie; le altre restano come sono",
+  "inviteChangedLater": "Un messaggio successivo ha modificato questo evento",
+  "inviteCancelledLater": "Un messaggio successivo ha annullato questo evento"
 }

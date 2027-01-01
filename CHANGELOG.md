@@ -49,6 +49,9 @@
   recipients and files. Once it is sent, the original goes to Trash
 - Android: **Print** a message, or save it as a PDF, from its menu. So far only the browser could
 - Android: a message that crashes the system's page viewer shows as text. It could close the app
+- An invitation says when **a later message changed or cancelled the event**, and no longer offers to answer the
+  old one. When only one date of a series is moved or cancelled, it says that the others stay. Looks at mail
+  that arrives from now on
 - **Join a video call from its invitation**: a button for Meet, Teams, Zoom, Webex and a few others
 - **Search finds more:** parts of joined words (`report` finds `report_final_v2.pdf`, `example` finds
   `www.example.org`), words in Chinese, Japanese and other scripts without spaces, and beginnings of words with

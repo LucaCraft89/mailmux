@@ -1108,6 +1108,18 @@ impl StoreSink {
             input.provider_thread = message.thread_hint.clone();
             threads::thread_new_message(&mut tx, &self.engine, self.user, input).await?;
         }
+        if out.created && parsed.has_calendar {
+            if let Some(v) = mailmux_mime::event_version(raw) {
+                let event = mailmux_store::calendar::EventMail {
+                    uid: &v.uid,
+                    occurrence: &v.occurrence,
+                    sequence: v.sequence,
+                    stamp: v.stamp,
+                    cancels: v.cancels,
+                };
+                mailmux_store::calendar::set_event(&mut tx, self.user, out.message_id, &event).await?;
+            }
+        }
         if out.created {
             mailmux_store::tabs::assign(&mut tx, self.user, out.message_id).await?;
             self.new_messages += 1;

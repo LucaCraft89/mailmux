@@ -4158,5 +4158,8 @@
         "type": "String"
       }
     }
-  }
+  },
+  "inviteOccurrence": "Only this date of a series; the others stay as they are",
+  "inviteChangedLater": "A later message changed this event",
+  "inviteCancelledLater": "A later message cancelled this event"
 }

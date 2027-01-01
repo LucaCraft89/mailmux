@@ -8,7 +8,7 @@ description: 'Invitations, tickets and plans in mail go to Nextcloud, iCloud, Ou
 ## Invitations and bookings
 
 An invitation shows its time, place and guests above the message; answer it there, and
-join its video call with one tap. Flights,
+join its video call with one tap. An invitation that a later message changed or cancelled says so. Flights,
 trains, hotels, tables and parcels that shops describe in their mail get a card too, and
 so do plain sentences such as *Dinner on Saturday at 8?*
 
