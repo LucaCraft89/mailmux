@@ -24,6 +24,10 @@
   show in subjects and names. They were empty boxes. The fonts come from your server (36 MB), never
   from Google
 - Copying works in the browser over plain `http://` too. The buttons did nothing
+- **Accounts recover by themselves**: when a mail server refuses the right password for a while, or its
+  certificate had lapsed, Mailmux tries again. It asked you to reconnect the account after a single
+  refusal, and dropped what you had just archived or read. Syncing no longer stops for good after
+  five errors in a row
 - A mail server that does not answer no longer holds up mail sent from your other accounts
 - Writing: Enter goes on with a list and a second Enter ends it. The list and quote buttons did
   nothing at the top of a message with a signature, and what you typed replaced the new item

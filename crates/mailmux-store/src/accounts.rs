@@ -264,11 +264,16 @@ pub async fn set_import_progress(tx: &mut Tx, id: AccountId, progress: serde_jso
 }
 
 /// Accounts the sync scheduler should run. Requires a system transaction.
-pub async fn syncable_accounts(tx: &mut Tx) -> Result<Vec<Account>> {
+/// `refused`: also those whose password or certificate was refused, which may
+/// have been the server's fault. (A revoked Google or Microsoft sign-in never
+/// comes back.)
+pub async fn syncable_accounts(tx: &mut Tx, refused: bool) -> Result<Vec<Account>> {
     let rows = sqlx::query(
         "SELECT a.* FROM accounts a JOIN users u ON u.id = a.user_id
-         WHERE a.status IN ('active', 'degraded') AND NOT u.disabled",
+         WHERE (a.status IN ('active', 'degraded') OR $1 AND a.status = 'needs_reauth' AND a.provider NOT IN ('gmail', 'graph'))
+           AND NOT u.disabled",
     )
+    .bind(refused)
     .fetch_all(&mut **tx)
     .await?;
     Ok(rows.iter().map(row_to_account).collect())
