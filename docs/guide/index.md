@@ -55,6 +55,11 @@ first. Pick a kind, such as pictures or PDF, or search as you do for mail:
 `from:anna invoice`. The menu of a file leads to its conversation; in the grid of
 pictures a long press does.
 
+## Print or save as PDF
+
+**Print** in the menu under a message (three dots), in the browser and on Android. The print window
+also saves it as a PDF.
+
 ## Read aloud
 
 The menu under a message (three dots) has **Read aloud**. It reads what the sender wrote,

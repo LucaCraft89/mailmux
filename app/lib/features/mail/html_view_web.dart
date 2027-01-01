@@ -15,7 +15,7 @@ bool htmlViewSupported() => true;
 const canPrint = true;
 
 /// Prints [document] from a frame of its own, without scripts like the rest.
-void printDocument(String document) {
+Future<bool> printDocument(String document, String name) async {
   final f = web.document.createElement('iframe') as web.HTMLIFrameElement;
   f.setAttribute('sandbox', 'allow-same-origin allow-modals');
   f.setAttribute('referrerpolicy', 'no-referrer');
@@ -36,6 +36,7 @@ void printDocument(String document) {
   );
   f.srcdoc = document.toJS;
   web.document.body?.append(f);
+  return true;
 }
 
 /// A sandboxed iframe: no scripts, no forms and no top navigation. Popups are
