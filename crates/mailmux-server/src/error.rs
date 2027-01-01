@@ -28,6 +28,7 @@ impl From<mailmux_store::StoreError> for ApiError {
         match e {
             mailmux_store::StoreError::NotFound => ApiError::NotFound,
             mailmux_store::StoreError::Conflict(m) => ApiError::Conflict(m),
+            mailmux_store::StoreError::Db(e) => e.into(),
             other => ApiError::Internal(other.into()),
         }
     }
@@ -35,7 +36,11 @@ impl From<mailmux_store::StoreError> for ApiError {
 
 impl From<sqlx::Error> for ApiError {
     fn from(e: sqlx::Error) -> Self {
-        ApiError::Internal(e.into())
+        // A NUL character, which Postgres cannot keep, came from the client.
+        match e.as_database_error().and_then(|d| d.code()).as_deref() {
+            Some("22021" | "22P05") => ApiError::BadRequest("invalid character".into()),
+            _ => ApiError::Internal(e.into()),
+        }
     }
 }
 

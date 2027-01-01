@@ -20,6 +20,8 @@
   you insert them
 - Android: the back button returns from a search, a folder or a selection to the inbox. It closed
   the app
+- Much faster searches with `label:`, `is:muted` and `group:`: on 40,000 messages they took two
+  seconds, now a twentieth of one
 
 ## 0.1.0-beta.8
 

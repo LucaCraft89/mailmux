@@ -93,7 +93,13 @@ impl Store {
         if let Some(pw) = password {
             opts = opts.password(pw);
         }
-        let pool = PgPoolOptions::new().max_connections(max_connections).connect_with(opts).await?;
+        // Postgres guesses too high what the row-level security checks cost and
+        // compiles the query: a second for what runs in 20 ms.
+        let pool = PgPoolOptions::new()
+            .max_connections(max_connections)
+            .after_connect(move |c, _| Box::pin(async move { sqlx::query("SET jit = off").execute(c).await.map(drop) }))
+            .connect_with(opts)
+            .await?;
         Ok(Self { pool })
     }
 
@@ -156,5 +162,16 @@ pub(crate) mod testutil {
         let s = Store::connect(&url, 5).await.expect("connect");
         s.migrate().await.expect("migrate");
         s
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[tokio::test]
+    #[ignore = "needs postgres"]
+    async fn queries_are_not_compiled() {
+        let store = super::testutil::store().await;
+        let jit: String = sqlx::query_scalar("SHOW jit").fetch_one(store.pool()).await.unwrap();
+        assert_eq!(jit, "off");
     }
 }
