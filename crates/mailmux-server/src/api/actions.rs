@@ -5,7 +5,7 @@
 //! Outlook account (one folder per message). The local state changes at once;
 //! the provider actions are queued and the next sync report is the final word.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use axum::extract::State;
 use axum::Json;
@@ -47,7 +47,15 @@ pub enum ThreadOp {
     /// labels, Outlook categories). Folder accounts can only move, so for
     /// them this is `Move`.
     Label,
+    /// Undo of `Archive`, `Trash` and `Spam`: back to where it was, which for
+    /// Gmail can be no place at all. Only from [`restore`].
+    #[serde(skip)]
+    Restore,
 }
+
+/// Where a message was before an action: (message, account, mailbox). No
+/// mailbox: in none, which Gmail calls archived.
+type Was = (Uuid, Uuid, Option<Uuid>);
 
 #[derive(Deserialize)]
 pub struct ThreadActionRequest {
@@ -74,6 +82,9 @@ pub struct ThreadActionResponse {
     more: bool,
     /// Accounts where the action could not apply, once each.
     skipped: Vec<Skipped>,
+    /// For `/threads/restore`, after an action it can take back.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    undo: Vec<Was>,
 }
 
 pub async fn thread_actions(
@@ -191,7 +202,7 @@ async fn run(st: &AppState, user: &AuthUser, op: ThreadOp, pick: &Pick<'_>) -> A
             if changed > 0 {
                 st.notify(user.id, crate::state::Event::Changed { seq_hint: None });
             }
-            return Ok(Json(ThreadActionResponse { changed, more: planned.more, skipped: skipped.into_iter().collect() }));
+            return Ok(Json(ThreadActionResponse { changed, more: planned.more, skipped: skipped.into_iter().collect(), undo: planned.undo }));
         }
         drop(tx);
         for account in &planned.stale {
@@ -204,12 +215,74 @@ async fn run(st: &AppState, user: &AuthUser, op: ThreadOp, pick: &Pick<'_>) -> A
 
 const STALE_RETRIES: u32 = 6;
 
+#[derive(Deserialize)]
+pub struct RestoreRequest {
+    /// From `undo` of `/threads/actions`.
+    moves: Vec<Was>,
+}
+
+#[derive(Serialize)]
+pub struct RestoreResponse {
+    changed: usize,
+    /// Still on their way to where the action sent them: ask again with these.
+    left: Vec<Was>,
+}
+
+const MAX_RESTORE: usize = 2000;
+
+/// Puts messages back where they were before an action.
+pub async fn restore(State(st): State<AppState>, user: AuthUser, Json(req): Json<RestoreRequest>) -> ApiResult<Json<RestoreResponse>> {
+    if req.moves.is_empty() || req.moves.len() > MAX_RESTORE {
+        return Err(ApiError::BadRequest(format!("moves must hold 1 to {MAX_RESTORE} entries")));
+    }
+    let mut tx = st.store.user_tx(user.id).await?;
+    let kinds: HashMap<AccountId, ProviderKind> =
+        accounts::list_accounts(&mut tx).await?.into_iter().map(|a| (a.id, a.provider)).collect();
+    let all = accounts::list_mailboxes(&mut tx, None).await?;
+    let mut by_place: BTreeMap<(Uuid, Option<Uuid>), Vec<mailmux_core::MessageId>> = BTreeMap::new();
+    for (msg, account, mailbox) in req.moves {
+        by_place.entry((account, mailbox)).or_default().push(mailmux_core::MessageId(msg));
+    }
+    let (mut changed, mut left, mut touched, mut stale) = (0, Vec::new(), BTreeSet::new(), BTreeSet::new());
+    for ((account, mailbox), msgs) in by_place {
+        let Some(kind) = kinds.get(&AccountId(account)) else { continue };
+        let boxes: Vec<Mailbox> = all.iter().filter(|b| b.account_id.0 == account).cloned().collect();
+        let target = mailbox.and_then(|m| boxes.iter().find(|b| b.id.0 == m).cloned());
+        // The folder is gone, and with it the place to go back to.
+        if mailbox.is_some() && target.is_none() {
+            continue;
+        }
+        let only = HashMap::from([(AccountId(account), *kind)]);
+        let planned = plan_messages(&mut tx, ThreadOp::Restore, target.as_ref(), &only, boxes, &msgs).await?;
+        changed += planned.apply(&mut tx, user.id).await?;
+        for (account, action) in &planned.queue {
+            mailmux_store::actions::enqueue(&mut tx, user.id, *account, action).await?;
+            touched.insert(*account);
+        }
+        left.extend(planned.stale_msgs.iter().map(|m| (m.0, account, mailbox)));
+        stale.extend(planned.stale);
+    }
+    tx.commit().await?;
+    for account in touched {
+        st.sync.actions_queued(account);
+    }
+    for account in stale {
+        st.sync.sync_now(account);
+    }
+    if changed > 0 {
+        st.notify(user.id, crate::state::Event::Changed { seq_hint: None });
+    }
+    Ok(Json(RestoreResponse { changed, left }))
+}
+
 pub(crate) struct Planned {
     /// (message, leave, join) local changes.
     local: Vec<(mailmux_core::MessageId, Vec<MailboxId>, Vec<MailboxId>)>,
     pub(crate) queue: Vec<(AccountId, RemoteAction)>,
     skipped: BTreeSet<Skipped>,
     stale: BTreeSet<AccountId>,
+    stale_msgs: BTreeSet<mailmux_core::MessageId>,
+    undo: Vec<Was>,
     /// POP3 accounts with mail to delete for good.
     sweep: BTreeSet<AccountId>,
     more: bool,
@@ -307,7 +380,7 @@ pub(crate) async fn plan_messages(
     for m in all {
         by_account.entry(m.account_id).or_default().push(m);
     }
-    let mut out = Planned { local: Vec::new(), queue: Vec::new(), skipped: BTreeSet::new(), stale: BTreeSet::new(), sweep: BTreeSet::new(), more: false };
+    let mut out = Planned { local: Vec::new(), queue: Vec::new(), skipped: BTreeSet::new(), stale: BTreeSet::new(), stale_msgs: BTreeSet::new(), undo: Vec::new(), sweep: BTreeSet::new(), more: false };
     {
         for &msg_id in msgs {
             let members = messages::message_mailbox_ids(tx, msg_id).await?;
@@ -318,7 +391,11 @@ pub(crate) async fn plan_messages(
                 // IMAP: a sync has seen it leave one folder, not yet arrive in
                 // the other.
                 let account = messages::message_account(tx, msg_id).await?;
-                out.stale.extend(account.filter(|a| kinds.get(a).is_some_and(|k| in_folder(*k))));
+                let account = account.filter(|a| kinds.get(a).is_some_and(|k| in_folder(*k)));
+                if let Some(a) = account {
+                    out.stale.insert(a);
+                    out.stale_msgs.insert(msg_id);
+                }
             }
             for (account, remote_id, copy_boxes) in copies {
                 let Some(kind) = kinds.get(&account) else { continue };
@@ -339,12 +416,14 @@ pub(crate) async fn plan_messages(
                         if op == ThreadOp::Destroy && *kind == ProviderKind::Pop3 && !p.remove.is_empty() {
                             out.sweep.insert(account);
                         }
+                        out.undo.extend(was(op, *kind, boxes, members, &p).map(|m| (msg_id.0, account.0, m.map(|m| m.0))));
                         out.queue.extend(p.action.map(|a| (account, a)));
                         remove.extend(p.remove);
                         add.extend(p.add);
                     }
                     Err(STALE) => {
                         out.stale.insert(account);
+                        out.stale_msgs.insert(msg_id);
                     }
                     Err(reason) => {
                         out.skipped.insert(Skipped { account_id: account, reason });
@@ -357,6 +436,23 @@ pub(crate) async fn plan_messages(
         }
     }
     Ok(out)
+}
+
+/// Where a copy goes when `p` is taken back; `None` if that cannot be done,
+/// `Some(None)` if it was in no mailbox.
+fn was(op: ThreadOp, kind: ProviderKind, boxes: &[Mailbox], members: &[MailboxId], p: &CopyPlan) -> Option<Option<MailboxId>> {
+    if !matches!(op, ThreadOp::Archive | ThreadOp::Trash | ThreadOp::Spam) || p.action.is_none() && p.add.is_none() {
+        return None;
+    }
+    let inbox = boxes.iter().find(|b| b.role == "inbox").map(|b| b.id);
+    let mut left = p.remove.iter().filter(|m| members.contains(m));
+    let from = left.clone().find(|m| Some(**m) == inbox).or(left.next()).copied();
+    match kind {
+        ProviderKind::Gmail => Some(from),
+        // Without a Trash it was deleted for good.
+        _ if op != ThreadOp::Archive && p.add.is_none() => None,
+        _ => from.map(Some),
+    }
 }
 
 /// What to do for one copy of a message.
@@ -435,6 +531,31 @@ pub(crate) fn plan_copy(
                 add: Some(t.id),
             });
         }
+    }
+
+    if op == ThreadOp::Restore {
+        let binned = boxes.iter().find(|m| member(m) && matches!(m.role.as_str(), "trash" | "spam") && Some(m.id) != target.map(|t| t.id));
+        return match (kind, target, binned) {
+            (_, Some(t), None) if member(t) => Ok(CopyPlan::default()),
+            (ProviderKind::Gmail, Some(t), _) => Ok(CopyPlan {
+                action: Some(RemoteAction::Move { remote_id: rid, to_mailbox: t.remote_id.clone() }),
+                remove: binned.map(|m| m.id).into_iter().collect(),
+                add: Some(t.id),
+            }),
+            (ProviderKind::Gmail, None, Some(b)) => Ok(CopyPlan {
+                action: Some(RemoteAction::RemoveLabel { remote_id: rid, mailbox: b.remote_id.clone() }),
+                remove: vec![b.id],
+                add: None,
+            }),
+            // Archived: it stays in the other mailboxes it is filed in.
+            (ProviderKind::Jmap, Some(t), None) if !boxes.iter().any(|m| member(m) && m.role == "archive") => Ok(CopyPlan {
+                action: Some(RemoteAction::AddLabel { remote_id: rid, mailbox: t.remote_id.clone() }),
+                remove: Vec::new(),
+                add: Some(t.id),
+            }),
+            (_, Some(_), _) => plan_copy(ThreadOp::Move, kind, remote_id, boxes, members, target),
+            (_, None, _) => Ok(CopyPlan::default()),
+        };
     }
 
     if op == ThreadOp::Destroy {
@@ -518,7 +639,7 @@ pub(crate) fn plan_copy(
                     add: Some(inbox.id),
                 }
             }
-            ThreadOp::Unlabel | ThreadOp::Label | ThreadOp::Destroy => unreachable!("handled above"),
+            ThreadOp::Unlabel | ThreadOp::Label | ThreadOp::Destroy | ThreadOp::Restore => unreachable!("handled above"),
             ThreadOp::Move => {
                 let t = target.ok_or("no target")?;
                 if !boxes.iter().any(|b| b.id == t.id) {
@@ -558,7 +679,7 @@ pub(crate) fn plan_copy(
             ThreadOp::Spam => role("spam").ok_or("no Spam folder")?,
             ThreadOp::Inbox if !["archive", "trash", "spam"].iter().any(|r| has(r)) => return Ok(CopyPlan::default()),
             ThreadOp::Inbox => inbox.ok_or("no Inbox")?,
-            ThreadOp::Unlabel | ThreadOp::Label | ThreadOp::Destroy => unreachable!("handled above"),
+            ThreadOp::Unlabel | ThreadOp::Label | ThreadOp::Destroy | ThreadOp::Restore => unreachable!("handled above"),
             ThreadOp::Move => {
                 let t = target.ok_or("no target")?;
                 boxes.iter().find(|b| b.id == t.id).ok_or("target mailbox is in another account")?
@@ -588,7 +709,7 @@ pub(crate) fn plan_copy(
             }
             // Mail sent from here goes back where it came from.
             ThreadOp::Inbox => role(if sent { "sent" } else { "inbox" }).ok_or("no Inbox")?,
-            ThreadOp::Unlabel | ThreadOp::Label | ThreadOp::Destroy => unreachable!("handled above"),
+            ThreadOp::Unlabel | ThreadOp::Label | ThreadOp::Destroy | ThreadOp::Restore => unreachable!("handled above"),
             ThreadOp::Move => {
                 let t = target.ok_or("no target")?;
                 boxes.iter().find(|b| b.id == t.id).ok_or("target mailbox is in another account")?
@@ -646,7 +767,7 @@ pub(crate) fn plan_copy(
             }
             move_to(role("inbox").ok_or("no Inbox")?)
         }
-        ThreadOp::Unlabel | ThreadOp::Label | ThreadOp::Destroy => unreachable!("handled above"),
+        ThreadOp::Unlabel | ThreadOp::Label | ThreadOp::Destroy | ThreadOp::Restore => unreachable!("handled above"),
         ThreadOp::Move => {
             let t = target.ok_or("no target")?;
             if !boxes.iter().any(|b| b.id == t.id) {
@@ -783,6 +904,53 @@ mod tests {
         for kind in [ProviderKind::Imap, ProviderKind::Ews] {
             assert_eq!(plan_copy(ThreadOp::Inbox, kind, &rid("INBOX"), &a.boxes, &at(&a, "Archive"), None), Err(STALE));
         }
+    }
+
+    /// Every message goes back to where it was, not to the inbox.
+    #[test]
+    fn undo_restores_the_place() {
+        let there_and_back = |acc: &Acc, kind, op, from: Option<&Mailbox>, id: &str, then_id: &str| {
+            let members: Vec<MailboxId> = from.map(|m| m.id).into_iter().collect();
+            let p = plan_copy(op, kind, id, &acc.boxes, &members, None).unwrap();
+            let back = was(op, kind, &acc.boxes, &members, &p).expect("can be undone");
+            assert_eq!(back, from.map(|m| m.id), "{kind:?} {op:?}");
+            let now: Vec<MailboxId> = members.into_iter().filter(|m| !p.remove.contains(m)).chain(p.add).collect();
+            let r = plan_copy(ThreadOp::Restore, kind, then_id, &acc.boxes, &now, from).unwrap();
+            let after: Vec<MailboxId> = now.into_iter().filter(|m| !r.remove.contains(m)).chain(r.add).collect();
+            assert_eq!(after, from.map(|m| m.id).into_iter().collect::<Vec<_>>(), "{kind:?} {op:?}");
+            r.action
+        };
+        let g = gmail();
+        // Archived in Gmail: out of Trash, and not into the inbox.
+        let a = there_and_back(&g, ProviderKind::Gmail, ThreadOp::Trash, None, "m1", "m1");
+        assert_eq!(a, Some(RemoteAction::RemoveLabel { remote_id: "m1".into(), mailbox: "TRASH".into() }));
+        for op in [ThreadOp::Archive, ThreadOp::Trash, ThreadOp::Spam] {
+            there_and_back(&g, ProviderKind::Gmail, op, Some(g.get("inbox")), "m1", "m1");
+        }
+        let i = imap(true);
+        for (op, folder) in [(ThreadOp::Trash, "Trash"), (ThreadOp::Spam, "Junk")] {
+            for role in ["inbox", "archive", "sent", "custom"] {
+                let from = i.get(role);
+                let (id, then) = (rid(&from.remote_id), rid(folder));
+                there_and_back(&i, ProviderKind::Imap, op, Some(from), &id, &then);
+                there_and_back(&i, ProviderKind::Pop3, op, Some(from), "x", "x");
+                there_and_back(&i, ProviderKind::Graph, op, Some(from), "x", "x");
+                there_and_back(&i, ProviderKind::Jmap, op, Some(from), "x", "x");
+            }
+        }
+        for kind in [ProviderKind::Pop3, ProviderKind::Graph, ProviderKind::Jmap] {
+            there_and_back(&i, kind, ThreadOp::Archive, Some(i.get("inbox")), "x", "x");
+        }
+        // Filed in a folder too: archiving only took it out of the inbox.
+        let (inbox, work) = (i.get("inbox"), i.get("custom"));
+        let p = plan_copy(ThreadOp::Archive, ProviderKind::Jmap, "x", &i.boxes, &[inbox.id, work.id], None).unwrap();
+        assert_eq!(was(ThreadOp::Archive, ProviderKind::Jmap, &i.boxes, &[inbox.id, work.id], &p), Some(Some(inbox.id)));
+        let r = plan_copy(ThreadOp::Restore, ProviderKind::Jmap, "x", &i.boxes, &[work.id], Some(inbox)).unwrap();
+        assert_eq!((r.remove, r.add), (vec![], Some(inbox.id)));
+        // Nothing changed, nothing to undo; and a deleted one is gone.
+        assert_eq!(was(ThreadOp::Archive, ProviderKind::Imap, &i.boxes, &[inbox.id], &CopyPlan::default()), None);
+        let gone = CopyPlan { action: Some(RemoteAction::Delete { remote_id: "x".into() }), remove: vec![inbox.id], add: None };
+        assert_eq!(was(ThreadOp::Trash, ProviderKind::Imap, &i.boxes, &[inbox.id], &gone), None);
     }
 
     #[test]

@@ -75,18 +75,43 @@ final threadSelectionProvider = NotifierProvider<ThreadSelection, Set<String>>(
 );
 
 class ThreadSelection extends Notifier<Set<String>> {
+  AllThreads? _all;
+
+  /// Set while the selection goes beyond what the list has loaded.
+  AllThreads? get all => _all;
+
   @override
   Set<String> build() {
     ref.watch(selectedViewProvider);
+    _all = null;
     return const {};
+  }
+
+  /// The ticked conversations; of the list's [items] those still there.
+  List<String> among(List<ThreadSummary> items) => _all != null
+      ? state.toList()
+      : [
+          for (final t in items)
+            if (state.contains(t.id)) t.id,
+        ];
+
+  void setEverything(AllThreads all) {
+    _all = all;
+    state = all.ids.toSet();
   }
 
   void toggle(String id) =>
       state = state.contains(id) ? ({...state}..remove(id)) : {...state, id};
 
-  void setAll(Iterable<String> ids) => state = {...ids};
+  void setAll(Iterable<String> ids) {
+    _all = null;
+    state = {...ids};
+  }
 
-  void clear() => state = const {};
+  void clear() {
+    _all = null;
+    state = const {};
+  }
 }
 
 class ThreadListState {
@@ -308,6 +333,47 @@ class ThreadListController extends Notifier<ThreadListState> {
   void _replace(String id, ThreadSummary Function(ThreadSummary) f) {
     state = state.copyWith(
       items: [for (final t in state.items) t.id == id ? f(t) : t],
+    );
+  }
+
+  /// Every conversation here, loaded or not.
+  Future<AllThreads> everything() {
+    final api = ref.read(apiProvider);
+    return view.isSearch
+        ? api.allFound(
+            view.query!,
+            account: view.accountId,
+            address: view.address,
+            group: view.groupId,
+          )
+        : api.allThreads(
+            role: view.folder?.name,
+            account: view.accountId,
+            address: view.address,
+            group: view.groupId,
+            mailboxId: view.mailboxId,
+            label: view.labelId,
+            category: _category,
+          );
+  }
+
+  /// Local update after [ids] were marked or starred together.
+  void setFlagsLocally(Set<String> ids, {bool? seen, bool? flagged}) {
+    state = state.copyWith(
+      items: [
+        for (final t in state.items)
+          if (ids.contains(t.id))
+            t.copyWith(
+              unreadCount: switch (seen) {
+                true => 0,
+                false when !t.unread => 1,
+                _ => null,
+              },
+              flagged: flagged,
+            )
+          else
+            t,
+      ],
     );
   }
 

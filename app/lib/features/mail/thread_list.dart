@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'dart:math';
 
 import '../../core/haptics.dart';
@@ -63,6 +65,7 @@ class _ThreadListState extends ConsumerState<ThreadList> {
   MailView? _prevView;
   final _leaving = <String, ({ThreadSummary thread, String? after})>{};
   final _entering = <String>{};
+  Timer? _waves;
   final _dismissed = <String>{};
 
   /// The rows of the last build, by thread.
@@ -122,6 +125,13 @@ class _ThreadListState extends ConsumerState<ThreadList> {
           _leaving[t.id] = (thread: t, after: anchor);
         }
       }
+      // Those below the screen would collapse in waves as they move up.
+      if (_leaving.isNotEmpty) {
+        _waves?.cancel();
+        _waves = Timer(Durations.long2, () {
+          if (_leaving.isNotEmpty) setState(_leaving.clear);
+        });
+      }
       final before = {for (final t in _prev) t.id};
       final lastKept = items.lastIndexWhere((t) => before.contains(t.id));
       for (var i = 0; i < lastKept; i++) {
@@ -176,6 +186,7 @@ class _ThreadListState extends ConsumerState<ThreadList> {
 
   @override
   void dispose() {
+    _waves?.cancel();
     _scroll.dispose();
     super.dispose();
   }
@@ -483,93 +494,171 @@ class _ThreadListState extends ConsumerState<ThreadList> {
   ) {
     final l = context.l10n;
     final v = widget.view;
+    final sel = ref.read(threadSelectionProvider.notifier);
     final visible = items.map((t) => t.id).toList();
-    final picked = [
-      for (final id in visible)
-        if (selection.contains(id)) id,
-    ];
-    final accountIds = {
+    final picked = sel.among(items);
+    final chosen = [
       for (final t in items)
-        if (selection.contains(t.id)) ...t.accountIds,
-    };
-    final all = picked.length == visible.length;
+        if (selection.contains(t.id)) t,
+    ];
+    final accountIds =
+        sel.all?.accountIds ?? {for (final t in chosen) ...t.accountIds};
+    final all = chosen.length == visible.length;
     final merge = picked.length > 1 && picked.length <= 50;
+    final unread = sel.all != null || chosen.any((t) => t.unread);
+    final star = sel.all != null || chosen.any((t) => !t.flagged);
+    final actions = threadActionButtons(
+      context,
+      ref,
+      view: v,
+      threadIds: picked,
+      accountIds: accountIds,
+      keyPrefix: 'bulk',
+    ).cast<MotionIconButton>();
+    // After Archive and Delete.
+    final at = actions.indexWhere((b) => b.key == const Key('bulk.trash')) + 1;
+    actions.insert(
+      at,
+      MotionIconButton(
+        key: const Key('bulk.read'),
+        tooltip: unread ? l.actionMarkRead : l.actionMarkUnread,
+        icon: unread
+            ? Icons.mark_email_read_outlined
+            : Icons.mark_email_unread_outlined,
+        onPressed: () =>
+            runFlags(context, ref, threadIds: picked, seen: unread),
+      ),
+    );
+    final bar = LayoutBuilder(
+      builder: (context, size) {
+        // Close, the count and the menu take their part; the actions that do
+        // not fit go to the menu.
+        final count = size.maxWidth < 400 ? 56 : 100;
+        final room = ((size.maxWidth - 48 - count - 48) / 44).floor();
+        final shown = actions.take(room.clamp(2, actions.length)).toList();
+        return Row(
+          children: [
+            IconButton(
+              tooltip: l.clearSelection,
+              icon: const Icon(Icons.close),
+              onPressed: sel.clear,
+            ),
+            const SizedBox(width: 4),
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, size) => Text(
+                  size.maxWidth < 80
+                      ? '${picked.length}'
+                      : l.selectedCount(picked.length),
+                  semanticsLabel: l.selectedCount(picked.length),
+                  style: Theme.of(context).textTheme.titleSmall,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+            ...shown,
+            MenuAnchor(
+              menuChildren: [
+                for (final b in actions.skip(shown.length))
+                  MenuItemButton(
+                    key: b.key,
+                    leadingIcon: Icon(b.icon),
+                    onPressed: b.onPressed,
+                    child: Text(b.tooltip ?? ''),
+                  ),
+                MenuItemButton(
+                  key: const Key('bulk.star'),
+                  leadingIcon: Icon(star ? Icons.star_border : Icons.star),
+                  onPressed: () =>
+                      runFlags(context, ref, threadIds: picked, flagged: star),
+                  child: Text(star ? l.star : l.unstar),
+                ),
+                if (merge)
+                  MenuItemButton(
+                    key: const Key('bulk.merge'),
+                    leadingIcon: const Icon(mergeIcon),
+                    onPressed: () => mergeConversations(context, ref, picked),
+                    child: Text(l.mergeThreads),
+                  ),
+                if (!all)
+                  MenuItemButton(
+                    key: const Key('bulk.selectAll'),
+                    leadingIcon: const Icon(Icons.select_all),
+                    onPressed: () => sel.setAll(visible),
+                    child: Text(l.selectAll),
+                  ),
+              ],
+              builder: (context, menu, _) => IconButton(
+                key: const Key('bulk.more'),
+                tooltip: l.moreActions,
+                icon: const Icon(Icons.more_vert),
+                onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+    final more = ref.watch(threadListProvider(v).select((s) => s.hasMore));
     return Material(
       key: const Key('bulkBar'),
       color: Theme.of(context).colorScheme.secondaryContainer,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4),
-        // Up to nine buttons and the count, on a phone too.
-        child: IconButtonTheme(
-          data: const IconButtonThemeData(
-            style: ButtonStyle(
-              minimumSize: WidgetStatePropertyAll(Size(38, 48)),
-              padding: WidgetStatePropertyAll(EdgeInsets.zero),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButtonTheme(
+              data: const IconButtonThemeData(
+                style: ButtonStyle(
+                  minimumSize: WidgetStatePropertyAll(Size(44, 48)),
+                  padding: WidgetStatePropertyAll(EdgeInsets.zero),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+              ),
+              child: bar,
             ),
-          ),
-          child: Row(
-            children: [
-              IconButton(
-                tooltip: l.clearSelection,
-                icon: const Icon(Icons.close),
-                onPressed: ref.read(threadSelectionProvider.notifier).clear,
-              ),
-              const SizedBox(width: 4),
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, size) => Text(
-                    size.maxWidth < 80
-                        ? '${picked.length}'
-                        : l.selectedCount(picked.length),
-                    semanticsLabel: l.selectedCount(picked.length),
-                    style: Theme.of(context).textTheme.titleSmall,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+            if (sel.all case final a? when a.more)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                child: Text(l.selectedNewest(a.ids.length)),
+              )
+            else if (all && more && sel.all == null && !v.byMeaning)
+              TextButton(
+                key: const Key('bulk.everything'),
+                onPressed: _gathering ? null : _selectEverything,
+                child: Text(
+                  v.isSearch ? l.selectEverythingFound : l.selectEverythingHere,
                 ),
               ),
-              ...threadActionButtons(
-                context,
-                ref,
-                view: v,
-                threadIds: picked,
-                accountIds: accountIds,
-                keyPrefix: 'bulk',
-              ),
-              if (!all || merge)
-                MenuAnchor(
-                  menuChildren: [
-                    if (!all)
-                      MenuItemButton(
-                        key: const Key('bulk.selectAll'),
-                        leadingIcon: const Icon(Icons.select_all),
-                        onPressed: () => ref
-                            .read(threadSelectionProvider.notifier)
-                            .setAll(visible),
-                        child: Text(l.selectAll),
-                      ),
-                    if (merge)
-                      MenuItemButton(
-                        key: const Key('bulk.merge'),
-                        leadingIcon: const Icon(mergeIcon),
-                        onPressed: () =>
-                            mergeConversations(context, ref, picked),
-                        child: Text(l.mergeThreads),
-                      ),
-                  ],
-                  builder: (context, menu, _) => IconButton(
-                    key: const Key('bulk.more'),
-                    tooltip: l.moreActions,
-                    icon: const Icon(Icons.more_vert),
-                    onPressed: () => menu.isOpen ? menu.close() : menu.open(),
-                  ),
-                ),
-            ],
-          ),
+          ],
         ),
       ),
     );
+  }
+
+  bool _gathering = false;
+
+  /// Also selects what the list has not loaded yet.
+  Future<void> _selectEverything() async {
+    final l = context.l10n;
+    final toasts = context.toasts;
+    final v = widget.view;
+    setState(() => _gathering = true);
+    try {
+      final all = await ref.read(threadListProvider(v).notifier).everything();
+      // Cancelled, or gone elsewhere meanwhile.
+      if (mounted &&
+          ref.read(selectedViewProvider) == v &&
+          ref.read(threadSelectionProvider).isNotEmpty) {
+        ref.read(threadSelectionProvider.notifier).setEverything(all);
+      }
+    } on ApiException catch (e) {
+      toasts.error(describeError(l, e));
+    } finally {
+      if (mounted) setState(() => _gathering = false);
+    }
   }
 }
 

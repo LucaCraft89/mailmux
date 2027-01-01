@@ -91,6 +91,8 @@ class PendingActions extends ChangeNotifier {
         '/threads/actions' => null,
         '/threads/snooze' => null,
         '/threads/mute' => null,
+        '/threads/flags' =>
+          (body['thread_ids'] as List? ?? const []).contains(id) ? true : false,
         final String p => p == '/threads/$id/flags' || item['thread'] == id,
         _ => null,
       };
@@ -145,7 +147,10 @@ class PendingActions extends ChangeNotifier {
       final path = item['path'];
       final body = asJson(item['body']);
       final seen = body['seen'], flagged = body['flagged'];
-      final whole = path == '/threads/$thread/flags';
+      final whole =
+          path == '/threads/$thread/flags' ||
+          path == '/threads/flags' &&
+              (body['thread_ids'] as List? ?? const []).contains(thread);
       for (final m in messages) {
         final newest = identical(m, messages.last);
         if (!whole && path != '/messages/${m['id']}/flags') continue;

@@ -3972,5 +3972,80 @@
   "enclosedKeyUse": "Use this key",
   "signedKeyGiven": "You accepted it",
   "signedKeyOwn": "Your own key",
-  "encryptedSubject": "Encrypted message"
+  "encryptedSubject": "Encrypted message",
+  "threadsRead": "{count, plural, =1{Conversation marked as read} other{{count} conversations marked as read}}",
+  "@threadsRead": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "threadsUnread": "{count, plural, =1{Conversation marked as unread} other{{count} conversations marked as unread}}",
+  "@threadsUnread": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "threadsStarred": "{count, plural, =1{Conversation starred} other{{count} conversations starred}}",
+  "@threadsStarred": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "threadsUnstarred": "{count, plural, =1{Star removed} other{Star removed from {count} conversations}}",
+  "@threadsUnstarred": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "confirmMany": "This applies to {count} conversations, also those you have not scrolled to.",
+  "@confirmMany": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "progressOf": "{done} of {count}…",
+  "@progressOf": {
+    "placeholders": {
+      "done": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "undoing": "Undoing, {count} messages left…",
+  "@undoing": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "undone": "Undone",
+  "selectedNewest": "The newest {count} are selected. There are more.",
+  "@selectedNewest": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "selectEverythingHere": "Select everything in this list",
+  "selectEverythingFound": "Select everything found"
 }

@@ -1678,5 +1678,16 @@
   "enclosedKeyUse": "Usa questa chiave",
   "signedKeyGiven": "Accettata da te",
   "signedKeyOwn": "La tua chiave",
-  "encryptedSubject": "Messaggio cifrato"
+  "encryptedSubject": "Messaggio cifrato",
+  "threadsRead": "{count, plural, =1{Conversazione segnata come letta} other{{count} conversazioni segnate come lette}}",
+  "threadsUnread": "{count, plural, =1{Conversazione segnata come da leggere} other{{count} conversazioni segnate come da leggere}}",
+  "threadsStarred": "{count, plural, =1{Conversazione aggiunta a Speciali} other{{count} conversazioni aggiunte a Speciali}}",
+  "threadsUnstarred": "{count, plural, =1{Conversazione rimossa da Speciali} other{{count} conversazioni rimosse da Speciali}}",
+  "confirmMany": "Riguarda {count} conversazioni, anche quelle che non hai ancora visto nell’elenco.",
+  "progressOf": "{done} di {count}…",
+  "undoing": "Annullamento, mancano {count} messaggi…",
+  "undone": "Annullato",
+  "selectedNewest": "Selezionate le {count} più recenti. Ce ne sono altre.",
+  "selectEverythingHere": "Seleziona tutto l’elenco",
+  "selectEverythingFound": "Seleziona tutti i risultati"
 }

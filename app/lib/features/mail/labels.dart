@@ -123,10 +123,17 @@ Future<void> pickLabels(
   };
   final now =
       current ??
-      {for (final id in threadIds) id: items[id]?.labels ?? const <String>[]};
+      {
+        for (final id in threadIds)
+          if (items[id] case final t?) id: t.labels,
+      };
   final changes = await showDialog<Map<String, bool>>(
     context: context,
-    builder: (_) => _LabelPicker(threadIds: threadIds, current: now),
+    builder: (_) => _LabelPicker(
+      threadIds: threadIds,
+      current: now,
+      partial: threadIds.any((id) => !now.containsKey(id)),
+    ),
   );
   if (changes == null || changes.isEmpty || !context.mounted) return;
   final l = context.l10n;
@@ -185,8 +192,15 @@ Future<void> removeViewLabel(
 }
 
 class _LabelPicker extends ConsumerStatefulWidget {
-  const _LabelPicker({required this.threadIds, required this.current});
+  const _LabelPicker({
+    required this.threadIds,
+    required this.current,
+    required this.partial,
+  });
   final List<String> threadIds;
+
+  /// Some are not in the list: what labels they have is not known.
+  final bool partial;
   final Map<String, List<String>> current;
 
   @override
@@ -208,6 +222,7 @@ class _LabelPickerState extends ConsumerState<_LabelPicker> {
   /// true: on every thread, false: on none, null: on some.
   bool? _state(String id) {
     if (_changes[id] case final v?) return v;
+    if (widget.partial) return null;
     final on = widget.threadIds
         .where((t) => widget.current[t]?.contains(id) ?? false)
         .length;
@@ -326,7 +341,7 @@ class _LabelPickerState extends ConsumerState<_LabelPicker> {
                 (t) => widget.current[t]?.contains(id) ?? false,
               );
               if (on && had.length < widget.threadIds.length) out[id] = true;
-              if (!on && had.isNotEmpty) out[id] = false;
+              if (!on && (had.isNotEmpty || widget.partial)) out[id] = false;
             }
             Navigator.pop(context, out);
           },
