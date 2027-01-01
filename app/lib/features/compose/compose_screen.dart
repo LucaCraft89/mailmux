@@ -122,6 +122,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
   /// Days to wait for an answer before the message comes up again.
   late int? _remindDays = widget.draft.remindDays;
   late bool _askReceipt = widget.draft.askReceipt;
+  late bool _trackOpens = widget.draft.trackOpens;
 
   // ---- Encryption ----
   late bool _encrypt = widget.draft.encrypt;
@@ -199,6 +200,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
     }
     setState(() {
       _encrypt = on;
+      if (on) _trackOpens = false;
       _error = null;
       _keysFor = null;
     });
@@ -460,6 +462,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
       from: _from,
       remindDays: _remindDays,
       askReceipt: _askReceipt,
+      trackOpens: _trackOpens,
       encrypt: _encrypt,
       to: _recipients(_to),
       cc: _recipients(_cc),
@@ -664,6 +667,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
       _from = d.from;
       _remindDays = d.remindDays;
       _askReceipt = d.askReceipt;
+      _trackOpens = d.trackOpens;
       _encrypt = d.encrypt;
       if (d.cc.isNotEmpty || d.bcc.isNotEmpty) _showCc = true;
       _revision = d.revision;
@@ -849,6 +853,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
             from: _from,
             remindDays: _remindDays,
             askReceipt: _askReceipt,
+            trackOpens: _trackOpens,
             encrypt: _encrypt,
             to: _to.addresses,
             cc: _cc.addresses,
@@ -1048,6 +1053,22 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
                 _onEdit();
               },
       ),
+      if (_trackOpens ||
+          !_encrypt && (ref.watch(currentUserProvider)?.canTrackOpens ?? false))
+        OutlinedButton.icon(
+          key: const Key('compose.track'),
+          icon: Icon(
+            _trackOpens ? Icons.visibility : Icons.visibility_outlined,
+          ),
+          label: Text(_trackOpens ? l.trackOn : l.trackAsk),
+          onPressed: _sending
+              ? null
+              : () {
+                  setState(() => _trackOpens = !_trackOpens);
+                  if (_trackOpens) context.toasts.show(l.trackHow);
+                  _onEdit();
+                },
+        ),
       // For those who have set it up.
       if (!_encrypt &&
           (ref.watch(pgpKeysProvider).value ?? const []).isNotEmpty)

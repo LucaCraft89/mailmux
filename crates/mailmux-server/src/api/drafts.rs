@@ -54,6 +54,9 @@ pub struct DraftContent {
     pub ask_receipt: bool,
     /// As in a send request.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub track_opens: bool,
+    /// As in a send request.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub encrypt: bool,
     /// The assistant that asks to send this. Gone once a client saves over
     /// it: then it is the user's own draft.
@@ -239,6 +242,7 @@ pub async fn send(
         from: c.from,
         remind_days: c.remind_days,
         ask_receipt: c.ask_receipt,
+        track_opens: c.track_opens && !c.encrypt,
         encrypt: c.encrypt,
         to: c.to,
         cc: c.cc,

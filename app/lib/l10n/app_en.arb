@@ -4091,5 +4091,53 @@
   },
   "appLockAsk": "Open Mailmux",
   "appLocked": "Mailmux is locked",
-  "appUnlock": "Unlock"
+  "appUnlock": "Unlock",
+  "trackAsk": "Show when it is opened",
+  "trackOn": "Shows when it is opened",
+  "trackHow": "A hidden picture tells when somebody opens it. Some mail programs never load it, others load it unread.",
+  "trackNone": "No sign yet that it was opened",
+  "trackOpenedShort": "Opened",
+  "trackAutoShort": "Loaded by a program, maybe not read",
+  "trackFilter": "a mail filter",
+  "trackOpened": "Opened {date}",
+  "@trackOpened": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "trackOpenedIn": "Opened {date}, in {program}",
+  "@trackOpenedIn": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      },
+      "program": {
+        "type": "String"
+      }
+    }
+  },
+  "trackAgain": "{count} times, last {date}",
+  "@trackAgain": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "trackAuto": "Loaded automatically by {program}, {date}. It may not have been read.",
+  "@trackAuto": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      },
+      "program": {
+        "type": "String"
+      }
+    }
+  }
 }

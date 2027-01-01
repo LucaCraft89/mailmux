@@ -39,6 +39,10 @@
   the provider's notice around it, with a word on whether the provider's signature is valid. Receipts
   join the message they are about. Genuine PEC mail was marked as likely forged
 - **Mails attached to a mail** (`.eml`) open in Mailmux, with their attachments
+- **See whether your mail was opened**: *Show when it is opened*, below the text, hides a picture in
+  the message. Your message then says when somebody opened it, and keeps that apart from Apple Mail,
+  Gmail and mail filters loading it on their own. Off unless you turn it on for a message. Needs a
+  server that can be reached from the internet
 - Android: **App lock** asks for your fingerprint, face or PIN before Mailmux opens (Settings, *This
   device*), at once or some minutes after you left it. Recent apps then show no mail
 - **Download all** saves the attachments of a message in one zip file

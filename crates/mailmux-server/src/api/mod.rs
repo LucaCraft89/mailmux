@@ -45,6 +45,7 @@ mod rules_import;
 pub mod send;
 pub mod hooks;
 pub mod theme_files;
+mod tracking;
 mod updates;
 pub mod uploads;
 
@@ -140,6 +141,7 @@ pub fn router(state: AppState) -> Router {
         .route("/messages/{id}", get(mail::get_message))
         .route("/messages/{id}/unsubscribe", post(mail::unsubscribe))
         .route("/messages/{id}/receipt", post(mail::answer_receipt))
+        .route("/messages/{id}/opens", get(tracking::opens))
         .route("/messages/{id}/signature/key", post(mail::find_signing_key))
         .route("/messages/{id}/invite/answer", post(mail::answer_invite))
         .route("/messages/{id}/bookings/{n}/calendar", post(calendar::add_booking))
@@ -250,6 +252,7 @@ pub fn router(state: AppState) -> Router {
         .route("/rules/{id}/apply", post(rules::apply_now))
         .route("/changes", get(mail::changes))
         .route("/events", get(mail::events))
+        .route("/pictures/{name}", get(tracking::picture))
         .route(
             "/hooks/graph",
             post(hooks::graph).layer(axum::extract::DefaultBodyLimit::max(1024 * 1024)),

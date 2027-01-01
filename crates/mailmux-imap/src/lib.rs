@@ -403,7 +403,7 @@ impl MailProvider for ImapProvider {
         let conn = g.as_mut().expect("connected");
         let r = async {
             match Self::find_role(conn, MailboxRole::Sent).await? {
-                Some(sent) => conn.append(&sent, Some("(\\Seen)"), raw).await,
+                Some(sent) => conn.append(&sent, Some("(\\Seen)"), envelope.sent_copy.as_deref().unwrap_or(raw)).await,
                 None => {
                     tracing::warn!(host = %self.cfg.host, "no Sent folder found; sent copy not stored");
                     Ok(())

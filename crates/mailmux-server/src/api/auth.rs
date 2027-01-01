@@ -110,9 +110,11 @@ pub struct MeResponse {
     totp_enabled: bool,
     /// Unused recovery codes (0 when two-factor login is off).
     recovery_codes_left: usize,
+    /// Messages can be sent with `track_opens`.
+    track_opens: bool,
 }
 
-fn me_of(u: &User) -> MeResponse {
+fn me_of(st: &AppState, u: &User) -> MeResponse {
     MeResponse {
         id: u.id,
         email: u.email.clone(),
@@ -120,6 +122,7 @@ fn me_of(u: &User) -> MeResponse {
         role: u.role,
         totp_enabled: u.totp_secret_enc.is_some(),
         recovery_codes_left: u.recovery_codes_left,
+        track_opens: super::tracking::available(&st.config),
     }
 }
 
@@ -175,7 +178,7 @@ pub async fn setup(State(st): State<AppState>, Json(req): Json<SetupRequest>) ->
     }
     let u = create_user(&st, &req.email, &req.password, &req.display_name, Role::Admin).await?;
     st.store.audit(Some(u.id), "system", "setup.admin_created", json!({}), None).await?;
-    Ok(Json(me_of(&u)))
+    Ok(Json(me_of(&st, &u)))
 }
 
 #[derive(Deserialize)]
@@ -260,7 +263,7 @@ pub(crate) async fn open_session(
     st.push.send(user, crate::push::PushEvent::NewLogin);
     // Read now, so recovery_codes_left reflects a code just used.
     let user = st.store.user_by_id(user).await?;
-    Ok(LoginResponse { token, expires_at, user: me_of(&user) })
+    Ok(LoginResponse { token, expires_at, user: me_of(st, &user) })
 }
 
 /// Argon2id hash of a random string, used to equalise timing for unknown users.
@@ -268,7 +271,7 @@ static DUMMY_HASH: std::sync::LazyLock<String> =
     std::sync::LazyLock::new(|| hash_password(&new_token()).expect("argon2 available"));
 
 pub async fn me(State(st): State<AppState>, user: AuthUser) -> ApiResult<Json<MeResponse>> {
-    Ok(Json(me_of(&st.store.user_by_id(user.id).await?)))
+    Ok(Json(me_of(&st, &st.store.user_by_id(user.id).await?)))
 }
 
 pub async fn logout(State(st): State<AppState>, user: AuthUser) -> ApiResult<Json<serde_json::Value>> {
@@ -650,11 +653,11 @@ pub async fn admin_create_user(
     st.store
         .audit(Some(admin.id), "admin", "user.created", json!({ "user": u.id, "role": role }), None)
         .await?;
-    Ok(Json(me_of(&u)))
+    Ok(Json(me_of(&st, &u)))
 }
 
 pub async fn admin_list_users(State(st): State<AppState>, _a: AdminUser) -> ApiResult<Json<Vec<MeResponse>>> {
-    Ok(Json(st.store.list_users().await?.iter().map(me_of).collect()))
+    Ok(Json(st.store.list_users().await?.iter().map(|u| me_of(&st, u)).collect()))
 }
 
 #[cfg(test)]

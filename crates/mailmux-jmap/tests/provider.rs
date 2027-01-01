@@ -275,7 +275,7 @@ async fn real_server() {
     let waiter = { let (p, c) = (p.clone(), cur.clone()); tokio::spawn(async move { let t = Instant::now(); p.wait_for_change(&c, Duration::from_secs(40)).await.unwrap(); t.elapsed() }) };
     tokio::time::sleep(Duration::from_secs(1)).await;
     let tag = format!("t{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis());
-    let env = Envelope { from: me.clone(), to: vec![me.clone()] };
+    let env = Envelope { from: me.clone(), to: vec![me.clone()], sent_copy: None };
     p.send(&env, &mail(&tag, "Ciao è")).await.unwrap();
     let took = waiter.await.unwrap();
     assert!(took < Duration::from_secs(10), "events: {took:?}");
@@ -292,7 +292,7 @@ async fn real_server() {
     assert_eq!(l.len(), 2);
 
     // A refused recipient leaves nothing behind.
-    let bad = Envelope { from: me.clone(), to: vec!["not an address".into()] };
+    let bad = Envelope { from: me.clone(), to: vec!["not an address".into()], sent_copy: None };
     let e = p.send(&bad, &mail(&format!("{tag}-bad"), "no")).await.unwrap_err();
     assert!(matches!(e, ProviderError::Permanent(_)), "{e}");
 

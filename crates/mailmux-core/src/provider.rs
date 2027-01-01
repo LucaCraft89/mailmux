@@ -172,6 +172,10 @@ impl RemoteAction {
 pub struct Envelope {
     pub from: String,
     pub to: Vec<String>,
+    /// What to keep under Sent in place of the message, where the provider
+    /// takes the copy apart from sending.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sent_copy: Option<Vec<u8>>,
 }
 
 #[derive(Debug, thiserror::Error)]

@@ -46,6 +46,39 @@ showing pictures**. You then choose for each message, or always for a sender.
 When a sender asks for a read receipt, Mailmux shows who would get it and asks you.
 Nothing is sent unless you press **Send receipt**. Likely scams and mail in Spam can't ask.
 
+## See whether your mail was opened
+
+**Show when it is opened**, below the text of a message you write, hides a tiny picture in it. It is
+off for each new message. In *Sent* an eye shows how it went, and the message itself has the details:
+
+| | |
+| --- | --- |
+| Opened | Somebody opened it. Opening it again within ten minutes counts once |
+| Loaded automatically | Only a program loaded the picture. It may not have been read |
+| No sign yet | Not opened, or the mail program of the recipient shows no pictures |
+
+Mailmux takes these for programs: the privacy protection of Apple Mail, which loads all pictures
+whether or not the mail is read, Gmail looking at a mail beforehand, scanners, and anything that
+loads the picture within ten seconds of sending. Opening a mail in Gmail or Yahoo also goes through
+their servers, but only when it is shown, so that counts.
+
+It stays a guess:
+
+- It can't say **who** opened it. With several recipients, or after a forward, it may be anybody.
+- Recipients with Apple Mail often stay at *Loaded automatically* forever. Mailmux itself, and others
+  that block trackers, never load the picture.
+- A filter that poses as a normal browser and comes late counts as an opening.
+- With Gmail, Outlook, Exchange and JMAP accounts your own copy in Sent has the picture too. Opening
+  that copy in another mail program counts.
+- Hidden pictures can make a message look like spam.
+
+Mailmux keeps the time and the kind of program, never an address or place. Still, people do not
+expect it: in the EU, hidden pictures generally need the consent of the recipient, more so if you
+write for a business. A [read receipt](#read-receipts) asks them openly.
+
+The button is there when `MAILMUX_PUBLIC_URL` is an `https://` address others can reach. A proxy that
+asks for a login must let `/api/v1/pictures/` through. Encrypted messages can't have it.
+
 ## Signed mail
 
 S/MIME and OpenPGP signatures are checked and shown.

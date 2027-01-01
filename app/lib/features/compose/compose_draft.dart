@@ -13,6 +13,7 @@ class ComposeDraft {
     this.from,
     this.remindDays,
     this.askReceipt = false,
+    this.trackOpens = false,
     this.encrypt = false,
     this.secret = false,
     this.openSubject,
@@ -42,6 +43,7 @@ class ComposeDraft {
       from: d.from,
       remindDays: d.remindDays,
       askReceipt: d.askReceipt,
+      trackOpens: d.trackOpens,
       encrypt: d.encrypt,
       to: d.to,
       cc: d.cc,
@@ -64,6 +66,7 @@ class ComposeDraft {
     from: d.from,
     remindDays: d.remindDays,
     askReceipt: d.askReceipt,
+    trackOpens: d.trackOpens,
     encrypt: d.encrypt,
     to: d.to,
     cc: d.cc,
@@ -85,6 +88,7 @@ class ComposeDraft {
     from: r.from,
     remindDays: r.remindDays,
     askReceipt: r.askReceipt,
+    trackOpens: r.trackOpens,
     encrypt: r.encrypt,
     to: r.to,
     cc: r.cc,
@@ -142,6 +146,9 @@ class ComposeDraft {
 
   /// Ask the recipients to confirm that they read it.
   final bool askReceipt;
+
+  /// Put a picture in that tells when it is opened.
+  final bool trackOpens;
 
   /// Encrypt to the keys of all recipients, and sign.
   final bool encrypt;

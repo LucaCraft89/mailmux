@@ -7,6 +7,7 @@ import '../../core/toast/toast.dart';
 import '../../core/util/dates.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
+import '../live/live_events.dart';
 import '../theme/theme_settings.dart' show Corners;
 import 'mail_controllers.dart';
 
@@ -112,25 +113,94 @@ class ReadByLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
-    final cs = Theme.of(context).colorScheme;
     final locale = Localizations.localeOf(context).toLanguageTag();
-    return Padding(
+    return _SentLine(
       key: const Key('readBy'),
+      icon: Icons.mark_email_read_outlined,
+      text: [
+        for (final r in readers)
+          l.readBy(r.reader, formatFullDate(r.at, locale: locale)),
+      ].join('\n'),
+    );
+  }
+}
+
+/// How a message that was sent with a picture for it fares; asked again when
+/// something changes on the server.
+final _opensProvider = FutureProvider.autoDispose.family<SentOpens?, String>((
+  ref,
+  id,
+) {
+  ref.watch(liveEventsProvider.select((s) => s.revision));
+  return ref.watch(apiProvider).opens(id);
+});
+
+IconData opensIcon(String state) => switch (state) {
+  'opened' => Icons.visibility,
+  'auto' => Icons.smart_toy_outlined,
+  _ => Icons.visibility_off_outlined,
+};
+
+String opensLabel(AppLocalizations l, String state) => switch (state) {
+  'opened' => l.trackOpenedShort,
+  'auto' => l.trackAutoShort,
+  _ => l.trackNone,
+};
+
+/// Under a message of the user: whether it was opened, as far as can be told.
+class OpensLine extends ConsumerWidget {
+  const OpensLine({super.key, required this.messageId, required this.opens});
+  final String messageId;
+
+  /// What the message said when it was loaded.
+  final SentOpens opens;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = context.l10n;
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    String at(DateTime? d) => formatFullDate(d, locale: locale);
+    final o = ref.watch(_opensProvider(messageId)).value ?? opens;
+    return _SentLine(
+      key: const Key('opens'),
+      icon: opensIcon(o.state),
+      text: switch (o.state) {
+        'opened' => [
+          switch (o.openedBy) {
+            'gmail' => l.trackOpenedIn(at(o.openedAt), 'Gmail'),
+            'yahoo' => l.trackOpenedIn(at(o.openedAt), 'Yahoo Mail'),
+            _ => l.trackOpened(at(o.openedAt)),
+          },
+          if (o.count > 1) l.trackAgain(at(o.lastOpenedAt), o.count),
+        ].join('\n'),
+        'auto' => l.trackAuto(at(o.autoAt), switch (o.autoBy) {
+          'apple' => 'Apple Mail',
+          'gmail' => 'Gmail',
+          _ => l.trackFilter,
+        }),
+        _ => l.trackNone,
+      },
+    );
+  }
+}
+
+class _SentLine extends StatelessWidget {
+  const _SentLine({super.key, required this.icon, required this.text});
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Row(
         children: [
-          Icon(
-            Icons.mark_email_read_outlined,
-            size: 18,
-            color: cs.onSurfaceVariant,
-          ),
+          Icon(icon, size: 18, color: cs.onSurfaceVariant),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              [
-                for (final r in readers)
-                  l.readBy(r.reader, formatFullDate(r.at, locale: locale)),
-              ].join('\n'),
+              text,
               maxLines: 10,
               overflow: TextOverflow.ellipsis,
               style: Theme.of(context).textTheme.bodySmall

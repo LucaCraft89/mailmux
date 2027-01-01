@@ -613,6 +613,10 @@ pub struct ThreadSummary {
     pub files: Vec<ThreadFile>,
     /// All of them; one that was sent back and forth counts once.
     pub file_count: usize,
+    /// Whether the latest message sent with a picture for it was opened:
+    /// `opened`, `auto` (only a program loaded it) or `no`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub opens: Option<String>,
 }
 
 /// A file in a [`ThreadSummary`].
@@ -744,6 +748,9 @@ const AVATAR_ADDR: &str = concat!(
 /// A listed thread's columns, from `threads t` and its `messages m` grouped
 /// by `t.id`. Costly per message: only for the threads of one page.
 const SUMMARY: &str = "t.id, t.subject, t.last_date, t.snoozed_until, t.muted,
+                (SELECT CASE WHEN s.opened_at IS NOT NULL THEN 'opened' WHEN s.auto_at IS NOT NULL THEN 'auto' ELSE 'no' END
+                   FROM messages x JOIN sent_tracking s ON s.user_id = x.user_id AND s.message_id_hdr = x.message_id_hdr
+                  WHERE x.thread_id = t.id ORDER BY s.sent_at DESC LIMIT 1) AS opens,
                 (array_agg(m.snippet ORDER BY m.date DESC NULLS LAST))[1] AS snippet,
                 CASE WHEN max(m.date) > now() - interval '1 day' THEN (array_agg(m.code ORDER BY m.date DESC NULLS LAST))[1] END AS code,
                 array_agg(DISTINCT coalesce(nullif(m.from_name, ''), m.from_addr)) AS participants,
@@ -925,6 +932,7 @@ fn row_to_summary(r: &sqlx::postgres::PgRow) -> ThreadSummary {
         code: r.try_get("code").ok().flatten(),
         files,
         file_count,
+        opens: r.try_get("opens").ok().flatten(),
     }
 }
 

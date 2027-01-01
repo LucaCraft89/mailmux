@@ -13,6 +13,7 @@ class Me {
     required this.role,
     required this.totpEnabled,
     this.recoveryCodesLeft = 0,
+    this.canTrackOpens = false,
   });
 
   final String id;
@@ -24,6 +25,9 @@ class Me {
   /// Unused two-factor recovery codes (0 when two-factor login is off).
   final int recoveryCodesLeft;
 
+  /// The server can tell when sent mail is opened (others can reach it).
+  final bool canTrackOpens;
+
   bool get isAdmin => role == UserRole.admin;
 
   factory Me.fromJson(Json j) => Me(
@@ -33,6 +37,7 @@ class Me {
     role: jString(j, 'role') == 'admin' ? UserRole.admin : UserRole.user,
     totpEnabled: jBool(j, 'totp_enabled'),
     recoveryCodesLeft: (j['recovery_codes_left'] as num?)?.toInt() ?? 0,
+    canTrackOpens: jBool(j, 'track_opens'),
   );
 
   Json toJson() => {
@@ -42,6 +47,7 @@ class Me {
     'role': role.name,
     'totp_enabled': totpEnabled,
     'recovery_codes_left': recoveryCodesLeft,
+    'track_opens': canTrackOpens,
   };
 }
 
@@ -1061,6 +1067,7 @@ class ThreadSummary {
     this.code,
     this.files = const [],
     this.fileCount = 0,
+    this.opens,
   });
 
   final String id;
@@ -1072,6 +1079,10 @@ class ThreadSummary {
   /// The first files of the conversation, and how many it has.
   final List<ThreadFile> files;
   final int fileCount;
+
+  /// Whether the latest message sent with [SendRequest.trackOpens] was
+  /// opened: `opened`, `auto` (only a program loaded it) or `no`.
+  final String? opens;
 
   /// Ids of the Mailmux labels on any of its messages.
   final List<String> labels;
@@ -1140,6 +1151,7 @@ class ThreadSummary {
     code: code,
     files: files,
     fileCount: fileCount,
+    opens: opens,
   );
 
   factory ThreadSummary.fromJson(Json j) => ThreadSummary(
@@ -1171,7 +1183,49 @@ class ThreadSummary {
     code: jStringOrNull(j, 'code'),
     files: asJsonList(j['files']).map(ThreadFile.fromJson).toList(),
     fileCount: jInt(j, 'file_count'),
+    opens: jStringOrNull(j, 'opens'),
   );
+}
+
+/// What is known about the opening of a message the user sent.
+@immutable
+class SentOpens {
+  const SentOpens({
+    this.openedAt,
+    this.lastOpenedAt,
+    this.openedBy,
+    this.count = 0,
+    this.autoAt,
+    this.autoBy,
+  });
+  final DateTime? openedAt;
+  final DateTime? lastOpenedAt;
+
+  /// `gmail`, `yahoo` or `other`.
+  final String? openedBy;
+  final int count;
+
+  /// A program loaded it on its own: `apple`, `gmail` or `scanner`.
+  final DateTime? autoAt;
+  final String? autoBy;
+
+  /// As in [ThreadSummary.opens].
+  String get state => openedAt != null
+      ? 'opened'
+      : autoAt != null
+      ? 'auto'
+      : 'no';
+
+  static SentOpens? fromJson(Object? j) => j is! Json
+      ? null
+      : SentOpens(
+          openedAt: jDate(j, 'opened_at'),
+          lastOpenedAt: jDate(j, 'last_opened_at'),
+          openedBy: jStringOrNull(j, 'opened_by'),
+          count: jInt(j, 'opens'),
+          autoAt: jDate(j, 'auto_at'),
+          autoBy: jStringOrNull(j, 'auto_by'),
+        );
 }
 
 /// A file that a row of the mail list names.
@@ -2272,6 +2326,7 @@ class MessageBody {
     this.virusScan = false,
     this.receiptTo,
     this.readBy = const [],
+    this.opens,
     this.code,
     this.certified,
   });
@@ -2324,6 +2379,9 @@ class MessageBody {
   /// Who confirmed to have read this message of the user.
   final List<ReadBy> readBy;
 
+  /// Whether it was opened; null when it was sent without asking for that.
+  final SentOpens? opens;
+
   factory MessageBody.fromJson(Json j) {
     final lu = j['list_unsubscribe'];
     final html = jStringOrNull(j, 'html');
@@ -2365,6 +2423,7 @@ class MessageBody {
             if (r is Map<String, dynamic>)
               (reader: jString(r, 'reader'), at: jDate(r, 'read_at')),
       ],
+      opens: SentOpens.fromJson(j['opens']),
       plans: asJsonList(j['plans']).map(Plan.fromJson).toList(),
       bookings: asJsonList(j['bookings']).map(Booking.fromJson).toList(),
       parcels: asJsonList(j['parcels']).map(Parcel.fromJson).nonNulls.toList(),
@@ -2748,6 +2807,7 @@ class SendRequest {
     this.from,
     this.remindDays,
     this.askReceipt = false,
+    this.trackOpens = false,
     this.encrypt = false,
     this.inReplyToMessage,
     this.attachments = const [],
@@ -2770,6 +2830,9 @@ class SendRequest {
 
   /// Ask the recipients to confirm that they read it.
   final bool askReceipt;
+
+  /// Put a picture in that tells when the message is opened.
+  final bool trackOpens;
 
   /// Encrypt to the keys of all recipients, and sign.
   final bool encrypt;
@@ -2794,6 +2857,7 @@ class SendRequest {
     'from': ?from,
     'remind_days': ?remindDays,
     if (askReceipt) 'ask_receipt': true,
+    if (trackOpens) 'track_opens': true,
     if (encrypt) 'encrypt': true,
     'format': ?format,
     'source': ?source,
@@ -2811,6 +2875,7 @@ class SendRequest {
     from: jStringOrNull(j, 'from'),
     remindDays: jInt(j, 'remind_days') > 0 ? jInt(j, 'remind_days') : null,
     askReceipt: jBool(j, 'ask_receipt'),
+    trackOpens: jBool(j, 'track_opens'),
     encrypt: jBool(j, 'encrypt'),
     inReplyToMessage: jStringOrNull(j, 'in_reply_to_message'),
     attachments: Attachment.listFrom(j),
@@ -3056,6 +3121,7 @@ class Draft {
     this.from,
     this.remindDays,
     this.askReceipt = false,
+    this.trackOpens = false,
     this.encrypt = false,
     this.inReplyToMessage,
     this.attachments = const [],
@@ -3088,6 +3154,9 @@ class Draft {
   /// Ask the recipients to confirm that they read it.
   final bool askReceipt;
 
+  /// Put a picture in that tells when the message is opened.
+  final bool trackOpens;
+
   /// Encrypt to the keys of all recipients, and sign.
   final bool encrypt;
   final String? inReplyToMessage;
@@ -3116,6 +3185,7 @@ class Draft {
     from: jStringOrNull(j, 'from'),
     remindDays: jInt(j, 'remind_days') > 0 ? jInt(j, 'remind_days') : null,
     askReceipt: jBool(j, 'ask_receipt'),
+    trackOpens: jBool(j, 'track_opens'),
     encrypt: jBool(j, 'encrypt'),
     inReplyToMessage: jStringOrNull(j, 'in_reply_to_message'),
     attachments: Attachment.listFrom(j),
@@ -3141,6 +3211,7 @@ class Draft {
     'from': ?from,
     'remind_days': ?remindDays,
     if (askReceipt) 'ask_receipt': true,
+    if (trackOpens) 'track_opens': true,
     if (encrypt) 'encrypt': true,
     'attachments': [for (final a in attachments) a.toJson()],
     'format': ?format,
@@ -3161,6 +3232,7 @@ class DraftSave {
     this.from,
     this.remindDays,
     this.askReceipt = false,
+    this.trackOpens = false,
     this.encrypt = false,
     this.inReplyToMessage,
     this.attachments = const [],
@@ -3185,6 +3257,9 @@ class DraftSave {
   /// Ask the recipients to confirm that they read it.
   final bool askReceipt;
 
+  /// Put a picture in that tells when the message is opened.
+  final bool trackOpens;
+
   /// Encrypt to the keys of all recipients, and sign.
   final bool encrypt;
   final String? inReplyToMessage;
@@ -3206,6 +3281,7 @@ class DraftSave {
     'from': ?from,
     'remind_days': ?remindDays,
     if (askReceipt) 'ask_receipt': true,
+    if (trackOpens) 'track_opens': true,
     if (encrypt) 'encrypt': true,
     'attachments': [for (final a in attachments) a.toJson()],
     'format': ?format,

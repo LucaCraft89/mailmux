@@ -292,6 +292,7 @@ async fn greenmail_send_through_smtp_then_download() {
         &Envelope {
             from: me.clone(),
             to: vec![me],
+            sent_copy: None,
         },
         raw.as_bytes(),
     )

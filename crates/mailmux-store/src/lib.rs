@@ -44,6 +44,7 @@ pub mod uploads;
 pub mod spam;
 pub mod sso;
 pub mod thread_overrides;
+pub mod tracking;
 pub mod trash_requests;
 pub mod ai_private;
 pub mod ask;

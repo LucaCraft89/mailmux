@@ -27,6 +27,7 @@ import 'mail_actions.dart';
 import 'labels.dart';
 import 'look_for_mail.dart';
 import 'mail_view.dart';
+import 'read_receipt.dart' show opensIcon, opensLabel;
 import 'snooze.dart';
 import 'tab_swipe.dart';
 import 'thread_actions.dart';
@@ -907,6 +908,19 @@ class ThreadTile extends ConsumerWidget {
       canOpen: !selecting && thread.trust != 'suspicious',
     );
     final meta = [
+      if (thread.opens case final opens?)
+        Padding(
+          padding: const EdgeInsets.only(left: 4),
+          child: Tooltip(
+            message: opensLabel(l, opens),
+            child: Icon(
+              opensIcon(opens),
+              key: Key('thread.opens.${thread.id}'),
+              size: 16,
+              color: opens == 'opened' ? cs.primary : cs.onSurfaceVariant,
+            ),
+          ),
+        ),
       if (thread.muted)
         Padding(
           padding: const EdgeInsets.only(left: 4),
