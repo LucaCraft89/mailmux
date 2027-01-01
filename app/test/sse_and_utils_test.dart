@@ -200,6 +200,51 @@ void main() {
       expect(d.cc, ['bob@x.org', 'carol@x.org']);
     });
 
+    test('the answer goes where the sender wants it', () {
+      List<List<String>> reply(
+        List<String> replyTo, {
+        bool all = false,
+        String from = 'alice@x.org',
+        List<String> to = const ['me@example.com', 'bob@x.org'],
+      }) {
+        final d = ComposeDraft.reply(
+          msg: row(from: from, to: to),
+          replyTo: [
+            for (final a in replyTo) Person.fromJson({'address': a}),
+          ],
+          bodyText: '',
+          all: all,
+          ownAddresses: {'me@example.com'},
+          attribution: '',
+        );
+        return [d.to, d.cc];
+      }
+
+      expect(reply(['help@x.org']), [
+        ['help@x.org'],
+        <String>[],
+      ]);
+      expect(reply(['help@x.org', 'bob@x.org'], all: true), [
+        ['help@x.org', 'bob@x.org'],
+        ['carol@x.org'],
+      ]);
+      // Not to oneself.
+      expect(reply(['me@example.com']).first, ['alice@x.org']);
+      // Own mail is followed up with those it went to.
+      expect(reply(['help@x.org'], from: 'me@example.com').first, [
+        'bob@x.org',
+      ]);
+      // A contact form that writes in the user's name.
+      expect(
+        reply(
+          ['visitor@x.org'],
+          from: 'me@example.com',
+          to: ['me@example.com'],
+        ).first,
+        ['visitor@x.org'],
+      );
+    });
+
     test('Re: is not doubled', () {
       expect(ComposeDraft.replySubject('RE: x'), 'RE: x');
       expect(ComposeDraft.replySubject('R: x'), 'R: x');

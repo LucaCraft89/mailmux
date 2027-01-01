@@ -47,13 +47,12 @@ Account? _accountOf(WidgetRef ref, MessageRow msg) =>
         .where((a) => a.id == msg.accountId)
         .firstOrNull;
 
-/// How [msg] came encrypted, if it was opened for the user to read.
-Future<MailEncryption?> _encryption(WidgetRef ref, MessageRow msg) async {
+/// [msg] as opened; null if it cannot be, then it has not been read either.
+Future<MessageBody?> _opened(WidgetRef ref, MessageRow msg) async {
   try {
-    final body = await ref.read(messageBodyProvider(msg.id).future);
-    return body.encryption?.ifOpened;
+    return await ref.read(messageBodyProvider(msg.id).future);
   } on ApiException {
-    return null; // then it has not been read either
+    return null;
   }
 }
 
@@ -69,14 +68,15 @@ Future<void> replyToMessage(
 }) async {
   final text = await _bodyText(context, ref, msg, bodyText);
   if (text == null || !context.mounted) return;
-  final encryption = await _encryption(ref, msg);
+  final body = await _opened(ref, msg);
   if (!context.mounted) return;
   final l = context.l10n;
   final locale = Localizations.localeOf(context).toLanguageTag();
   final draft = ComposeDraft.reply(
     msg: msg,
+    replyTo: body?.details?.replyTo ?? const [],
     bodyText: text,
-    encryption: encryption,
+    encryption: body?.encryption?.ifOpened,
     all: all,
     ownAddresses: ownAddresses(
       ref.read(accountsProvider).value ?? const <Account>[],
@@ -108,7 +108,9 @@ Future<void> forwardMessage(
   final toasts = context.toasts;
   final text = asAttachment ? '' : await _bodyText(context, ref, msg, bodyText);
   if (text == null || !context.mounted) return;
-  final encryption = asAttachment ? null : await _encryption(ref, msg);
+  final encryption = asAttachment
+      ? null
+      : (await _opened(ref, msg))?.encryption?.ifOpened;
   if (!context.mounted) return;
   final ForwardFiles files;
   try {

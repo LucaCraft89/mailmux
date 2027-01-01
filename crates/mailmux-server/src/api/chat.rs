@@ -16,7 +16,7 @@ use chrono::Utc;
 use futures::StreamExt;
 use mailmux_core::UserId;
 use mailmux_store::agents::Agent;
-use mailmux_store::{ai_private, contacts};
+use mailmux_store::{accounts, ai_private, contacts};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::sync::mpsc;
@@ -283,8 +283,13 @@ impl Chat {
             Some(id) => mcp::visible_message(&mut tx, me, id).await?,
             None => None,
         };
+        let own = accounts::list_accounts(&mut tx).await?;
         tx.commit().await?;
-        if let Some(a) = all.iter().find(|a| !known.contains(a) && !self.said.contains(a.as_str())) {
+        let answers = match &original {
+            Some(m) => bare(&mcp::answers_to(&self.st, self.user, &own, m).await),
+            None => Vec::new(),
+        };
+        if let Some(a) = all.iter().find(|a| !known.contains(a) && !answers.contains(a) && !self.said.contains(a.as_str())) {
             return Err(ApiError::BadRequest(format!(
                 "{a} is in no message and no contact. Call find_person now with the name. Only if that finds nobody ask the user for the address."
             )));
@@ -292,6 +297,7 @@ impl Chat {
         if let Some(m) = original {
             let mut there = bare(&[&m.to_addrs[..], &m.cc_addrs[..]].concat());
             there.push(m.from_addr.to_lowercase());
+            there.extend(answers);
             if !to.iter().any(|a| there.contains(a)) {
                 return Err(ApiError::BadRequest(
                     "reply_to is a message with other people. Find the one to answer with search_mail, or leave out reply_to.".into(),
