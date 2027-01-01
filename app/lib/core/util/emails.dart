@@ -19,8 +19,20 @@ String bareAddress(String input) {
 }
 
 /// Splits pasted text like "a@b.c, d@e.f; g@h.i" into candidate addresses.
-List<String> splitAddresses(String input) => input
-    .split(RegExp(r'[,;\n]+'))
-    .map((s) => s.trim())
-    .where((s) => s.isNotEmpty)
-    .toList();
+/// The comma of `Rossi, Mario <m@b.c>` belongs to the name.
+List<String> splitAddresses(String input) {
+  final out = <String>[];
+  var name = '';
+  for (final m in RegExp(r'(?:"[^"\n]*"|[^,;\n])+').allMatches(input)) {
+    final part = m[0]!.trim();
+    if (part.isEmpty) continue;
+    if (name.isNotEmpty && part.contains('<') && !part.startsWith('<')) {
+      out.last = '$name, $part';
+      name = '';
+      continue;
+    }
+    out.add(part);
+    name = part.contains(RegExp('[@<"]')) ? '' : part;
+  }
+  return out;
+}

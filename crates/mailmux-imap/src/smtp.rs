@@ -124,7 +124,8 @@ fn map_err(e: lettre::transport::smtp::Error, during_auth: bool) -> ImapError {
     if during_auth && (e.is_permanent() || lower.contains("authentication mechanism")) {
         return ImapError::Auth(text);
     }
-    if e.is_permanent() {
+    // An address the server cannot take, now or later.
+    if e.is_permanent() || lower.contains("non-ascii") {
         return ImapError::SmtpPermanent(text);
     }
     if lower.contains("rate") || lower.contains("too many") || lower.contains("try again later") {
