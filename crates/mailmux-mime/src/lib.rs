@@ -231,22 +231,23 @@ fn make_storable(p: &mut ParsedMessage) {
     ids(&mut p.references);
     let people = p.from.iter_mut().chain(&mut p.sender).chain(&mut p.reply_to).chain(&mut p.to).chain(&mut p.cc).chain(&mut p.bcc);
     for a in people {
-        no_nul(&mut a.address);
-        a.name.iter_mut().for_each(no_nul);
+        a.address = one_line(&a.address);
+        a.name.iter_mut().for_each(|n| *n = one_line(n));
         if a.address.len() > MAX_ID {
             let end = (0..=MAX_ID).rev().find(|&i| a.address.is_char_boundary(i)).unwrap_or(0);
             a.address.truncate(end);
         }
     }
     for f in &mut p.attachments {
-        f.filename.iter_mut().chain(&mut f.content_id).for_each(no_nul);
-        no_nul(&mut f.content_type);
+        f.filename.iter_mut().chain(&mut f.content_id).for_each(|n| *n = one_line(n));
+        f.content_type = one_line(&f.content_type);
     }
     if let Some(u) = &mut p.list_unsubscribe {
         u.uris.iter_mut().for_each(no_nul);
     }
     p.authentication_results.iter_mut().for_each(no_nul);
-    let single = p.subject.iter_mut().chain(&mut p.html_body).chain(&mut p.list_id).chain(&mut p.precedence).chain(&mut p.auto_submitted);
+    p.subject.iter_mut().for_each(|s| *s = one_line(s));
+    let single = p.html_body.iter_mut().chain(&mut p.list_id).chain(&mut p.precedence).chain(&mut p.auto_submitted);
     single.chain([&mut p.normalized_subject, &mut p.text_body, &mut p.snippet]).for_each(no_nul);
 }
 
@@ -507,6 +508,16 @@ fn first_addr(a: Option<&Address<'_>>) -> Option<EmailAddress> {
     addr_list(a).into_iter().next()
 }
 
+/// `s` without line breaks and other control characters, which encoded
+/// headers can hide.
+pub fn one_line(s: &str) -> String {
+    if !s.contains(char::is_control) {
+        return s.to_string();
+    }
+    let lines = s.split(['\r', '\n', '\t']).map(|p| p.replace(char::is_control, "").trim().to_string());
+    lines.filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" ")
+}
+
 /// Strip angle brackets and whitespace from a Message-ID / Content-ID.
 pub fn normalize_message_id(id: &str) -> Option<String> {
     let s: String = id
@@ -681,6 +692,14 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn hidden_line_breaks_end_no_header() {
+        // "Offer\r\nBcc: x@y.example", encoded.
+        let p = parse(b"From: =?utf-8?Q?Eve=0D=0AX:_1?= <e@y.example>\r\nSubject: =?utf-8?B?T2ZmZXINCkJjYzogeEB5LmV4YW1wbGU=?=\r\n\r\nhi");
+        assert_eq!(p.subject.as_deref(), Some("Offer Bcc: x@y.example"));
+        assert_eq!(p.from.unwrap().name.as_deref(), Some("Eve X: 1"));
+    }
 
     #[test]
     fn message_id_normalisation() {

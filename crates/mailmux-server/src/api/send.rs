@@ -137,10 +137,16 @@ pub(crate) fn parse_recipient(s: &str) -> Option<(Option<String>, String)> {
     if !valid_addr(addr) || name.contains(['\r', '\n', '<', '>', '"']) {
         return None;
     }
-    Some((
-        (!name.is_empty()).then(|| name.to_string()),
-        addr.to_string(),
-    ))
+    Some(((!name.is_empty()).then(|| name.to_string()), in_ascii(addr)))
+}
+
+/// `a@bücher.example` as mail servers know it: `a@xn--bcher-kva.example`.
+fn in_ascii(addr: &str) -> String {
+    let named = addr.rsplit_once('@').filter(|(_, domain)| !domain.is_ascii());
+    match named.and_then(|(local, domain)| Some((local, url::Host::parse(domain).ok()?))) {
+        Some((local, domain)) => format!("{local}@{domain}"),
+        None => addr.to_string(),
+    }
 }
 
 fn header_list(list: &[String]) -> Vec<Address<'static>> {
@@ -186,6 +192,10 @@ fn build_with(
     reply: Option<(String, Vec<String>)>,
     body: MimePart<'_>,
 ) -> Vec<u8> {
+    // A line break would begin another header. Names and subjects can come
+    // from the mail that is answered, on its own too.
+    let (from_name, subject) = (&mailmux_mime::one_line(from_name), mailmux_mime::one_line(subject));
+    let reply = reply.map(|(parent, refs)| (mailmux_mime::one_line(&parent), refs.iter().map(|r| mailmux_mime::one_line(r)).collect::<Vec<_>>()));
     let to = header_list(req_to);
     let cc = header_list(req_cc);
     let from = if from_name.is_empty() {
@@ -357,7 +367,7 @@ fn protected_content(subject: &str, mut body: MimePart<'_>) -> std::io::Result<V
     if let Some((_, HeaderType::ContentType(ct))) = body.headers.first_mut() {
         ct.attributes.push(("protected-headers".into(), "v1".into()));
     }
-    body.headers.push(("Subject".into(), HeaderType::Text(Text::new(subject.to_string()))));
+    body.headers.push(("Subject".into(), HeaderType::Text(Text::new(mailmux_mime::one_line(subject)))));
     let mut out = Vec::new();
     body.write_part(&mut out)?;
     Ok(out)
@@ -612,6 +622,30 @@ mod tests {
         assert_eq!((p.in_reply_to, p.references.len(), p.to[0].address.as_str()), (vec!["1@x".to_string()], 2, "a@x.example"));
         // Two of us must not answer each other.
         assert!(!mailmux_mime::may_auto_reply(&mailmux_mime::parse(&raw), &raw));
+    }
+
+    #[test]
+    fn a_line_break_begins_no_header() {
+        let to = ["a@x.example".to_string()];
+        let bad = "Re: Offer\r\nBcc: spy@evil.example\r\n\r\nbody";
+        let reply = || Some(("1@x\r\nX-A: 1".to_string(), vec!["0@x\nX-B: 1".to_string()]));
+        let text = |raw: Vec<u8>| String::from_utf8(raw).unwrap();
+        for raw in [
+            text(auto_reply("Me\r\nX-C: 1", "me@y.example", &to, bad, "Back soon", reply())),
+            text(receipt("Me", "me@y.example", "a@x.example", bad, "Read", "1@x")),
+            text(protected_content(bad, MimePart::new("text/plain", "x")).unwrap()),
+        ] {
+            let head = raw.split("\r\n\r\n").next().unwrap();
+            assert!(!head.lines().any(|l| l.starts_with("Bcc") || l.starts_with("X-A:") || l.starts_with("X-B") || l.starts_with("X-C")), "{head}");
+            assert!(head.contains("Subject: Re: Offer Bcc: spy@evil.example body"), "{head}");
+        }
+    }
+
+    #[test]
+    fn a_domain_with_accents_goes_out_in_ascii() {
+        let r = |s: &str| parse_recipient(s).unwrap();
+        assert_eq!(r("Büro <info@bücher.example>"), (Some("Büro".into()), "info@xn--bcher-kva.example".into()));
+        assert_eq!(r("Info@Shop.example").1, "Info@Shop.example");
     }
 
     #[test]

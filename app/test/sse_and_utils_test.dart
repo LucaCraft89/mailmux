@@ -37,6 +37,19 @@ void main() {
     expect(isValidEmail('no spaces@x.com'), isFalse);
     expect(bareAddress('Bob <BOB@X.org>'), 'bob@x.org');
     expect(splitAddresses('a@b.c, d@e.f;g@h.i'), ['a@b.c', 'd@e.f', 'g@h.i']);
+    expect(
+      splitAddresses(
+        '"Rossi, Mario" <m@b.c>, Bianchi, Anna <a@b.c>; x@b.c\nfoo, bar',
+      ),
+      [
+        '"Rossi, Mario" <m@b.c>',
+        'Bianchi, Anna <a@b.c>',
+        'x@b.c',
+        'foo',
+        'bar',
+      ],
+    );
+    expect(splitAddresses('"Rossi, <m@b.c>,, '), ['"Rossi', '<m@b.c>']);
   });
 
   test('relative dates', () {
