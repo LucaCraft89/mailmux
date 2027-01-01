@@ -47,6 +47,10 @@
   On Gmail that could send a copy to someone else
 - **Tags set in other programs stay** on IMAP accounts. Opening or starring a message in Mailmux took
   Thunderbird's tags and the *forwarded* mark off it
+- Answering a message that only has HTML quotes it line by line, with its lists and tables. Lines ran
+  into each other, also in search and in lists
+- Plain text that other programs cut into short lines (`format=flowed`) is whole again
+- A file's name can no longer hide its real ending by running backwards, as in `photoexe.png`
 - Answers and forwards show in other programs (IMAP and JMAP), with the arrow next to the message
 - Mail to domains with accents, such as `info@bücher.example`, is sent
 - Pasted recipients such as `"Rossi, Mario" <m@x.example>` stay one. The comma cut them in two
