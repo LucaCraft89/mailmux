@@ -13,6 +13,7 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private var speech: Speech? = null
     private var widget: MethodChannel? = null
+    private var print: MailPrint? = null
     private var lock: AppLock? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -61,6 +62,7 @@ class MainActivity : FlutterActivity() {
         }
         lock = AppLock(this).also { MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mailmux/app_lock").setMethodCallHandler(it) }
         speech = Speech(this).also { MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mailmux/speech").setMethodCallHandler(it) }
+        print = MailPrint(this).also { MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mailmux/print").setMethodCallHandler(it) }
         // The colour Android took from the wallpaper.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mailmux/device_color").setMethodCallHandler { _, result ->
             result.success(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) getColor(android.R.color.system_accent1_600).toLong() else null)
@@ -93,6 +95,7 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         lock?.finish(false)
         speech?.close()
+        print?.close()
         super.onDestroy()
     }
 }

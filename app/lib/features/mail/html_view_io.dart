@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -18,9 +20,20 @@ bool htmlViewSupported() =>
     Platform.isIOS ||
     Platform.isMacOS;
 
-const canPrint = false;
+bool get canPrint => defaultTargetPlatform == TargetPlatform.android;
 
-void printDocument(String document) {}
+/// Opens Android's print window, which also saves as PDF. False when it
+/// could not.
+Future<bool> printDocument(String document, String name) async {
+  try {
+    return await const MethodChannel(
+          'mailmux/print',
+        ).invokeMethod<bool>('print', {'document': document, 'name': name}) ??
+        false;
+  } on Exception {
+    return false;
+  }
+}
 
 /// The view gets no touches that scroll: the page around it takes them.
 /// It is drawn [zoom] times as big, null while that changes. A view that
@@ -108,10 +121,14 @@ class _WebViewState extends State<_WebView> {
   }
 
   /// The process that draws is gone: Android ends it when memory is short,
-  /// and would end the app as well if nobody took notice.
-  void _lost() {
+  /// and would end the app as well if nobody took notice. A page that
+  /// [crashed] is not tried again: the view it was in is still being cleared
+  /// away then, and nobody takes notice there.
+  void _lost({required bool crashed}) {
     if (!mounted) return;
-    if (!_loaded || _losses == 3) return widget.onFailed(noWebKit: false);
+    if (crashed || !_loaded || _losses == 3) {
+      return widget.onFailed(noWebKit: false);
+    }
     setState(() {
       _losses++;
       _loaded = false;
@@ -189,7 +206,7 @@ class _WebViewState extends State<_WebView> {
       encoding: 'utf-8',
     ),
     initialSettings: _settings,
-    onRenderProcessGone: (_, _) => _lost(),
+    onRenderProcessGone: (_, detail) => _lost(crashed: detail.didCrash),
     onLoadStop: (controller, _) {
       _loaded = true;
       _controller = controller;

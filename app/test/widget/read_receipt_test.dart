@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
@@ -81,6 +82,39 @@ void main() {
   Map<String, dynamic> answer() => jsonDecode(
     requests.singleWhere((r) => r.url.path.endsWith('/receipt')).body,
   ) as Map<String, dynamic>;
+
+  testWidgets('Android prints a message, without what runs or loads', (
+    tester,
+  ) async {
+    extra = {'html': '<p>At <b>eight</b></p>'};
+    final calls = <MethodCall>[];
+    var works = true;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('mailmux/print'),
+      (call) async {
+        calls.add(call);
+        return works;
+      },
+    );
+    await openMail(tester);
+    Future<void> print() async {
+      await tester.tap(find.byKey(const Key('messageMore.m0')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('print.m0')));
+      await settle(tester);
+    }
+
+    await print();
+    final sent = calls.single.arguments as Map;
+    expect(sent['name'], 'Dinner');
+    expect(sent['document'], contains('<p>At <b>eight</b></p>'));
+    expect(sent['document'], contains("default-src 'none'"));
+    expect(find.textContaining('went wrong'), findsNothing);
+    works = false;
+    await print();
+    expect(find.textContaining('went wrong'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 10));
+  });
 
   testWidgets('a receipt goes out only when the user says so', (tester) async {
     extra = {'receipt_to': 'ann@example.org'};
