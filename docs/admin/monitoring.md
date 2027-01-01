@@ -17,6 +17,10 @@ In the app, **Manage accounts** shows how each account is doing. An account whos
 sign-in stopped working shows a banner with **Reconnect**, and its owner gets a
 notification.
 
+A mail server that refuses a password once may only be busy, so Mailmux tries again
+after 2, 10 and 20 minutes before it asks the owner. After that it looks every six
+hours, and carries on by itself if the server accepts the password again.
+
 ## The log
 
 ```bash

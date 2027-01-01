@@ -89,6 +89,11 @@ impl SyncHandle {
 /// How soon a crashed sync starts again.
 const RESTART_AFTER: Duration = Duration::from_secs(30);
 
+/// How often an account that needs its user is tried all the same, and how
+/// long after a refused sign-in before that. Few enough not to be locked out.
+const LOOK_AGAIN: Duration = Duration::from_secs(6 * 3600);
+const SIGN_IN_AGAIN: [Duration; 3] = [Duration::from_secs(2 * 60), Duration::from_secs(10 * 60), Duration::from_secs(20 * 60)];
+
 struct WorkerHandle {
     account: Account,
     cmds: mpsc::UnboundedSender<WorkerCmd>,
@@ -111,13 +116,19 @@ impl SyncManager {
     pub async fn run(mut self, st: AppState, mut shutdown: watch::Receiver<bool>) {
         let threader = st.threads.clone();
         let mut workers: HashMap<AccountId, WorkerHandle> = HashMap::new();
-        let _ = st.sync.tx.send(Command::Reload);
         let mut look = tokio::time::interval(RESTART_AFTER);
+        // The first tick comes at once and starts everything.
+        let mut again = tokio::time::interval(LOOK_AGAIN);
+        let mut refused = false;
         let mut crashed = false;
         loop {
             let cmd = tokio::select! {
                 c = self.rx.recv() => match c { Some(c) => Some(c), None => break },
                 _ = look.tick() => None,
+                _ = again.tick() => {
+                    refused = true;
+                    Some(Command::Reload)
+                }
                 _ = shutdown.changed() => break,
             };
             let ended: Vec<AccountId> = workers.iter().filter(|(_, w)| w.task.is_finished()).map(|(id, _)| *id).collect();
@@ -136,7 +147,7 @@ impl SyncManager {
                 None => continue,
             };
             match cmd {
-                Command::Reload => match load_accounts(&st).await {
+                Command::Reload => match load_accounts(&st, std::mem::take(&mut refused)).await {
                     Ok(list) => {
                         for acc in list {
                             if workers.contains_key(&acc.id) {
@@ -214,9 +225,9 @@ impl Threader {
     }
 }
 
-async fn load_accounts(st: &AppState) -> anyhow::Result<Vec<Account>> {
+async fn load_accounts(st: &AppState, refused: bool) -> anyhow::Result<Vec<Account>> {
     let mut tx = st.store.system_tx().await?;
-    let list = accounts::syncable_accounts(&mut tx).await?;
+    let list = accounts::syncable_accounts(&mut tx, refused).await?;
     tx.commit().await?;
     Ok(list)
 }
@@ -392,15 +403,18 @@ async fn worker(
         }
     };
     // Ends when the manager drops the sender, i.e. when this worker goes away.
-    let _actions = AbortOnDrop(tokio::spawn(action_loop(
-        st.clone(),
-        acc.clone(),
-        provider.clone(),
-        actions,
-    )));
+    let start = {
+        let (st, acc, provider) = (st.clone(), acc.clone(), provider.clone());
+        move |actions| AbortOnDrop(tokio::spawn(action_loop(st.clone(), acc.clone(), provider.clone(), actions)))
+    };
+    // The user knows already that the account does not work: this is another
+    // look, and what is queued waits until it does.
+    let mut known = acc.status == AccountStatus::NeedsReauth;
+    let (mut _running, mut actions) = if known { (None, Some(actions)) } else { (Some(start(actions)), None) };
     let _aliases = AbortOnDrop(tokio::spawn(adopt_aliases(st.clone(), acc.clone(), provider.clone())));
     let mut cursor = acc.sync_cursor.clone();
     let mut failures: u32 = 0;
+    let mut refused = 0;
     let mut imported = acc.import_done;
     let poll = Duration::from_secs(st.config.poll_interval_secs.max(10));
     let mut pushing;
@@ -512,6 +526,11 @@ async fn worker(
                 }
                 acc.status = AccountStatus::Active;
                 failures = 0;
+                refused = 0;
+                known = false;
+                if let Some(a) = actions.take() {
+                    _running = Some(start(a));
+                }
                 pushing = crate::graph_push::ensure(&st, &acc, provider.as_ref()).await;
                 // Push only for mail that arrives after the first import.
                 if imported {
@@ -531,6 +550,9 @@ async fn worker(
                 let msg = e.to_string();
                 tracing::warn!(%msg, "server certificate not trusted; account needs attention");
                 set_status(&st, &acc, AccountStatus::NeedsReauth, Some(&msg)).await;
+                if known {
+                    return;
+                }
                 st.push.send(
                     acc.user_id,
                     crate::push::PushEvent::AccountNeedsReauth {
@@ -549,9 +571,37 @@ async fn worker(
                     .await;
                 return;
             }
+            // Servers refuse the right password too, while they are being
+            // updated or have no connection left: the user is only asked when
+            // it goes on.
+            Err(ProviderError::Auth(msg))
+                if !known && refused < SIGN_IN_AGAIN.len() && !matches!(acc.provider, ProviderKind::Gmail | ProviderKind::Graph) =>
+            {
+                let wait = SIGN_IN_AGAIN[refused];
+                refused += 1;
+                tracing::warn!(%msg, refused, wait_secs = wait.as_secs(), "sign-in refused; trying again");
+                cursor = sink.last_cursor.take().or(cursor);
+                if acc.status != AccountStatus::Degraded {
+                    set_status(&st, &acc, AccountStatus::Degraded, Some(&msg)).await;
+                    acc.status = AccountStatus::Degraded;
+                }
+                tokio::select! {
+                    _ = tokio::time::sleep(wait) => {}
+                    cmd = cmds.recv() => match cmd {
+                        Some(WorkerCmd::SyncNow(who)) => waiting.extend(who),
+                        Some(WorkerCmd::StoreSent(raw)) => pending_sent.push(raw),
+                        None => return,
+                    },
+                    _ = shutdown.changed() => return,
+                }
+                continue;
+            }
             Err(ProviderError::Auth(msg)) => {
                 tracing::warn!(%msg, "authentication failed; account needs re-authentication");
                 set_status(&st, &acc, AccountStatus::NeedsReauth, Some(&msg)).await;
+                if known {
+                    return;
+                }
                 st.push.send(
                     acc.user_id,
                     crate::push::PushEvent::AccountNeedsReauth {
@@ -613,9 +663,6 @@ async fn worker(
                 if failures >= threshold && acc.status != AccountStatus::Degraded {
                     set_status(&st, &acc, AccountStatus::Degraded, Some(&e.to_string())).await;
                     acc.status = AccountStatus::Degraded;
-                }
-                if !e.is_retryable() && failures >= 5 {
-                    return;
                 }
                 tokio::select! {
                     _ = tokio::time::sleep(wait) => {}
@@ -715,8 +762,11 @@ async fn action_loop(
             } else {
                 provider.apply(&p.action).await
             };
+            // A refused sign-in says nothing about the action, which must not get
+            // lost. (Graph also says so of single messages.)
+            let signed_out = matches!(&outcome, Err(ProviderError::Auth(_))) && acc.provider != ProviderKind::Graph;
             if let Err(e) = &outcome {
-                if batch.len() > 1 && !e.is_retryable() {
+                if batch.len() > 1 && !e.is_retryable() && !signed_out {
                     tracing::debug!(error = %e, n = batch.len(), "batch refused, trying one by one");
                     alone = batch.len();
                     continue;
@@ -735,7 +785,7 @@ async fn action_loop(
                         actions::all_done(&mut tx, &batch.iter().map(|p| p.id).collect::<Vec<_>>()).await?;
                         None
                     }
-                    Err(e) if e.is_retryable() => {
+                    Err(e) if e.is_retryable() || signed_out => {
                         let n = actions::failed(&mut tx, p.id, &e.to_string()).await?;
                         if n >= MAX_ACTION_ATTEMPTS {
                             actions::done(&mut tx, p.id).await?;
@@ -758,7 +808,10 @@ async fn action_loop(
             }
             match res {
                 Ok(None) => {}
-                Ok(Some(Ok(n))) => tokio::time::sleep(backoff(n as u32)).await,
+                Ok(Some(Ok(n))) => {
+                    let wait = backoff(n as u32);
+                    tokio::time::sleep(if signed_out { wait.max(SIGN_IN_AGAIN[1]) } else { wait }).await;
+                }
                 Ok(Some(Err(e))) => {
                     tracing::warn!(error = %e, action = ?p.action, "provider action failed");
                     let _ = st
