@@ -43,6 +43,7 @@
   the message. Your message then says when somebody opened it, and keeps that apart from Apple Mail,
   Gmail and mail filters loading it on their own. Off unless you turn it on for a message. Needs a
   server that can be reached from the internet
+- *Sent* names who a message went to, with their picture. It showed your own name on every row
 - Android: **App lock** asks for your fingerprint, face or PIN before Mailmux opens (Settings, *This
   device*), at once or some minutes after you left it. Recent apps then show no mail
 - **Download all** saves the attachments of a message in one zip file

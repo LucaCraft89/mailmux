@@ -1068,10 +1068,14 @@ class ThreadSummary {
     this.files = const [],
     this.fileCount = 0,
     this.opens,
+    this.to = const [],
   });
 
   final String id;
   final String subject;
+
+  /// Who it went to, when the user wrote all of it.
+  final List<String> to;
 
   /// The one-time code in the latest message, for a day.
   final String? code;
@@ -1152,6 +1156,7 @@ class ThreadSummary {
     files: files,
     fileCount: fileCount,
     opens: opens,
+    to: to,
   );
 
   factory ThreadSummary.fromJson(Json j) => ThreadSummary(
@@ -1184,6 +1189,7 @@ class ThreadSummary {
     files: asJsonList(j['files']).map(ThreadFile.fromJson).toList(),
     fileCount: jInt(j, 'file_count'),
     opens: jStringOrNull(j, 'opens'),
+    to: jStringList(j, 'to'),
   );
 }
 

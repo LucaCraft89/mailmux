@@ -4139,5 +4139,13 @@
         "type": "String"
       }
     }
+  },
+  "rowTo": "To: {names}",
+  "@rowTo": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
   }
 }
