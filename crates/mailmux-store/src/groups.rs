@@ -92,7 +92,7 @@ pub fn address_filter(account: Uuid, address: &str) -> String {
 }
 
 /// `ids` without duplicates and without ids that are not the user's accounts.
-async fn own_accounts(tx: &mut Tx, ids: &[Uuid]) -> Result<Vec<Uuid>> {
+pub(crate) async fn own_accounts(tx: &mut Tx, ids: &[Uuid]) -> Result<Vec<Uuid>> {
     let existing: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM accounts WHERE id = ANY($1)").bind(ids).fetch_all(&mut **tx).await?;
     let mut out = Vec::new();
     for id in ids {

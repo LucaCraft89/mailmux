@@ -40,6 +40,10 @@ fn validate(input: &RuleInput) -> ApiResult<()> {
     if input.actions.is_empty() || input.actions.len() > 10 {
         return Err(ApiError::BadRequest("actions: 1 to 10".into()));
     }
+    let later: Vec<u16> = input.actions.iter().filter_map(|a| if let RuleAction::Later { days, .. } = a { Some(*days) } else { None }).collect();
+    if later.len() > 1 || later.iter().any(|d| !(1..=3650).contains(d)) {
+        return Err(ApiError::BadRequest("later: once, after 1 to 3650 days".into()));
+    }
     Ok(())
 }
 
@@ -342,6 +346,10 @@ impl Run {
                 }
                 continue;
             }
+            if let RuleAction::Later { .. } = action {
+                rules::mark_later(tx, user, rule.id, &hits, self.arriving).await?;
+                continue;
+            }
             self.act(tx, user, action, &msgs).await?;
         }
         rules::record_hits(tx, rule.id, hits.len() as i64).await?;
@@ -362,7 +370,7 @@ impl Run {
                 return Ok(());
             }
             // Needs the rule: see there.
-            RuleAction::Webhook { .. } => return Ok(()),
+            RuleAction::Webhook { .. } | RuleAction::Later { .. } => return Ok(()),
             RuleAction::Archive => (ThreadOp::Archive, None),
             RuleAction::Trash => (ThreadOp::Trash, None),
             RuleAction::Spam => (ThreadOp::Spam, None),

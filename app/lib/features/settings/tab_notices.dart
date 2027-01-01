@@ -4,9 +4,11 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/api/api_error.dart';
 import '../../core/toast/toast.dart';
 import '../../l10n/l10n.dart';
+import '../accounts/accounts_controller.dart';
 import '../auth/session_controller.dart';
 import '../mail/inbox_tabs.dart';
 import '../mail/tabs.dart';
+import 'quiet_accounts.dart';
 import 'rules_screen.dart';
 import 'settings_layout.dart';
 
@@ -55,6 +57,21 @@ class _TabNoticesState extends ConsumerState<TabNotices> {
             title: Text(tabName(l, t, data.tabs)),
             value: _saving[t] ?? !quiet.contains(t),
             onChanged: _saving.containsKey(t) ? null : (on) => _set(t, on),
+          ),
+        if (ref.watch(quietAccountsProvider).value case final q?)
+          SettingsRow(
+            key: const Key('notice.accounts'),
+            icon: Icons.alternate_email,
+            title: l.noticeAccounts,
+            hint: switch ([
+              for (final a in ref.watch(accountsProvider).value ?? const [])
+                if (q.accounts.contains(a.id)) a.label,
+              for (final a in q.addresses) a.address,
+            ]) {
+              [] => l.noticeAccountsAll,
+              final off => l.noticeAccountsBut(off.join(', ')),
+            },
+            page: (_) => const QuietAccountsScreen(),
           ),
         SettingsRow(
           key: const Key('notice.rules'),

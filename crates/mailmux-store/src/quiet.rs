@@ -5,6 +5,7 @@ use mailmux_core::UserId;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::groups::{self, GroupAddress};
 use crate::{Result, Tx};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, sqlx::FromRow)]
@@ -62,6 +63,31 @@ pub async fn set(tx: &mut Tx, user: UserId, q: &Quiet) -> Result<()> {
     .bind(q.utc_offset)
     .execute(&mut **tx)
     .await?;
+    Ok(())
+}
+
+/// Accounts whose mail does not notify, and single addresses of others.
+pub async fn accounts(tx: &mut Tx) -> Result<(Vec<Uuid>, Vec<GroupAddress>)> {
+    let rows: Vec<(Uuid, String)> =
+        sqlx::query_as("SELECT account_id, address FROM quiet_accounts ORDER BY account_id, address").fetch_all(&mut **tx).await?;
+    let (whole, some): (Vec<_>, Vec<_>) = rows.into_iter().partition(|(_, a)| a.is_empty());
+    let some = some.into_iter().map(|(account_id, address)| GroupAddress { account_id, address }).collect();
+    Ok((whole.into_iter().map(|(a, _)| a).collect(), some))
+}
+
+/// What is not the user's is left out.
+pub async fn set_accounts(tx: &mut Tx, user: UserId, whole: &[Uuid], addresses: &[GroupAddress]) -> Result<()> {
+    let whole = groups::own_accounts(tx, whole).await?;
+    let addresses = groups::own_addresses(tx, &whole, addresses).await?;
+    sqlx::query("DELETE FROM quiet_accounts").execute(&mut **tx).await?;
+    let all = whole.into_iter().map(|a| (a, String::new())).chain(addresses.into_iter().map(|a| (a.account_id, a.address)));
+    let (ids, names): (Vec<Uuid>, Vec<String>) = all.unzip();
+    sqlx::query("INSERT INTO quiet_accounts (user_id, account_id, address) SELECT $1, * FROM unnest($2::uuid[], $3::text[])")
+        .bind(user.0)
+        .bind(ids)
+        .bind(names)
+        .execute(&mut **tx)
+        .await?;
     Ok(())
 }
 

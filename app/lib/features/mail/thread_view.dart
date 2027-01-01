@@ -14,6 +14,7 @@ import '../../core/prefs/ui_prefs.dart';
 import '../../core/util/dates.dart';
 import '../../l10n/l10n.dart';
 import '../accounts/accounts_controller.dart';
+import '../accounts/address_picker.dart';
 import '../auth/session_controller.dart';
 import 'attachments.dart';
 import 'compose_actions.dart';
@@ -30,6 +31,7 @@ import 'mail_controllers.dart';
 import 'message_details.dart';
 import 'mail_view.dart';
 import '../settings/rules_screen.dart';
+import 'sender_notices.dart';
 import 'senders.dart';
 import 'source_screen.dart';
 import '../settings/contacts_screen.dart' show editContact;
@@ -504,6 +506,8 @@ class ThreadToolbar extends ConsumerWidget {
             onSelected: (v) {
               if (v is MailAction) {
                 run(v);
+              } else if (v == #senderNotice) {
+                chooseSenderNotice(context, ref, latest!.fromAddr);
               } else if (latest case final m?) {
                 // Mail like this: from the same sender.
                 editRule(
@@ -523,6 +527,21 @@ class ThreadToolbar extends ConsumerWidget {
                     contentPadding: EdgeInsets.zero,
                     leading: Icon(icon(a)),
                     title: Text(label(a)),
+                  ),
+                ),
+              if (latest != null &&
+                  ref.read(singleAddressesProvider) &&
+                  !(ref
+                          .read(accountByIdProvider)[latest!.accountId]
+                          ?.isMe(latest!.fromAddr) ??
+                      false))
+                PopupMenuItem(
+                  key: const Key('menu.senderNotice'),
+                  value: #senderNotice,
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.notifications_outlined),
+                    title: Text(l.senderNotice),
                   ),
                 ),
               if (latest != null)

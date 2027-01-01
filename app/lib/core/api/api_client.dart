@@ -2380,6 +2380,33 @@ class MailmuxApi {
   Future<void> setQuietHours(QuietHours q) =>
       _json('PUT', '/push/quiet', body: q.toJson());
 
+  /// Accounts and single addresses whose mail does not notify.
+  Future<({Set<String> accounts, Set<GroupAddress> addresses})>
+  quietAccounts() async {
+    final j = await _obj('GET', '/push/accounts');
+    return (
+      accounts: {...(j['account_ids'] as List).cast<String>()},
+      addresses: {
+        for (final a in (j['addresses'] as List).cast<Json>())
+          (accountId: jString(a, 'account_id'), address: jString(a, 'address')),
+      },
+    );
+  }
+
+  Future<void> setQuietAccounts(
+    ({Set<String> accounts, Set<GroupAddress> addresses}) quiet,
+  ) => _json(
+    'PUT',
+    '/push/accounts',
+    body: {
+      'account_ids': [...quiet.accounts],
+      'addresses': [
+        for (final a in quiet.addresses)
+          {'account_id': a.accountId, 'address': a.address},
+      ],
+    },
+  );
+
   Future<PushTestResult> testPush() async =>
       PushTestResult.fromJson(await _obj('POST', '/push/test'));
 

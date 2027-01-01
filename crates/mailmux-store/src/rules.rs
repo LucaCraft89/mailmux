@@ -29,8 +29,18 @@ pub enum RuleAction {
     Notify,
     /// Do not ring the phone.
     Silent,
+    /// Archive or delete it some days after it came, unless the user starred
+    /// the conversation or wrote in it.
+    Later { then: Then, days: u16 },
     /// Tell another server. Only for mail that arrives.
     Webhook { url: String },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Then {
+    Archive,
+    Trash,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -137,6 +147,9 @@ pub async fn update(tx: &mut Tx, id: Uuid, input: &RuleInput) -> Result<Option<R
     if n == 0 {
         return Ok(None);
     }
+    if !input.actions.iter().any(|a| matches!(a, RuleAction::Later { .. })) {
+        sqlx::query("DELETE FROM rule_later WHERE rule_id = $1").bind(id).execute(&mut **tx).await?;
+    }
     get(tx, id).await
 }
 
@@ -182,4 +195,132 @@ pub async fn record_hits(tx: &mut Tx, id: Uuid, n: i64) -> Result<()> {
         .execute(&mut **tx)
         .await?;
     Ok(())
+}
+
+/// Remembers that `rule` cleans up `ids` later. The days count from now for
+/// mail that just came, and from its date for mail already there.
+pub async fn mark_later(tx: &mut Tx, user: UserId, rule: Uuid, ids: &[Uuid], arriving: bool) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO rule_later (user_id, rule_id, message_id, from_at)
+         SELECT $1, $2, m.id, CASE WHEN $4 THEN now() ELSE least(coalesce(m.date, m.created_at), now()) END
+         FROM messages m WHERE m.id = ANY($3) ON CONFLICT DO NOTHING",
+    )
+    .bind(user.0)
+    .bind(rule)
+    .bind(ids)
+    .bind(arriving)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Users with mail whose time has come (system transaction).
+pub async fn later_users(tx: &mut Tx) -> Result<Vec<UserId>> {
+    let ids: Vec<Uuid> = sqlx::query_scalar(&format!("SELECT DISTINCT l.user_id FROM {DUE}")).fetch_all(&mut **tx).await?;
+    Ok(ids.into_iter().map(UserId).collect())
+}
+
+/// Snoozed mail waits until it is back.
+const DUE: &str = "rule_later l JOIN rules r ON r.id = l.rule_id JOIN messages m ON m.id = l.message_id
+     CROSS JOIN LATERAL jsonb_array_elements(r.actions) a
+     WHERE a->>'type' = 'later' AND r.enabled AND l.from_at + make_interval(days => (a->>'days')::int) <= now()
+       AND NOT EXISTS (SELECT 1 FROM threads t WHERE t.id = m.thread_id AND t.snoozed_until > now())";
+
+/// Takes up to `limit` messages whose time has come off the list. With each,
+/// what to do; None: it stays, as the user starred the conversation or wrote
+/// in it.
+pub async fn take_later(tx: &mut Tx, limit: i64) -> Result<Vec<(Uuid, Option<Then>)>> {
+    let rows: Vec<(Uuid, String, bool)> = sqlx::query_as(&format!(
+        "WITH due AS (SELECT l.rule_id, l.message_id, m.thread_id, a->>'then' AS what FROM {DUE} ORDER BY l.from_at LIMIT $1),
+              gone AS (DELETE FROM rule_later l USING due d WHERE l.rule_id = d.rule_id AND l.message_id = d.message_id)
+         SELECT d.message_id, d.what, (
+             -- By the user and by others; mail only from the user is no answer.
+             SELECT bool_or(o.is_flagged) OR count(DISTINCT lower(o.from_addr) IN (SELECT email FROM own_addresses)) = 2
+             FROM messages o WHERE o.thread_id = d.thread_id OR o.id = d.message_id)
+         FROM due d"
+    ))
+    .bind(limit)
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, what, keep)| (id, (!keep).then_some(if what == "trash" { Then::Trash } else { Then::Archive })))
+        .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::messages::{self, NewMessage};
+    use crate::users::{NewUser, Role};
+    use chrono::TimeDelta;
+    use mailmux_core::{Flags, ProviderKind, ThreadId};
+
+    #[tokio::test]
+    #[ignore = "needs postgres"]
+    async fn mail_is_cleaned_up_later() {
+        let store = crate::testutil::store().await;
+        let email = format!("l{}@example.com", Uuid::new_v4());
+        let new = NewUser { id: UserId::new(), email: &email, display_name: "L", password_hash: None, role: Role::User, wrapped_dek: b"k" };
+        let u = store.create_user(new).await.unwrap().id;
+        let mut tx = store.user_tx(u).await.unwrap();
+        let acc = crate::accounts::create_account(&mut tx, u, ProviderKind::Imap, "l@x.example", "", b"c").await.unwrap();
+        let old = Utc::now() - TimeDelta::days(40);
+        let mut ids = Vec::new();
+        // Plain, starred, answered, its answer, snoozed.
+        let threads = [ThreadId::new(), ThreadId::new(), ThreadId::new(), ThreadId::new()];
+        for (n, (from, flagged, thread)) in
+            [("a", false, 0), ("a", true, 1), ("a", false, 2), ("l", false, 2), ("a", false, 3)].into_iter().enumerate()
+        {
+            let m = NewMessage {
+                blob_hash: format!("l{n}"),
+                message_id_hdr: Some(format!("<l{n}@x>")),
+                from_addr: format!("{from}@x.example"),
+                date: Some(old),
+                ..Default::default()
+            };
+            let flags = Flags { flagged, ..Default::default() };
+            let id = messages::ingest(&mut tx, u, acc.id, &format!("INBOX\u{1F}1\u{1F}{n}"), &[], &flags, &m).await.unwrap().message_id;
+            messages::assign_thread(&mut tx, u, id, threads[thread]).await.unwrap();
+            ids.push(id.0);
+        }
+        let set = |sql: &'static str| sqlx::query(sql);
+        set("UPDATE threads SET snoozed_until = now() + interval '1 day' WHERE id = $1").bind(threads[3].0).execute(&mut *tx).await.unwrap();
+        let input = |then, days| RuleInput {
+            name: "r".into(),
+            enabled: true,
+            query: "from:a".into(),
+            account_id: None,
+            address: None,
+            actions: vec![RuleAction::Later { then, days }],
+        };
+        let r = create(&mut tx, u, &input(Then::Trash, 30)).await.unwrap();
+        assert_eq!(r.actions, input(Then::Trash, 30).actions);
+        let picked = [ids[0], ids[1], ids[2], ids[3], ids[4]];
+        // It just came, whatever its date says: nothing is due.
+        mark_later(&mut tx, u, r.id, &picked, true).await.unwrap();
+        assert!(take_later(&mut tx, 10).await.unwrap().is_empty());
+        // Without the action nothing waits any more.
+        update(&mut tx, r.id, &RuleInput { actions: vec![RuleAction::Star], ..input(Then::Trash, 30) }).await.unwrap();
+        // Mail already there counts from its date.
+        mark_later(&mut tx, u, r.id, &picked, false).await.unwrap();
+        assert!(take_later(&mut tx, 10).await.unwrap().is_empty());
+        update(&mut tx, r.id, &input(Then::Trash, 50)).await.unwrap();
+        assert!(take_later(&mut tx, 10).await.unwrap().is_empty());
+        update(&mut tx, r.id, &RuleInput { enabled: false, ..input(Then::Trash, 30) }).await.unwrap();
+        assert!(take_later(&mut tx, 10).await.unwrap().is_empty());
+        update(&mut tx, r.id, &input(Then::Trash, 30)).await.unwrap();
+        tx.commit().await.unwrap();
+        let mut sys = store.system_tx().await.unwrap();
+        assert!(later_users(&mut sys).await.unwrap().contains(&u));
+        sys.commit().await.unwrap();
+        let mut tx = store.user_tx(u).await.unwrap();
+        let mut got = take_later(&mut tx, 10).await.unwrap();
+        got.sort();
+        assert_eq!(got, [(ids[0], Some(Then::Trash)), (ids[1], None), (ids[2], None), (ids[3], None)]);
+        assert!(take_later(&mut tx, 10).await.unwrap().is_empty());
+        // The snoozed one, once it is back.
+        set("UPDATE threads SET snoozed_until = NULL WHERE id = $1").bind(threads[3].0).execute(&mut *tx).await.unwrap();
+        assert_eq!(take_later(&mut tx, 10).await.unwrap(), [(ids[4], Some(Then::Trash))]);
+    }
 }

@@ -442,32 +442,24 @@ class RuleAction {
     this.labelId,
     this.url,
     this.tab,
+    this.then,
+    this.days,
   });
-  const RuleAction.toTab(String this.tab)
-    : type = 'tab',
-      mailboxId = null,
-      labelId = null,
-      url = null;
+  const RuleAction.toTab(String tab) : this('tab', tab: tab);
+
+  /// [then] is `archive` or `trash`.
+  const RuleAction.later(String then, int days)
+    : this('later', then: then, days: days);
   static const archive = RuleAction('archive');
   static const markRead = RuleAction('mark_read');
   static const star = RuleAction('star');
   static const trash = RuleAction('trash');
   static const spam = RuleAction('spam');
-  const RuleAction.label(String this.mailboxId)
-    : type = 'label',
-      tab = null,
-      labelId = null,
-      url = null;
-  const RuleAction.addLabel(String this.labelId)
-    : type = 'add_label',
-      tab = null,
-      mailboxId = null,
-      url = null;
-  const RuleAction.webhook(String this.url)
-    : type = 'webhook',
-      tab = null,
-      mailboxId = null,
-      labelId = null;
+  const RuleAction.label(String mailboxId)
+    : this('label', mailboxId: mailboxId);
+  const RuleAction.addLabel(String labelId)
+    : this('add_label', labelId: labelId);
+  const RuleAction.webhook(String url) : this('webhook', url: url);
 
   final String type;
 
@@ -483,12 +475,18 @@ class RuleAction {
   /// For `webhook`: the address to call.
   final String? url;
 
+  /// For `later`: what happens, and how many days after the mail came.
+  final String? then;
+  final int? days;
+
   Json toJson() => {
     'type': type,
     'mailbox_id': ?mailboxId,
     'label_id': ?labelId,
     'url': ?url,
     'tab': ?tab,
+    'then': ?then,
+    'days': ?days,
   };
 
   factory RuleAction.fromJson(Json j) => RuleAction(
@@ -497,6 +495,8 @@ class RuleAction {
     labelId: jStringOrNull(j, 'label_id'),
     url: jStringOrNull(j, 'url'),
     tab: jStringOrNull(j, 'tab'),
+    then: jStringOrNull(j, 'then'),
+    days: (j['days'] as num?)?.toInt(),
   );
 
   @override
@@ -506,10 +506,13 @@ class RuleAction {
       other.type == type &&
       other.mailboxId == mailboxId &&
       other.labelId == labelId &&
-      other.url == url;
+      other.url == url &&
+      other.then == then &&
+      other.days == days;
 
   @override
-  int get hashCode => Object.hash(type, mailboxId, labelId, url, tab);
+  int get hashCode =>
+      Object.hash(type, mailboxId, labelId, url, tab, then, days);
 }
 
 /// A mail rule: a search query and what to do with new mail matching it.

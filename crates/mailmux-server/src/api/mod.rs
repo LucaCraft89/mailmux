@@ -205,6 +205,7 @@ pub fn router(state: AppState) -> Router {
         .route("/push/test", post(push::test))
         .route("/push/mail", get(push::mail))
         .route("/push/quiet", get(push::quiet).put(push::set_quiet))
+        .route("/push/accounts", get(push::quiet_accounts).put(push::set_quiet_accounts))
         .route("/oauth/{idp}/status", get(oauth::status))
         .route("/oauth/{idp}/start", post(oauth::start))
         .route("/oauth/{idp}/callback", get(oauth::callback))

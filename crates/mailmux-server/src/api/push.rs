@@ -10,6 +10,7 @@ use axum::Json;
 use futures::Stream;
 use mailmux_store::notices::{self, Notice};
 use mailmux_store::push::{self, NewSubscription, PushSubscription};
+use mailmux_store::groups::GroupAddress;
 use mailmux_store::quiet::{self, Quiet};
 use serde::Deserialize;
 use serde_json::json;
@@ -107,6 +108,27 @@ pub async fn unsubscribe(State(st): State<AppState>, user: AuthUser, Json(req): 
 pub async fn test(State(st): State<AppState>, user: AuthUser) -> ApiResult<Json<serde_json::Value>> {
     let (delivered, failed) = st.push.deliver(&st, user.id, &PushEvent::Test).await?;
     Ok(Json(json!({ "delivered": delivered, "failed": failed })))
+}
+
+/// Accounts and single addresses whose mail does not notify.
+#[derive(serde::Serialize, Deserialize)]
+pub struct QuietAccounts {
+    account_ids: Vec<Uuid>,
+    addresses: Vec<GroupAddress>,
+}
+
+pub async fn quiet_accounts(State(st): State<AppState>, user: AuthUser) -> ApiResult<Json<QuietAccounts>> {
+    let mut tx = st.store.user_tx(user.id).await?;
+    let (account_ids, addresses) = quiet::accounts(&mut tx).await?;
+    tx.commit().await?;
+    Ok(Json(QuietAccounts { account_ids, addresses }))
+}
+
+pub async fn set_quiet_accounts(State(st): State<AppState>, user: AuthUser, Json(q): Json<QuietAccounts>) -> ApiResult<Json<serde_json::Value>> {
+    let mut tx = st.store.user_tx(user.id).await?;
+    quiet::set_accounts(&mut tx, user.id, &q.account_ids, &q.addresses).await?;
+    tx.commit().await?;
+    Ok(Json(json!({ "ok": true })))
 }
 
 /// Quiet hours; null until they are set.
