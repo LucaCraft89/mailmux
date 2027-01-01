@@ -1712,5 +1712,14 @@
   "unreadNone": "Niente da leggere qui.",
   "unreadShowAll": "Mostra tutto",
   "attachments": "Allegati",
-  "downloadAll": "Scarica tutto"
+  "downloadAll": "Scarica tutto",
+  "appLock": "Blocco app",
+  "appLockHint": "Chiede l'impronta o il PIN prima di aprire Mailmux. Le notifiche e il widget mostrano comunque i messaggi.",
+  "appLockNoScreenLock": "Imposta prima un blocco schermo nelle impostazioni del telefono.",
+  "appLockWhen": "Blocca dopo l'uscita dall'app",
+  "appLockAtOnce": "Subito",
+  "appLockMinutes": "{count, plural, one{1 minuto} other{{count} minuti}}",
+  "appLockAsk": "Apri Mailmux",
+  "appLocked": "Mailmux è bloccato",
+  "appUnlock": "Sblocca"
 }

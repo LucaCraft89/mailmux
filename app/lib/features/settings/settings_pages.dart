@@ -18,6 +18,7 @@ import '../ai/digest.dart';
 import '../auth/session_controller.dart';
 import '../compose/format_default.dart';
 import '../compose/saved_texts.dart';
+import '../lock/app_lock.dart';
 import '../mail/inbox_tabs.dart';
 import '../mail/labels.dart';
 import '../mail/newsletters.dart';
@@ -430,6 +431,7 @@ List<Widget> _device(AppLocalizations l, WidgetRef ref) => [
           trailing: const Icon(Icons.add),
           onTap: () => ref.read(homeWidgetProvider)?.add(),
         ),
+      if (ref.watch(screenLockProvider).value != null) const AppLockSetting(),
       if (ref.watch(offlineStoreProvider) != null)
         SwitchListTile(
           key: const Key('offline.toggle'),
