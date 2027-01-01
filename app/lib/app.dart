@@ -16,6 +16,7 @@ import 'core/toast/toast.dart';
 import 'core/toast/toast_host.dart';
 import 'features/compose/file_intake.dart';
 import 'features/live/live_events.dart';
+import 'features/lock/app_lock.dart';
 import 'features/settings/agents_screen.dart';
 import 'features/mail/notice_opener.dart';
 import 'features/shell/home_shell.dart';
@@ -43,30 +44,39 @@ class MailmuxApp extends ConsumerWidget {
     final font =
         ref.watch(ownFontProvider).value ?? (google ? GoogleSans.family : null);
     final code = google ? GoogleSans.codeFamily : null;
-    return MaterialApp(
-      onGenerateTitle: (c) => c.l10n.appTitle,
-      debugShowCheckedModeBanner: false,
-      theme: buildTheme(theme, Brightness.light, font: font, codeFont: code),
-      darkTheme: buildTheme(theme, Brightness.dark, font: font, codeFont: code),
-      themeMode: theme.themeMode,
-      localizationsDelegates: const [
-        AppLocalizations.delegate,
-        GlobalMaterialLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-      ],
-      supportedLocales: AppLocalizations.supportedLocales,
-      builder: (context, child) => _TextSize(
-        factor: theme.textSize.factor,
-        child: AnnotatedRegion<SystemUiOverlayStyle>(
-          value: _systemBars(
-            Theme.of(context).brightness,
-            // The three buttons take more room than the gesture bar.
-            buttons: MediaQuery.viewPaddingOf(context).bottom > 40,
-          ),
-          child: ToastHost(child: FileIntake.wrap(child!)),
+    return AppLockBack(
+      child: MaterialApp(
+        onGenerateTitle: (c) => c.l10n.appTitle,
+        debugShowCheckedModeBanner: false,
+        theme: buildTheme(theme, Brightness.light, font: font, codeFont: code),
+        darkTheme: buildTheme(
+          theme,
+          Brightness.dark,
+          font: font,
+          codeFont: code,
         ),
+        themeMode: theme.themeMode,
+        localizationsDelegates: const [
+          AppLocalizations.delegate,
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+        ],
+        supportedLocales: AppLocalizations.supportedLocales,
+        builder: (context, child) => _TextSize(
+          factor: theme.textSize.factor,
+          child: AnnotatedRegion<SystemUiOverlayStyle>(
+            value: _systemBars(
+              Theme.of(context).brightness,
+              // The three buttons take more room than the gesture bar.
+              buttons: MediaQuery.viewPaddingOf(context).bottom > 40,
+            ),
+            child: AppLockGate(
+              child: ToastHost(child: FileIntake.wrap(child!)),
+            ),
+          ),
+        ),
+        home: const AuthGate(),
       ),
-      home: const AuthGate(),
     );
   }
 }

@@ -4073,5 +4073,23 @@
   "markAllRead": "Mark all as read",
   "unreadOnly": "Only unread",
   "unreadNone": "Nothing unread here.",
-  "unreadShowAll": "Show everything"
+  "unreadShowAll": "Show everything",
+  "attachments": "Attachments",
+  "downloadAll": "Download all",
+  "appLock": "App lock",
+  "appLockHint": "Ask for your fingerprint or PIN before Mailmux opens. Notifications and the widget still show mail.",
+  "appLockNoScreenLock": "Set a screen lock in the settings of your phone first.",
+  "appLockWhen": "Lock after leaving the app",
+  "appLockAtOnce": "At once",
+  "appLockMinutes": "{count, plural, one{1 minute} other{{count} minutes}}",
+  "@appLockMinutes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "appLockAsk": "Open Mailmux",
+  "appLocked": "Mailmux is locked",
+  "appUnlock": "Unlock"
 }

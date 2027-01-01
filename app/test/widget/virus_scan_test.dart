@@ -91,6 +91,7 @@ void main() {
     expect(find.byKey(const Key('viruses.m1')), findsOneWidget);
     expect(find.textContaining('invoice.zip: Eicar'), findsOneWidget);
     expect(find.text('No known virus found in the others'), findsOneWidget);
+    expect(find.text('Download all'), findsNothing, reason: 'one is left');
 
     await tester.tap(find.textContaining('invoice.zip ·'));
     await settle(tester);
@@ -109,12 +110,15 @@ void main() {
   testWidgets('says when files are clean, or could not be checked', (
     tester,
   ) async {
-    await show(tester, [
+    final calls = await show(tester, [
       {'part_index': 2, 'status': 'clean'},
       {'part_index': 3, 'status': 'clean'},
     ]);
     expect(find.text('No known virus found'), findsOneWidget);
     expect(find.byKey(const Key('viruses.m1')), findsNothing);
+    await tester.tap(find.text('Download all'));
+    await settle(tester);
+    expect(calls.last, '/messages/m1/attachments.zip?parts=2%2C3');
   });
 
   testWidgets('a scanner that is down is not kept quiet', (tester) async {

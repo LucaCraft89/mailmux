@@ -804,6 +804,79 @@ pub async fn get_attachment(
 }
 
 #[derive(Deserialize)]
+pub struct ZipParams {
+    /// The files wanted, by part: `2,3,5`.
+    parts: String,
+}
+
+/// Several files of a message in one zip file; a conflict when the scanner
+/// finds a virus in one.
+pub async fn attachments_zip(
+    State(st): State<AppState>,
+    user: AuthUser,
+    Path(at): Path<Within>,
+    Query(p): Query<ZipParams>,
+) -> ApiResult<impl IntoResponse> {
+    let parts: std::collections::BTreeSet<u32> =
+        p.parts.split(',').map(str::parse).collect::<Result<_, _>>().map_err(|_| ApiError::BadRequest("parts: 2,3,5".into()))?;
+    let raw = at.load(&st, user.id).await?;
+    let files = tokio::task::spawn_blocking(move || {
+        let all = mailmux_mime::parse(&raw).attachments;
+        let wanted = all.into_iter().filter(|a| parts.contains(&a.part_index));
+        wanted.filter_map(|a| Some((a.filename.unwrap_or_default(), mailmux_mime::extract_part(&raw, a.part_index)?))).collect::<Vec<_>>()
+    })
+    .await
+    .map_err(anyhow::Error::from)?;
+    if files.is_empty() {
+        return Err(ApiError::NotFound);
+    }
+    if let Some(scanner) = st.virus_scanner.as_ref() {
+        for (name, bytes) in &files {
+            if let crate::clamav::Verdict::Infected { virus } = scanner.scan(bytes).await {
+                return Err(ApiError::Conflict(format!("virus found in {name}: {virus}")));
+            }
+        }
+    }
+    let zip = tokio::task::spawn_blocking(move || zipped(files)).await.map_err(anyhow::Error::from)?.map_err(anyhow::Error::from)?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/zip"),
+            (header::CONTENT_DISPOSITION, "attachment; filename=\"attachments.zip\""),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ],
+        zip,
+    ))
+}
+
+/// A zip file of `files`. Their names come from the sender: never a path, and
+/// told apart when they are the same.
+fn zipped(files: Vec<(String, Vec<u8>)>) -> zip::result::ZipResult<Vec<u8>> {
+    use std::io::Write;
+    let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let mut taken = std::collections::HashSet::new();
+    for (name, bytes) in files {
+        let name = name.replace(|c: char| c.is_control() || r#"/\:*?"<>|"#.contains(c), "_");
+        let name = match name.trim_matches(['.', ' ']) {
+            "" => "attachment",
+            n => n,
+        };
+        let (stem, ext) = match name.rfind('.') {
+            Some(i) if i > 0 => name.split_at(i),
+            _ => (name, ""),
+        };
+        let mut free = name.to_string();
+        let mut n = 2;
+        while !taken.insert(free.to_lowercase()) {
+            free = format!("{stem} ({n}){ext}");
+            n += 1;
+        }
+        out.start_file(free, zip::write::SimpleFileOptions::default())?;
+        out.write_all(&bytes)?;
+    }
+    Ok(out.finish()?.into_inner())
+}
+
+#[derive(Deserialize)]
 pub struct FlagUpdate {
     seen: Option<bool>,
     flagged: Option<bool>,
@@ -1145,6 +1218,14 @@ pub async fn events(
 #[cfg(test)]
 mod within_tests {
     use super::Within;
+
+    #[test]
+    fn names_in_a_zip_file() {
+        let files = ["a.pdf", "A.pdf", "../../etc/passwd", "", "", ".", "Città \u{1F600}.txt"].map(|n| (n.to_string(), n.as_bytes().to_vec()));
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(super::zipped(files.to_vec()).unwrap())).unwrap();
+        let names: Vec<String> = (0..zip.len()).map(|i| zip.by_index(i).unwrap().name().unwrap().to_string()).collect();
+        assert_eq!(names, ["a.pdf", "A (2).pdf", "_.._etc_passwd", "attachment", "attachment (2)", "attachment (3)", "Città \u{1F600}.txt"]);
+    }
 
     #[test]
     fn mail_within_mail() {

@@ -146,6 +146,7 @@ pub fn router(state: AppState) -> Router {
         .route("/messages/{id}/plans/{n}/calendar", post(calendar::add_plan))
         .route("/messages/{id}/invite/calendar", post(calendar::add_invite))
         .route("/messages/{id}/raw", get(mail::get_raw))
+        .route("/messages/{id}/attachments.zip", get(mail::attachments_zip))
         .route("/messages/{id}/attachments/{part}", get(mail::get_attachment))
         .route("/messages/{id}/attachments/{part}/text", get(mail::attachment_text))
         .route("/messages/{id}/attachments/{part}/thumbnail", get(mail::attachment_thumbnail))

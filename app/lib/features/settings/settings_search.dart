@@ -10,6 +10,7 @@ import '../admin/admin_screen.dart';
 import '../ai/ai.dart';
 import '../auth/session_controller.dart';
 import '../compose/saved_texts.dart';
+import '../lock/app_lock.dart';
 import '../mail/inbox_tabs.dart';
 import '../mail/labels.dart';
 import '../mail/mail_actions.dart';
@@ -225,6 +226,15 @@ List<SettingsEntry> settingsEntries(AppLocalizations l, WidgetRef ref) {
         hint: l.homeWidgetHint,
         words: 'widget',
         targets: const ['home_widget.add'],
+      ),
+    if (ref.watch(screenLockProvider).value != null)
+      SettingsEntry(
+        l.appLock,
+        within: l.thisDevice,
+        page: SettingsPage.device,
+        hint: l.appLockHint,
+        words: 'pin',
+        targets: const ['appLock.switch'],
       ),
     if (hapticsSupported)
       SettingsEntry(

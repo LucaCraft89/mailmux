@@ -102,6 +102,12 @@ lose the phone. An admin can also reset it.
 **Passkeys** sign you in with a fingerprint, a face or a security key, instead of password
 and code. In the apps for Android, Linux and Windows choose **Sign in with the browser**.
 
+## App lock
+
+On Android, Settings, **This device**, **App lock** asks for the fingerprint, face or PIN of your phone
+before Mailmux opens. Choose how soon it locks after you leave. The list of recent apps shows no mail
+then. Notifications and the home screen widget still do: hide the former in the settings of your phone.
+
 ## Devices
 
 **Settings**, your name at the top, shows where you are signed in and signs out devices, for instance a

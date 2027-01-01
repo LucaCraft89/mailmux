@@ -12,6 +12,7 @@ import '../accounts/accounts_controller.dart';
 import '../accounts/accounts_screen.dart';
 import '../auth/session_controller.dart';
 import '../compose/outbox.dart';
+import '../lock/app_lock.dart';
 import '../theme/theme_controller.dart';
 import 'away_screen.dart';
 import 'calendar_screen.dart';
@@ -52,6 +53,7 @@ class SettingsScreen extends ConsumerWidget {
       ThemeMode.dark => l.themeDark,
     };
     final device = [
+      if (ref.watch(screenLockProvider).value != null) l.appLock,
       if (ref.watch(offlineStoreProvider) != null) l.settingsOfflineMail,
       if (hapticsSupported) l.hapticFeedback,
     ];

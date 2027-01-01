@@ -13,6 +13,7 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private var speech: Speech? = null
     private var widget: MethodChannel? = null
+    private var lock: AppLock? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Started again after it was put away: that one is done.
@@ -58,6 +59,7 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+        lock = AppLock(this).also { MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mailmux/app_lock").setMethodCallHandler(it) }
         speech = Speech(this).also { MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mailmux/speech").setMethodCallHandler(it) }
         // The colour Android took from the wallpaper.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mailmux/device_color").setMethodCallHandler { _, result ->
@@ -82,7 +84,14 @@ class MainActivity : FlutterActivity() {
 
     private fun open(intent: Intent) = runCatching { startActivity(intent) }.isSuccess
 
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        lock?.answered(requestCode, resultCode)
+    }
+
     override fun onDestroy() {
+        lock?.finish(false)
         speech?.close()
         super.onDestroy()
     }

@@ -98,9 +98,10 @@ void main() {
     await settle(tester);
     expect(calls, ['/messages/m1/attachments/2/thumbnail']);
     calls.clear();
-    // A picture is a tile, the rest are chips.
+    // A picture is a tile, the rest are chips, and one is for all of them.
     expect(find.byKey(const Key('picture.2')), findsOneWidget);
-    expect(find.byType(ActionChip), findsNWidgets(4));
+    expect(find.byType(ActionChip), findsNWidgets(4 + 1));
+    expect(find.byKey(const Key('files.all.m1')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('picture.2')));
     await settle(tester);
