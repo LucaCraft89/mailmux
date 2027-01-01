@@ -1,12 +1,14 @@
 //! Delayed ("undo send") and scheduled sends: queued encrypted in `outbox`
 //! and sent by one background task when due.
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use mailmux_core::{AccountId, UserId};
 use mailmux_store::outbox::{self, OutboxRow};
 use tokio::sync::watch;
+use tokio::task::JoinSet;
 use uuid::Uuid;
 
 use crate::api::send::{send_mail, SendRequest};
@@ -18,6 +20,9 @@ use crate::state::{AppState, Event};
 /// Provider errors are retried this many times before the message is
 /// marked failed for the user to look at.
 const MAX_ATTEMPTS: i32 = 5;
+/// Messages on their way at once, each from another account: a mail server
+/// that does not answer must not hold up the mail of the others.
+const AT_ONCE: usize = 16;
 /// A message this much overdue asks before it goes.
 const GRACE: chrono::Duration = chrono::Duration::hours(1);
 
@@ -78,15 +83,31 @@ pub async fn run(st: AppState, mut shutdown: watch::Receiver<bool>) {
     }
     let mut tick = tokio::time::interval(Duration::from_secs(1));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut busy: HashMap<tokio::task::Id, (Uuid, UserId, Uuid)> = HashMap::new();
+    let mut sending = JoinSet::new();
     loop {
         tokio::select! {
             _ = tick.tick() => {}
-            _ = shutdown.changed() => return,
+            Some(done) = sending.join_next_with_id() => {
+                let crashed = done.as_ref().is_err();
+                let row = busy.remove(&done.map_or_else(|e| e.id(), |(id, ())| id));
+                if let Some((_, user, id)) = row.filter(|_| crashed) {
+                    tracing::error!(%user, outbox = %id, "sending a queued message crashed");
+                    if let Err(e) = give_up(&st, user, id).await {
+                        tracing::error!(error = ?e, outbox = %id, "cannot update outbox row");
+                    }
+                }
+            }
+            _ = shutdown.changed() => break,
         }
+        if busy.len() >= AT_ONCE {
+            continue;
+        }
+        let accounts: Vec<Uuid> = busy.values().map(|b| b.0).collect();
         let due = async {
             let mut tx = st.store.system_tx().await?;
             let late = outbox::hold_late(&mut tx, GRACE).await?;
-            let rows = outbox::claim_due(&mut tx, 10).await?;
+            let rows = outbox::claim_due(&mut tx, (AT_ONCE - accounts.len()) as i64, &accounts).await?;
             tx.commit().await?;
             for (u, id) in late {
                 tracing::warn!(user = %u, outbox = %id, "queued message long overdue; asking the user");
@@ -103,9 +124,22 @@ pub async fn run(st: AppState, mut shutdown: watch::Receiver<bool>) {
             }
         };
         for row in rows {
-            deliver(&st, row).await;
+            let (st, what) = (st.clone(), (row.account_id.0, row.user_id, row.id));
+            let task = sending.spawn(async move { deliver(&st, row).await });
+            busy.insert(task.id(), what);
         }
     }
+    // What is on its way gets there.
+    while sending.join_next().await.is_some() {}
+}
+
+/// It may have been sent or not: the user decides.
+async fn give_up(st: &AppState, user: UserId, id: Uuid) -> anyhow::Result<()> {
+    let mut tx = st.store.user_tx(user).await?;
+    outbox::failed(&mut tx, id, outbox::INTERRUPTED, None).await?;
+    tx.commit().await?;
+    not_sent(st, user, id, outbox::INTERRUPTED);
+    Ok(())
 }
 
 /// Tells the user, wherever they are, that a message needs them.

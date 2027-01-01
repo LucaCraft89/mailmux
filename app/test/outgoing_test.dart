@@ -117,6 +117,44 @@ void main() {
       expect(b.text, 'a\n- b');
     });
 
+    test('a list starts above a signature, ready to type in', () {
+      final c = ctl('\n\n-- \nAnna', 0);
+      EditCommands(c, BodyFormat.markdown).bullets();
+      expect(c.text, '- \n\n-- \nAnna');
+      expect(c.selection, const TextSelection.collapsed(offset: 2));
+      EditCommands(c, BodyFormat.markdown).bullets();
+      expect(c.text, '\n\n-- \nAnna');
+      expect(c.selection, const TextSelection.collapsed(offset: 0));
+    });
+
+    test('Enter goes on with a list, and ends it', () {
+      String enter(String before, [String after = '']) {
+        final old = TextEditingValue(
+          text: '$before$after',
+          selection: TextSelection.collapsed(offset: before.length),
+        );
+        final v = ContinueList().formatEditUpdate(
+          old,
+          TextEditingValue(
+            text: '$before\n$after',
+            selection: TextSelection.collapsed(offset: before.length + 1),
+          ),
+        );
+        return v.text.replaceRange(v.selection.start, v.selection.end, '|');
+      }
+
+      expect(enter('- milk'), '- milk\n- |');
+      expect(
+        enter('a\n  9. milk', '\n\nAnna'),
+        'a\n  9. milk\n  10. |\n\nAnna',
+      );
+      expect(enter('- milk\n- ', '\nx'), '- milk\n|\nx');
+      expect(enter('> said'), '> said\n> |');
+      expect(enter('-- '), '-- \n|');
+      expect(enter('plain'), 'plain\n|');
+      expect(enter(''), '\n|');
+    });
+
     test('code block goes on its own lines', () {
       final c = ctl('before', 6);
       EditCommands(c, BodyFormat.markdown).codeBlock();
