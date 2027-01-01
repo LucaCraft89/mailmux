@@ -47,6 +47,7 @@
   On Gmail that could send a copy to someone else
 - **Continue writing**: a draft saved in another mail program opens in Mailmux's composer, with its
   recipients and files. Once it is sent, the original goes to Trash
+- **Join a video call from its invitation**: a button for Meet, Teams, Zoom, Webex and a few others
 - **Search finds more:** parts of joined words (`report` finds `report_final_v2.pdf`, `example` finds
   `www.example.org`), words in Chinese, Japanese and other scripts without spaces, and beginnings of words with
   `invoic*`. When no mail has the word, words that begin like it are looked for. Older mail is

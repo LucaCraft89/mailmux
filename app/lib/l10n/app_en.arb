@@ -4150,5 +4150,13 @@
       }
     }
   },
-  "searchBegins": "No mail has exactly these words. This mail has words that begin with them."
+  "searchBegins": "No mail has exactly these words. This mail has words that begin with them.",
+  "inviteJoin": "Join on {host}",
+  "@inviteJoin": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  }
 }

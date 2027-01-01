@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
@@ -112,6 +113,18 @@ class _InviteCardState extends ConsumerState<InviteCard> {
     }
   }
 
+  Future<void> _join(Uri call) async {
+    final l = context.l10n;
+    final toasts = context.toasts;
+    var ok = false;
+    try {
+      ok = await launchUrl(call, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      // No app for it.
+    }
+    if (!ok) toasts.error(l.errorUnexpected);
+  }
+
   String _label(AppLocalizations l, String answer) => switch (answer) {
     'accepted' => l.inviteAccept,
     'declined' => l.inviteDecline,
@@ -214,6 +227,21 @@ class _InviteCardState extends ConsumerState<InviteCard> {
                   ),
                 ),
               if (i.more > 0) line(Icons.event_note, l.inviteMore(i.more)),
+              if (i.join case final call?
+                  when const {'request', 'publish'}.contains(i.method) &&
+                      !i.over(DateTime.now()))
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: FilledButton.icon(
+                      key: const Key('invite.join'),
+                      onPressed: () => _join(call),
+                      icon: const Icon(Icons.videocam_outlined, size: 20),
+                      label: Text(l.inviteJoin(call.host)),
+                    ),
+                  ),
+                ),
               if (widget.messageId case final id?
                   when i.answerFrom != null && i.organizer != null)
                 Padding(

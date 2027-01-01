@@ -2122,6 +2122,7 @@ class Invite {
     required this.method,
     this.title,
     this.location,
+    this.join,
     this.start,
     this.end,
     this.allDay = false,
@@ -2138,6 +2139,9 @@ class Invite {
   final String method;
   final String? title;
   final String? location;
+
+  /// The video call, at a service the server knows.
+  final Uri? join;
 
   /// In the reader's time zone, or as written when the event names none
   /// that is known.
@@ -2161,6 +2165,15 @@ class Invite {
   /// nothing to answer.
   final String? answerFrom;
 
+  /// Well past, and not to come again.
+  bool over(DateTime now) =>
+      repeats == null &&
+      !allDay &&
+      switch (end ?? start) {
+        final t? => now.isAfter(t.add(const Duration(hours: 2))),
+        _ => false,
+      };
+
   factory Invite.fromJson(Json j) {
     // Times without an offset parse as local ones: shown as written.
     DateTime? time(String key) =>
@@ -2170,6 +2183,10 @@ class Invite {
       method: jString(j, 'method', 'publish'),
       title: jStringOrNull(j, 'title'),
       location: jStringOrNull(j, 'location'),
+      join: switch (Uri.tryParse(jStringOrNull(j, 'join') ?? '')) {
+        final u? when u.isScheme('https') && u.host.isNotEmpty => u,
+        _ => null,
+      },
       start: time('start'),
       end: time('end'),
       allDay: jBool(j, 'all_day'),

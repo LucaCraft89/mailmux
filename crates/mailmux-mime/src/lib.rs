@@ -454,11 +454,19 @@ fn attachments(msg: &Message<'_>) -> Vec<Attachment> {
             if matches!(content_type.as_str(), "message/disposition-notification" | "application/pgp-encrypted") {
                 return None;
             }
-            let is_inline = matches!(part.body, PartType::InlineBinary(_))
+            // An invitation among the forms of the text is one of them, no file.
+            let form = is_calendar(part)
+                && part.content_disposition().is_none()
+                && part.attachment_name().is_none()
+                && part.contents().windows(12).any(|w| w == b"BEGIN:VEVENT");
+            let is_inline = form
+                || matches!(part.body, PartType::InlineBinary(_))
                 || part.content_disposition().is_some_and(|cd| cd.is_inline());
             let filename = part.attachment_name().map(str::to_string).or_else(|| {
                 if let PartType::Message(m) = &part.body {
                     m.subject().map(|s| format!("{s}.eml"))
+                } else if is_calendar(part) && !form {
+                    Some("invite.ics".into())
                 } else {
                     None
                 }

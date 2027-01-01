@@ -24,6 +24,8 @@ pub struct Invite {
     pub method: &'static str,
     pub title: Option<String>,
     pub location: Option<String>,
+    /// The video call, at a service known for them.
+    pub join: Option<String>,
     /// A date (`2026-12-24`) when `all_day`. Otherwise RFC 3339 with an
     /// offset, or without one when the event names no time zone or one
     /// nobody knows (then in `time_zone`).
@@ -373,6 +375,7 @@ fn read(ics: &str) -> Option<Invite> {
         method,
         title: text(ev, &P::Summary),
         location: text(ev, &P::Location),
+        join: join(ev),
         all_day,
         time_zone: match &start {
             Some(When::Local(_, zone)) => zone.clone(),
@@ -399,6 +402,50 @@ fn read(ics: &str) -> Option<Invite> {
 fn text(ev: &ICalendarComponent, p: &P) -> Option<String> {
     let t: String = ev.property(p)?.values.iter().find_map(|v| v.as_text())?.trim().chars().take(1000).collect();
     (!t.is_empty()).then_some(t)
+}
+
+/// The link to the event's video call: the field for it, else the first in
+/// its place or its text. Only at known services: the text is the sender's.
+fn join(ev: &ICalendarComponent) -> Option<String> {
+    let rank = |p: &P| match p {
+        P::Conference => Some(0),
+        P::Other(n) if ["X-GOOGLE-CONFERENCE", "X-MICROSOFT-SKYPETEAMSMEETINGURL", "X-MICROSOFT-ONLINEMEETINGCONFLINK"].iter().any(|x| n.eq_ignore_ascii_case(x)) => Some(0),
+        P::Location => Some(1),
+        P::Url => Some(2),
+        P::Description => Some(3),
+        _ => None,
+    };
+    let mut fields: Vec<_> = ev.entries.iter().filter_map(|e| Some((rank(&e.name)?, e))).collect();
+    fields.sort_by_key(|f| f.0);
+    fields.iter().flat_map(|(_, e)| &e.values).find_map(|v| match v {
+        ICalendarValue::Uri(calcard::icalendar::Uri::Location(u)) => call_link(u),
+        v => call_link(v.as_text()?),
+    })
+}
+
+fn call_link(text: &str) -> Option<String> {
+    text.match_indices("https://").take(200).find_map(|(at, _)| {
+        let url = &text[at..];
+        let end = url.find(|c: char| c.is_whitespace() || c.is_control() || matches!(c, '<' | '>' | '"' | '\'' | '\\' | ')' | ']' | '|'));
+        let url = url[..end.unwrap_or(url.len())].trim_end_matches(['.', ',', ';']);
+        let (host, path) = url["https://".len()..].split_once('/')?;
+        let host = host.to_ascii_lowercase();
+        // A name or port in front of or behind the host hides where it goes.
+        if url.len() > 2000 || path.is_empty() || !host.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-') {
+            return None;
+        }
+        let begins = |all: &[&str]| all.iter().any(|p| path.starts_with(p));
+        let call = match host.as_str() {
+            "meet.google.com" | "meet.jit.si" | "whereby.com" | "meet.proton.me" => true,
+            "teams.microsoft.com" | "teams.live.com" | "teams.cloud.microsoft" => begins(&["l/meetup-join/", "meet/"]),
+            "facetime.apple.com" => begins(&["join"]),
+            "app.goto.com" | "meet.goto.com" | "global.gotomeeting.com" => true,
+            h if h == "zoom.us" || h.ends_with(".zoom.us") => begins(&["j/", "my/", "w/", "s/"]),
+            h if h.ends_with(".webex.com") => begins(&["meet/", "join/", "wbxmjs/joinservice/"]) || path.contains("j.php"),
+            h => h.ends_with(".whereby.com"),
+        };
+        call.then(|| url.to_string())
+    })
 }
 
 fn person(e: &ICalendarEntry) -> Option<Attendee> {
@@ -514,6 +561,20 @@ mod tests {
         assert_eq!((span(&i), i.all_day), ((Some("2026-12-24"), None), true));
         assert_eq!(span(&at("DTSTART;VALUE=DATE:20261224\nDTEND;VALUE=DATE:20261227")), (Some("2026-12-24"), Some("2026-12-26")));
         assert_eq!(at("SUMMARY:x\nDTSTART:20261399T990000").start, None);
+    }
+
+    #[test]
+    fn the_video_call() {
+        let join = |b: &str| event("REQUEST", b).join;
+        let meet = Some("https://meet.google.com/abc-defg-hij".to_string());
+        assert_eq!(join("DESCRIPTION:Join: https://meet.google.com/abc-defg-hij\\nOr phone https://tel.meet/x"), meet);
+        assert_eq!(join("LOCATION:Room 2\nDESCRIPTION:https://x.zoom.us/u/help <a href=\"https://x.zoom.us/j/123?pwd=a.1\">"), Some("https://x.zoom.us/j/123?pwd=a.1".into()));
+        assert_eq!(join("LOCATION:https://x.zoom.us/j/1\nX-GOOGLE-CONFERENCE:https://meet.google.com/abc-defg-hij"), meet);
+        assert_eq!(join("X-MICROSOFT-SKYPETEAMSMEETINGURL:https://teams.microsoft.com/l/meetup-join/19%3ameeting/0?context=x"), Some("https://teams.microsoft.com/l/meetup-join/19%3ameeting/0?context=x".into()));
+        assert_eq!(join("CONFERENCE;VALUE=URI;FEATURE=VIDEO:https://meet.jit.si/Room"), Some("https://meet.jit.si/Room".into()));
+        for no in ["https://meet.google.com@evil.example/a", "https://evil.example/meet.google.com/a", "https://zoom.us.evil.example/j/1", "https://notzoom.us/j/1", "http://zoom.us/j/1", "https://meet.google.com:81/a", "https://meet.google.com/", "https://support.zoom.us/hc"] {
+            assert_eq!(join(&format!("LOCATION:{no}\nURL:{no}\nDESCRIPTION:{no}")), None, "{no}");
+        }
     }
 
     #[test]

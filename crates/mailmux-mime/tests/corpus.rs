@@ -131,6 +131,22 @@ fn html_only_newsletter() {
 }
 
 #[test]
+fn an_invitation_is_no_file_unless_sent_as_one() {
+    let mail = |head: &str, text: &str| {
+        let raw = format!(
+            "From: a@x.example\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\n\r\nhi\r\n--b\r\nContent-Type: text/calendar{head}\r\n\r\n{text}\r\n--b--\r\n"
+        );
+        let a = mailmux_mime::parse(raw.as_bytes()).attachments.remove(0);
+        (a.is_inline, a.filename)
+    };
+    let event = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nEND:VEVENT\r\nEND:VCALENDAR";
+    assert_eq!(mail("; method=REQUEST", event), (true, None));
+    assert_eq!(mail("; name=plan.ics", event), (false, Some("plan.ics".into())));
+    assert_eq!(mail("\r\nContent-Disposition: attachment", event), (false, Some("invite.ics".into())));
+    assert_eq!(mail("", "something else"), (false, Some("invite.ics".into())));
+}
+
+#[test]
 fn calendar_invite() {
     let m = load("calendar_invite.eml");
     assert!(m.has_calendar);
