@@ -224,7 +224,8 @@ pub async fn of_message(State(st): State<AppState>, user: AuthUser, Path(id): Pa
     tx.commit().await?;
     for r in known {
         let d = open(&st, user.id, r).await?;
-        if d.content.draft_of == Some(id) {
+        // Unless it was written on over there since.
+        if d.content.draft_of == Some(id) && row.date.is_none_or(|at| at <= d.updated_at) {
             return Ok(Json(d));
         }
     }

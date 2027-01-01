@@ -1077,7 +1077,7 @@ impl StoreSink {
             &new,
         )
         .await?;
-        if out.created {
+        if out.created || out.replaced {
             if let Some(r) = mailmux_mime::read_receipt(raw) {
                 let reader = r.reader.unwrap_or_else(|| new.from_addr.trim().to_lowercase());
                 let at = new.date.unwrap_or_else(chrono::Utc::now).min(chrono::Utc::now());
@@ -1096,7 +1096,7 @@ impl StoreSink {
                 .await?;
             }
             let mut input = mailmux_threading::MessageInput::new(out.message_id, self.account);
-            input.message_id = parsed.message_id.clone();
+            input.message_id = parsed.message_id.clone().filter(|_| !out.id_taken);
             input.in_reply_to = parsed.in_reply_to.clone();
             input.references = parsed.references.clone();
             input.normalized_subject = parsed.normalized_subject.clone();
@@ -1107,6 +1107,8 @@ impl StoreSink {
             input.date = new.date;
             input.provider_thread = message.thread_hint.clone();
             threads::thread_new_message(&mut tx, &self.engine, self.user, input).await?;
+        }
+        if out.created {
             mailmux_store::tabs::assign(&mut tx, self.user, out.message_id).await?;
             self.new_messages += 1;
             // Mail the user added from a file is not news.

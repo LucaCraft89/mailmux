@@ -235,7 +235,7 @@ says whether it wants NTLM or Basic.
 | GET | `/drafts/{id}` | | `Draft` |
 | PUT | `/drafts/{id}` | `DraftSave` with `revision` (the one you edited) | `Draft`; 409 if another device saved since |
 | DELETE | `/drafts/{id}` | | `{"ok":true}` |
-| POST | `/messages/{id}/draft` | | `Draft` made from a message in an account's Drafts, with its files and `draft_of`; the same one when asked again. 400 when the message is no draft |
+| POST | `/messages/{id}/draft` | | `Draft` made from a message in an account's Drafts, with its files and `draft_of`; the same one when asked again, unless the message is newer. 400 when the message is no draft |
 | POST | `/drafts/{id}/send` | optional `{"delay_secs"}` or `{"send_at"}` as for `/send`; `revision`: send only if the draft is still at it, else 409; `client_id` and `replaces` as for `/send` | as `/send`; the draft is deleted once sent or queued |
 | GET | `/push/vapid-key` | | `{"public_key"}`: base64url, for `pushManager.subscribe({applicationServerKey})` |
 | GET | `/push/subscriptions` | | `[{"id","kind","device_name","created_at","last_success_at","failures"}]` |
