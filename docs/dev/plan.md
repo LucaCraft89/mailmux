@@ -20,7 +20,7 @@ One Rust server collects every mailbox you own, and Flutter apps on Android, Win
 - Hosting domains or receiving mail directly.
 - A hosted public service run for strangers.
 - A native iOS app: iPhones use the web app installed as a PWA, with Web Push, which iOS supports only for apps added to the Home Screen.
-- End-to-end encrypted mail (OpenPGP or S/MIME) in v1: signature checks come first, key handling later.
+- S/MIME encryption in v1. OpenPGP mail is opened on the server with the user's key.
 
 ## Decision log
 

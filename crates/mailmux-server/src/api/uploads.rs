@@ -181,7 +181,13 @@ pub async fn forward_files(
     body: Option<Json<ForwardFilesRequest>>,
 ) -> ApiResult<Json<ForwardFiles>> {
     let req = body.map(|b| b.0).unwrap_or_default();
-    let raw = crate::api::mail::load_raw(&st, user.id, mailmux_core::MessageId(id)).await?.1;
+    let id = mailmux_core::MessageId(id);
+    let raw = if req.as_attachment {
+        // As it came, even if it came encrypted.
+        crate::api::mail::load_raw(&st, user.id, id).await?.1
+    } else {
+        crate::openpgp::load_open(&st, user.id, id).await?.1
+    };
     let (raw, parsed) = tokio::task::spawn_blocking(move || {
         let parsed = mailmux_mime::parse(&raw);
         (raw, parsed)

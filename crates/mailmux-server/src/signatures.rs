@@ -12,7 +12,7 @@ use std::time::Duration;
 use anyhow::Context;
 use chrono::Utc;
 use mailmux_core::UserId;
-use mailmux_signature::{pgp, smime::Roots, Check, Kind};
+use mailmux_signature::{pgp, secret::Opened, smime::Roots, Check, Kind};
 use mailmux_store::messages::MessageRow;
 use mailmux_store::signing_keys::{self, SigningKey};
 use reqwest::Url;
@@ -20,6 +20,7 @@ use serde::Serialize;
 use sha1::{Digest, Sha1};
 use tokio::sync::watch;
 
+use crate::openpgp::Encryption;
 use crate::state::AppState;
 
 const HOUR: Duration = Duration::from_secs(3600);
@@ -40,10 +41,15 @@ pub fn roots(file: Option<&Path>) -> anyhow::Result<Roots> {
     Roots::default().and(&pem).map_err(|e| anyhow::anyhow!("MAILMUX_SMIME_CA_FILE {}: {e}", file.display()))
 }
 
-/// Checks a message's signature; None when it has none.
-pub async fn check(st: &AppState, user: UserId, row: &MessageRow, raw: &Arc<Vec<u8>>) -> anyhow::Result<Option<SignatureView>> {
+/// Checks a message's signature; None when it has none. One inside an
+/// encrypted message counts once that is opened (`raw` is, then).
+pub async fn check(st: &AppState, user: UserId, row: &MessageRow, raw: &Arc<Vec<u8>>, encryption: Option<&Arc<Encryption>>) -> anyhow::Result<Option<SignatureView>> {
     let r = raw.clone();
-    let Some(p) = tokio::task::spawn_blocking(move || mailmux_mime::protected(&r)).await? else { return Ok(None) };
+    let inside = encryption.filter(|e| e.opened.as_ref().is_some_and(Opened::is_signed)).cloned();
+    let p = tokio::task::spawn_blocking(move || mailmux_mime::protected(&r)).await?;
+    if p.is_none() && inside.is_none() {
+        return Ok(None);
+    }
     let mut tx = st.store.user_tx(user).await?;
     let known = signing_keys::of(&mut tx, &row.from_addr).await?;
     tx.commit().await?;
@@ -53,11 +59,12 @@ pub async fn check(st: &AppState, user: UserId, row: &MessageRow, raw: &Arc<Vec<
         let keys: Vec<Vec<u8>> = known.iter().map(|k| k.key.clone()).collect();
         // One From, or it is not clear whose signature it should be.
         let from = mailmux_mime::single_from(&raw).unwrap_or_default();
-        let check = mailmux_signature::check(&p, &from, received, &keys, &st.smime_roots);
+        let sealed = inside.as_ref().and_then(|e| e.opened.as_ref()?.check(&from, received, &keys));
+        let check = sealed.or_else(|| Some(mailmux_signature::check(p.as_ref()?, &from, received, &keys, &st.smime_roots)))?;
         let source = known.into_iter().find(|k| check.kind == Kind::Openpgp && Some(&k.fingerprint) == check.key.as_ref());
-        SignatureView { check, key_source: source.map(|k| k.source) }
+        Some(SignatureView { check, key_source: source.map(|k| k.source) })
     });
-    Ok(Some(view.await?))
+    Ok(view.await?)
 }
 
 /// Looks up the keys of `address` and keeps them. False when none is

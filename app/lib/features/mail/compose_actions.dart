@@ -47,6 +47,16 @@ Account? _accountOf(WidgetRef ref, MessageRow msg) =>
         .where((a) => a.id == msg.accountId)
         .firstOrNull;
 
+/// Whether [msg] came encrypted and was opened for the user to read.
+Future<bool> _cameEncrypted(WidgetRef ref, MessageRow msg) async {
+  try {
+    final body = await ref.read(messageBodyProvider(msg.id).future);
+    return body.encryption?.opened ?? false;
+  } on ApiException {
+    return false; // then it has not been read either
+  }
+}
+
 /// Opens the composer with a reply (or reply-all) to [msg]. [bodyText] is
 /// fetched when not given. [unsent] is what the user has written already.
 Future<void> replyToMessage(
@@ -59,11 +69,15 @@ Future<void> replyToMessage(
 }) async {
   final text = await _bodyText(context, ref, msg, bodyText);
   if (text == null || !context.mounted) return;
+  final secret = await _cameEncrypted(ref, msg);
+  if (!context.mounted) return;
   final l = context.l10n;
+  if (secret) context.toasts.show(l.replyNotEncrypted);
   final locale = Localizations.localeOf(context).toLanguageTag();
   final draft = ComposeDraft.reply(
     msg: msg,
     bodyText: text,
+    quotes: !secret,
     all: all,
     ownAddresses: ownAddresses(
       ref.read(accountsProvider).value ?? const <Account>[],
@@ -95,6 +109,28 @@ Future<void> forwardMessage(
   final toasts = context.toasts;
   final text = asAttachment ? '' : await _bodyText(context, ref, msg, bodyText);
   if (text == null || !context.mounted) return;
+  if (!asAttachment && await _cameEncrypted(ref, msg)) {
+    if (!context.mounted) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(l.forwardDecryptedTitle),
+        content: Text(l.forwardDecryptedBody),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(l.cancel),
+          ),
+          FilledButton(
+            key: const Key('forward.decrypted'),
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(l.forward),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+  }
   final ForwardFiles files;
   try {
     files = await ref

@@ -177,7 +177,7 @@ class ComposeDraft {
   /// Reply (or reply-all) to [msg]. [ownAddresses] are the user's account
   /// addresses, removed from the recipients. [attribution] is the localised
   /// "On `date`, `name` wrote:" line. [format] is the user's default; the
-  /// quote is written in it.
+  /// quote is written in it. Without [quotes] the original is left out.
   factory ComposeDraft.reply({
     required MessageRow msg,
     required String bodyText,
@@ -185,6 +185,7 @@ class ComposeDraft {
     required Set<String> ownAddresses,
     String? from,
     required String attribution,
+    bool quotes = true,
     BodyFormat format = BodyFormat.markdown,
   }) {
     final own = ownAddresses.map((a) => a.toLowerCase()).toSet();
@@ -222,12 +223,13 @@ class ComposeDraft {
       cc: cc,
       subject: replySubject(msg.subject),
       body: switch (format) {
+        _ when !quotes => '',
         BodyFormat.html => quoteHtml(attribution, bodyText),
         _ => quoted,
       },
       format: format,
       inReplyToMessage: msg.id,
-      quoted: true,
+      quoted: quotes,
     );
   }
 

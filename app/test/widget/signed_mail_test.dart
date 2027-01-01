@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
@@ -5,7 +7,13 @@ import 'package:material_ui/material_ui.dart';
 import '../helpers/fakes.dart';
 
 void main() {
-  late Map<String, dynamic> signature;
+  Map<String, dynamic>? signature;
+  Map<String, dynamic>? encryption;
+  var keys = <Map<String, dynamic>>[];
+  setUp(() {
+    encryption = null;
+    keys = [];
+  });
   var published = true;
   var sameKey = true;
 
@@ -49,10 +57,27 @@ void main() {
           'text': 'Ciao',
           'attachments': [],
           'signature': signature,
+          'encryption': ?encryption,
         });
       case '/api/v1/messages/m0/signature/key':
         if (published && sameKey) signature = pgp('valid');
         return jsonResponse({'found': published, 'signature': signature});
+      case '/api/v1/keys':
+        if (req.method == 'GET') return jsonResponse(keys);
+        final body = jsonDecode(req.body) as Map<String, dynamic>;
+        if (body['passphrase'] != 'right') {
+          return jsonResponse({'error': 'key_passphrase'}, 400);
+        }
+        keys = [
+          {
+            'fingerprint': 'ABCD1234',
+            'addresses': ['me@example.com'],
+            'public_key': 'PUBLIC',
+          },
+        ];
+        encryption = {'status': 'opened', 'subject': 'The real subject'};
+        signature = null;
+        return jsonResponse(keys.single);
       default:
         return jsonResponse({'error': 'not found'}, 404);
     }
@@ -120,5 +145,49 @@ void main() {
     signature = {'kind': 'smime', 'status': 'encrypted', 'addresses': []};
     await open(tester);
     expect(find.text('This message is encrypted'), findsOneWidget);
+  });
+
+  testWidgets('a key opens an encrypted message', (tester) async {
+    signature = {'kind': 'openpgp', 'status': 'encrypted', 'addresses': []};
+    encryption = {'status': 'no_key'};
+    await open(tester);
+    expect(find.textContaining('does not have'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('encryption.key.m0')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('pgp.import')));
+    await settle(tester);
+    await tester.enterText(find.byKey(const Key('pgp.key')), 'KEY');
+    await tester.enterText(find.byKey(const Key('pgp.passphrase')), 'wrong');
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('pgp.ok')));
+    await settle(tester);
+    expect(find.textContaining('not the passphrase'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('pgp.passphrase')), 'right');
+    await tester.tap(find.byKey(const Key('pgp.ok')));
+    await settle(tester);
+    expect(find.byKey(const Key('pgp.ABCD1234')), findsOneWidget);
+    await tester.pageBack();
+    await settle(tester);
+    expect(find.byKey(const Key('encryption.opened')), findsOneWidget);
+    expect(find.text('The real subject'), findsOneWidget);
+    expect(find.text('This message is encrypted'), findsNothing);
+
+    // An answer travels in the open, so it does not repeat the text.
+    await tester.ensureVisible(find.text('Reply').last);
+    await tester.tap(find.text('Reply').last);
+    await settle(tester);
+    final texts = tester
+        .widgetList<EditableText>(find.byType(EditableText))
+        .map((e) => e.controller.text);
+    expect(texts.where((t) => t.contains('> Ciao')), isEmpty);
+    expect(texts.where((t) => t.contains('Re: Bonifico')), isNotEmpty);
+  });
+
+  testWidgets('a damaged one stays closed', (tester) async {
+    signature = {'kind': 'openpgp', 'status': 'encrypted', 'addresses': []};
+    encryption = {'status': 'damaged'};
+    await open(tester);
+    expect(find.textContaining('changed or cut off'), findsOneWidget);
+    expect(find.byKey(const Key('encryption.key.m0')), findsNothing);
   });
 }

@@ -837,8 +837,11 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
                 ),
               if (body.trust case final trust?)
                 TrustBanner(trust: trust, messageId: message.id),
+              if (body.encryption case final e? when e.opened)
+                EncryptionLine(subject: e.subject),
               if (body.signature case final signature?)
                 SignatureLine(
+                  encryption: body.encryption,
                   signature: signature,
                   messageId: message.id,
                   from: message.fromAddr,

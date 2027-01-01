@@ -7,6 +7,7 @@ import '../../core/toast/toast.dart';
 import '../../core/util/dates.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
+import '../settings/pgp_keys.dart';
 import '../theme/theme_settings.dart';
 import 'mail_controllers.dart';
 
@@ -33,9 +34,55 @@ String _meaning(AppLocalizations l, MessageSignature s) => switch (s.status) {
   'revoked' => l.signedRevokedHelp,
   'no_key' => l.signedNoKeyHelp,
   'changed' => l.signedChangedHelp,
-  'encrypted' => l.encryptedMailHelp,
   _ => l.signedUnsupportedHelp,
 };
+
+/// Why an encrypted message stays closed.
+String _closed(AppLocalizations l, MessageSignature s, MailEncryption? e) =>
+    switch (e?.status) {
+      _ when !s.openPgp => l.encryptedSmime,
+      'unprotected' => l.encryptedUnprotected,
+      'damaged' => l.encryptedDamaged,
+      _ => l.encryptedNoKey,
+    };
+
+/// Above a message that came encrypted and was opened with the user's key.
+class EncryptionLine extends StatelessWidget {
+  const EncryptionLine({super.key, this.subject});
+  final String? subject;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 8,
+        children: [
+          Row(
+            key: const Key('encryption.opened'),
+            children: [
+              const SizedBox(width: 12),
+              Icon(Icons.lock_open, size: 18, color: t.colorScheme.primary),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  context.l10n.encryptedOpened,
+                  style: t.textTheme.labelLarge?.copyWith(
+                    color: t.colorScheme.primary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (subject case final s?)
+            SelectableText(s, style: t.textTheme.titleMedium),
+        ],
+      ),
+    );
+  }
+}
 
 /// Above a message's body: whether its S/MIME or OpenPGP signature holds.
 /// A small line, or a banner when the reader should look twice.
@@ -45,8 +92,10 @@ class SignatureLine extends ConsumerStatefulWidget {
     required this.signature,
     required this.messageId,
     required this.from,
+    this.encryption,
   });
   final MessageSignature signature;
+  final MailEncryption? encryption;
   final String messageId;
 
   /// The message's From address.
@@ -85,8 +134,11 @@ class _SignatureLineState extends ConsumerState<SignatureLine> {
     final find = await showModalBottomSheet<bool>(
       context: context,
       showDragHandle: true,
-      builder: (_) =>
-          _SignatureSheet(signature: widget.signature, from: widget.from),
+      builder: (_) => _SignatureSheet(
+        signature: widget.signature,
+        encryption: widget.encryption,
+        from: widget.from,
+      ),
     );
     if (find == true && mounted) await _findKey();
   }
@@ -108,7 +160,8 @@ class _SignatureLineState extends ConsumerState<SignatureLine> {
             child: Text(l.signedFindKey),
           )
         : null;
-    if (!s.warns && s.status != 'encrypted') {
+    final closed = s.status == 'encrypted';
+    if (!s.warns && !closed) {
       return Padding(
         padding: const EdgeInsets.only(bottom: 8),
         child: Wrap(
@@ -168,9 +221,21 @@ class _SignatureLineState extends ConsumerState<SignatureLine> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        _meaning(l, s),
+                        closed
+                            ? _closed(l, s, widget.encryption)
+                            : _meaning(l, s),
                         style: t.textTheme.bodySmall?.copyWith(color: fg),
                       ),
+                      if (closed && widget.encryption?.status == 'no_key')
+                        TextButton(
+                          key: Key('encryption.key.$id'),
+                          onPressed: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const PgpKeysScreen(),
+                            ),
+                          ),
+                          child: Text(l.pgpImport),
+                        ),
                     ],
                   ),
                 ),
@@ -185,8 +250,13 @@ class _SignatureLineState extends ConsumerState<SignatureLine> {
 
 /// What the signature says, and what it does not.
 class _SignatureSheet extends StatelessWidget {
-  const _SignatureSheet({required this.signature, required this.from});
+  const _SignatureSheet({
+    required this.signature,
+    required this.encryption,
+    required this.from,
+  });
   final MessageSignature signature;
+  final MailEncryption? encryption;
   final String from;
 
   @override
@@ -210,7 +280,7 @@ class _SignatureSheet extends StatelessWidget {
           ListTile(
             contentPadding: EdgeInsets.zero,
             title: Text(_title(l, s, from)),
-            subtitle: Text(_meaning(l, s)),
+            subtitle: Text(signed ? _meaning(l, s) : _closed(l, s, encryption)),
           ),
           if (s.name case final name?) fact(l.signedName, name),
           if (s.addresses.isNotEmpty)

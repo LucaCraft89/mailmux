@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0-beta.10
+
+- **Encrypted mail opens in Mailmux**: add your OpenPGP (PGP, GPG) private key, or make a new one,
+  under Settings, your name, *Encrypted mail*. Subject, text, files and signature inside are shown
+  like those of any other message. It stays out of search, of AI features and of your devices'
+  storage. Sending encrypted mail comes later
+
 ## 0.1.0-beta.9
 
 - **Notifications per account or address**: Settings, Notifications, **Accounts and addresses**.

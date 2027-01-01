@@ -3,9 +3,11 @@
 //! Only signatures over a whole message count (see
 //! [`mailmux_mime::protected`]). They cover the text and the attachments, not
 //! the subject or the other headers, so the signer is compared with the From
-//! address here. No private key is ever needed.
+//! address here. Private keys are only needed to read what is encrypted to
+//! the user ([`secret`]).
 
 pub mod pgp;
+pub mod secret;
 pub mod smime;
 
 use chrono::{DateTime, Utc};
@@ -72,7 +74,7 @@ pub fn check(p: &Protected, from: &str, received: DateTime<Utc>, keys: &[Vec<u8>
         Protected::Smime { content, cms } => smime::check(content, cms, from, received, roots),
         Protected::Pgp { content, signature } => pgp::check(content, signature, from, received, keys),
         Protected::SmimeEncrypted => Check::new(Kind::Smime, Status::Encrypted),
-        Protected::PgpEncrypted => Check::new(Kind::Openpgp, Status::Encrypted),
+        Protected::PgpEncrypted { .. } => Check::new(Kind::Openpgp, Status::Encrypted),
     };
     // What a stranger wrote may not take a request down with it.
     std::panic::catch_unwind(run).unwrap_or_else(|_| {

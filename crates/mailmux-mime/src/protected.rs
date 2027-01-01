@@ -18,7 +18,8 @@ pub enum Protected {
     /// `signature` (armoured or not) signs `content`.
     Pgp { content: Vec<u8>, signature: Vec<u8> },
     SmimeEncrypted,
-    PgpEncrypted,
+    /// `data` is the encrypted message, armoured or not.
+    PgpEncrypted { data: Vec<u8> },
 }
 
 pub fn protected(raw: &[u8]) -> Option<Protected> {
@@ -40,8 +41,8 @@ pub fn protected(raw: &[u8]) -> Option<Protected> {
                 Protected::Smime { content: bytes, cms: data }
             });
         }
-        if is(root, "multipart", &["encrypted"]) {
-            return Some(Protected::PgpEncrypted);
+        if let Some(data) = pgp_encrypted(&msg, root) {
+            return Some(Protected::PgpEncrypted { data });
         }
         let data = pkcs7(&msg)?;
         match cms::content_type(&data)? {
@@ -55,6 +56,52 @@ pub fn protected(raw: &[u8]) -> Option<Protected> {
     })
     .ok()
     .flatten()
+}
+
+pub(crate) const PGP_MESSAGE: &str = "-----BEGIN PGP MESSAGE-----";
+
+/// An OpenPGP message that is all there is to read.
+fn pgp_encrypted(msg: &Message<'_>, root: &MessagePart<'_>) -> Option<Vec<u8>> {
+    if let PartType::Text(t) = &root.body {
+        // Without MIME, as older programs write it.
+        return is_armored(t).then(|| t.as_bytes().to_vec());
+    }
+    let PartType::Multipart(ids) = &root.body else { return None };
+    let parts: Vec<&MessagePart<'_>> = ids.iter().filter_map(|i| msg.parts.get(*i as usize)).collect();
+    let data = |p: &&MessagePart<'_>| body(p).filter(|b| !b.is_empty());
+    if is(root, "multipart", &["encrypted"]) {
+        // Empty for one with a part missing: it is encrypted all the same.
+        return Some(parts.get(1).and_then(data).unwrap_or_default());
+    }
+    // Exchange makes a multipart/mixed of it, with an empty text on top.
+    let at = parts.iter().position(|p| is(p, "application", &["pgp-encrypted"]))?;
+    let empty = |p: &&MessagePart<'_>| matches!(&p.body, PartType::Text(t) | PartType::Html(t) if t.trim().is_empty());
+    (at + 2 == parts.len() && parts[..at].iter().all(empty)).then(|| data(&parts[at + 1])).flatten()
+}
+
+fn is_armored(text: &str) -> bool {
+    let t = text.trim();
+    t.starts_with(PGP_MESSAGE) && t.ends_with("-----END PGP MESSAGE-----") && t.matches(PGP_MESSAGE).count() == 1
+}
+
+/// The message as a reader should see it, once `content` was found in it:
+/// its own headers, and a subject that only the content has.
+pub fn with_content(raw: &[u8], content: &[u8]) -> Option<(Vec<u8>, Option<String>)> {
+    let run = || {
+        let msg = MessageParser::default().parse(raw)?;
+        let inline = matches!(msg.parts.first()?.body, PartType::Text(_));
+        if inline {
+            // No MIME inside either: everything is text.
+            let mut mime = b"Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n".to_vec();
+            mime.extend_from_slice(content);
+            return Some((replaced(&msg, raw, &mime)?, None));
+        }
+        let inner = MessageParser::default().parse(content)?;
+        let hides = inner.parts.first()?.content_type().is_some_and(|c| c.attribute("protected-headers").is_some());
+        let subject = inner.subject().filter(|_| hides).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+        Some((replaced(&msg, raw, content)?, subject))
+    };
+    std::panic::catch_unwind(run).ok().flatten()
 }
 
 /// The From address, when there is exactly one.
@@ -86,6 +133,11 @@ fn open(raw: &[u8]) -> Option<Vec<u8>> {
     }
     let msg = MessageParser::default().parse(raw)?;
     let content = cms::SignedData::read(&pkcs7(&msg)?)?.content?;
+    replaced(&msg, raw, &content)
+}
+
+/// `raw` with its own headers and `content` as what it says.
+fn replaced(msg: &Message<'_>, raw: &[u8], content: &[u8]) -> Option<Vec<u8>> {
     let root = msg.parts.first()?;
     let mut out = Vec::with_capacity(raw.len());
     for h in &root.headers {
@@ -98,7 +150,7 @@ fn open(raw: &[u8]) -> Option<Vec<u8>> {
         }
     }
     // The content may bring a From of its own; only its MIME headers count.
-    let inner = MessageParser::default().parse(&content[..])?;
+    let inner = MessageParser::default().parse(content)?;
     let part = inner.parts.first()?;
     for h in &part.headers {
         if h.name.as_str().get(..8).is_some_and(|p| p.eq_ignore_ascii_case("content-")) {
@@ -138,5 +190,40 @@ fn body(part: &MessagePart<'_>) -> Option<Vec<u8>> {
         PartType::Text(t) | PartType::Html(t) => Some(t.as_bytes().to_vec()),
         PartType::Binary(b) | PartType::InlineBinary(b) => Some(b.to_vec()),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_was_encrypted_takes_its_place() {
+        let armored = "-----BEGIN PGP MESSAGE-----\r\n\r\nabc\r\n-----END PGP MESSAGE-----\r\n";
+        let head = "From: a@x.example\r\nSubject: ...\r\nContent-Type: ";
+        let mime = format!("{head}multipart/encrypted; protocol=\"application/pgp-encrypted\"; boundary=b\r\n\r\n--b\r\nContent-Type: application/pgp-encrypted\r\n\r\nVersion: 1\r\n--b\r\nContent-Type: application/octet-stream\r\n\r\n{armored}--b--\r\n");
+        let data = |raw: &str| match protected(raw.as_bytes()) {
+            Some(Protected::PgpEncrypted { data }) => Some(String::from_utf8(data).unwrap()),
+            _ => None,
+        };
+        assert!(data(&mime).unwrap().starts_with(PGP_MESSAGE));
+        // As Exchange hands it on.
+        let mangled = mime.replace("multipart/encrypted; protocol=\"application/pgp-encrypted\";", "multipart/mixed;").replacen("--b\r\n", "--b\r\nContent-Type: text/plain\r\n\r\n\r\n--b\r\n", 1);
+        assert!(data(&mangled).unwrap().starts_with(PGP_MESSAGE));
+        let inline = format!("{head}text/plain\r\n\r\n{armored}");
+        assert!(data(&inline).is_some());
+        // With something next to it, it is not all there is to read.
+        assert!(data(&inline.replace("-----BEGIN", "Look:\r\n-----BEGIN")).is_none());
+        assert!(data(&mangled.replacen("text/plain\r\n\r\n\r\n", "text/plain\r\n\r\nLook:\r\n", 1)).is_none());
+
+        let inner = b"Content-Type: text/html; charset=utf-8; protected-headers=\"v1\"\r\nFrom: eve@x.example\r\nSubject: Real\r\n\r\n<p>Hi</p>\r\n";
+        let (whole, subject) = with_content(mime.as_bytes(), inner).unwrap();
+        let p = crate::parse(&whole);
+        assert_eq!((p.from.unwrap().address.as_str(), p.subject.as_deref().unwrap(), subject.as_deref()), ("a@x.example", "...", Some("Real")));
+        assert_eq!((p.html_body.as_deref().map(str::trim), p.attachments.len()), (Some("<p>Hi</p>"), 0));
+        let (whole, subject) = with_content(inline.as_bytes(), "Subject: no\r\n\r\nGrüße".as_bytes()).unwrap();
+        let p = crate::parse(&whole);
+        assert_eq!((p.text_body.as_str(), subject), ("Subject: no\r\n\r\nGrüße", None));
+        assert_eq!(crate::parse(inline.as_bytes()).snippet, "");
     }
 }

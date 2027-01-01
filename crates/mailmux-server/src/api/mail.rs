@@ -6,7 +6,7 @@ use std::convert::Infallible;
 use axum::extract::{Path, Query, State};
 use axum::http::header;
 use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
-use axum::response::IntoResponse;
+use axum::response::{IntoResponse, Response};
 use axum::Json;
 use chrono::{DateTime, Utc};
 use futures::Stream;
@@ -22,6 +22,7 @@ use tokio_stream::StreamExt;
 use uuid::Uuid;
 
 use crate::api::auth::AuthUser;
+use crate::openpgp::{load_open, Encryption};
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 
@@ -150,6 +151,9 @@ pub struct MessageBody {
     details: Details,
     /// Its S/MIME or OpenPGP signature (docs/dev/api.md, `Signature`).
     signature: Option<crate::signatures::SignatureView>,
+    /// Whether a message encrypted with OpenPGP could be opened
+    /// (docs/dev/api.md, `Encryption`).
+    encryption: Option<std::sync::Arc<Encryption>>,
     /// Whether `/messages/{id}/viruses` checks the attachments.
     virus_scan: bool,
     /// The address that asked for a read receipt, until the user decided.
@@ -228,7 +232,7 @@ pub async fn answer_invite(
         _ => return Err(ApiError::BadRequest("answer is accepted, tentative or declined".into())),
     };
     let id = MessageId(id);
-    let (row, raw) = load_raw(&st, user.id, id).await?;
+    let (row, raw, _) = load_open(&st, user.id, id).await?;
     let nothing = || ApiError::BadRequest("this message has no invitation to answer".into());
     let invite = mailmux_mime::invite(&raw).ok_or_else(nothing)?;
     let mut tx = st.store.user_tx(user.id).await?;
@@ -298,7 +302,7 @@ pub(super) async fn invite_for_calendar(
     user: &AuthUser,
     id: MessageId,
 ) -> ApiResult<(AccountId, Option<String>, Option<(String, String)>)> {
-    let (row, raw) = load_raw(st, user.id, id).await?;
+    let (row, raw, _) = load_open(st, user.id, id).await?;
     let mut me = None;
     if let Some(invite) = mailmux_mime::invite(&raw) {
         let mut tx = st.store.user_tx(user.id).await?;
@@ -312,7 +316,7 @@ pub(super) async fn invite_for_calendar(
 
 /// The message's nth booking as a calendar file.
 pub(super) async fn booking_for_calendar(st: &AppState, user: &AuthUser, id: MessageId, n: usize) -> ApiResult<(AccountId, String)> {
-    let (row, raw) = load_raw(st, user.id, id).await?;
+    let (row, raw, _) = load_open(st, user.id, id).await?;
     let find = move || {
         let parsed = mailmux_mime::parse(&raw);
         let b = mailmux_mime::bookings(parsed.html_body.as_deref()?).into_iter().nth(n)?;
@@ -334,10 +338,11 @@ pub async fn get_message(
     user: AuthUser,
     Path(id): Path<Uuid>,
     Query(p): Query<MessageParams>,
-) -> ApiResult<Json<MessageBody>> {
-    let (row, raw) = load_raw(&st, user.id, MessageId(id)).await?;
+) -> ApiResult<Response> {
+    let (row, raw, encryption) = load_open(&st, user.id, MessageId(id)).await?;
     let raw = std::sync::Arc::new(raw);
-    let signature = crate::signatures::check(&st, user.id, &row, &raw).await?;
+    let encryption = encryption.map(std::sync::Arc::new);
+    let signature = crate::signatures::check(&st, user.id, &row, &raw, encryption.as_ref()).await?;
     let (parsed, invite, bookings, parcels, plans, mut html, blocked, remote, receipt_to, delivery) = tokio::task::spawn_blocking(move || {
         let mut parsed = mailmux_mime::parse(&raw);
         // Built to stall the server: the text will do.
@@ -410,7 +415,9 @@ pub async fn get_message(
         receipt_to = None;
     }
     tx.commit().await?;
-    Ok(Json(MessageBody {
+    // Opened for the reader: clients keep no copy of it.
+    let opened = encryption.as_ref().is_some_and(|e| e.opened.is_some());
+    let body = Json(MessageBody {
         meta: row,
         text: parsed.text_body,
         html,
@@ -435,10 +442,12 @@ pub async fn get_message(
             delivery,
         },
         signature,
+        encryption,
         virus_scan: st.virus_scanner.is_some(),
         receipt_to,
         read_by,
-    }))
+    });
+    Ok(if opened { ([(header::CACHE_CONTROL, "no-store")], body).into_response() } else { body.into_response() })
 }
 
 /// A transparent 1x1 GIF.
@@ -447,14 +456,15 @@ const BLANK: &str = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAAL
 /// Looks up the OpenPGP key of a message's sender, and checks again. Only
 /// when asked: the lookup tells the sender's domain that someone reads it.
 pub async fn find_signing_key(State(st): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> ApiResult<Json<serde_json::Value>> {
-    let (row, raw) = load_raw(&st, user.id, MessageId(id)).await?;
+    let (row, raw, encryption) = load_open(&st, user.id, MessageId(id)).await?;
     let raw = std::sync::Arc::new(raw);
-    let signature = crate::signatures::check(&st, user.id, &row, &raw).await?;
+    let encryption = encryption.map(std::sync::Arc::new);
+    let signature = crate::signatures::check(&st, user.id, &row, &raw, encryption.as_ref()).await?;
     if signature.is_none_or(|s| s.check.kind != mailmux_signature::Kind::Openpgp) {
         return Err(ApiError::BadRequest("this message has no OpenPGP signature".into()));
     }
     let found = crate::signatures::look_up(&st, user.id, &row.from_addr).await?;
-    let signature = crate::signatures::check(&st, user.id, &row, &raw).await?;
+    let signature = crate::signatures::check(&st, user.id, &row, &raw, encryption.as_ref()).await?;
     Ok(Json(json!({ "found": found, "signature": signature })))
 }
 
@@ -511,7 +521,7 @@ pub async fn get_raw(State(st): State<AppState>, user: AuthUser, Path(id): Path<
 /// What the virus scanner says about each attachment; 404 without one.
 pub async fn scan_attachments(State(st): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> ApiResult<Json<serde_json::Value>> {
     let scanner = st.virus_scanner.as_ref().ok_or(ApiError::NotFound)?;
-    let (_, raw) = load_raw(&st, user.id, MessageId(id)).await?;
+    let (_, raw, _) = load_open(&st, user.id, MessageId(id)).await?;
     let files = tokio::task::spawn_blocking(move || {
         let parsed = mailmux_mime::parse(&raw);
         parsed.attachments.iter().filter_map(|a| Some((a.part_index, mailmux_mime::extract_part(&raw, a.part_index)?))).collect::<Vec<_>>()
@@ -533,7 +543,7 @@ pub async fn scan_attachments(State(st): State<AppState>, user: AuthUser, Path(i
 /// An attachment and its content; a conflict when the scanner finds a virus
 /// in it, unless `infected` ones are wanted too.
 async fn file_of(st: &AppState, user: &AuthUser, id: Uuid, part: u32, infected: bool) -> ApiResult<(mailmux_mime::Attachment, Vec<u8>)> {
-    let (_, raw) = load_raw(st, user.id, MessageId(id)).await?;
+    let (_, raw, _) = load_open(st, user.id, MessageId(id)).await?;
     let (att, bytes) = tokio::task::spawn_blocking(move || {
         let att = mailmux_mime::parse(&raw).attachments.into_iter().find(|a| a.part_index == part)?;
         Some((att, mailmux_mime::extract_part(&raw, part)?))

@@ -238,6 +238,11 @@ says whether it wants NTLM or Basic.
 | GET | `/push/listen` | SSE, header `Last-Event-ID` | the pushes for this sign-in, see Push; 404 without `/push/app` |
 | POST | `/push/test` | | `{"delivered","failed"}` |
 | GET | `/push/mail` | | `[{"message_id","thread_id","account_id","account","from_addr","from_name","sender_verified","risky","subject","snippet","date","picture"}]`: what the last `new_mail` notifications are for, newest first, one per conversation, at most 20: only what is still unread and in the inbox. `picture` is the part of the first attached image, or null |
+| GET | `/keys` | | `[{"fingerprint","addresses":[string],"public_key","made_at"|null}]`: the user's own OpenPGP keys, to open mail encrypted to them. `public_key` is the half for others, armoured |
+| POST | `/keys` | `{"key","passphrase"}`: a private key, armoured | the key as above; 400 `key_passphrase`, `key_public_only`, `key_cannot_decrypt` or `key_unreadable`. It is kept without its passphrase, encrypted with the user's data key. At most 20 |
+| POST | `/keys/new` | `{"address","name"}`, one of the user's addresses | a new key (Ed25519 and Curve25519) |
+| POST | `/keys/{fingerprint}/export` | `{"passphrase"}`, at least 8 characters | `{"key"}`: the private key, armoured and locked with it |
+| DELETE | `/keys/{fingerprint}` | | `{"ok":true}` |
 | GET | `/push/quiet` | | `{"on","starts","ends","weekends","utc_offset"}` or null: quiet hours, see Push |
 | PUT | `/push/quiet` | the same. `starts` and `ends`: minutes after midnight, over midnight if `ends` is smaller. `weekends`: all of Saturday and Sunday too. `utc_offset`: minutes ahead of UTC; the app sends it again when it changes | `{"ok":true}` |
 | GET | `/push/accounts` | | `{"account_ids":[…],"addresses":[{"account_id","address"}]}`: accounts, and single addresses of others, whose mail does not notify. Mail that names another address too does |
@@ -255,7 +260,7 @@ user's is dropped on save; accounts and aliases deleted later are left out when 
 
 `MessageRow = {"id","account_id","thread_id","message_id_hdr","subject","from_addr","from_name","to_addrs","cc_addrs","date","snippet","has_attachments","attachment_names","is_seen","is_flagged","is_answered","is_draft","mailboxes":["role:name"]}`
 
-`MessageBody = MessageRow + {"text","html"|null,"attachments":[{"filename","content_type","size","content_id","is_inline","in_body" (the `html` shows this picture),"part_index"}],"list_unsubscribe":{"uris","one_click"}|null,"has_calendar","invite":Invite|null,"bookings":[Booking],"code"?:string (a one-time code to sign in or confirm with, for a day),"parcels":[Parcel],"plans":[Plan],"auto_calendar"|null,"spam_filtered","remote_content_blocked","details":Details,"virus_scan","receipt_to":string|null,"read_by":[{"reader","read_at"}]}`. `receipt_to`: the address that asked for a read receipt, until `/messages/{id}/receipt` settles it. `read_by`: who confirmed to have read this message of the user. `virus_scan`: the server has a virus scanner, see `/messages/{id}/viruses`. `spam_filtered`: the user's own spam filter moved it to Spam. `html` is also null when it nests absurdly deep. `auto_calendar` names the calendar the events went to on their own.
+`MessageBody = MessageRow + {"text","html"|null,"attachments":[{"filename","content_type","size","content_id","is_inline","in_body" (the `html` shows this picture),"part_index"}],"list_unsubscribe":{"uris","one_click"}|null,"has_calendar","invite":Invite|null,"bookings":[Booking],"code"?:string (a one-time code to sign in or confirm with, for a day),"parcels":[Parcel],"plans":[Plan],"auto_calendar"|null,"spam_filtered","remote_content_blocked","encryption":Encryption|null,"details":Details,"virus_scan","receipt_to":string|null,"read_by":[{"reader","read_at"}]}`. `receipt_to`: the address that asked for a read receipt, until `/messages/{id}/receipt` settles it. `read_by`: who confirmed to have read this message of the user. `virus_scan`: the server has a virus scanner, see `/messages/{id}/viruses`. `spam_filtered`: the user's own spam filter moved it to Spam. `html` is also null when it nests absurdly deep. `auto_calendar` names the calendar the events went to on their own.
 
 `Details = {"from":Person|null,"reply_to":[Person],"to":[Person],"cc":[Person],"bcc":[Person],"mailed_by"|null,"signed_by"|null,"tls":bool|null}` with `Person = {"name"|null,"address"}`. `mailed_by` (SPF) and `signed_by` (DKIM) are domains the receiving server or Mailmux itself confirmed; `tls` says whether the message reached that server encrypted. Each is null when unknown.
 
@@ -276,9 +281,16 @@ user's is dropped on save; accounts and aliases deleted later are left out when 
 - `expired`: outside the time the certificate or key was good for. `revoked`: the OpenPGP key was withdrawn. S/MIME certificates are not checked for revocation.
 - `no_key`: the OpenPGP key is not known; `key` is its fingerprint or id.
 - `changed`: the text or an attachment is not what was signed. `unsupported`: damaged, or made with SHA-1, MD5, short keys or rare methods.
-- `encrypted`: the message cannot be read here; the server never has private keys.
+- `encrypted`: the message could not be opened; for OpenPGP `encryption` says why. S/MIME encryption is never opened.
 
 The subject and other headers are not covered. Text that travels inside an S/MIME signature (`application/pkcs7-mime`) is read like any other, and the signature itself is not listed as an attachment. Known OpenPGP keys are looked up again once a week.
+
+`Encryption = {"status","subject"|null}`, on `MessageBody` as `encryption`, null when the message was not encrypted with OpenPGP as a whole (PGP/MIME, or a text that is nothing but a PGP message). `status`:
+
+- `opened`: one of the user's own keys opened it. `text`, `html`, `attachments` and `signature` are those inside; `subject` is the real one, when only a stand-in such as `...` travels in the open. The answer then has `Cache-Control: no-store`: clients keep no copy.
+- `no_key`: none of the user's keys is for it. `damaged`: changed on the way or not complete. `unprotected`: encrypted in the old way that does not show changes.
+
+Only `/messages/{id}`, its attachments and forwarding open messages. Search, rules, AI features, assistants and exports see them as they came.
 `html` is already sanitised server-side (no scripts, no remote images); still render it in a sandboxed view
 with JavaScript disabled. Inline images referenced as `cid:` are replaced by `data:` URIs (raster types only; at most 5 MB each, 15 MB per message).
 

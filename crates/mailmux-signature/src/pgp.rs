@@ -12,7 +12,7 @@ use crate::{forms, plain, Check, Kind, Status};
 
 /// Largest key file read, and most signatures looked at in one message.
 pub const MAX_KEY: usize = 1 << 20;
-const MOST: usize = 16;
+pub(crate) const MOST: usize = 16;
 /// Clocks differ; a signature from further in the future is not believed.
 const SKEW: i64 = 86_400;
 
@@ -48,7 +48,6 @@ pub fn keys_for(file: &[u8], address: &str) -> Vec<Key> {
 }
 
 pub fn check(content: &[u8], signature: &[u8], from: &str, received: DateTime<Utc>, keys: &[Vec<u8>]) -> Check {
-    let unsupported = || Check::new(Kind::Openpgp, Status::Unsupported);
     let sigs: Vec<Signature> = {
         let armored = signature.trim_ascii_start().starts_with(b"-----BEGIN");
         let all = if armored {
@@ -58,6 +57,10 @@ pub fn check(content: &[u8], signature: &[u8], from: &str, received: DateTime<Ut
         };
         all.map(|s| s.filter_map(|s| s.ok()).take(MOST).map(|s| s.signature).collect()).unwrap_or_default()
     };
+    check_all(&sigs, content, from, received, keys)
+}
+
+pub(crate) fn check_all(sigs: &[Signature], content: &[u8], from: &str, received: DateTime<Utc>, keys: &[Vec<u8>]) -> Check {
     let keys: Vec<SignedPublicKey> = keys.iter().filter_map(|k| SignedPublicKey::from_bytes(&k[..]).ok()).collect();
     let forms = forms(content);
     // With several signatures, the one by a known key decides.
@@ -71,7 +74,7 @@ pub fn check(content: &[u8], signature: &[u8], from: &str, received: DateTime<Ut
         Status::NoKey => 5,
         _ => 6,
     });
-    all.into_iter().next().unwrap_or_else(unsupported)
+    all.into_iter().next().unwrap_or_else(|| Check::new(Kind::Openpgp, Status::Unsupported))
 }
 
 fn check_one(sig: &Signature, forms: &[Vec<u8>], from: &str, received: DateTime<Utc>, keys: &[SignedPublicKey]) -> Check {
@@ -197,7 +200,7 @@ fn certified<'a>(primary: &(impl VerifyingKey + pgp::ser::Serialize), user: &'a 
 }
 
 /// The addresses in the names the key claims.
-fn addresses(key: &SignedPublicKey) -> Vec<String> {
+pub(crate) fn addresses(key: &SignedPublicKey) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for u in key.details.users.iter().take(100) {
         let Some(id) = u.id.as_str() else { continue };

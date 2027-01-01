@@ -20,6 +20,7 @@ mod files;
 mod graph_push;
 mod keys;
 mod ocr;
+mod openpgp;
 mod old_office;
 mod meaning;
 mod outbox;

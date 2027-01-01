@@ -116,7 +116,10 @@ class MailmuxApi {
         query: query,
         within: saved == null ? null : _awayTimeout,
       );
-      unawaited(cache.write(key, res.bodyBytes, epoch));
+      // Opened for the reader only, such as encrypted mail.
+      if (res.headers['cache-control'] != 'no-store') {
+        unawaited(cache.write(key, res.bodyBytes, epoch));
+      }
       if (path == '/threads' && epoch == cache.epoch) {
         final now = parseHttpDate(res.headers['date']);
         if (now != null) cache.setAsOf(now.toIso8601String());
@@ -1441,6 +1444,42 @@ class MailmuxApi {
   /// One-click unsubscribe: the server asks the sender.
   Future<void> unsubscribe(String messageId) =>
       _obj('POST', '/messages/${Uri.encodeComponent(messageId)}/unsubscribe');
+
+  /// The user's own OpenPGP keys.
+  Future<List<PgpKey>> pgpKeys() async =>
+      (await _list('/keys')).map(PgpKey.fromJson).toList();
+
+  Future<PgpKey> addPgpKey(String key, String passphrase) async =>
+      PgpKey.fromJson(
+        await _obj(
+          'POST',
+          '/keys',
+          body: {'key': key, 'passphrase': passphrase},
+        ),
+      );
+
+  Future<PgpKey> newPgpKey(String address, String name) async =>
+      PgpKey.fromJson(
+        await _obj(
+          'POST',
+          '/keys/new',
+          body: {'address': address, 'name': name},
+        ),
+      );
+
+  /// The whole key as a file, locked with [passphrase].
+  Future<String> exportPgpKey(String fingerprint, String passphrase) async =>
+      jString(
+        await _obj(
+          'POST',
+          '/keys/${Uri.encodeComponent(fingerprint)}/export',
+          body: {'passphrase': passphrase},
+        ),
+        'key',
+      );
+
+  Future<void> removePgpKey(String fingerprint) =>
+      _json('DELETE', '/keys/${Uri.encodeComponent(fingerprint)}');
 
   /// Looks up the OpenPGP key of a signed message's sender: whether one is
   /// published, and what the signature is worth now.

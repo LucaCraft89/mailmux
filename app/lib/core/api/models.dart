@@ -2223,6 +2223,7 @@ class MessageBody {
     this.trust,
     this.details,
     this.signature,
+    this.encryption,
     this.invite,
     this.bookings = const [],
     this.parcels = const [],
@@ -2256,6 +2257,10 @@ class MessageBody {
 
   /// Null for mail that is not signed or encrypted.
   final MessageSignature? signature;
+
+  /// Null for mail not encrypted with OpenPGP, and from a server before
+  /// 0.1.0-beta.10.
+  final MailEncryption? encryption;
   final Invite? invite;
   final List<Booking> bookings;
   final List<Parcel> parcels;
@@ -2300,6 +2305,9 @@ class MessageBody {
           : null,
       signature: j['signature'] is Map<String, dynamic>
           ? MessageSignature.fromJson(j['signature'] as Json)
+          : null,
+      encryption: j['encryption'] is Map<String, dynamic>
+          ? MailEncryption.fromJson(j['encryption'] as Json)
           : null,
       autoCalendar: jStringOrNull(j, 'auto_calendar'),
       spamFiltered: jBool(j, 'spam_filtered'),
@@ -2436,6 +2444,48 @@ class MessageSignature {
     key: jStringOrNull(j, 'key'),
     keySource: jStringOrNull(j, 'key_source'),
     signedAt: DateTime.tryParse(jString(j, 'signed_at')),
+  );
+}
+
+/// What became of a message encrypted with OpenPGP (`Encryption` in
+/// docs/dev/api.md).
+@immutable
+class MailEncryption {
+  const MailEncryption(this.status, this.subject);
+
+  /// `opened`, `no_key`, `unprotected` or `damaged`.
+  final String status;
+
+  /// The real one, when only a stand-in travels in the open.
+  final String? subject;
+
+  bool get opened => status == 'opened';
+
+  factory MailEncryption.fromJson(Json j) =>
+      MailEncryption(jString(j, 'status'), jStringOrNull(j, 'subject'));
+}
+
+/// One of the user's own OpenPGP keys.
+@immutable
+class PgpKey {
+  const PgpKey({
+    required this.fingerprint,
+    required this.addresses,
+    required this.publicKey,
+    this.madeAt,
+  });
+  final String fingerprint;
+  final List<String> addresses;
+
+  /// The half for others, armoured.
+  final String publicKey;
+  final DateTime? madeAt;
+
+  factory PgpKey.fromJson(Json j) => PgpKey(
+    fingerprint: jString(j, 'fingerprint'),
+    addresses: jStringList(j, 'addresses'),
+    publicKey: jString(j, 'public_key'),
+    madeAt: DateTime.tryParse(jString(j, 'made_at')),
   );
 }
 
