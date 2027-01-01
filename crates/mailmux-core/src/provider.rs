@@ -130,6 +130,8 @@ pub trait SyncSink: Send {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum RemoteAction {
+    /// Read and starred as `flags` says; what else it has set is added, and
+    /// nothing else taken away.
     SetFlags { remote_id: String, flags: Flags },
     Move { remote_id: String, to_mailbox: String },
     AddLabel { remote_id: String, mailbox: String },
