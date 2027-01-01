@@ -378,6 +378,9 @@ async fn apply_actions(server: Server) {
 
     let flags = Flags { seen: true, flagged: true, keywords: vec!["$Work".into()], ..Default::default() };
     p.apply(&RemoteAction::SetFlags { remote_id: a1.into(), flags: flags.clone() }).await.expect("set flags");
+    // What is not named stays.
+    let answered = Flags { seen: true, answered: true, ..Default::default() };
+    p.apply(&RemoteAction::SetFlags { remote_id: a1.into(), flags: answered }).await.expect("set flags again");
     p.apply(&RemoteAction::Move { remote_id: a2.into(), to_mailbox: "Work".into() }).await.expect("move");
     p.apply(&RemoteAction::Delete { remote_id: a3.into() }).await.expect("delete");
     p.apply(&RemoteAction::AddLabel { remote_id: a4.into(), mailbox: "Work".into() }).await.expect("add label");
@@ -392,7 +395,7 @@ async fn apply_actions(server: Server) {
     let (rec, cursor) = sync(&p, Some(cursor)).await;
     let upd = rec.updates();
     let f = &upd.iter().find(|(id, _)| id == a1).unwrap_or_else(|| panic!("no update for a1: {upd:?}")).1;
-    assert!(f.seen && f.flagged, "{f:?}");
+    assert!(f.seen && !f.flagged && f.answered, "{f:?}");
     assert_eq!(f.keywords, vec!["$Work".to_string()]);
     let mut removed = rec.removes();
     removed.sort();

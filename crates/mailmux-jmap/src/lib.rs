@@ -109,7 +109,15 @@ impl JmapProvider {
         match action {
             RemoteAction::SetFlags { remote_id, flags } => {
                 let on = |b: bool| if b { json!(true) } else { Value::Null };
-                self.patch(remote_id, json!({ "keywords/$seen": on(flags.seen), "keywords/$flagged": on(flags.flagged) })).await
+                let mut patch = json!({ "keywords/$seen": on(flags.seen), "keywords/$flagged": on(flags.flagged) });
+                // Only ever added: nobody takes an answer back.
+                if flags.answered {
+                    patch["keywords/$answered"] = true.into();
+                }
+                for k in &flags.keywords {
+                    patch[format!("keywords/{}", k.to_lowercase())] = true.into();
+                }
+                self.patch(remote_id, patch).await
             }
             RemoteAction::Move { remote_id, to_mailbox } => self.move_to(remote_id, to_mailbox).await,
             RemoteAction::AddLabel { remote_id, mailbox } => self.patch(remote_id, json!({ pointer(mailbox): true })).await,

@@ -88,20 +88,15 @@ pub(crate) fn to_flags(raw: &[String]) -> Flags {
     f
 }
 
-/// `(\Seen \Flagged $Label)` for STORE FLAGS.
-pub(crate) fn flags_to_imap(f: &Flags) -> Result<String, ImapError> {
-    let mut parts: Vec<String> = Vec::new();
-    if f.seen {
-        parts.push("\\Seen".into());
-    }
-    if f.flagged {
-        parts.push("\\Flagged".into());
+/// What to STORE so that a message is as read and starred as `f` says. The
+/// rest is only ever added: other programs keep marks of their own there.
+pub(crate) fn flag_changes(f: &Flags) -> Result<Vec<String>, ImapError> {
+    let (mut on, mut off): (Vec<&str>, Vec<&str>) = (Vec::new(), Vec::new());
+    for (set, flag) in [(f.seen, "\\Seen"), (f.flagged, "\\Flagged")] {
+        if set { on.push(flag) } else { off.push(flag) }
     }
     if f.answered {
-        parts.push("\\Answered".into());
-    }
-    if f.draft {
-        parts.push("\\Draft".into());
+        on.push("\\Answered");
     }
     for k in &f.keywords {
         let ok = !k.is_empty()
@@ -110,9 +105,10 @@ pub(crate) fn flags_to_imap(f: &Flags) -> Result<String, ImapError> {
         if !ok {
             return Err(ImapError::Invalid(format!("keyword {k:?} is not a valid IMAP atom")));
         }
-        parts.push(k.clone());
+        on.push(k);
     }
-    Ok(format!("({})", parts.join(" ")))
+    let changes = [("+", on), ("-", off)].into_iter().filter(|(_, flags)| !flags.is_empty());
+    Ok(changes.map(|(sign, flags)| format!("{sign}FLAGS.SILENT ({})", flags.join(" "))).collect())
 }
 
 pub(crate) fn to_remote_mailboxes(list: &[ListItem]) -> Vec<RemoteMailbox> {
@@ -443,10 +439,11 @@ mod tests {
         let f = to_flags(&["\\Seen".into(), "\\Recent".into(), "$Forwarded".into(), "\\Deleted".into()]);
         assert!(f.seen && !f.flagged);
         assert_eq!(f.keywords, vec!["$Forwarded".to_string()]);
-        let s = flags_to_imap(&Flags { seen: true, flagged: true, keywords: vec!["$Work".into()], ..Default::default() }).unwrap();
-        assert_eq!(s, "(\\Seen \\Flagged $Work)");
-        assert!(flags_to_imap(&Flags { keywords: vec!["bad word".into()], ..Default::default() }).is_err());
-        assert_eq!(flags_to_imap(&Flags::default()).unwrap(), "()");
+        let c = |f: Flags| flag_changes(&f);
+        assert_eq!(c(Flags { seen: true, flagged: true, keywords: vec!["$Work".into()], ..Default::default() }).unwrap(), ["+FLAGS.SILENT (\\Seen \\Flagged $Work)"]);
+        assert_eq!(c(Flags { seen: true, answered: true, ..Default::default() }).unwrap(), ["+FLAGS.SILENT (\\Seen \\Answered)", "-FLAGS.SILENT (\\Flagged)"]);
+        assert_eq!(c(Flags::default()).unwrap(), ["-FLAGS.SILENT (\\Seen \\Flagged)"]);
+        assert!(c(Flags { keywords: vec!["bad word".into()], ..Default::default() }).is_err());
     }
 
     #[test]

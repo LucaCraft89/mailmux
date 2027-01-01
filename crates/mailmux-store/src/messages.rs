@@ -193,7 +193,7 @@ async fn apply_state(
     .await?;
     sqlx::query(
         "UPDATE messages SET is_seen = CASE WHEN $7 THEN is_seen ELSE $2 END, is_flagged = CASE WHEN $7 THEN is_flagged ELSE $3 END,
-             is_answered = $4, is_draft = $5, keywords = $6
+             is_answered = is_answered OR $4, is_draft = $5, keywords = $6
          WHERE id = $1",
     )
     .bind(id.0)
@@ -1393,6 +1393,12 @@ pub async fn set_local_flags(tx: &mut Tx, user: UserId, id: MessageId, seen: Opt
         .execute(&mut **tx)
         .await?;
     record_change(tx, user, "message", id.0, "upsert").await?;
+    Ok(())
+}
+
+/// The user answered `id`.
+pub async fn set_answered(tx: &mut Tx, id: MessageId) -> Result<()> {
+    sqlx::query("UPDATE messages SET is_answered = true WHERE id = $1").bind(id.0).execute(&mut **tx).await?;
     Ok(())
 }
 

@@ -952,8 +952,27 @@ pub async fn update_thread_flags(
 
 /// Queues the flags `id` has now for every copy of it; the accounts they are in.
 async fn queue_flags(tx: &mut mailmux_store::Tx, user: mailmux_core::UserId, id: MessageId) -> ApiResult<Vec<mailmux_core::AccountId>> {
+    queue_marks(tx, user, id, vec![]).await
+}
+
+/// Tells the provider, and so other mail programs, that `id` was answered or
+/// forwarded.
+pub(crate) async fn answered(st: &AppState, user: mailmux_core::UserId, id: MessageId, forwarded: bool) -> ApiResult<()> {
+    let mut tx = st.store.user_tx(user).await?;
+    if !forwarded {
+        messages::set_answered(&mut tx, id).await?;
+    }
+    let touched = queue_marks(&mut tx, user, id, if forwarded { vec!["$Forwarded".into()] } else { vec![] }).await?;
+    tx.commit().await?;
+    for account in touched {
+        st.sync.actions_queued(account);
+    }
+    Ok(())
+}
+
+async fn queue_marks(tx: &mut mailmux_store::Tx, user: mailmux_core::UserId, id: MessageId, keywords: Vec<String>) -> ApiResult<Vec<mailmux_core::AccountId>> {
     let row = messages::get_message(tx, id).await?;
-    let flags = Flags { seen: row.is_seen, flagged: row.is_flagged, answered: row.is_answered, draft: row.is_draft, keywords: vec![] };
+    let flags = Flags { seen: row.is_seen, flagged: row.is_flagged, answered: row.is_answered, draft: row.is_draft, keywords };
     let mut touched = Vec::new();
     for (account, remote_id) in messages::message_copies(tx, id).await? {
         actions::enqueue(tx, user, account, &RemoteAction::SetFlags { remote_id, flags: flags.clone() }).await?;

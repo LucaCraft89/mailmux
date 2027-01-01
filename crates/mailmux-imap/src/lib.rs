@@ -36,7 +36,7 @@ pub use error::{untrusted_certificate, untrusted_certificate_fingerprint, ImapEr
 pub use pop3::{Pop3Config, Pop3Provider};
 pub use sync::{make_remote_id, parse_remote_id, REMOTE_ID_SEP};
 
-use sync::{flags_to_imap, to_remote_mailboxes, CursorState, SyncRun};
+use sync::{flag_changes, to_remote_mailboxes, CursorState, SyncRun};
 
 /// Reused connections idle longer than this are NOOP-checked before use (servers
 /// may drop them, or answer the next command with BYE, e.g. after the selected
@@ -180,11 +180,10 @@ impl ImapProvider {
         match action {
             RemoteAction::SetFlags { remote_id, flags } => {
                 Self::locate(conn, remote_id, false).await?;
-                conn.uid_store(
-                    &uids,
-                    &format!("FLAGS.SILENT {}", flags_to_imap(flags)?),
-                )
-                .await
+                for change in flag_changes(flags)? {
+                    conn.uid_store(&uids, &change).await?;
+                }
+                Ok(())
             }
             RemoteAction::Move {
                 remote_id,

@@ -45,6 +45,9 @@
   server that can be reached from the internet
 - A received subject with a hidden line break could add headers to your answer, automatic replies included.
   On Gmail that could send a copy to someone else
+- **Tags set in other programs stay** on IMAP accounts. Opening or starring a message in Mailmux took
+  Thunderbird's tags and the *forwarded* mark off it
+- Answers and forwards show in other programs (IMAP and JMAP), with the arrow next to the message
 - Mail to domains with accents, such as `info@bücher.example`, is sent
 - Pasted recipients such as `"Rossi, Mario" <m@x.example>` stay one. The comma cut them in two
 - **Reply** goes where the sender asks for answers (*Reply-To*). It went to the sender's address, which

@@ -156,6 +156,11 @@ fn header_list(list: &[String]) -> Vec<Address<'static>> {
         .collect()
 }
 
+/// Of a message that refers to another: a forward, as the app names them.
+fn is_forward(subject: &str) -> bool {
+    subject.split_once(':').is_some_and(|(p, _)| ["fwd", "fw"].contains(&p.trim().to_lowercase().as_str()))
+}
+
 /// Without the angle brackets, as the store keeps it.
 fn new_message_id(from_addr: &str) -> String {
     let domain = from_addr.rsplit_once('@').map_or("mailmux.local", |(_, d)| d);
@@ -500,6 +505,12 @@ pub(crate) async fn send_mail(
         // It is sent: a failure here must not make it look unsent.
         if let Err(e) = crate::follow_ups::add(st, user_id, acc.id, &id, req, days).await {
             tracing::warn!(error = ?e, "the reminder for a sent message was not saved");
+        }
+    }
+    if let Some(id) = req.in_reply_to_message {
+        // As above.
+        if let Err(e) = crate::api::mail::answered(st, user_id, MessageId(id), is_forward(&req.subject)).await {
+            tracing::warn!(error = ?e, "a message was not marked as answered");
         }
     }
     let copy = (!provider.capabilities().saves_sent_copy).then(|| sealed.unwrap_or_else(|| build(&files, req.html.as_deref())));
