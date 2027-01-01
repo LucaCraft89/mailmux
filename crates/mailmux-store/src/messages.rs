@@ -50,6 +50,39 @@ pub struct IngestOutcome {
     /// False when the message already existed (same Message-ID or same raw bytes)
     /// and only a new provider copy was recorded.
     pub created: bool,
+    /// The message is the later state of a draft already here, whose content it took over.
+    pub replaced: bool,
+    /// The sender had used the Message-ID for another mail: stored without it.
+    pub id_taken: bool,
+}
+
+/// Mail dated further apart than this is not the same, whatever its Message-ID:
+/// copies keep the date of the original.
+const SAME_MAIL_MINUTES: i64 = 10;
+
+/// What a message with a Message-ID already here is to the one that has it.
+#[derive(Debug, PartialEq)]
+enum Known {
+    /// A copy: in another folder or account, or through a mailing list.
+    Copy,
+    /// Mail programs keep the id of a draft while it is written and when it is sent.
+    Later,
+    /// Scanners, scripts and the like may give all their mail the same id.
+    Other,
+}
+
+fn known(old: (&str, bool, Option<DateTime<Utc>>), new: (&str, bool, Option<DateTime<Utc>>)) -> Known {
+    let ((old_hash, old_draft, old_date), (hash, draft, date)) = (old, new);
+    let both = old_date.zip(date);
+    match (old_draft, draft) {
+        _ if old_hash == hash => Known::Copy,
+        (true, true) if both.is_some_and(|(o, n)| n < o) => Known::Copy,
+        (true, _) => Known::Later,
+        // What is left of the draft of something sent.
+        (false, true) => Known::Copy,
+        (false, false) if both.is_some_and(|(o, n)| (n - o).num_minutes().abs() >= SAME_MAIL_MINUTES) => Known::Other,
+        (false, false) => Known::Copy,
+    }
 }
 
 pub(crate) async fn record_change(tx: &mut Tx, user: UserId, entity: &str, id: Uuid, op: &str) -> Result<()> {
@@ -90,61 +123,98 @@ pub async fn ingest(
         .execute(&mut **tx)
         .await?;
 
-    let existing: Option<Uuid> = match &msg.message_id_hdr {
-        Some(mid) => sqlx::query_scalar("SELECT id FROM messages WHERE message_id_hdr = $1")
-            .bind(mid)
-            .fetch_optional(&mut **tx)
-            .await?,
-        None => sqlx::query_scalar("SELECT id FROM messages WHERE message_id_hdr IS NULL AND blob_hash = $1 LIMIT 1")
-            .bind(&msg.blob_hash)
-            .fetch_optional(&mut **tx)
-            .await?,
-    };
-
-    let (id, created) = match existing {
-        Some(id) => (id, false),
-        None => {
-            let id = MessageId::new().0;
-            sqlx::query(
-                "INSERT INTO messages (id, user_id, account_id, blob_hash, message_id_hdr, in_reply_to, references_hdr,
-                    subject, normalized_subject, from_addr, from_name, to_addrs, cc_addrs, bcc_addrs, date, size,
-                    snippet, has_attachments, attachment_names, sender_verified, category, files, code, search_tsv)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,lower($10),$11,$12,$13,$14,$15,$16,$17,$18,$19,$21,$22,$23,$24,
-                    setweight(to_tsvector('simple', unaccent(coalesce($8,''))), 'A') ||
-                    setweight(to_tsvector('simple', unaccent($11 || ' ' || $10)), 'B') ||
-                    setweight(to_tsvector('simple', unaccent(array_to_string($19, ' '))), 'C') ||
-                    setweight(to_tsvector('simple', unaccent(left($20, 200000))), 'D'))",
-            )
-            .bind(id)
-            .bind(user.0)
+    let draft = flags.draft
+        || sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM mailboxes WHERE account_id = $1 AND remote_id = ANY($2) AND role = 'drafts')")
             .bind(account.0)
-            .bind(&msg.blob_hash)
-            .bind(&msg.message_id_hdr)
-            .bind(&msg.in_reply_to)
-            .bind(&msg.references)
-            .bind(&msg.subject)
-            .bind(&msg.normalized_subject)
-            .bind(&msg.from_addr)
-            .bind(&msg.from_name)
-            .bind(lower_all(&msg.to_addrs))
-            .bind(lower_all(&msg.cc_addrs))
-            .bind(lower_all(&msg.bcc_addrs))
-            .bind(msg.date)
-            .bind(msg.size)
-            .bind(&msg.snippet)
-            .bind(msg.has_attachments)
-            .bind(&msg.attachment_names)
-            .bind(&msg.body_text)
-            .bind(msg.sender_verified)
-            .bind(&msg.category)
-            .bind(&msg.files)
-            .bind(&msg.code)
-            .execute(&mut **tx)
+            .bind(mailboxes)
+            .fetch_one(&mut **tx)
             .await?;
-            crate::contacts::record(tx, user, msg).await?;
-            (id, true)
+    let mut message_id_hdr = msg.message_id_hdr.as_deref();
+    let mut existing: Option<Uuid> = None;
+    let mut replaced = false;
+    let mut leftover = false;
+    if let Some(mid) = message_id_hdr {
+        let old: Option<(Uuid, String, bool, Option<DateTime<Utc>>)> = sqlx::query_as(
+            "SELECT m.id, m.blob_hash, m.is_draft OR EXISTS (SELECT 1 FROM message_mailboxes mm JOIN mailboxes mb ON mb.id = mm.mailbox_id
+                 WHERE mm.message_id = m.id AND mb.role = 'drafts'), m.date
+             FROM messages m WHERE m.message_id_hdr = $1",
+        )
+        .bind(mid)
+        .fetch_optional(&mut **tx)
+        .await?;
+        if let Some((id, hash, was_draft, date)) = old {
+            match known((&hash, was_draft, date), (&msg.blob_hash, draft, msg.date)) {
+                Known::Copy => {
+                    existing = Some(id);
+                    leftover = draft && !was_draft;
+                }
+                Known::Later => (existing, replaced) = (Some(id), true),
+                Known::Other => message_id_hdr = None,
+            }
         }
-    };
+    }
+    if message_id_hdr.is_none() {
+        existing = sqlx::query_scalar("SELECT id FROM messages WHERE message_id_hdr IS NULL AND blob_hash = $1 LIMIT 1")
+            .bind(&msg.blob_hash)
+            .fetch_optional(&mut **tx)
+            .await?;
+    }
+
+    let created = existing.is_none();
+    let id = existing.unwrap_or_else(|| MessageId::new().0);
+    if created || replaced {
+        sqlx::query(
+            "INSERT INTO messages (id, user_id, account_id, blob_hash, message_id_hdr, in_reply_to, references_hdr,
+                subject, normalized_subject, from_addr, from_name, to_addrs, cc_addrs, bcc_addrs, date, size,
+                snippet, has_attachments, attachment_names, sender_verified, category, files, code, search_tsv)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,lower($10),$11,$12,$13,$14,$15,$16,$17,$18,$19,$21,$22,$23,$24,
+                setweight(to_tsvector('simple', unaccent(coalesce($8,''))), 'A') ||
+                setweight(to_tsvector('simple', unaccent($11 || ' ' || $10)), 'B') ||
+                setweight(to_tsvector('simple', unaccent(array_to_string($19, ' '))), 'C') ||
+                setweight(to_tsvector('simple', unaccent(left($20, 200000))), 'D'))
+             ON CONFLICT (id) DO UPDATE SET blob_hash = EXCLUDED.blob_hash, in_reply_to = EXCLUDED.in_reply_to,
+                references_hdr = EXCLUDED.references_hdr, subject = EXCLUDED.subject,
+                normalized_subject = EXCLUDED.normalized_subject, from_addr = EXCLUDED.from_addr,
+                from_name = EXCLUDED.from_name, to_addrs = EXCLUDED.to_addrs, cc_addrs = EXCLUDED.cc_addrs,
+                bcc_addrs = EXCLUDED.bcc_addrs, date = EXCLUDED.date, size = EXCLUDED.size, snippet = EXCLUDED.snippet,
+                has_attachments = EXCLUDED.has_attachments, attachment_names = EXCLUDED.attachment_names,
+                sender_verified = EXCLUDED.sender_verified, category = EXCLUDED.category, files = EXCLUDED.files,
+                code = EXCLUDED.code, search_tsv = EXCLUDED.search_tsv",
+        )
+        .bind(id)
+        .bind(user.0)
+        .bind(account.0)
+        .bind(&msg.blob_hash)
+        .bind(message_id_hdr)
+        .bind(&msg.in_reply_to)
+        .bind(&msg.references)
+        .bind(&msg.subject)
+        .bind(&msg.normalized_subject)
+        .bind(&msg.from_addr)
+        .bind(&msg.from_name)
+        .bind(lower_all(&msg.to_addrs))
+        .bind(lower_all(&msg.cc_addrs))
+        .bind(lower_all(&msg.bcc_addrs))
+        .bind(msg.date)
+        .bind(msg.size)
+        .bind(&msg.snippet)
+        .bind(msg.has_attachments)
+        .bind(&msg.attachment_names)
+        .bind(&msg.body_text)
+        .bind(msg.sender_verified)
+        .bind(&msg.category)
+        .bind(&msg.files)
+        .bind(&msg.code)
+        .execute(&mut **tx)
+        .await?;
+        if replaced {
+            sqlx::query("DELETE FROM message_vectors WHERE message_id = $1").bind(id).execute(&mut **tx).await?;
+        }
+        // Nobody was written to yet.
+        if !draft {
+            crate::contacts::record(tx, user, msg).await?;
+        }
+    }
 
     sqlx::query(
         "INSERT INTO message_copies (user_id, account_id, remote_id, message_id, mailboxes) VALUES ($1,$2,$3,$4,$5)
@@ -159,9 +229,11 @@ pub async fn ingest(
     .execute(&mut **tx)
     .await?;
 
+    // What was sent is no draft for a draft of it left behind.
+    let flags = &Flags { draft: flags.draft && !leftover, ..flags.clone() };
     apply_state(tx, user, account, remote_id, MessageId(id), mailboxes, flags, !created).await?;
     record_change(tx, user, "message", id, "upsert").await?;
-    Ok(IngestOutcome { message_id: MessageId(id), created })
+    Ok(IngestOutcome { message_id: MessageId(id), created, replaced, id_taken: msg.message_id_hdr.is_some() && message_id_hdr.is_none() })
 }
 
 fn lower_all(v: &[String]) -> Vec<String> {
@@ -1775,6 +1847,75 @@ pub(crate) mod tests {
     use super::*;
     use crate::{accounts, testutil, users::{NewUser, Role}};
     use mailmux_core::{MailboxRole, ProviderKind, RemoteMailbox};
+
+    #[test]
+    fn the_same_id_is_a_copy_a_later_draft_or_another_mail() {
+        let at = |m: i64| DateTime::from_timestamp(1_800_000_000 + m * 60, 0);
+        let (mail, draft) = (false, true);
+        assert_eq!(known(("a", mail, at(0)), ("a", mail, at(999))), Known::Copy, "same bytes");
+        assert_eq!(known(("a", mail, at(0)), ("b", mail, at(0))), Known::Copy, "another account or a list");
+        assert_eq!(known(("a", mail, at(0)), ("b", mail, None)), Known::Copy);
+        assert_eq!(known(("a", mail, at(0)), ("b", mail, at(60))), Known::Other);
+        assert_eq!(known(("a", mail, at(60)), ("b", mail, at(0))), Known::Other, "read from the newest on");
+        assert_eq!(known(("a", draft, at(0)), ("b", draft, at(0))), Known::Later);
+        assert_eq!(known(("a", draft, at(5)), ("b", draft, at(0))), Known::Copy, "an older state");
+        assert_eq!(known(("a", draft, at(0)), ("b", mail, at(60))), Known::Later, "sent");
+        assert_eq!(known(("a", mail, at(0)), ("b", draft, at(60))), Known::Copy);
+    }
+
+    #[tokio::test]
+    #[ignore = "needs postgres"]
+    async fn a_draft_is_kept_as_it_was_last_and_a_reused_id_hides_nothing() {
+        let store = testutil::store().await;
+        let email = format!("k{}@example.com", Uuid::new_v4());
+        let u = store
+            .create_user(NewUser { id: UserId::new(), email: &email, display_name: "K", password_hash: None, role: Role::User, wrapped_dek: b"k" })
+            .await
+            .unwrap();
+        let mut tx = store.user_tx(u.id).await.unwrap();
+        let acc = accounts::create_account(&mut tx, u.id, ProviderKind::Imap, "me@x.example", "", b"c").await.unwrap();
+        let folder = |n: &str, role| RemoteMailbox { remote_id: n.into(), name: n.into(), role, delimiter: None, selectable: true };
+        let folders = [folder("INBOX", MailboxRole::Inbox), folder("Drafts", MailboxRole::Drafts), folder("Sent", MailboxRole::Sent)];
+        accounts::sync_mailboxes(&mut tx, u.id, acc.id, &folders).await.unwrap();
+        async fn put(tx: &mut Tx, (u, acc): (UserId, AccountId), remote: &str, hash: &str, subject: &str, minutes: i64) -> (IngestOutcome, (String, bool), i32) {
+            let mut m = sample("k1@x", hash);
+            m.subject = subject.into();
+            m.from_addr = "me@x.example".into();
+            m.to_addrs = vec!["nia@x.example".into()];
+            m.date = DateTime::from_timestamp(1_800_000_000 + minutes * 60, 0);
+            let place = remote.split('/').next().unwrap().to_string();
+            let flags = Flags { draft: place == "Drafts", ..Default::default() };
+            let o = ingest(tx, u, acc, remote, &[place], &flags, &m).await.unwrap();
+            let row = sqlx::query_as("SELECT subject, is_draft FROM messages WHERE id = $1").bind(o.message_id.0).fetch_one(&mut **tx).await.unwrap();
+            let written = sqlx::query_scalar("SELECT coalesce(max(sent_count), 0) FROM contacts WHERE email = 'nia@x.example'").fetch_one(&mut **tx).await.unwrap();
+            (o, row, written)
+        }
+        let who = (u.id, acc.id);
+        let (first, _, written) = put(&mut tx, who, "Drafts/1", "k1", "Hi", 0).await;
+        assert!(first.created && written == 0);
+        let (o, row, written) = put(&mut tx, who, "Drafts/2", "k2", "Hike on Sat", 1).await;
+        assert!(!o.created && o.replaced && o.message_id == first.message_id && written == 0);
+        assert_eq!(row, ("Hike on Sat".into(), true));
+        let (o, row, written) = put(&mut tx, who, "Sent/1", "k3", "Hike on Saturday", 60).await;
+        assert!(o.replaced && o.message_id == first.message_id && written == 1);
+        assert_eq!(row, ("Hike on Saturday".into(), false));
+        for r in ["Drafts/1", "Drafts/2"] {
+            remove_copy(&mut tx, u.id, acc.id, r, false).await.unwrap();
+        }
+        let (o, row, _) = put(&mut tx, who, "Drafts/3", "k2", "Hike on Sat", 1).await;
+        assert!(!o.created && !o.replaced);
+        assert_eq!(row, ("Hike on Saturday".into(), false), "a draft left behind");
+        remove_copy(&mut tx, u.id, acc.id, "Drafts/3", false).await.unwrap();
+
+        let (o, _, _) = put(&mut tx, who, "INBOX/1", "k4", "Hike on Saturday", 60).await;
+        assert!(!o.created && !o.replaced, "the copy a list sends back");
+        let (other, _, _) = put(&mut tx, who, "INBOX/2", "k5", "Scan", 5000).await;
+        assert!(other.created && other.id_taken);
+        let (again, _, _) = put(&mut tx, who, "INBOX/3", "k5", "Scan", 5000).await;
+        assert!(!again.created && again.message_id == other.message_id, "moved or read anew");
+        tx.rollback().await.unwrap();
+        store.delete_user(u.id).await.unwrap();
+    }
 
     #[test]
     fn a_row_names_two_files_and_counts_each_once() {
