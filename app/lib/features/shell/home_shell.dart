@@ -757,13 +757,14 @@ class _SearchOptions extends ConsumerWidget {
     final l = context.l10n;
     final small = Theme.of(context).textTheme.bodySmall;
     final views = ref.read(selectedViewProvider.notifier);
-    final (can, pending) = ref.watch(
-      threadListProvider(view).select((s) => (s.canSearchMeaning, s.pending)),
+    final (can, pending, begins) = ref.watch(
+      threadListProvider(view)
+          .select((s) => (s.canSearchMeaning, s.pending, s.begins)),
     );
     final scoped = !view.isUnscoped;
     final meaning = can || view.byMeaning;
     final hasAi = ref.watch(aiProvider) != null;
-    if (!scoped && !meaning && !hasAi) {
+    if (!scoped && !meaning && !hasAi && !begins) {
       return const SizedBox(width: double.infinity);
     }
     return Padding(
@@ -819,6 +820,8 @@ class _SearchOptions extends ConsumerWidget {
             ),
           ],
           if (pending > 0) Text(l.searchMeaningPending(pending), style: small),
+          if (begins)
+            Text(l.searchBegins, key: const Key('search.begins'), style: small),
         ],
       ),
     );

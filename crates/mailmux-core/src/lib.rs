@@ -7,6 +7,7 @@
 pub mod ids;
 pub mod mailbox;
 pub mod provider;
+pub mod words;
 
 pub use ids::*;
 pub use mailbox::*;

@@ -47,6 +47,10 @@
   On Gmail that could send a copy to someone else
 - **Continue writing**: a draft saved in another mail program opens in Mailmux's composer, with its
   recipients and files. Once it is sent, the original goes to Trash
+- **Search finds more:** parts of joined words (`report` finds `report_final_v2.pdf`, `example` finds
+  `www.example.org`), words in Chinese, Japanese and other scripts without spaces, and beginnings of words with
+  `invoic*`. When no mail has the word, words that begin like it are looked for. Older mail is
+  prepared for this in the background after the update
 - **Drafts written on elsewhere show their latest text.** Gmail's website, Thunderbird and others keep the
   identity of a draft while it changes and when it is sent; Mailmux showed the first version it saw, and
   sometimes did so for the sent message too. Mail already stored that way is not read again

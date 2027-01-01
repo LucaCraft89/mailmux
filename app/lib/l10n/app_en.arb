@@ -4149,5 +4149,6 @@
         "type": "String"
       }
     }
-  }
+  },
+  "searchBegins": "No mail has exactly these words. This mail has words that begin with them."
 }

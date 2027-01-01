@@ -172,15 +172,37 @@ impl Builder {
         format!("m.date {op} now() - make_interval({unit} => {p})")
     }
 
+    /// Or else by the parts of `word`.
+    fn or_parts(&mut self, whole: String, word: &str) -> String {
+        let parts = mailmux_core::words::query_parts(word);
+        if parts.is_empty() {
+            return whole;
+        }
+        let p = self.text(parts);
+        format!("({whole} OR m.search_tsv @@ plainto_tsquery('simple', unaccent({p})))")
+    }
+
     fn term(&mut self, t: &Term) -> String {
         match t {
             Term::Text(s) => {
                 let p = self.text(s.as_str());
-                format!("m.search_tsv @@ websearch_to_tsquery('simple', unaccent({p}))")
+                let whole = format!("m.search_tsv @@ websearch_to_tsquery('simple', unaccent({p}))");
+                self.or_parts(whole, s)
+            }
+            Term::Begins(s) => {
+                let words = s.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty());
+                let all: Vec<String> = words
+                    .map(|w| {
+                        let p = self.text(w);
+                        format!("m.search_tsv @@ to_tsquery('simple', quote_literal(unaccent({p})) || ':*')")
+                    })
+                    .collect();
+                format!("({})", all.join(" AND "))
             }
             Term::Phrase(s) => {
                 let p = self.text(s.as_str());
-                format!("m.search_tsv @@ phraseto_tsquery('simple', unaccent({p}))")
+                let whole = format!("m.search_tsv @@ phraseto_tsquery('simple', unaccent({p}))");
+                if s.contains(char::is_whitespace) { whole } else { self.or_parts(whole, s) }
             }
             Term::From(s) => {
                 let p = self.text(value_pattern(s));

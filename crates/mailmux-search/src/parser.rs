@@ -239,6 +239,8 @@ impl Parser {
         quoted: bool,
     ) -> Result<Option<Node>, ParseError> {
         let value = value.trim();
+        // These look anywhere in a name or a subject already.
+        let value = if quoted { value } else { value.trim_end_matches('*') };
         if value.is_empty() {
             return Ok(None);
         }
@@ -319,8 +321,11 @@ fn text_term(text: &str, quoted: bool) -> Option<Node> {
         return None;
     }
     let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let begins = text.strip_suffix('*').filter(|t| t.chars().filter(|c| c.is_alphanumeric()).count() > 1);
     Some(Node::Term(if quoted {
         Term::Phrase(collapsed)
+    } else if let Some(start) = begins {
+        Term::Begins(start.to_string())
     } else {
         Term::Text(collapsed)
     }))

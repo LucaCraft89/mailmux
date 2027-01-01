@@ -124,6 +124,7 @@ class ThreadListState {
     this.highlight = const [],
     this.canSearchMeaning = false,
     this.pending = 0,
+    this.begins = false,
   });
 
   final List<ThreadSummary> items;
@@ -140,6 +141,9 @@ class ThreadListState {
 
   /// Messages a search by meaning cannot find yet.
   final int pending;
+
+  /// Found by the beginnings of the words looked for.
+  final bool begins;
 
   ThreadListState copyWith({
     List<ThreadSummary>? items,
@@ -158,6 +162,7 @@ class ThreadListState {
     highlight: highlight ?? this.highlight,
     canSearchMeaning: canSearchMeaning,
     pending: pending,
+    begins: begins,
   );
 }
 
@@ -240,6 +245,7 @@ class ThreadListController extends Notifier<ThreadListState> {
           highlight: r.highlight,
           canSearchMeaning: r.canSearchMeaning,
           pending: r.pending ?? 0,
+          begins: r.begins,
         );
       } else {
         final limit = state.items.length.clamp(pageSize, maxPage);

@@ -66,6 +66,7 @@ void main() {
           threadJson('s', 'Found ${q['account'] == second ? 'home' : 'all'}'),
         ],
         'highlight': <String>[],
+        if (q['q'] == 'hel') 'begins': true,
       }),
       _ => jsonResponse({'error': 'not found'}, 404),
     };
@@ -126,6 +127,13 @@ void main() {
     await settle(tester);
     expect(find.text('Found all'), findsOneWidget);
     expect(find.byKey(const Key('search.everywhere')), findsNothing);
+
+    // Found by the beginning of the word: it says so.
+    expect(find.byKey(const Key('search.begins')), findsNothing);
+    await tester.enterText(find.byKey(const Key('search.bar')), 'hel');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await settle(tester);
+    expect(find.byKey(const Key('search.begins')), findsOneWidget);
   });
 
   testWidgets('switching accounts keeps the folder; the pick is remembered', (
