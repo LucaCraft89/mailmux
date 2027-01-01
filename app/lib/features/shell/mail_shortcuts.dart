@@ -115,10 +115,7 @@ class _MailShortcutsState extends ConsumerState<MailShortcuts> {
   List<String> _targets() {
     final picked = ref.read(threadSelectionProvider);
     if (picked.isNotEmpty) {
-      return [
-        for (final t in _items)
-          if (picked.contains(t.id)) t.id,
-      ];
+      return ref.read(threadSelectionProvider.notifier).among(_items);
     }
     final current = ref.read(selectedThreadProvider);
     return current == null ? const [] : [current];

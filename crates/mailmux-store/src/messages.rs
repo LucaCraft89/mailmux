@@ -159,7 +159,7 @@ pub async fn ingest(
     .execute(&mut **tx)
     .await?;
 
-    apply_state(tx, user, account, MessageId(id), mailboxes, flags, !created).await?;
+    apply_state(tx, user, account, remote_id, MessageId(id), mailboxes, flags, !created).await?;
     record_change(tx, user, "message", id, "upsert").await?;
     Ok(IngestOutcome { message_id: MessageId(id), created })
 }
@@ -170,18 +170,30 @@ fn lower_all(v: &[String]) -> Vec<String> {
 
 /// Set flags and replace this account's mailbox memberships for a message.
 /// `additive` keeps memberships from other copies in the same account
-/// (IMAP: one copy per folder).
+/// (IMAP: one copy per folder). What the user changed and the provider has not
+/// been told yet stays as the user wants it.
+#[allow(clippy::too_many_arguments)]
 async fn apply_state(
     tx: &mut Tx,
     user: UserId,
     account: AccountId,
+    remote_id: &str,
     id: MessageId,
     mailboxes: &[String],
     flags: &Flags,
     additive: bool,
 ) -> Result<()> {
+    let (marking, moving): (bool, bool) = sqlx::query_as(
+        "SELECT coalesce(bool_or(action->>'op' = 'set_flags'), false), coalesce(bool_or(action->>'op' <> 'set_flags'), false)
+         FROM pending_actions WHERE account_id = $1 AND action->>'remote_id' = $2",
+    )
+    .bind(account.0)
+    .bind(remote_id)
+    .fetch_one(&mut **tx)
+    .await?;
     sqlx::query(
-        "UPDATE messages SET is_seen = $2, is_flagged = $3, is_answered = $4, is_draft = $5, keywords = $6
+        "UPDATE messages SET is_seen = CASE WHEN $7 THEN is_seen ELSE $2 END, is_flagged = CASE WHEN $7 THEN is_flagged ELSE $3 END,
+             is_answered = $4, is_draft = $5, keywords = $6
          WHERE id = $1",
     )
     .bind(id.0)
@@ -190,9 +202,17 @@ async fn apply_state(
     .bind(flags.answered)
     .bind(flags.draft)
     .bind(&flags.keywords)
+    .bind(marking)
     .execute(&mut **tx)
     .await?;
+    if moving {
+        return Ok(());
+    }
+    set_places(tx, user, account, id, mailboxes, additive).await
+}
 
+/// Put a message in `mailboxes` of `account`; unless `additive`, in no other.
+async fn set_places(tx: &mut Tx, user: UserId, account: AccountId, id: MessageId, mailboxes: &[String], additive: bool) -> Result<()> {
     if !additive {
         sqlx::query(
             "DELETE FROM message_mailboxes mm USING mailboxes mb
@@ -244,12 +264,28 @@ pub async fn update_copy(
     // folder) each copy only adds its own folder.
     if authoritative {
         let all = copies_mailboxes(tx, id, account).await?;
-        apply_state(tx, user, account, MessageId(id), &all, flags, false).await?;
+        apply_state(tx, user, account, remote_id, MessageId(id), &all, flags, false).await?;
     } else {
-        apply_state(tx, user, account, MessageId(id), mailboxes, flags, true).await?;
+        apply_state(tx, user, account, remote_id, MessageId(id), mailboxes, flags, true).await?;
     }
     record_change(tx, user, "message", id, "upsert").await?;
     Ok(Some(MessageId(id)))
+}
+
+/// A change the provider refused: back to the mailboxes it last reported.
+pub async fn as_reported(tx: &mut Tx, user: UserId, account: AccountId, remote_id: &str) -> Result<()> {
+    let id: Option<Uuid> = sqlx::query_scalar("SELECT message_id FROM message_copies WHERE account_id = $1 AND remote_id = $2")
+        .bind(account.0)
+        .bind(remote_id)
+        .fetch_optional(&mut **tx)
+        .await?;
+    let Some(id) = id else { return Ok(()) };
+    let all = copies_mailboxes(tx, id, account).await?;
+    if !all.is_empty() {
+        set_places(tx, user, account, MessageId(id), &all, false).await?;
+        record_change(tx, user, "message", id, "upsert").await?;
+    }
+    Ok(())
 }
 
 /// Every mailbox any copy of message `id` in `account` is in, as last
@@ -721,7 +757,8 @@ const SUMMARY: &str = "t.id, t.subject, t.last_date, t.snoozed_until, t.muted,
 /// first along `threads_page`, and stops when the page is full. Only the
 /// conditions in use are written out, so that the planner can also start from
 /// a small folder.
-fn list_sql(q: &ThreadQuery<'_>) -> String {
+/// The threads of `q`, or only their ids.
+fn list_sql(q: &ThreadQuery<'_>, ids: bool) -> String {
     let mut msgs = String::new();
     if let Some(within) = q.within {
         msgs += &format!(" AND {within}");
@@ -780,6 +817,14 @@ fn list_sql(q: &ThreadQuery<'_>) -> String {
         );
     }
     let any = has("true");
+    if ids {
+        return format!(
+            "SELECT t.id FROM threads t
+             WHERE t.user_id = nullif(current_setting('mailmux.user_id', true), '')::uuid{any}{cond}
+             ORDER BY t.last_date DESC NULLS LAST, t.id DESC
+             LIMIT $3"
+        );
+    }
     format!(
         "WITH page AS MATERIALIZED (
              SELECT t.id FROM threads t
@@ -794,14 +839,28 @@ fn list_sql(q: &ThreadQuery<'_>) -> String {
 }
 
 pub async fn list_threads(tx: &mut Tx, q: &ThreadQuery<'_>) -> Result<Vec<ThreadSummary>> {
+    Ok(list_rows(tx, q, false, q.limit.clamp(1, 200)).await?.iter().map(row_to_summary).collect())
+}
+
+/// The ids of all threads [`list_threads`] would page through, up to `q.limit`.
+pub async fn list_thread_ids(tx: &mut Tx, q: &ThreadQuery<'_>) -> Result<Vec<Uuid>> {
+    Ok(list_rows(tx, q, true, q.limit).await?.iter().map(|r| r.get("id")).collect())
+}
+
+/// The accounts with mail in `threads`.
+pub async fn thread_accounts(tx: &mut Tx, threads: &[Uuid]) -> Result<Vec<Uuid>> {
+    Ok(sqlx::query_scalar("SELECT DISTINCT account_id FROM messages WHERE thread_id = ANY($1)").bind(threads).fetch_all(&mut **tx).await?)
+}
+
+async fn list_rows(tx: &mut Tx, q: &ThreadQuery<'_>, ids: bool, limit: i64) -> Result<Vec<sqlx::postgres::PgRow>> {
     // The folders of the role, by id: the planner knows how full each one is.
     let folders: Vec<Uuid> = match q.role {
         Some(role) if !q.snoozed => {
-            let ids = sqlx::query_scalar("SELECT id FROM mailboxes WHERE role = $1").bind(role).fetch_all(&mut **tx).await?;
-            if ids.is_empty() {
+            let boxes = sqlx::query_scalar("SELECT id FROM mailboxes WHERE role = $1").bind(role).fetch_all(&mut **tx).await?;
+            if boxes.is_empty() {
                 return Ok(Vec::new());
             }
-            ids
+            boxes
         }
         _ => Vec::new(),
     };
@@ -811,19 +870,18 @@ pub async fn list_threads(tx: &mut Tx, q: &ThreadQuery<'_>) -> Result<Vec<Thread
         others.extend(crate::tabs::BUILT_IN.iter().filter(|t| **t != "primary").map(|t| t.to_string()));
         others.extend(crate::tabs::list(tx).await?.iter().map(|t| t.id.to_string()));
     }
-    let sql = list_sql(q);
-    let rows = sqlx::query(&sql)
+    let sql = list_sql(q, ids);
+    Ok(sqlx::query(&sql)
     .bind(folders)
     .bind(q.before)
-    .bind(q.limit.clamp(1, 200))
+    .bind(limit)
     .bind(q.before_id.map(|t| t.0))
     .bind(q.mailbox.map(|m| m.0))
     .bind(others)
     .bind(q.category)
     .bind(q.label)
     .fetch_all(&mut **tx)
-    .await?;
-    Ok(rows.iter().map(row_to_summary).collect())
+    .await?)
 }
 
 fn row_to_summary(r: &sqlx::postgres::PgRow) -> ThreadSummary {
@@ -1019,6 +1077,24 @@ pub async fn search_threads(
         .fetch_all(&mut **tx)
         .await?;
     Ok(rows.iter().map(row_to_summary).collect())
+}
+
+/// The ids of all threads [`search_threads`] would page through, up to `limit`.
+pub async fn search_thread_ids(
+    tx: &mut Tx,
+    where_sql: &str,
+    bind: impl FnOnce(
+        sqlx::query::Query<'_, sqlx::Postgres, sqlx::postgres::PgArguments>,
+    ) -> sqlx::query::Query<'_, sqlx::Postgres, sqlx::postgres::PgArguments>,
+    limit: i64,
+) -> Result<Vec<Uuid>> {
+    let sql = format!(
+        "WITH hits AS (SELECT DISTINCT m.thread_id FROM messages m WHERE ({where_sql}) AND m.thread_id IS NOT NULL)
+         SELECT t.id FROM hits JOIN threads t ON t.id = hits.thread_id
+         ORDER BY t.last_date DESC NULLS LAST, t.id DESC LIMIT $1"
+    );
+    let rows = bind(sqlx::query(&sql).bind(limit)).fetch_all(&mut **tx).await?;
+    Ok(rows.iter().map(|r| r.get("id")).collect())
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1960,6 +2036,62 @@ pub(crate) mod tests {
         // Deleting it leaves the Sent Items copy where it is.
         remove_copy(&mut tx, u.id, acc.id, "item-in", false).await.unwrap();
         assert_eq!(boxes(&mut tx, id).await, ["sent"]);
+        tx.rollback().await.unwrap();
+    }
+
+    /// A sync that reports an archived message as read before the provider
+    /// has been told of the move must not put it back.
+    #[tokio::test]
+    #[ignore = "needs postgres"]
+    async fn a_sync_leaves_alone_what_still_waits() {
+        let store = testutil::store().await;
+        let email = format!("w{}@example.com", Uuid::new_v4());
+        let u = store
+            .create_user(NewUser { id: UserId::new(), email: &email, display_name: "W", password_hash: None, role: Role::User, wrapped_dek: b"k" })
+            .await
+            .unwrap();
+        let mut tx = store.user_tx(u.id).await.unwrap();
+        let mb = |id: &str, role| RemoteMailbox { remote_id: id.into(), name: id.into(), role, delimiter: None, selectable: true };
+        let acc = accounts::create_account(&mut tx, u.id, ProviderKind::Imap, "me@imap.example", "", b"c").await.unwrap();
+        accounts::sync_mailboxes(&mut tx, u.id, acc.id, &[mb("INBOX", MailboxRole::Inbox), mb("Archive", MailboxRole::Archive)]).await.unwrap();
+        let boxes = accounts::list_mailboxes(&mut tx, None).await.unwrap();
+        let at = |role: &str| boxes.iter().find(|b| b.role == role).unwrap().id;
+        let (rid, inbox, f) = ("INBOX\u{1F}1\u{1F}3", ["INBOX".to_string()], Flags::default());
+        let id = ingest(&mut tx, u.id, acc.id, rid, &inbox, &f, &sample("wait@x", "ww")).await.unwrap().message_id;
+
+        set_local_flags(&mut tx, u.id, id, None, Some(true)).await.unwrap();
+        let star = mailmux_core::RemoteAction::SetFlags { remote_id: rid.into(), flags: Flags { flagged: true, ..f.clone() } };
+        let star = crate::actions::enqueue(&mut tx, u.id, acc.id, &star).await.unwrap();
+        move_local(&mut tx, u.id, id, &[at("inbox")], Some(at("archive"))).await.unwrap();
+        let go = mailmux_core::RemoteAction::Move { remote_id: rid.into(), to_mailbox: "Archive".into() };
+        let go = crate::actions::enqueue(&mut tx, u.id, acc.id, &go).await.unwrap();
+
+        let seen = Flags { seen: true, ..f };
+        update_copy(&mut tx, u.id, acc.id, rid, &inbox, &seen, false).await.unwrap();
+        let m = get_message(&mut tx, id).await.unwrap();
+        assert!(m.is_flagged);
+        assert_eq!(m.mailboxes, ["archive:Archive"]);
+
+        // The star is set, so what the server says about flags counts again.
+        crate::actions::done(&mut tx, star).await.unwrap();
+        update_copy(&mut tx, u.id, acc.id, rid, &inbox, &seen, false).await.unwrap();
+        let m = get_message(&mut tx, id).await.unwrap();
+        assert!(m.is_seen && !m.is_flagged);
+        assert_eq!(m.mailboxes, ["archive:Archive"]);
+
+        // The server refused the move.
+        crate::actions::done(&mut tx, go).await.unwrap();
+        as_reported(&mut tx, u.id, acc.id, rid).await.unwrap();
+        assert_eq!(get_message(&mut tx, id).await.unwrap().mailboxes, ["inbox:INBOX"]);
+
+        // Selecting all finds it, in the list and in a search.
+        let q = ThreadQuery { role: Some("inbox"), limit: 10, ..Default::default() };
+        sqlx::query("INSERT INTO threads (id, user_id) VALUES ($1, $2)").bind(id.0).bind(u.id.0).execute(&mut *tx).await.unwrap();
+        sqlx::query("UPDATE messages SET thread_id = $1 WHERE id = $1").bind(id.0).execute(&mut *tx).await.unwrap();
+        assert_eq!(list_thread_ids(&mut tx, &q).await.unwrap(), [id.0]);
+        assert_eq!(search_thread_ids(&mut tx, "m.is_seen", |q| q, 10).await.unwrap(), [id.0]);
+        assert!(search_thread_ids(&mut tx, "m.is_flagged", |q| q, 10).await.unwrap().is_empty());
+        assert_eq!(thread_accounts(&mut tx, &[id.0]).await.unwrap(), [acc.id.0]);
         tx.rollback().await.unwrap();
     }
 

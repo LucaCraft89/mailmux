@@ -108,6 +108,8 @@ void main() {
     await settle(tester);
     await tester.tap(find.byKey(const Key('select.t2')));
     await settle(tester);
+    await tester.tap(find.byKey(const Key('bulk.more')));
+    await settle(tester, 4);
     await tester.tap(find.byKey(const Key('bulk.label')));
     await settle(tester);
     await tester.tap(find.byKey(const Key('labels.pick.L2')));

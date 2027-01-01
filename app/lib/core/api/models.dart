@@ -978,8 +978,26 @@ class ThreadActionResult {
     this.skipped = const [],
     this.more = false,
     this.queued = false,
+    this.undo = const [],
   });
+
+  /// The [parts] of one action done in several steps.
+  factory ThreadActionResult.all(List<ThreadActionResult> parts) =>
+      parts.length == 1
+      ? parts.single
+      : ThreadActionResult(
+          changed: parts.fold(0, (n, p) => n + p.changed),
+          queued: parts.any((p) => p.queued),
+          skipped: {
+            for (final p in parts)
+              for (final s in p.skipped) (s.accountId, s.reason): s,
+          }.values.toList(),
+          undo: [for (final p in parts) ...p.undo],
+        );
   final int changed;
+
+  /// What puts the messages back where they were (`POST /threads/restore`).
+  final List<Object?> undo;
 
   /// The server is away: it will be done when it is back.
   final bool queued;
@@ -991,10 +1009,31 @@ class ThreadActionResult {
   factory ThreadActionResult.fromJson(Json j) => ThreadActionResult(
     changed: jInt(j, 'changed'),
     more: jBool(j, 'more'),
+    undo: j['undo'] as List? ?? const [],
     skipped: [
       for (final s in (j['skipped'] as List? ?? const []))
         if (s is Map<String, dynamic>) SkippedAccount.fromJson(s),
     ],
+  );
+}
+
+/// The ids of all conversations in a list, loaded or not.
+class AllThreads {
+  const AllThreads({
+    required this.ids,
+    this.more = false,
+    this.accountIds = const {},
+  });
+  final List<String> ids;
+
+  /// There are others: these are the newest.
+  final bool more;
+  final Set<String> accountIds;
+
+  factory AllThreads.fromJson(Json j) => AllThreads(
+    ids: jStringList(j, 'ids'),
+    more: jBool(j, 'more'),
+    accountIds: jStringList(j, 'account_ids').toSet(),
   );
 }
 

@@ -67,24 +67,64 @@ pub async fn list_threads(
 ) -> ApiResult<Json<Vec<ThreadSummary>>> {
     let mut tx = st.store.user_tx(user.id).await?;
     let within = within(&mut tx, p.account, p.address.as_deref(), p.group).await?;
-    let list = messages::list_threads(
-        &mut tx,
-        &ThreadQuery {
-            role: p.role.as_deref(),
-            within: within.as_deref(),
-            mailbox: p.mailbox_id.map(MailboxId),
-            before: p.before,
-            before_id: p.before_id.map(ThreadId),
-            limit: p.limit.unwrap_or(50),
-            snoozed: p.snoozed,
-            starred: p.starred,
-            category: p.category.as_deref(),
-            label: p.label,
-        },
-    )
-    .await?;
+    let list = messages::list_threads(&mut tx, &p.query(within.as_deref(), p.limit.unwrap_or(50))).await?;
     tx.commit().await?;
     Ok(Json(list))
+}
+
+impl ThreadListParams {
+    fn query<'a>(&'a self, within: Option<&'a str>, limit: i64) -> ThreadQuery<'a> {
+        ThreadQuery {
+            role: self.role.as_deref(),
+            within,
+            mailbox: self.mailbox_id.map(MailboxId),
+            before: self.before,
+            before_id: self.before_id.map(ThreadId),
+            limit,
+            snoozed: self.snoozed,
+            starred: self.starred,
+            category: self.category.as_deref(),
+            label: self.label,
+        }
+    }
+}
+
+/// Conversations that can be selected at once.
+const MAX_SELECT: usize = 10_000;
+
+#[derive(Serialize)]
+pub struct Selected {
+    ids: Vec<Uuid>,
+    /// There are more than these.
+    more: bool,
+    /// The accounts they are in.
+    account_ids: Vec<Uuid>,
+}
+
+async fn selected(tx: &mut mailmux_store::Tx, mut ids: Vec<Uuid>) -> ApiResult<Json<Selected>> {
+    let more = ids.len() > MAX_SELECT;
+    ids.truncate(MAX_SELECT);
+    let account_ids = messages::thread_accounts(tx, &ids).await?;
+    Ok(Json(Selected { ids, more, account_ids }))
+}
+
+/// "Select all" in a list, also what it has not loaded.
+pub async fn list_ids(State(st): State<AppState>, user: AuthUser, Query(p): Query<ThreadListParams>) -> ApiResult<Json<Selected>> {
+    let mut tx = st.store.user_tx(user.id).await?;
+    let within = within(&mut tx, p.account, p.address.as_deref(), p.group).await?;
+    let ids = messages::list_thread_ids(&mut tx, &p.query(within.as_deref(), MAX_SELECT as i64 + 1)).await?;
+    selected(&mut tx, ids).await
+}
+
+/// The same for a search (by words, not by meaning).
+pub async fn search_ids(State(st): State<AppState>, user: AuthUser, Query(p): Query<SearchParams>) -> ApiResult<Json<Selected>> {
+    let node = mailmux_search::parse(&p.q).map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    let mut tx = st.store.user_tx(user.id).await?;
+    let within = within(&mut tx, p.account, p.address.as_deref(), p.group).await?;
+    let filter = mailmux_search::build_where(&node, 2);
+    let where_sql = scoped(&filter.sql, &node, within.as_deref());
+    let ids = messages::search_thread_ids(&mut tx, &where_sql, |q| bind(q, filter.params), MAX_SELECT as i64 + 1).await?;
+    selected(&mut tx, ids).await
 }
 
 #[derive(Serialize)]
@@ -684,12 +724,7 @@ pub async fn update_thread_flags(
     let changed = messages::set_thread_flags(&mut tx, user.id, ThreadId(id), req.seen, req.flagged, req.as_of).await?;
     let mut touched = BTreeSet::new();
     for mid in &changed {
-        let row = messages::get_message(&mut tx, *mid).await?;
-        let flags = Flags { seen: row.is_seen, flagged: row.is_flagged, answered: row.is_answered, draft: row.is_draft, keywords: vec![] };
-        for (account, remote_id) in messages::message_copies(&mut tx, *mid).await? {
-            actions::enqueue(&mut tx, user.id, account, &RemoteAction::SetFlags { remote_id, flags: flags.clone() }).await?;
-            touched.insert(account);
-        }
+        touched.extend(queue_flags(&mut tx, user.id, *mid).await?);
     }
     tx.commit().await?;
     for account in touched {
@@ -697,6 +732,58 @@ pub async fn update_thread_flags(
     }
     st.notify(user.id, crate::state::Event::Changed { seq_hint: None });
     Ok(Json(json!({ "ok": true, "changed": changed.len() })))
+}
+
+/// Queues the flags `id` has now for every copy of it; the accounts they are in.
+async fn queue_flags(tx: &mut mailmux_store::Tx, user: mailmux_core::UserId, id: MessageId) -> ApiResult<Vec<mailmux_core::AccountId>> {
+    let row = messages::get_message(tx, id).await?;
+    let flags = Flags { seen: row.is_seen, flagged: row.is_flagged, answered: row.is_answered, draft: row.is_draft, keywords: vec![] };
+    let mut touched = Vec::new();
+    for (account, remote_id) in messages::message_copies(tx, id).await? {
+        actions::enqueue(tx, user, account, &RemoteAction::SetFlags { remote_id, flags: flags.clone() }).await?;
+        touched.push(account);
+    }
+    Ok(touched)
+}
+
+#[derive(Deserialize)]
+pub struct ManyFlags {
+    thread_ids: Vec<Uuid>,
+    #[serde(flatten)]
+    flags: FlagUpdate,
+}
+
+/// [`update_thread_flags`] for several conversations. `threads` are those it
+/// changed, for an undo.
+pub async fn update_many_flags(State(st): State<AppState>, user: AuthUser, Json(req): Json<ManyFlags>) -> ApiResult<Json<serde_json::Value>> {
+    if req.thread_ids.is_empty() || req.thread_ids.len() > 500 {
+        return Err(ApiError::BadRequest("thread_ids: 1 to 500".into()));
+    }
+    let f = req.flags;
+    let mut tx = st.store.user_tx(user.id).await?;
+    let (mut changed, mut threads, mut touched) = (0, Vec::new(), BTreeSet::new());
+    for id in req.thread_ids {
+        let ids = match messages::set_thread_flags(&mut tx, user.id, ThreadId(id), f.seen, f.flagged, f.as_of).await {
+            Ok(ids) if ids.is_empty() => continue,
+            Ok(ids) => ids,
+            // Merged or deleted since the list was loaded.
+            Err(mailmux_store::StoreError::NotFound) => continue,
+            Err(e) => return Err(e.into()),
+        };
+        changed += ids.len();
+        threads.push(id);
+        for m in ids {
+            touched.extend(queue_flags(&mut tx, user.id, m).await?);
+        }
+    }
+    tx.commit().await?;
+    for account in touched {
+        st.sync.actions_queued(account);
+    }
+    if changed > 0 {
+        st.notify(user.id, crate::state::Event::Changed { seq_hint: None });
+    }
+    Ok(Json(json!({ "changed": changed, "threads": threads })))
 }
 
 /// Update flags locally at once, then push to every provider copy in the background.
@@ -709,13 +796,7 @@ pub async fn update_flags(
     let id = MessageId(id);
     let mut tx = st.store.user_tx(user.id).await?;
     messages::set_local_flags(&mut tx, user.id, id, req.seen, req.flagged).await?;
-    let row = messages::get_message(&mut tx, id).await?;
-    let flags = Flags { seen: row.is_seen, flagged: row.is_flagged, answered: row.is_answered, draft: row.is_draft, keywords: vec![] };
-    let mut touched = BTreeSet::new();
-    for (account, remote_id) in messages::message_copies(&mut tx, id).await? {
-        actions::enqueue(&mut tx, user.id, account, &RemoteAction::SetFlags { remote_id, flags: flags.clone() }).await?;
-        touched.insert(account);
-    }
+    let touched = queue_flags(&mut tx, user.id, id).await?;
     tx.commit().await?;
     for account in touched {
         st.sync.actions_queued(account);

@@ -24,6 +24,14 @@
   show in subjects and names. They were empty boxes. The fonts come from your server (36 MB), never
   from Google
 - Copying works in the browser over plain `http://` too. The buttons did nothing
+- **Select everything**: with all rows ticked, one more tap takes in the whole folder or search, up to
+  10,000 conversations, to archive, delete, label or mark them in one go
+- Ticked conversations can be marked as read or unread, and starred. On a phone the actions that do
+  not fit are in the menu, in words
+- **Undo** puts mail back where it was. It put everything in the inbox, also what had been deleted
+  from Archive or Sent
+- Fixed: a message that was opened and archived right away could come back to the inbox for a moment.
+  If the mail server refuses a move, the message now shows where it still is
 - **Accounts recover by themselves**: when a mail server refuses the right password for a while, or its
   certificate had lapsed, Mailmux tries again. It asked you to reconnect the account after a single
   refusal, and dropped what you had just archived or read. Syncing no longer stops for good after

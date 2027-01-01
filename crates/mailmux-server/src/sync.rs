@@ -789,6 +789,7 @@ async fn action_loop(
                         let n = actions::failed(&mut tx, p.id, &e.to_string()).await?;
                         if n >= MAX_ACTION_ATTEMPTS {
                             actions::done(&mut tx, p.id).await?;
+                            take_back(&mut tx, acc, &p.action).await?;
                             Some(Err(e))
                         } else {
                             Some(Ok(n))
@@ -796,6 +797,7 @@ async fn action_loop(
                     }
                     Err(e) => {
                         actions::done(&mut tx, p.id).await?;
+                        take_back(&mut tx, acc, &p.action).await?;
                         Some(Err(e))
                     }
                 };
@@ -814,6 +816,7 @@ async fn action_loop(
                 }
                 Ok(Some(Err(e))) => {
                     tracing::warn!(error = %e, action = ?p.action, "provider action failed");
+                    st.notify(acc.user_id, Event::Changed { seq_hint: None });
                     let _ = st
                         .store
                         .audit(
@@ -840,6 +843,14 @@ async fn action_loop(
         }
         while wake.try_recv().is_ok() {}
     }
+}
+
+/// The provider will not do `action`: show the message where it still is.
+async fn take_back(tx: &mut mailmux_store::Tx, acc: &Account, action: &RemoteAction) -> mailmux_store::Result<()> {
+    if matches!(action, RemoteAction::SetFlags { .. }) {
+        return Ok(());
+    }
+    messages::as_reported(tx, acc.user_id, acc.id, action.remote_id()).await
 }
 
 /// Writes provider events into the store.

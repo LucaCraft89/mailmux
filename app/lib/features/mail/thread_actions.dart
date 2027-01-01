@@ -82,6 +82,143 @@ String opLabel(AppLocalizations l, ThreadOp op, MailView view) => switch (op) {
   ThreadOp.destroy => l.actionDestroy,
 };
 
+/// From here on an action on many conversations shows how far it is.
+const _many = 500;
+
+/// Asks before an action on more conversations than anyone looked at.
+Future<bool> confirmMany(BuildContext context, int n, String action) async {
+  if (n <= ThreadListController.maxPage) return true;
+  final l = context.l10n;
+  return await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(action),
+          content: Text(l.confirmMany(n)),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: Text(l.cancel),
+            ),
+            FilledButton(
+              key: const Key('many.confirm'),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: Text(action),
+            ),
+          ],
+        ),
+      ) ??
+      false;
+}
+
+/// Keeps one toast about how far an action on [n] conversations is.
+void Function(int)? _progress(
+  ToastController toasts,
+  AppLocalizations l,
+  int n,
+  Key key,
+) {
+  if (n <= _many) return null;
+  int? id;
+  return (done) {
+    final text = l.progressOf(done, n);
+    if (id case final i? when toasts.contains(i)) {
+      toasts.update(i, (t) => t.copyWith(message: text));
+    } else {
+      id = toasts.show(
+        text,
+        key: key,
+        tone: ToastTone.progress,
+        icon: Icons.hourglass_top,
+        sticky: true,
+      );
+    }
+  };
+}
+
+/// Marks [threadIds] read or unread, or puts their star on or off.
+Future<void> runFlags(
+  BuildContext context,
+  WidgetRef ref, {
+  required List<String> threadIds,
+  bool? seen,
+  bool? flagged,
+}) async {
+  if (threadIds.isEmpty) return;
+  final l = context.l10n;
+  final n = threadIds.length;
+  final action = switch ((seen, flagged)) {
+    (true, _) => l.actionMarkRead,
+    (false, _) => l.actionMarkUnread,
+    (_, true) => l.star,
+    _ => l.unstar,
+  };
+  if (!await confirmMany(context, n, action) || !context.mounted) return;
+  final container = ProviderScope.containerOf(context, listen: false);
+  final toasts = context.toasts;
+  final view = container.read(selectedViewProvider);
+  final list = container.read(threadListProvider(view).notifier);
+  final api = container.read(apiProvider);
+  const key = Key('thread.action');
+
+  container.read(threadSelectionProvider.notifier).clear();
+  list.setFlagsLocally(threadIds.toSet(), seen: seen, flagged: flagged);
+  final open = container.read(selectedThreadProvider);
+  void refreshOpen() {
+    if (open != null) container.invalidate(threadMessagesProvider(open));
+  }
+
+  try {
+    final changed = await api.setManyFlags(
+      threadIds,
+      seen: seen,
+      flagged: flagged,
+      onProgress: _progress(toasts, l, n, key),
+    );
+    refreshOpen();
+    toasts.show(
+      changed.isEmpty
+          ? l.actionNothingChanged
+          : switch ((seen, flagged)) {
+              (true, _) => l.threadsRead(changed.length),
+              (false, _) => l.threadsUnread(changed.length),
+              (_, true) => l.threadsStarred(changed.length),
+              _ => l.threadsUnstarred(changed.length),
+            },
+      key: key,
+      icon: switch ((seen, flagged)) {
+        (true, _) => Icons.mark_email_read_outlined,
+        (false, _) => Icons.mark_email_unread_outlined,
+        (_, true) => Icons.star,
+        _ => Icons.star_border,
+      },
+      action: changed.isEmpty
+          ? null
+          : ToastAction(l.undo, key: const Key('thread.undo'), () async {
+              try {
+                await api.setManyFlags(
+                  changed,
+                  seen: seen == null ? null : !seen,
+                  flagged: flagged == null ? null : !flagged,
+                  onProgress: _progress(toasts, l, changed.length, key),
+                );
+                toasts.show(l.undone, key: key, icon: Icons.undo);
+                await list.refresh();
+                refreshOpen();
+              } on ApiException catch (e) {
+                toasts.error(describeError(l, e), key: key);
+              }
+            }),
+    );
+  } on ApiException catch (e) {
+    if (e is UnauthorizedException) {
+      await container.read(sessionProvider.notifier).expire();
+      return;
+    }
+    await list.refresh();
+    toasts.error(describeError(l, e), key: key);
+  }
+}
+
 /// Icon buttons for every action of [view] plus "Move to…".
 List<Widget> threadActionButtons(
   BuildContext context,
@@ -207,9 +344,19 @@ Future<void> runThreadAction(
   Mailbox? target,
 }) async {
   if (threadIds.isEmpty) return;
+  final l = context.l10n;
+  // Deleting for good has asked already.
+  if (op != ThreadOp.destroy) {
+    final v = ref.read(selectedViewProvider);
+    final sure = await confirmMany(
+      context,
+      threadIds.length,
+      op == ThreadOp.move ? l.moveToTitle : opLabel(l, op, v),
+    );
+    if (!sure || !context.mounted) return;
+  }
   final container = ProviderScope.containerOf(context, listen: false);
   final toasts = context.toasts;
-  final l = context.l10n;
   final view = container.read(selectedViewProvider);
   final list = container.read(threadListProvider(view).notifier);
   final ids = threadIds.toSet();
@@ -233,7 +380,13 @@ Future<void> runThreadAction(
   try {
     result = await container
         .read(apiProvider)
-        .threadActions(threadIds, op, mailboxId: target?.id, stays: labels);
+        .threadActions(
+          threadIds,
+          op,
+          mailboxId: target?.id,
+          stays: labels,
+          onProgress: _progress(toasts, l, threadIds.length, key),
+        );
   } on ApiException catch (e) {
     if (e is UnauthorizedException) {
       await container.read(sessionProvider.notifier).expire();
@@ -260,7 +413,9 @@ Future<void> runThreadAction(
     for (final s in result.skipped)
       l.actionSkipped(accounts[s.accountId]?.label ?? s.accountId, s.reason),
   ];
-  if (notes.isNotEmpty || result.changed == 0) {
+  if (notes.isNotEmpty ||
+      result.changed == 0 ||
+      threadIds.length > ThreadListController.maxPage) {
     // Partly or wholly skipped: what stayed is back in the list.
     await list.refresh();
   }
@@ -288,6 +443,31 @@ Future<void> runThreadAction(
     action: undoable
         ? ToastAction(l.undo, key: const Key('thread.undo'), () async {
             try {
+              if (result.undo.isNotEmpty && !result.queued) {
+                int? id;
+                await container
+                    .read(apiProvider)
+                    .restore(
+                      result.undo,
+                      onProgress: (left) {
+                        final text = l.undoing(left);
+                        if (id case final i? when toasts.contains(i)) {
+                          toasts.update(i, (t) => t.copyWith(message: text));
+                        } else {
+                          id = toasts.show(
+                            text,
+                            key: key,
+                            tone: ToastTone.progress,
+                            icon: Icons.undo,
+                            sticky: true,
+                          );
+                        }
+                      },
+                    );
+                await list.refresh();
+                toasts.show(l.undone, key: key, icon: Icons.undo);
+                return;
+              }
               // Undo "remove label" by putting the label back.
               final relabel = op == ThreadOp.unlabel;
               await container

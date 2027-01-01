@@ -1226,6 +1226,61 @@ class MailmuxApi {
     },
   )).map(ThreadSummary.fromJson).toList();
 
+  /// Every conversation such a list would page through.
+  Future<AllThreads> allThreads({
+    String? role,
+    String? account,
+    String? address,
+    String? group,
+    String? mailboxId,
+    String? category,
+    String? label,
+  }) async => AllThreads.fromJson(
+    await _obj(
+      'GET',
+      '/threads/ids',
+      query: {
+        if (role == 'snoozed' || role == 'starred')
+          role!: 'true'
+        else
+          'role': role,
+        'account': account,
+        'address': address,
+        'group': group,
+        'mailbox_id': mailboxId,
+        'category': category,
+        'label': label,
+      },
+    ),
+  );
+
+  /// Every conversation a search by words finds.
+  Future<AllThreads> allFound(
+    String q, {
+    String? account,
+    String? address,
+    String? group,
+  }) async => AllThreads.fromJson(
+    await _obj(
+      'GET',
+      '/search/ids',
+      query: {'q': q, 'account': account, 'address': address, 'group': group},
+    ),
+  );
+
+  /// Runs [f] on as many of [ids] as the server takes at once.
+  Future<void> _each<T>(
+    List<T> ids,
+    Future<void> Function(List<T>) f, {
+    int size = 500,
+    void Function(int done)? onProgress,
+  }) async {
+    for (var i = 0; i < ids.length; i += size) {
+      if (i > 0) onProgress?.call(i);
+      await f(ids.sublist(i, min(i + size, ids.length)));
+    }
+  }
+
   // ---- Mailmux labels ----
 
   Future<List<SenderEntry>> senders() async =>
@@ -1275,11 +1330,14 @@ class MailmuxApi {
     List<String> threadIds,
     String labelId, {
     required bool add,
-  }) => _change('/threads/labels', {
-    'thread_ids': threadIds,
-    'label_id': labelId,
-    'add': add,
-  });
+  }) => _each(
+    threadIds,
+    (ids) => _change('/threads/labels', {
+      'thread_ids': ids,
+      'label_id': labelId,
+      'add': add,
+    }),
+  );
 
   /// Own inbox tabs and senders with a fixed one.
   Future<MailTabs> tabs() async {
@@ -1316,10 +1374,13 @@ class MailmuxApi {
     List<String> threadIds,
     String? tab, {
     bool senders = false,
-  }) => _json(
-    'POST',
-    '/threads/tab',
-    body: {'thread_ids': threadIds, 'tab': tab, 'senders': senders},
+  }) => _each(
+    threadIds,
+    (ids) => _json(
+      'POST',
+      '/threads/tab',
+      body: {'thread_ids': ids, 'tab': tab, 'senders': senders},
+    ),
   );
 
   Future<void> setSenderTab(String address, String? tab) =>
@@ -1681,6 +1742,25 @@ class MailmuxApi {
         'flagged': ?flagged,
       });
 
+  /// The same for several. Returns those it changed.
+  Future<List<String>> setManyFlags(
+    List<String> threadIds, {
+    bool? seen,
+    bool? flagged,
+    void Function(int done)? onProgress,
+  }) async {
+    final changed = <String>[];
+    await _each(threadIds, onProgress: onProgress, (ids) async {
+      final j = await _change('/threads/flags', {
+        'thread_ids': ids,
+        'seen': ?seen,
+        'flagged': ?flagged,
+      });
+      changed.addAll(j['queued'] == true ? ids : jStringList(j, 'threads'));
+    });
+    return changed;
+  }
+
   /// Recipient suggestions for what the user is typing.
   Future<List<Contact>> suggestContacts(String q, {int limit = 8}) async =>
       (await _list(
@@ -2028,7 +2108,23 @@ class MailmuxApi {
     ThreadOp op, {
     String? mailboxId,
     bool stays = false,
+    void Function(int done)? onProgress,
   }) async {
+    final parts = <ThreadActionResult>[];
+    await _each(
+      threadIds,
+      onProgress: onProgress,
+      (ids) async => parts.add(await _act(ids, op, mailboxId, stays)),
+    );
+    return ThreadActionResult.all(parts);
+  }
+
+  Future<ThreadActionResult> _act(
+    List<String> threadIds,
+    ThreadOp op,
+    String? mailboxId,
+    bool stays,
+  ) async {
     final body = {
       'thread_ids': threadIds,
       'op': op.name,
@@ -2044,6 +2140,31 @@ class MailmuxApi {
     return j['queued'] == true
         ? ThreadActionResult(changed: threadIds.length, queued: true)
         : ThreadActionResult.fromJson(j);
+  }
+
+  /// Puts messages back where they were: [moves] is [ThreadActionResult.undo].
+  /// What its server is still moving is tried again for [patience].
+  Future<void> restore(
+    List<Object?> moves, {
+    void Function(int left)? onProgress,
+    Duration patience = const Duration(minutes: 10),
+  }) async {
+    final since = DateTime.now();
+    var left = moves;
+    while (true) {
+      final again = <Object?>[];
+      await _each(left, size: 2000, (part) async {
+        final j = await _obj('POST', '/threads/restore', body: {'moves': part});
+        again.addAll(j['left'] as List? ?? const []);
+      });
+      left = again;
+      if (left.isEmpty) return;
+      if (DateTime.now().difference(since) > patience) {
+        throw const UpstreamException('the mail server is still busy');
+      }
+      onProgress?.call(left.length);
+      await Future<void>.delayed(const Duration(seconds: 1));
+    }
   }
 
   /// Deletes for good everything in [role] (`trash` or `spam`).
@@ -2075,21 +2196,31 @@ class MailmuxApi {
   }
 
   /// Snoozes threads until [until]; null brings them back now.
-  Future<void> snoozeThreads(List<String> threadIds, DateTime? until) =>
-      _change('/threads/snooze', {
-        'thread_ids': threadIds,
-        'until': until?.toUtc().toIso8601String(),
-      });
+  Future<void> snoozeThreads(List<String> threadIds, DateTime? until) => _each(
+    threadIds,
+    (ids) => _change('/threads/snooze', {
+      'thread_ids': ids,
+      'until': until?.toUtc().toIso8601String(),
+    }),
+  );
 
   /// Mutes threads (they leave the inbox, and so does new mail in them) or
   /// unmutes them. Returns the ones taken out of the inbox, or null when the
   /// server is away and this waits.
   Future<List<String>?> muteThreads(List<String> threadIds, bool muted) async {
-    final j = await _change('/threads/mute', {
-      'thread_ids': threadIds,
-      'muted': muted,
+    List<String>? archived = [];
+    await _each(threadIds, (ids) async {
+      final j = await _change('/threads/mute', {
+        'thread_ids': ids,
+        'muted': muted,
+      });
+      if (j['queued'] == true) {
+        archived = null;
+      } else {
+        archived?.addAll(jStringList(j, 'archived'));
+      }
     });
-    return j['queued'] == true ? null : jStringList(j, 'archived');
+    return archived;
   }
 
   /// Joins conversations into one. Returns its id and what [arrangeThreads]
