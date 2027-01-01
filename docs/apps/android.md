@@ -80,6 +80,8 @@ spot, choose **Widgets** and look for Mailmux.
 It follows the colours of your phone, and changes when a notification comes, while you use
 the app, and otherwise every half hour.
 
+Hold down the icon of Mailmux to write a new message, search or see what you starred.
+
 ## Mailmux as your mail app
 
 Tap an email address on a web page or in another app, and Android offers Mailmux. Choose

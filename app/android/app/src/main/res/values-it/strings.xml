@@ -17,4 +17,6 @@
     <string name="widget_sample_two_who">Libreria</string>
     <string name="widget_sample_two_subject">Il tuo ordine è in viaggio</string>
     <string name="widget_sample_two_snippet">Arriva domani</string>
+    <string name="shortcut_search">Cerca</string>
+    <string name="shortcut_starred">Speciali</string>
 </resources>

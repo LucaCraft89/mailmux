@@ -44,6 +44,8 @@ void main() {
     expect(openedNotice.value?.threadId, 't1');
     expect(openedNotice.value?.subject, 'Dinner "on" Friday?');
     // The title of the widget: the inbox.
+    openNotice('{"show":"search"}');
+    expect(openedNotice.value?.show, 'search');
     openNotice('{}');
     expect(openedNotice.value?.threadId, null);
   });

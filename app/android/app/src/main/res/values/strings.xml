@@ -17,4 +17,6 @@
     <string name="widget_sample_two_who">Bookshop</string>
     <string name="widget_sample_two_subject">Your order is on its way</string>
     <string name="widget_sample_two_snippet">It arrives tomorrow</string>
+    <string name="shortcut_search">Search</string>
+    <string name="shortcut_starred">Starred</string>
 </resources>

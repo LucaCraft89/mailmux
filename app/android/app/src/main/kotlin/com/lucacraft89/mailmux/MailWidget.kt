@@ -100,12 +100,15 @@ class MailWidget : AppWidgetProvider() {
             return true
         }
 
-        private fun open(context: Context, code: Int, flags: Int, more: Intent.() -> Unit = {}): PendingIntent {
-            val to = Intent(context, MainActivity::class.java).setAction(OPEN)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                .apply(more)
-            return PendingIntent.getActivity(context, code, to, flags or PendingIntent.FLAG_UPDATE_CURRENT)
-        }
+        private fun app(context: Context) = Intent(context, MainActivity::class.java).setAction(OPEN)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+
+        /** Opens the app at [what] of `shortcuts.xml`. */
+        fun shortcut(context: Context, what: String): Intent =
+            if (what == WRITE) app(context).putExtra(WRITE, true) else app(context).putExtra(NOTICE, JSONObject(mapOf("show" to what)).toString())
+
+        private fun open(context: Context, code: Int, flags: Int, more: Intent.() -> Unit = {}): PendingIntent =
+            PendingIntent.getActivity(context, code, app(context).apply(more), flags or PendingIntent.FLAG_UPDATE_CURRENT)
 
         fun draw(context: Context) {
             val ids = ids(context)

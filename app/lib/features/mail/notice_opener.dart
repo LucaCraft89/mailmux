@@ -12,6 +12,7 @@ import '../compose/compose_draft.dart';
 import '../compose/compose_screen.dart' show ComposeScreen, openComposer;
 import '../compose/format_default.dart';
 import '../shell/home_shell.dart' show kMediumWidth;
+import '../shell/mail_shortcuts.dart' show searchFocusProvider;
 import 'compose_actions.dart';
 import 'mail_controllers.dart';
 import 'mail_view.dart';
@@ -52,6 +53,8 @@ class _NoticeOpenerState extends ConsumerState<NoticeOpener> {
     final o = openedNotice.value;
     if (!mounted || o == null) return;
     openedNotice.value = null;
+    if (o.show == 'search') return _search();
+    if (o.show == 'starred') return _folder(Folder.starred);
     final thread = o.threadId;
     if (thread == null) return _inbox(o.account);
     final wide = MediaQuery.sizeOf(context).width >= kMediumWidth;
@@ -100,10 +103,29 @@ class _NoticeOpenerState extends ConsumerState<NoticeOpener> {
     );
   }
 
+  /// Back to the list. A message being written stays open.
+  void _toList() =>
+      Navigator.of(context)
+          .popUntil((r) => r.isFirst || r.settings.name == ComposeScreen.route);
+
+  void _folder(Folder f) {
+    _toList();
+    ref.read(selectedThreadProvider.notifier).select(null);
+    ref.read(selectedViewProvider.notifier).selectFolder(f);
+  }
+
+  void _search() {
+    _folder(Folder.inbox);
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
+        ref.read(searchFocusProvider).requestFocus();
+      })
+      ..ensureVisualUpdate();
+  }
+
   void _inbox(String? account) {
-    // A message being written stays open.
-    Navigator.of(context)
-        .popUntil((r) => r.isFirst || r.settings.name == ComposeScreen.route);
+    _toList();
     final scope = ref.read(accountScopeProvider);
     if (account != null &&
         !scope.isAll &&

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What a long press on the app's icon offers. The launcher starts what is
+     named here in a task of its own, which would close a Mailmux that is open:
+     ShortcutActivity hands it on instead. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="write"
+        android:icon="@drawable/ic_shortcut_write"
+        android:shortcutShortLabel="@string/widget_write">
+        <intent
+            android:action="write"
+            android:targetPackage="com.lucacraft89.mailmux"
+            android:targetClass="com.lucacraft89.mailmux.ShortcutActivity"/>
+    </shortcut>
+    <shortcut
+        android:shortcutId="search"
+        android:icon="@drawable/ic_shortcut_search"
+        android:shortcutShortLabel="@string/shortcut_search">
+        <intent
+            android:action="search"
+            android:targetPackage="com.lucacraft89.mailmux"
+            android:targetClass="com.lucacraft89.mailmux.ShortcutActivity"/>
+    </shortcut>
+    <shortcut
+        android:shortcutId="starred"
+        android:icon="@drawable/ic_shortcut_starred"
+        android:shortcutShortLabel="@string/shortcut_starred">
+        <intent
+            android:action="starred"
+            android:targetPackage="com.lucacraft89.mailmux"
+            android:targetClass="com.lucacraft89.mailmux.ShortcutActivity"/>
+    </shortcut>
+</shortcuts>

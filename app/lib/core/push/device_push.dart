@@ -137,10 +137,12 @@ typedef OpenedNotice = ({
   String? threadId,
   String subject,
   UnsentReply? reply,
+  String? show,
 });
 
 /// What the notification that was tapped is for, until the app shows it: a
-/// conversation, or without one the inbox of an account.
+/// conversation, or without one the inbox of an account. From the app's icon:
+/// `show` is `search` or `starred`.
 final openedNotice = ValueNotifier<OpenedNotice?>(null);
 
 /// Has the app show what the [payload] of a notification is for.
@@ -161,6 +163,7 @@ void openNotice(String? payload) {
           (messageId: message, text: text, clientId: client),
         _ => null,
       },
+      show: j['show'] as String?,
     );
   } catch (_) {
     // One without a conversation just opens the app.
