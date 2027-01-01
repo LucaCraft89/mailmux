@@ -2509,6 +2509,11 @@ class MailmuxApi {
   Future<Draft> getDraft(String id) async =>
       Draft.fromJson(await _obj('GET', _draftPath(id)));
 
+  /// A draft from another mail program, as one to go on with here.
+  Future<Draft> draftOfMessage(String messageId) async => Draft.fromJson(
+    await _obj('POST', '/messages/${Uri.encodeComponent(messageId)}/draft'),
+  );
+
   Future<Draft> createDraft(DraftSave draft) async =>
       Draft.fromJson(await _obj('POST', '/drafts', body: draft.toJson()));
 

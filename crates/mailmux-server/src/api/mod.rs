@@ -155,6 +155,7 @@ pub fn router(state: AppState) -> Router {
         .route("/messages/{id}/viruses", get(mail::scan_attachments))
         .route("/messages/{id}/mail", get(mail::attached_mail))
         .route("/messages/{id}/flags", post(mail::update_flags))
+        .route("/messages/{id}/draft", post(drafts::of_message))
         .route("/messages/{id}/forward-files", post(uploads::forward_files))
         .route("/search", get(mail::search))
         .route("/search/ids", get(mail::search_ids))

@@ -14,6 +14,7 @@ class ComposeDraft {
     this.remindDays,
     this.askReceipt = false,
     this.trackOpens = false,
+    this.draftOf,
     this.encrypt = false,
     this.secret = false,
     this.openSubject,
@@ -44,6 +45,7 @@ class ComposeDraft {
       remindDays: d.remindDays,
       askReceipt: d.askReceipt,
       trackOpens: d.trackOpens,
+      draftOf: d.draftOf,
       encrypt: d.encrypt,
       to: d.to,
       cc: d.cc,
@@ -67,6 +69,7 @@ class ComposeDraft {
     remindDays: d.remindDays,
     askReceipt: d.askReceipt,
     trackOpens: d.trackOpens,
+    draftOf: d.draftOf,
     encrypt: d.encrypt,
     to: d.to,
     cc: d.cc,
@@ -89,6 +92,7 @@ class ComposeDraft {
     remindDays: r.remindDays,
     askReceipt: r.askReceipt,
     trackOpens: r.trackOpens,
+    draftOf: r.draftOf,
     encrypt: r.encrypt,
     to: r.to,
     cc: r.cc,
@@ -149,6 +153,9 @@ class ComposeDraft {
 
   /// Put a picture in that tells when it is opened.
   final bool trackOpens;
+
+  /// The draft from another mail program this goes on with.
+  final String? draftOf;
 
   /// Encrypt to the keys of all recipients, and sign.
   final bool encrypt;

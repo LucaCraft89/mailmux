@@ -556,6 +556,7 @@ class _MoveTargetDialog extends ConsumerWidget {
         width: 360,
         height: 420,
         child: async.when(
+          skipLoadingOnReload: true,
           loading: () => const Loading(),
           error: (e, _) => Center(child: Text(describeError(l, e))),
           data: (all) {

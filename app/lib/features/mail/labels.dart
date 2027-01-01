@@ -560,6 +560,7 @@ class LabelsScreen extends ConsumerWidget {
         label: Text(l.labelNew),
       ),
       body: async.when(
+        skipLoadingOnReload: true,
         loading: () => const Loading(),
         error: (e, _) => Center(child: Text(describeError(l, e))),
         data: (labels) => PageColumn(

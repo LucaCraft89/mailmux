@@ -274,6 +274,8 @@
   "discardDraftConfirm": "Delete this draft? This cannot be undone.",
   "discard": "Discard",
   "draftDiscarded": "Draft discarded",
+  "continueDraft": "Continue writing",
+  "draftPlain": "Bold, links and other formatting of the draft are not kept",
   "mailmuxDrafts": "Mailmux drafts",
   "providerDrafts": "From your accounts",
   "noRecipients": "(no recipients)",

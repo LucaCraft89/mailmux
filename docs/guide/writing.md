@@ -34,6 +34,13 @@ program of the recipient loads from your server. Nobody is asked. See
 If the server of your provider refuses a message, the notice says why, and the message
 stays in the **Outbox** until you decide.
 
+## Drafts from other programs
+
+What you began in another mail program or on your provider's website is in *Drafts* too. Open it
+and press **Continue writing**: recipients, text and files move into Mailmux's composer. Bold text,
+links and other formatting are not kept. The original goes to Trash once the message is sent, and stays
+where it is if you change your mind.
+
 ## Less typing
 
 - **Signatures** for each account, one for new messages and one for replies.

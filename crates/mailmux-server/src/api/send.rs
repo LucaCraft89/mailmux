@@ -60,6 +60,10 @@ pub struct SendRequest {
     /// Put a picture in that shows when it is opened (`api::tracking`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) track_opens: bool,
+    /// The draft in the account's Drafts that this was continued from: it
+    /// goes to Trash once this is sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) draft_of: Option<Uuid>,
     /// Encrypt with OpenPGP to all recipients, and sign.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) encrypt: bool,
@@ -513,8 +517,28 @@ pub(crate) async fn send_mail(
             tracing::warn!(error = ?e, "a message was not marked as answered");
         }
     }
+    if let Some(id) = req.draft_of {
+        // As above.
+        if let Err(e) = bin_draft(st, user_id, MessageId(id)).await {
+            tracing::warn!(error = ?e, "the draft of a sent message was not deleted");
+        }
+    }
     let copy = (!provider.capabilities().saves_sent_copy).then(|| sealed.unwrap_or_else(|| build(&files, req.html.as_deref())));
     sent_now(st, user_id, acc.id, copy, rcpts.len()).await
+}
+
+async fn bin_draft(st: &AppState, user: mailmux_core::UserId, id: MessageId) -> ApiResult<()> {
+    let mut tx = st.store.user_tx(user).await?;
+    if !messages::get_message(&mut tx, id).await?.is_draft {
+        return Ok(());
+    }
+    let mut run = crate::api::rules::Run::default();
+    run.op(&mut tx, user, crate::api::actions::ThreadOp::Trash, None, &[id]).await?;
+    tx.commit().await?;
+    for account in run.touched {
+        st.sync.actions_queued(account);
+    }
+    Ok(())
 }
 
 /// Answers an invitation: a mail to its organizer with the iTIP reply `ics`.

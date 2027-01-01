@@ -235,6 +235,7 @@ says whether it wants NTLM or Basic.
 | GET | `/drafts/{id}` | | `Draft` |
 | PUT | `/drafts/{id}` | `DraftSave` with `revision` (the one you edited) | `Draft`; 409 if another device saved since |
 | DELETE | `/drafts/{id}` | | `{"ok":true}` |
+| POST | `/messages/{id}/draft` | | `Draft` made from a message in an account's Drafts, with its files and `draft_of`; the same one when asked again. 400 when the message is no draft |
 | POST | `/drafts/{id}/send` | optional `{"delay_secs"}` or `{"send_at"}` as for `/send`; `revision`: send only if the draft is still at it, else 409; `client_id` and `replaces` as for `/send` | as `/send`; the draft is deleted once sent or queued |
 | GET | `/push/vapid-key` | | `{"public_key"}`: base64url, for `pushManager.subscribe({applicationServerKey})` |
 | GET | `/push/subscriptions` | | `[{"id","kind","device_name","created_at","last_success_at","failures"}]` |
@@ -313,7 +314,7 @@ Only `/messages/{id}`, its attachments and forwarding open messages. Search, rul
 `html` is already sanitised server-side (no scripts, no remote images); still render it in a sandboxed view
 with JavaScript disabled. Inline images referenced as `cid:` are replaced by `data:` URIs (raster types only; at most 5 MB each, 15 MB per message).
 
-`SendRequest = {"ask_receipt"?: bool (asks the recipients for a read receipt),"track_opens"?: bool (puts a picture in that shows when it is opened; 400 with `encrypt`, or when `Me.track_opens` is false),"encrypt"?: bool (with OpenPGP, to the keys of all recipients, and signed; 400 `pgp_no_key: addresses`, `pgp_own_key` when the user has no key, or `encrypted_too_large`),"remind_days"?: 1–365 (comes up under /follow-ups if nobody has answered this many days after it was sent),"account_id","from"?: one of the account's aliases,"to":[string],"cc":[string],"bcc":[string],"subject","text","html"?,"in_reply_to_message"?: uuid,"attachments"?:[AttachmentRef],"format"?,"source"?}` (each address `a@b.c` or `Name <a@b.c>`)
+`SendRequest = {"ask_receipt"?: bool (asks the recipients for a read receipt),"track_opens"?: bool (puts a picture in that shows when it is opened; 400 with `encrypt`, or when `Me.track_opens` is false),"draft_of"?: uuid (a message in the account's Drafts this goes on with: to Trash once sent),"encrypt"?: bool (with OpenPGP, to the keys of all recipients, and signed; 400 `pgp_no_key: addresses`, `pgp_own_key` when the user has no key, or `encrypted_too_large`),"remind_days"?: 1–365 (comes up under /follow-ups if nobody has answered this many days after it was sent),"account_id","from"?: one of the account's aliases,"to":[string],"cc":[string],"bcc":[string],"subject","text","html"?,"in_reply_to_message"?: uuid,"attachments"?:[AttachmentRef],"format"?,"source"?}` (each address `a@b.c` or `Name <a@b.c>`)
 (`in_reply_to_message` sets In-Reply-To/References from that stored message.)
 
 `AttachmentRef = {"upload_id","filename","content_type","size","inline"}`. Files come from `POST /uploads`
@@ -344,7 +345,7 @@ Each `data:` line is JSON with a `type`:
 
 ## Drafts
 
-`Draft = {"id","account_id"|null,"from"?,"remind_days"?,"ask_receipt"?,"track_opens"?,"encrypt"?,"revision","created_at","updated_at","to":[],"cc":[],"bcc":[],"subject","text","html"|null,"in_reply_to_message"|null,"attachments":[AttachmentRef],"format"|null,"source"|null}`.
+`Draft = {"id","account_id"|null,"from"?,"remind_days"?,"ask_receipt"?,"track_opens"?,"draft_of"?,"encrypt"?,"revision","created_at","updated_at","to":[],"cc":[],"bcc":[],"subject","text","html"|null,"in_reply_to_message"|null,"attachments":[AttachmentRef],"format"|null,"source"|null}`.
 `DraftSave` is the same without `id` and timestamps (`revision` only on update). Content is
 encrypted with the user's key. Drafts are kept by Mailmux and synced across its clients;
 they are not yet copied to the provider's Drafts folder.

@@ -45,6 +45,10 @@
   server that can be reached from the internet
 - A received subject with a hidden line break could add headers to your answer, automatic replies included.
   On Gmail that could send a copy to someone else
+- **Continue writing**: a draft saved in another mail program opens in Mailmux's composer, with its
+  recipients and files. Once it is sent, the original goes to Trash
+- **New mail leaves the message you read alone.** With every change on the server the open conversation
+  went away for a moment and came back at its top
 - **Tags set in other programs stay** on IMAP accounts. Opening or starring a message in Mailmux took
   Thunderbird's tags and the *forwarded* mark off it
 - Answering a message that only has HTML quotes it line by line, with its lists and tables. Lines ran

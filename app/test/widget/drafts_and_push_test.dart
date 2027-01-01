@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:mailmux/core/providers.dart';
@@ -21,6 +23,93 @@ void main() {
     '/api/v1/auth/sessions' => jsonResponse([]),
     _ => null,
   };
+
+  testWidgets('a draft of another program is gone on with', (tester) async {
+    final requests = <http.Request>[];
+    final row = {
+      'id': 'm1',
+      'account_id': accountId,
+      'thread_id': 't1',
+      'subject': 'Hike',
+      'from_addr': 'me@example.com',
+      'to_addrs': ['nia@example.org'],
+      'is_seen': true,
+      'is_draft': true,
+      'mailboxes': ['drafts:Drafts'],
+    };
+    final sse = SilentSse();
+    await pumpApp(
+      tester,
+      stored: loggedIn(),
+      sse: sse,
+      size: const Size(1400, 1400),
+      requests: requests,
+      handler: (req) =>
+          common(req) ??
+          switch (req.url.path) {
+            '/api/v1/threads' => jsonResponse([threadJson('t1', 'Hike')]),
+            '/api/v1/threads/t1' => Future.delayed(
+              const Duration(milliseconds: 200),
+              () => jsonResponse([row]),
+            ),
+            '/api/v1/messages/m1' => jsonResponse({
+              ...row,
+              'text': 'The ridge?',
+              'html': '<p>The <b>ridge</b>?</p>',
+              'attachments': [],
+            }),
+            '/api/v1/messages/m1/draft' => jsonResponse({
+              ...draftJson(
+                'd1',
+                revision: 1,
+                to: ['nia@example.org'],
+                subject: 'Hike',
+              ),
+              'account_id': accountId,
+              'text': 'The ridge?',
+              'format': 'plain',
+              'draft_of': 'm1',
+            }),
+            '/api/v1/drafts/d1' => jsonResponse({
+              ...jsonDecode(req.body) as Map<String, dynamic>,
+              'id': 'd1',
+              'revision': 2,
+            }),
+            _ => jsonResponse({'error': 'not found'}, 404),
+          },
+    );
+    await tester.tap(find.text('Hike').first);
+    await settle(tester);
+    expect(find.byKey(const Key('reply.m1')), findsNothing);
+    // New mail somewhere: what is open stays as it is.
+    final button = find.byKey(const Key('continueDraft.m1'));
+    final before = tester.element(button);
+    sse.controllers.last.add(
+      const SseMessage('{"type":"changed","seq_hint":99}'),
+    );
+    for (var i = 0; i < 30; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(tester.element(button), same(before));
+    }
+    expect(
+      requests.where((r) => r.url.path == '/api/v1/threads/t1').length,
+      greaterThan(1),
+    );
+    await tester.tap(find.byKey(const Key('continueDraft.m1')));
+    await settle(tester, 20);
+    expect(find.byType(ComposeScreen), findsOneWidget);
+    expect(find.textContaining('formatting of the draft'), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const Key('compose.subject')),
+      'Hike on Saturday',
+    );
+    await settle(tester, 100);
+    final saved = jsonDecode(
+      requests.lastWhere((r) => r.url.path == '/api/v1/drafts/d1').body,
+    );
+    expect(saved, containsPair('draft_of', 'm1'));
+    expect(saved, containsPair('subject', 'Hike on Saturday'));
+  });
 
   testWidgets('Drafts folder lists Mailmux drafts above provider drafts', (
     tester,
