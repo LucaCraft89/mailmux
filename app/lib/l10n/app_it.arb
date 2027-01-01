@@ -1614,7 +1614,7 @@
   "ruleLaterArchiveAfter": "Archivia dopo",
   "ruleLaterTrashAfter": "Elimina dopo",
   "ruleLaterDays": "Giorni",
-  "ruleLaterHint": "Le conversazioni speciali e quelle in cui hai scritto restano. La posta eliminata va nel Cestino.",
+  "ruleLaterHint": "Le conversazioni speciali, quelle in cui hai scritto e la posta che hai messo in una cartella o sotto un'etichetta restano. La posta eliminata va nel Cestino.",
   "ruleLaterArchive": "{days, plural, =1{Archivia dopo 1 giorno} other{Archivia dopo {days} giorni}}",
   "ruleLaterTrash": "{days, plural, =1{Elimina dopo 1 giorno} other{Elimina dopo {days} giorni}}",
   "searchFrom": "Da {who}",

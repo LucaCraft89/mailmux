@@ -2259,7 +2259,7 @@ class MessageBody {
   final MessageSignature? signature;
 
   /// Null for mail not encrypted with OpenPGP, and from a server before
-  /// 0.1.0-beta.10.
+  /// 0.1.0-beta.9.
   final MailEncryption? encryption;
   final Invite? invite;
   final List<Booking> bookings;

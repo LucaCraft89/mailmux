@@ -152,16 +152,24 @@ pub async fn update(
     let old_app = req.get("address").is_none();
     let mut input: RuleInput = serde_json::from_value(req).map_err(|e| ApiError::BadRequest(e.to_string()))?;
     let mut tx = st.store.user_tx(user.id).await?;
+    let old = rules::get(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
     if old_app {
         // It does not know of the address: the rule must not grow to all
         // mail of the account.
-        let old = rules::get(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
-        input.address = old.address.filter(|_| old.account_id == input.account_id);
+        input.address = old.address.clone().filter(|_| old.account_id == input.account_id);
     }
     validate(&input)?;
     check_webhooks(&st, &input)?;
     check_refs(&mut tx, &input).await?;
     let r = rules::update(&mut tx, id, &input).await?.ok_or(ApiError::NotFound)?;
+    if (&old.query, old.account_id, &old.address) != (&r.query, r.account_id, &r.address) {
+        // What the rule no longer means must not be cleaned up by it.
+        let waiting = rules::waiting(&mut tx, id).await?;
+        if !waiting.is_empty() {
+            let still = hits(&mut tx, &r, &waiting).await?;
+            rules::keep_waiting(&mut tx, id, &still).await?;
+        }
+    }
     tx.commit().await?;
     Ok(Json(r))
 }
@@ -302,39 +310,45 @@ pub(crate) struct Run {
     arriving: bool,
 }
 
+/// Which of `ids` the rule is about.
+async fn hits(tx: &mut Tx, rule: &Rule, ids: &[Uuid]) -> ApiResult<Vec<Uuid>> {
+    let node = mailmux_search::parse(&rule.query).map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    if matches_everything(&node) && !all_of_account(&rule.query, rule.account_id) {
+        return Ok(Vec::new());
+    }
+    let filter = mailmux_search::build_where(&node, 2);
+    let mut where_sql = filter.sql.clone();
+    match (rule.account_id, &rule.address) {
+        (Some(a), Some(x)) => where_sql.push_str(&format!(" AND {}", mailmux_store::groups::address_filter(a, x))),
+        // A Uuid prints as hex and dashes: safe to inline.
+        (Some(a), None) => where_sql.push_str(&format!(" AND m.account_id = '{a}'::uuid")),
+        (None, _) => {}
+    }
+    let params = filter.params.clone();
+    let found = rules::matching(
+        tx,
+        &where_sql,
+        move |mut q| {
+            for p in params {
+                q = match p {
+                    mailmux_search::SqlParam::Text(s) => q.bind(s),
+                    mailmux_search::SqlParam::Int4(i) => q.bind(i),
+                    mailmux_search::SqlParam::Int8(i) => q.bind(i),
+                    mailmux_search::SqlParam::Date(d) => q.bind(d),
+                };
+            }
+            q
+        },
+        ids,
+    )
+    .await?;
+    Ok(found)
+}
+
 impl Run {
     /// Match `rule` against `ids` and act on the matches. Returns how many matched.
     async fn rule(&mut self, tx: &mut Tx, user: UserId, rule: &Rule, ids: &[Uuid]) -> ApiResult<usize> {
-        let node = mailmux_search::parse(&rule.query).map_err(|e| ApiError::BadRequest(e.to_string()))?;
-        if matches_everything(&node) && !all_of_account(&rule.query, rule.account_id) {
-            return Ok(0);
-        }
-        let filter = mailmux_search::build_where(&node, 2);
-        let mut where_sql = filter.sql.clone();
-        match (rule.account_id, &rule.address) {
-            (Some(a), Some(x)) => where_sql.push_str(&format!(" AND {}", mailmux_store::groups::address_filter(a, x))),
-            // A Uuid prints as hex and dashes: safe to inline.
-            (Some(a), None) => where_sql.push_str(&format!(" AND m.account_id = '{a}'::uuid")),
-            (None, _) => {}
-        }
-        let params = filter.params.clone();
-        let hits = rules::matching(
-            tx,
-            &where_sql,
-            move |mut q| {
-                for p in params {
-                    q = match p {
-                        mailmux_search::SqlParam::Text(s) => q.bind(s),
-                        mailmux_search::SqlParam::Int4(i) => q.bind(i),
-                        mailmux_search::SqlParam::Int8(i) => q.bind(i),
-                        mailmux_search::SqlParam::Date(d) => q.bind(d),
-                    };
-                }
-                q
-            },
-            ids,
-        )
-        .await?;
+        let hits = hits(tx, rule, ids).await?;
         if hits.is_empty() {
             return Ok(0);
         }

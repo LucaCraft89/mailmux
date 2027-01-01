@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0-beta.10
+## 0.1.0-beta.9
 
 - **Encrypted mail opens in Mailmux**: add your OpenPGP (PGP, GPG) private key, or make a new one,
   under Settings, your name, *Encrypted mail*. Subject, text, files and signature inside are shown
@@ -9,15 +9,12 @@
 - **Write encrypted**: once you have a key, the composer has an *Encrypt* button. The recipients' keys
   are looked up, or added from a file. Subject, text and files are encrypted, and the message is signed
 - **Signature keys that come with a message** can be accepted when none is published
-
-## 0.1.0-beta.9
-
 - **Notifications per account or address**: Settings, Notifications, **Accounts and addresses**.
   Turn off an account or only one of its addresses, for all your devices
 - **Notifications from this sender**, in the menu of a conversation: as usual, always or never, or
   only for some of its mail
-- **Rules can clean up**: archive or delete mail some days after it came. Starred conversations and
-  those you wrote in stay
+- **Rules can clean up**: archive or delete mail some days after it came. Starred conversations,
+  those you wrote in, and mail you filed in a folder or under a label stay
 - **Search helps along**: recent searches, people, and filters such as *Unread* to tap
 - **Saved texts** can bring a subject, and blanks such as `{order number}` that are asked for when
   you insert them

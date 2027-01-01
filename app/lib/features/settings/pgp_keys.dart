@@ -18,7 +18,7 @@ import '../auth/session_controller.dart';
 import '../mail/mail_controllers.dart';
 import '../mail/signed_mail.dart' show spacedKey;
 
-/// The user's own OpenPGP keys. Null on servers before 0.1.0-beta.10.
+/// The user's own OpenPGP keys. Null on servers before 0.1.0-beta.9.
 final pgpKeysProvider = FutureProvider.autoDispose<List<PgpKey>?>((ref) async {
   try {
     return await ref.watch(apiProvider).pgpKeys();

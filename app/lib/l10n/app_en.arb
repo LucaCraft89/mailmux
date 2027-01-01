@@ -3845,7 +3845,7 @@
   "ruleLaterArchiveAfter": "Archive after",
   "ruleLaterTrashAfter": "Delete after",
   "ruleLaterDays": "Days",
-  "ruleLaterHint": "Starred conversations and those you wrote in stay. Deleted mail goes to the Trash.",
+  "ruleLaterHint": "Starred conversations, those you wrote in and mail you filed in a folder or under a label stay. Deleted mail goes to the Trash.",
   "ruleLaterArchive": "{days, plural, =1{Archive after 1 day} other{Archive after {days} days}}",
   "@ruleLaterArchive": {
     "placeholders": {

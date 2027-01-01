@@ -201,9 +201,9 @@ pub async fn record_hits(tx: &mut Tx, id: Uuid, n: i64) -> Result<()> {
 /// mail that just came, and from its date for mail already there.
 pub async fn mark_later(tx: &mut Tx, user: UserId, rule: Uuid, ids: &[Uuid], arriving: bool) -> Result<()> {
     sqlx::query(
-        "INSERT INTO rule_later (user_id, rule_id, message_id, from_at)
-         SELECT $1, $2, m.id, CASE WHEN $4 THEN now() ELSE least(coalesce(m.date, m.created_at), now()) END
-         FROM messages m WHERE m.id = ANY($3) ON CONFLICT DO NOTHING",
+        &format!("INSERT INTO rule_later (user_id, rule_id, message_id, from_at, places)
+         SELECT $1, $2, m.id, CASE WHEN $4 THEN now() ELSE least(coalesce(m.date, m.created_at), now()) END, {PLACES}
+         FROM messages m WHERE m.id = ANY($3) ON CONFLICT DO NOTHING"),
     )
     .bind(user.0)
     .bind(rule)
@@ -211,6 +211,22 @@ pub async fn mark_later(tx: &mut Tx, user: UserId, rule: Uuid, ids: &[Uuid], arr
     .bind(arriving)
     .execute(&mut **tx)
     .await?;
+    Ok(())
+}
+
+/// The user's folders and labels that message `m` is in.
+const PLACES: &str = "ARRAY(SELECT mm.mailbox_id FROM message_mailboxes mm JOIN mailboxes mb ON mb.id = mm.mailbox_id
+           WHERE mm.message_id = m.id AND mb.role = 'custom'
+           UNION SELECT lm.label_id FROM label_members lm WHERE lm.msg_key = mm_msg_key(m.message_id_hdr, m.blob_hash))";
+
+/// What waits for `rule`.
+pub async fn waiting(tx: &mut Tx, rule: Uuid) -> Result<Vec<Uuid>> {
+    Ok(sqlx::query_scalar("SELECT message_id FROM rule_later WHERE rule_id = $1").bind(rule).fetch_all(&mut **tx).await?)
+}
+
+/// Only `ids` go on waiting for `rule`.
+pub async fn keep_waiting(tx: &mut Tx, rule: Uuid, ids: &[Uuid]) -> Result<()> {
+    sqlx::query("DELETE FROM rule_later WHERE rule_id = $1 AND NOT message_id = ANY($2)").bind(rule).bind(ids).execute(&mut **tx).await?;
     Ok(())
 }
 
@@ -227,16 +243,19 @@ const DUE: &str = "rule_later l JOIN rules r ON r.id = l.rule_id JOIN messages m
        AND NOT EXISTS (SELECT 1 FROM threads t WHERE t.id = m.thread_id AND t.snoozed_until > now())";
 
 /// Takes up to `limit` messages whose time has come off the list. With each,
-/// what to do; None: it stays, as the user starred the conversation or wrote
-/// in it.
+/// what to do; None: it stays, as the user starred the conversation, wrote in
+/// it, or filed the message in a folder or under a label that no rule uses.
 pub async fn take_later(tx: &mut Tx, limit: i64) -> Result<Vec<(Uuid, Option<Then>)>> {
     let rows: Vec<(Uuid, String, bool)> = sqlx::query_as(&format!(
-        "WITH due AS (SELECT l.rule_id, l.message_id, m.thread_id, a->>'then' AS what FROM {DUE} ORDER BY l.from_at LIMIT $1),
+        "WITH due AS (SELECT l.rule_id, l.message_id, l.from_at, m.thread_id, a->>'then' AS what, l.places, {PLACES} AS now_in FROM {DUE} ORDER BY l.from_at LIMIT $1),
               gone AS (DELETE FROM rule_later l USING due d WHERE l.rule_id = d.rule_id AND l.message_id = d.message_id)
          SELECT d.message_id, d.what, (
              -- By the user and by others; mail only from the user is no answer.
              SELECT bool_or(o.is_flagged) OR count(DISTINCT lower(o.from_addr) IN (SELECT email FROM own_addresses)) = 2
              FROM messages o WHERE o.thread_id = d.thread_id OR o.id = d.message_id)
+             OR NOT d.now_in <@ (d.places || ARRAY(
+                 SELECT coalesce(x->>'mailbox_id', x->>'label_id')::uuid FROM rules r CROSS JOIN LATERAL jsonb_array_elements(r.actions) x
+                 WHERE x->>'type' IN ('label', 'add_label')))
          FROM due d"
     ))
     .bind(limit)
@@ -322,5 +341,33 @@ mod tests {
         // The snoozed one, once it is back.
         set("UPDATE threads SET snoozed_until = NULL WHERE id = $1").bind(threads[3].0).execute(&mut *tx).await.unwrap();
         assert_eq!(take_later(&mut tx, 10).await.unwrap(), [(ids[4], Some(Then::Trash))]);
+
+        // Filed by the user: it stays. By a rule, or there from the start: not.
+        let (mine, auto, work) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        for (id, name) in [(mine, "mine"), (auto, "auto")] {
+            sqlx::query("INSERT INTO labels (id, user_id, name) VALUES ($1, $2, $3)").bind(id).bind(u.0).bind(name).execute(&mut *tx).await.unwrap();
+        }
+        sqlx::query("INSERT INTO mailboxes (id, user_id, account_id, remote_id, name, role) VALUES ($1, $2, $3, 'Work', 'Work', 'custom')")
+            .bind(work).bind(u.0).bind(acc.id.0).execute(&mut *tx).await.unwrap();
+        let labels = RuleInput { actions: vec![RuleAction::AddLabel { label_id: auto }], ..input(Then::Trash, 30) };
+        create(&mut tx, u, &labels).await.unwrap();
+        let id = ids[4];
+        for (case, want) in [("label", None), ("rule", Some(Then::Trash)), ("folder", None), ("before", Some(Then::Trash))] {
+            sqlx::query("DELETE FROM label_members").execute(&mut *tx).await.unwrap();
+            if case != "before" {
+                mark_later(&mut tx, u, r.id, &[id], false).await.unwrap();
+            }
+            match case {
+                "label" => drop(crate::labels::add_to_messages(&mut tx, u, mine, &[id]).await.unwrap()),
+                "rule" => drop(crate::labels::add_to_messages(&mut tx, u, auto, &[id]).await.unwrap()),
+                "folder" => drop(sqlx::query("INSERT INTO message_mailboxes (user_id, message_id, mailbox_id) VALUES ($1, $2, $3)").bind(u.0).bind(id).bind(work).execute(&mut *tx).await.unwrap()),
+                _ => mark_later(&mut tx, u, r.id, &[id], false).await.unwrap(),
+            }
+            assert_eq!(take_later(&mut tx, 10).await.unwrap(), [(id, want)], "{case}");
+        }
+        // A rule that changed lets go of what it no longer means.
+        mark_later(&mut tx, u, r.id, &[ids[0], id], false).await.unwrap();
+        keep_waiting(&mut tx, r.id, &[id]).await.unwrap();
+        assert_eq!(waiting(&mut tx, r.id).await.unwrap(), [id]);
     }
 }
