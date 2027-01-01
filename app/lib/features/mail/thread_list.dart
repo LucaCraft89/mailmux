@@ -848,7 +848,9 @@ class ThreadTile extends ConsumerWidget {
       }
     }
 
-    final who = thread.participants.isEmpty
+    final who = thread.to.isNotEmpty
+        ? l.rowTo(thread.to.join(', '))
+        : thread.participants.isEmpty
         ? l.noSender
         : thread.participants.join(', ');
     final subject = l.subjectOf(thread.subject, thread.snippet);

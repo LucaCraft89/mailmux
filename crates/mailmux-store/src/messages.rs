@@ -617,6 +617,10 @@ pub struct ThreadSummary {
     /// `opened`, `auto` (only a program loaded it) or `no`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub opens: Option<String>,
+    /// Who the latest message went to, when the user wrote all of them: the
+    /// row names these, and shows the first one's picture.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub to: Vec<String>,
 }
 
 /// A file in a [`ThreadSummary`].
@@ -721,7 +725,24 @@ macro_rules! thread_category {
     };
 }
 
+/// Something about those the latest message went to, when all are the user's.
+macro_rules! written_to {
+    ($what:literal, $alias:literal) => {
+        concat!(
+            "CASE WHEN NOT bool_or(", not_self!(), ") THEN (SELECT ", $what, " FROM messages x
+                CROSS JOIN LATERAL unnest(x.to_addrs || x.cc_addrs || x.bcc_addrs) WITH ORDINALITY r(addr, n)
+                LEFT JOIN contacts c ON c.user_id = x.user_id AND c.email = r.addr
+               WHERE x.id = (array_agg(m.id ORDER BY m.date DESC NULLS LAST))[1] AND r.n <= 10
+                 AND NOT EXISTS (SELECT 1 FROM own_addresses o WHERE o.email = r.addr)) END AS ", $alias
+        )
+    };
+}
+
 const AVATAR_ADDR: &str = concat!(
+    written_to!("array_agg(coalesce(nullif(c.name, ''), r.addr) ORDER BY r.n)", "to_names"),
+    ", ",
+    written_to!("(array_agg(r.addr ORDER BY r.n))[1]", "to_first"),
+    ", ",
     latest_other!("m.from_addr", "''", "avatar_addr"),
     ", ",
     latest_other!("m.from_name", "''", "avatar_name"),
@@ -905,6 +926,7 @@ async fn list_rows(tx: &mut Tx, q: &ThreadQuery<'_>, ids: bool, limit: i64) -> R
 }
 
 fn row_to_summary(r: &sqlx::postgres::PgRow) -> ThreadSummary {
+    let to: Vec<String> = r.try_get::<Option<_>, _>("to_names").ok().flatten().unwrap_or_default();
     let (files, file_count) = thread_files(&r.get::<Option<Vec<serde_json::Value>>, _>("files").unwrap_or_default());
     ThreadSummary {
         id: ThreadId(r.get("id")),
@@ -917,9 +939,9 @@ fn row_to_summary(r: &sqlx::postgres::PgRow) -> ThreadSummary {
         flagged: r.get("flagged"),
         has_attachments: r.get("has_attachments"),
         account_ids: r.get("account_ids"),
-        avatar_addr: r.get("avatar_addr"),
-        avatar_name: r.get("avatar_name"),
-        avatar_verified: r.get("avatar_verified"),
+        avatar_addr: r.try_get::<Option<_>, _>("to_first").ok().flatten().unwrap_or_else(|| r.get("avatar_addr")),
+        avatar_name: to.first().cloned().unwrap_or_else(|| r.get("avatar_name")),
+        avatar_verified: to.is_empty() && r.get::<bool, _>("avatar_verified"),
         own: r
             .get::<Option<Uuid>, _>("own_account")
             .zip(r.get("own_address"))
@@ -933,6 +955,7 @@ fn row_to_summary(r: &sqlx::postgres::PgRow) -> ThreadSummary {
         files,
         file_count,
         opens: r.try_get("opens").ok().flatten(),
+        to,
     }
 }
 
@@ -1775,6 +1798,40 @@ pub(crate) mod tests {
             date: Some(Utc::now()),
             ..Default::default()
         }
+    }
+
+    #[tokio::test]
+    #[ignore = "needs postgres"]
+    async fn a_row_of_own_mail_names_who_it_went_to() {
+        let store = testutil::store().await;
+        let email = format!("w{}@example.com", Uuid::new_v4());
+        let u = store
+            .create_user(NewUser { id: UserId::new(), email: &email, display_name: "W", password_hash: None, role: Role::User, wrapped_dek: b"k" })
+            .await
+            .unwrap();
+        let mut tx = store.user_tx(u.id).await.unwrap();
+        let acc = accounts::create_account(&mut tx, u.id, ProviderKind::Imap, "me@x.example", "", b"c").await.unwrap();
+        let sent = RemoteMailbox { remote_id: "Sent".into(), name: "Sent".into(), role: MailboxRole::Sent, delimiter: None, selectable: true };
+        accounts::sync_mailboxes(&mut tx, u.id, acc.id, &[sent]).await.unwrap();
+        let t = ThreadId::new();
+        let mut put = async |n: u8, from: &str, to: &[&str]| {
+            let mut m = sample(&format!("{n}@w"), &format!("w{n}{n}"));
+            m.from_addr = from.into();
+            m.sender_verified = true;
+            m.to_addrs = to.iter().map(|a| a.to_string()).collect();
+            m.date = Some(Utc::now() + chrono::TimeDelta::seconds(n.into()));
+            let r = ingest(&mut tx, u.id, acc.id, &format!("Sent/{n}"), &["Sent".into()], &Flags::default(), &m).await.unwrap();
+            assign_thread(&mut tx, u.id, r.message_id, t).await.unwrap();
+            refresh_thread(&mut tx, u.id, t).await.unwrap();
+            let row = list_threads(&mut tx, &ThreadQuery { limit: 10, ..Default::default() }).await.unwrap().remove(0);
+            (row.to, row.avatar_addr, row.avatar_verified)
+        };
+        // A note to oneself is from oneself.
+        assert_eq!(put(1, "me@x.example", &["me@x.example"]).await, (vec![], "me@x.example".into(), true));
+        let (to, addr, verified) = put(2, "me@x.example", &["me@x.example", "bea@x.example", "carl@x.example"]).await;
+        assert_eq!((to, addr, verified), (vec!["bea@x.example".into(), "carl@x.example".into()], "bea@x.example".into(), false));
+        assert_eq!(put(3, "carl@x.example", &["me@x.example"]).await, (vec![], "carl@x.example".into(), true));
+        tx.rollback().await.unwrap();
     }
 
     #[tokio::test]

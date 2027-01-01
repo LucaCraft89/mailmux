@@ -44,7 +44,10 @@ void main() {
         '/api/v1/threads' => jsonResponse([
           {
             ...threadJson('t0', 'Dinner'),
-            if (extra.containsKey('opens')) 'opens': 'no',
+            if (extra.containsKey('opens')) ...{
+              'opens': 'no',
+              'to': ['Bob', 'carl@example.org'],
+            },
           },
         ]),
         '/api/v1/threads/t0' => jsonResponse([row]),
@@ -119,6 +122,7 @@ void main() {
     await openMail(tester);
     expect(textContaining('No sign yet'), findsWidgets);
     expect(find.byKey(const Key('thread.opens.t0')), findsOneWidget);
+    expect(find.text('To: Bob, carl@example.org'), findsOneWidget);
     opens = {'opens': 0, 'auto_at': '2026-12-18T09:00:05Z', 'auto_by': 'apple'};
     await openMail(tester);
     expect(textContaining('automatically by Apple Mail'), findsWidgets);
