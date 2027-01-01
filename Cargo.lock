@@ -3382,6 +3382,7 @@ dependencies = [
  "chardetng",
  "chrono",
  "encoding_rs",
+ "html5ever",
  "mail-parser 0.11.9",
  "rand 0.8.8",
  "regex",

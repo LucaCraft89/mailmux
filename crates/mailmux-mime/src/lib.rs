@@ -20,6 +20,7 @@ mod plans;
 mod protected;
 mod receipt;
 mod subject;
+mod text;
 mod trust;
 
 use chrono::{DateTime, TimeZone, Utc};
@@ -241,6 +242,10 @@ fn make_storable(p: &mut ParsedMessage) {
     for f in &mut p.attachments {
         f.filename.iter_mut().chain(&mut f.content_id).for_each(|n| *n = one_line(n));
         f.content_type = one_line(&f.content_type);
+        // "photo", then from right to left "gnp.exe": it would read as a picture.
+        if let Some(n) = &mut f.filename {
+            n.retain(|c| !matches!(c, '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'));
+        }
     }
     if let Some(u) = &mut p.list_unsubscribe {
         u.uris.iter_mut().for_each(no_nul);
@@ -405,8 +410,12 @@ fn bodies(msg: &Message<'_>) -> (String, Option<String>) {
     for &id in &msg.text_body {
         let Some(p) = msg.parts.get(id as usize) else { continue };
         match &p.body {
-            PartType::Text(t) => texts.push(charset::part_text(msg, p, t, false)),
-            PartType::Html(h) => texts.push(mail_parser::decoders::html::html_to_text(&charset::part_text(msg, p, h, true))),
+            PartType::Text(t) => {
+                let t = charset::part_text(msg, p, t, false);
+                let has = |name: &str, value: &str| p.content_type().and_then(|c| c.attribute(name)).is_some_and(|v| v.eq_ignore_ascii_case(value));
+                texts.push(if has("format", "flowed") { text::unflowed(&t, has("delsp", "yes")) } else { t });
+            }
+            PartType::Html(h) => texts.push(text::of_html(&charset::part_text(msg, p, h, true))),
             _ => {}
         }
     }
@@ -418,9 +427,7 @@ fn bodies(msg: &Message<'_>) -> (String, Option<String>) {
     }
     let text = texts.join("\n").trim().to_string();
     let text = if text.is_empty() && !htmls.is_empty() {
-        mail_parser::decoders::html::html_to_text(&htmls.join("\n"))
-            .trim()
-            .to_string()
+        text::of_html(&htmls.join("\n"))
     } else {
         text
     };
