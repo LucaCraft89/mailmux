@@ -29,13 +29,15 @@
 - Ticked conversations can be marked as read or unread, and starred. On a phone the actions that do
   not fit are in the menu, in words
 - **Undo** puts mail back where it was. It put everything in the inbox, also what had been deleted
-  from Archive or Sent
+  from Archive or Sent. *Move to…* can be undone too
+- Gmail: *Move to…* takes mail out of Trash and Spam. It got the label but stayed there
 - Fixed: a message that was opened and archived right away could come back to the inbox for a moment.
   If the mail server refuses a move, the message now shows where it still is
 - **Accounts recover by themselves**: when a mail server refuses the right password for a while, or its
   certificate had lapsed, Mailmux tries again. It asked you to reconnect the account after a single
   refusal, and dropped what you had just archived or read. Syncing no longer stops for good after
   five errors in a row
+- On a shaky connection the composer still suggests your contact groups
 - A mail server that does not answer no longer holds up mail sent from your other accounts
 - Writing: Enter goes on with a list and a second Enter ends it. The list and quote buttons did
   nothing at the top of a message with a signature, and what you typed replaced the new item

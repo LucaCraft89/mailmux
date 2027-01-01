@@ -332,7 +332,7 @@ Widget unlabelButton(
 
 /// Applies [op] to [threadIds]: drops them from the current list at once,
 /// closes the reading pane if it showed one of them, and reports the result
-/// in a snackbar (with Undo for archive, trash and spam).
+/// in a toast (with Undo where that is possible).
 ///
 /// Safe to call from a widget that goes away because of the action: it reads
 /// providers through the container, not the widget's `ref`.
@@ -425,7 +425,9 @@ Future<void> runThreadAction(
       (op == ThreadOp.archive ||
           op == ThreadOp.trash ||
           op == ThreadOp.spam ||
-          op == ThreadOp.unlabel);
+          op == ThreadOp.unlabel ||
+          // An older server does not say where the mail was.
+          op == ThreadOp.move && result.undo.isNotEmpty && !result.queued);
   toasts.show(
     [head, if (result.queued) l.changeQueued, ...notes].join('\n'),
     key: key,

@@ -119,7 +119,7 @@ void main() {
     var saved = false;
     await open(
       tester,
-      SourceScreen(messageId: 'm1', onSave: () => saved = true),
+      SourceScreen(messageId: 'm1', onSave: (_) => saved = true),
     );
     expect(
       find.textContaining('Subject: Hé', findRichText: true),

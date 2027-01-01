@@ -688,6 +688,27 @@ class MessageCard extends ConsumerWidget {
   }
 }
 
+/// Saves [message] as it came. [context] is that of the screen with the button:
+/// the conversation under it may have gone from the list meanwhile.
+Future<void> _saveOriginal(BuildContext context, MessageRow message) async {
+  final api = ProviderScope.containerOf(
+    context,
+    listen: false,
+  ).read(apiProvider);
+  final l = context.l10n;
+  final toasts = context.toasts;
+  try {
+    final bytes = await api.messageRaw(message.id);
+    final name = message.subject.trim().characters.take(80).toString();
+    final path = await saveBytes('${name.isEmpty ? 'mail' : name}.eml', bytes);
+    toasts.show(path == null ? l.downloadStarted : l.savedTo(path));
+  } on ApiException catch (e) {
+    toasts.error(describeError(l, e));
+  } catch (_) {
+    toasts.error(l.errorUnexpected);
+  }
+}
+
 class _MessageBodySection extends ConsumerStatefulWidget {
   const _MessageBodySection({required this.message, this.onSplit});
   final MessageRow message;
@@ -709,24 +730,6 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
 
   /// As wide as on a computer; null: as the settings say.
   bool? _wide;
-
-  Future<void> _saveOriginal() async {
-    final l = context.l10n;
-    final toasts = context.toasts;
-    try {
-      final bytes = await ref.read(apiProvider).messageRaw(message.id);
-      final name = message.subject.trim().characters.take(80).toString();
-      final path = await saveBytes(
-        '${name.isEmpty ? 'mail' : name}.eml',
-        bytes,
-      );
-      toasts.show(path == null ? l.downloadStarted : l.savedTo(path));
-    } on ApiException catch (e) {
-      toasts.error(describeError(l, e));
-    } catch (_) {
-      toasts.error(l.errorUnexpected);
-    }
-  }
 
   /// Senders whose images always show, synced (`images.<address>`: true).
   List<String> get _alwaysPath => [
@@ -1100,7 +1103,7 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
                       MenuItemButton(
                         key: Key('saveOriginal.${message.id}'),
                         leadingIcon: const Icon(Icons.download_outlined),
-                        onPressed: _saveOriginal,
+                        onPressed: () => _saveOriginal(context, message),
                         child: Text(l.saveOriginal),
                       ),
                       MenuItemButton(
@@ -1110,7 +1113,8 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
                           MaterialPageRoute<void>(
                             builder: (_) => SourceScreen(
                               messageId: message.id,
-                              onSave: _saveOriginal,
+                              onSave: (context) =>
+                                  _saveOriginal(context, message),
                             ),
                           ),
                         ),

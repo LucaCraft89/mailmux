@@ -166,7 +166,7 @@ says whether it wants NTLM or Basic.
 | PUT | `/mailboxes/{id}` | `{"name"}` | the mailbox, with the same `id`; it stays in the folder it is in. 400 `folder_fixed`: not a folder of the user's own (role `custom`) |
 | DELETE | `/mailboxes/{id}` | | `{"ok":true}`. 409 `folder_not_empty` (mail or folders in it; a Gmail label can always go, its mail stays) or `folder_in_rule` |
 | POST | `/mailboxes/empty` | `{"role":"trash"\|"spam","account"?,"address"?,"group"?}`: deletes for good all mail there, on the server too (Gmail accounts are skipped with a reason) | as `/threads/actions`, plus `"more":true` when the call must be repeated for the rest |
-| POST | `/threads/actions` | `{"thread_ids":[...≤500],"op":"archive"\|"trash"\|"spam"\|"inbox"\|"move"\|"label"\|"unlabel"\|"destroy","mailbox_id"?}` | `{"changed":n,"skipped":[{"account_id","reason"}],"undo"?:[[message_id,account_id,mailbox_id\|null]]}`. `undo`, after `archive`, `trash` and `spam`, is for `/threads/restore` |
+| POST | `/threads/actions` | `{"thread_ids":[...≤500],"op":"archive"\|"trash"\|"spam"\|"inbox"\|"move"\|"label"\|"unlabel"\|"destroy","mailbox_id"?}` | `{"changed":n,"skipped":[{"account_id","reason"}],"undo"?:[...]}`. `undo`, after `archive`, `trash`, `spam` and `move`, is for `/threads/restore` |
 | POST | `/threads/restore` | `{"moves":[...≤2000 entries of undo]}`: puts each message back where it was | `{"changed":n,"left":[...]}`. `left`: the server still moves these to where the action sent them; send them again after a second |
 | GET | `/messages/{id}` | `images=true` fetches remote images through the server and inlines them (public addresses only, tracking pixels skipped, 100 images, 5 MiB each, 20 MiB and 15 s in all). If the stored file is missing or damaged it is fetched from the provider again; 502 with `mail_file_missing` if that fails | `MessageBody` |
 | POST | `/messages/{id}/signature/key` | `?accept=`: fingerprint of `enclosed`, to take that key for the sender's | `{"found":bool,"enclosed":string|null,"signature":Signature}`: looks up the OpenPGP key of the sender at their domain (Web Key Directory), then at keys.openpgp.org, keeps it and checks again. `enclosed`: no key found fits, but this one came with the message (a file, or its `Autocrypt` header) and made the signature. Only on the user's request: whoever publishes the key learns that the mail is read. 400 without an OpenPGP signature |
@@ -505,7 +505,7 @@ With `public_url` below a path, the proxy must pass these two on.
 offline: the client knew the mail up to then, so messages stored later are left alone (a conversation that has any is
 not snoozed).
 
-`/threads/restore` is the undo for `archive`, `trash` and `spam` (`inbox` puts all of it in the inbox). The local state changes at once and the
+`/threads/restore` is the undo for `archive`, `trash`, `spam` and `move` (`inbox` puts all of it in the inbox). The local state changes at once and the
 provider catches up in the background; the next sync is the final word. Right after an IMAP move
 the stored message reference is stale until a sync, so a follow-up action (an undo) waits up to
 ~3 s for it; accounts still not synced are listed in `skipped`.
