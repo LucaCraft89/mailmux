@@ -46,12 +46,16 @@
 - A received subject with a hidden line break could add headers to your answer, automatic replies included.
   On Gmail that could send a copy to someone else
 - **Continue writing**: a draft saved in another mail program opens in Mailmux's composer, with its
-  recipients and files. Once it is sent, the original goes to Trash
+  recipients, files, bold text, links and lists. Once it is sent, the original goes to Trash
 - Android: **Print** a message, or save it as a PDF, from its menu. So far only the browser could
 - Android: a message that crashes the system's page viewer shows as text. It could close the app
 - An invitation says when **a later message changed or cancelled the event**, and no longer offers to answer the
   old one. When only one date of a series is moved or cancelled, it says that the others stay. Looks at mail
   that arrives from now on
+- **Mail that did not arrive is explained**: above the notice of a mail server stands who did not get your
+  message and why, in plain words. *Send again* opens a copy for those people. The notice joins the
+  conversation of the message it is about
+- **Send again**, in the menu of any message you sent
 - **Join a video call from its invitation**: a button for Meet, Teams, Zoom, Webex and a few others
 - **Search finds more:** parts of joined words (`report` finds `report_final_v2.pdf`, `example` finds
   `www.example.org`), words in Chinese, Japanese and other scripts without spaces, and beginnings of words with

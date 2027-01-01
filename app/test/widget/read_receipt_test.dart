@@ -116,6 +116,55 @@ void main() {
     await tester.pump(const Duration(seconds: 10));
   });
 
+  testWidgets('a mail that did not arrive, and sending it again', (
+    tester,
+  ) async {
+    extra = {
+      'bounce': {
+        'message': 'm9',
+        'recipients': [
+          {
+            'address': 'bo@y.example',
+            'delayed': false,
+            'reason': 'address',
+            'detail': '550 5.1.1 No such user',
+          },
+          {'address': 'cy@y.example', 'delayed': true, 'reason': 'unreachable'},
+        ],
+      },
+    };
+    await openMail(tester);
+    expect(find.text('Not delivered'), findsOneWidget);
+    expect(find.textContaining('There is no such address'), findsOneWidget);
+    expect(find.textContaining('still trying'), findsOneWidget);
+    expect(find.textContaining('550'), findsNothing);
+    await tester.tap(find.byKey(const Key('bounce.details')));
+    await settle(tester);
+    expect(find.textContaining('550 5.1.1'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('bounce.again')));
+    await settle(tester);
+    final asked = requests.singleWhere((r) => r.url.path.endsWith('/draft'));
+    expect(asked.url.path, '/api/v1/messages/m9/draft');
+    expect(jsonDecode(asked.body), {
+      'again': true,
+      'to': ['bo@y.example'],
+    });
+
+    // Only a delay, and the message is not here.
+    extra = {
+      'bounce': {
+        'message': null,
+        'recipients': [
+          {'address': 'cy@y.example', 'delayed': true, 'reason': 'unreachable'},
+        ],
+      },
+    };
+    await openMail(tester);
+    expect(find.textContaining('still trying'), findsOneWidget);
+    expect(find.byKey(const Key('bounce.again')), findsNothing);
+    await tester.pump(const Duration(seconds: 10));
+  });
+
   testWidgets('a receipt goes out only when the user says so', (tester) async {
     extra = {'receipt_to': 'ann@example.org'};
     await openMail(tester);

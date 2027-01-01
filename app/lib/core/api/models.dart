@@ -2368,7 +2368,11 @@ class MessageBody {
     this.opens,
     this.code,
     this.certified,
+    this.bounce,
   });
+
+  /// A mail server says that it could not deliver a message.
+  final Bounce? bounce;
 
   /// Italian certified mail or a receipt of it.
   final CertifiedMail? certified;
@@ -2449,6 +2453,10 @@ class MessageBody {
       encryption: j['encryption'] is Map<String, dynamic>
           ? MailEncryption.fromJson(j['encryption'] as Json)
           : null,
+      bounce: switch (j['bounce']) {
+        final Map<String, dynamic> b => Bounce.fromJson(b),
+        _ => null,
+      },
       certified: j['certified'] is Map<String, dynamic>
           ? CertifiedMail.fromJson(j['certified'] as Json)
           : null,
@@ -2475,6 +2483,44 @@ class MessageBody {
 
 /// What makes a message Italian certified mail (`Certified` in
 /// docs/dev/api.md).
+/// What a mail server could not deliver (`Bounce` in docs/dev/api.md).
+class Bounce {
+  const Bounce({required this.recipients, this.message});
+  final List<Undelivered> recipients;
+
+  /// The message it is about, when the user sent it and it is here.
+  final String? message;
+
+  factory Bounce.fromJson(Json j) => Bounce(
+    recipients: asJsonList(j['recipients']).map(Undelivered.fromJson).toList(),
+    message: jStringOrNull(j, 'message'),
+  );
+}
+
+class Undelivered {
+  const Undelivered({
+    required this.address,
+    required this.delayed,
+    required this.reason,
+    this.detail,
+  });
+  final String address;
+
+  /// The server still tries.
+  final bool delayed;
+  final String reason;
+
+  /// The other server's own words.
+  final String? detail;
+
+  factory Undelivered.fromJson(Json j) => Undelivered(
+    address: jString(j, 'address'),
+    delayed: jBool(j, 'delayed'),
+    reason: jString(j, 'reason'),
+    detail: jStringOrNull(j, 'detail'),
+  );
+}
+
 class CertifiedMail {
   const CertifiedMail({
     required this.kind,

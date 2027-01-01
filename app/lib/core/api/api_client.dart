@@ -2514,6 +2514,16 @@ class MailmuxApi {
     await _obj('POST', '/messages/${Uri.encodeComponent(messageId)}/draft'),
   );
 
+  /// A message the user sent, as a new draft. With [to], only to those.
+  Future<Draft> sendAgain(String messageId, {List<String>? to}) async =>
+      Draft.fromJson(
+        await _obj(
+          'POST',
+          '/messages/${Uri.encodeComponent(messageId)}/draft',
+          body: {'again': true, 'to': ?to},
+        ),
+      );
+
   Future<Draft> createDraft(DraftSave draft) async =>
       Draft.fromJson(await _obj('POST', '/drafts', body: draft.toJson()));
 

@@ -214,6 +214,7 @@ pub struct MessageBody {
     receipt_to: Option<String>,
     /// Who confirmed to have read this message of the user.
     read_by: Vec<mailmux_store::receipts::ReadBy>,
+    bounce: Option<BounceView>,
     /// Whether it was opened, when the user sent it with a picture for that.
     opens: Option<mailmux_store::tracking::Opens>,
 }
@@ -237,6 +238,15 @@ pub struct Details {
     bcc: Vec<mailmux_mime::EmailAddress>,
     #[serde(flatten)]
     delivery: mailmux_mime::Delivery,
+}
+
+/// A mail server could not deliver a message.
+#[derive(Serialize)]
+pub struct BounceView {
+    #[serde(flatten)]
+    bounce: mailmux_mime::Bounce,
+    /// The message, when it is one the user sent and is here.
+    message: Option<Uuid>,
 }
 
 #[derive(Serialize)]
@@ -543,7 +553,7 @@ pub async fn get_message(
     let raw = std::sync::Arc::new(raw);
     let encryption = encryption.map(std::sync::Arc::new);
     let signature = crate::signatures::check(&st, user.id, &row, &raw, encryption.as_ref()).await?;
-    let (mut parsed, inside, invite, bookings, parcels, plans, mut html, blocked, remote, receipt_to, delivery, raw) = tokio::task::spawn_blocking(move || {
+    let (mut parsed, inside, invite, bookings, parcels, plans, mut html, blocked, remote, receipt_to, delivery, bounce, raw) = tokio::task::spawn_blocking(move || {
         let (mut parsed, mut html, mut blocked, mut remote) = shown(&raw, p.images);
         // Certified mail: what the envelope holds, with the pictures in there.
         let mut inside = Vec::new();
@@ -564,7 +574,8 @@ pub async fn get_message(
         let parcels = mailmux_mime::parcels(&parsed);
         let receipt_to = mailmux_mime::receipt_to(&parsed, &raw);
         let delivery = mailmux_mime::delivery(&parsed, &raw);
-        (parsed, inside, invite, bookings, parcels, plans, html, blocked, remote, receipt_to, delivery, raw)
+        let bounce = mailmux_mime::bounce(&raw);
+        (parsed, inside, invite, bookings, parcels, plans, html, blocked, remote, receipt_to, delivery, bounce, raw)
     })
     .await
     .map_err(anyhow::Error::from)?;
@@ -595,7 +606,23 @@ pub async fn get_message(
     let mut delivery = if auth.auth_results_trusted { delivery } else { mailmux_mime::Delivery::default() };
     delivery.signed_by = delivery.signed_by.or(auth.dkim_domain);
     let spam_filtered = mailmux_store::spam::is_filtered(&mut tx, id).await?;
-    let own = accounts::own_addresses(&mut tx).await?.contains(&row.from_addr.trim().to_lowercase());
+    let mine = accounts::own_addresses(&mut tx).await?;
+    let own = mine.contains(&row.from_addr.trim().to_lowercase());
+    let bounce = match bounce {
+        Some(bounce) => {
+            let about = match &bounce.message_id {
+                Some(m) => messages::by_message_id(&mut tx, m).await?,
+                None => None,
+            };
+            let about = match about {
+                Some(id) => Some(messages::get_message(&mut tx, id).await?),
+                None => None,
+            };
+            let message = about.filter(|m| !m.is_draft && mine.contains(&m.from_addr.trim().to_lowercase())).map(|m| m.id.0);
+            Some(BounceView { bounce, message })
+        }
+        None => None,
+    };
     let (mut receipt_to, mut read_by, mut opens) = (receipt_to, Vec::new(), None);
     match &row.message_id_hdr {
         Some(m) if own => {
@@ -646,6 +673,7 @@ pub async fn get_message(
         virus_scan: st.virus_scanner.is_some(),
         receipt_to,
         read_by,
+        bounce,
         opens,
     });
     Ok(if opened { ([(header::CACHE_CONTROL, "no-store")], body).into_response() } else { body.into_response() })

@@ -211,15 +211,29 @@ pub async fn delete(State(st): State<AppState>, user: AuthUser, Path(id): Path<U
     Ok(Json(json!({ "ok": true })))
 }
 
+#[derive(Default, Deserialize)]
+pub struct OfMessage {
+    /// A message the user sent, as a new one.
+    #[serde(default)]
+    again: bool,
+    /// Only to these.
+    to: Option<Vec<String>>,
+}
+
 /// `POST /messages/{id}/draft`: a draft from another mail program, to go on
-/// writing here. The one made of it before, if there is one.
-pub async fn of_message(State(st): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> ApiResult<Json<Draft>> {
+/// writing here. The one made of it before, if there is one. Or a sent
+/// message, to send again.
+pub async fn of_message(State(st): State<AppState>, user: AuthUser, Path(id): Path<Uuid>, body: Option<Json<OfMessage>>) -> ApiResult<Json<Draft>> {
     let (row, raw, encrypted) = crate::openpgp::load_open(&st, user.id, MessageId(id)).await?;
-    if !row.is_draft {
+    let OfMessage { again, to } = body.map(|Json(b)| b).unwrap_or_default();
+    if !again && !row.is_draft {
         return Err(ApiError::BadRequest("the message is no draft".into()));
     }
     let mut tx = st.store.user_tx(user.id).await?;
-    let known = drafts::list(&mut tx, false, 500).await?;
+    if again && (row.is_draft || !accounts::own_addresses(&mut tx).await?.contains(&row.from_addr.trim().to_lowercase())) {
+        return Err(ApiError::BadRequest("the message is not one you sent".into()));
+    }
+    let known = if again { Vec::new() } else { drafts::list(&mut tx, false, 500).await? };
     let acc = accounts::get_account(&mut tx, row.account_id).await?;
     tx.commit().await?;
     for r in known {
@@ -245,17 +259,22 @@ pub async fn of_message(State(st): State<AppState>, user: AuthUser, Path(id): Pa
         None => None,
     };
     tx.commit().await?;
+    let html = parsed.html_body.filter(|h| mailmux_mime::html_depth(h) <= mailmux_mime::MAX_HTML_NESTING);
+    let source = tokio::task::spawn_blocking(move || mailmux_mime::markdown(&html?)).await.map_err(anyhow::Error::from)?;
+    let only = to.map(|t| t.into_iter().filter(|a| parse_recipient(a).is_some()).collect::<Vec<_>>());
+    let rest = |l: &[mailmux_mime::EmailAddress]| if only.is_some() { Vec::new() } else { list(l) };
     let content = DraftContent {
-        to: list(&parsed.to),
-        cc: list(&parsed.cc),
-        bcc: list(&parsed.bcc),
+        cc: rest(&parsed.cc),
+        bcc: rest(&parsed.bcc),
+        to: only.clone().unwrap_or_else(|| list(&parsed.to)),
         subject: parsed.subject.clone().unwrap_or_default(),
         text: parsed.text_body.replace("\r\n", "\n"),
         from: parsed.from.map(|f| f.address.to_lowercase()).filter(|f| acc.aliases.contains(f)),
         in_reply_to_message: answers.map(|m| m.0),
         attachments: files.attachments,
-        format: Some("plain".into()),
-        draft_of: Some(id),
+        format: Some(if source.is_some() { "markdown" } else { "plain" }.into()),
+        source,
+        draft_of: (!again).then_some(id),
         encrypt: encrypted.is_some(),
         ..Default::default()
     };
