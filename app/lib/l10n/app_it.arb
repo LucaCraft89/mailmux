@@ -1620,5 +1620,8 @@
   "ruleLaterTrash": "{days, plural, =1{Elimina dopo 1 giorno} other{Elimina dopo {days} giorni}}",
   "searchFrom": "Da {who}",
   "searchTo": "A {who}",
-  "searchLarge": "Oltre 5 MB"
+  "searchLarge": "Oltre 5 MB",
+  "savedTextSubject": "Oggetto, per i nuovi messaggi (facoltativo)",
+  "savedTextBlanks": "Tutto il resto tra parentesi graffe, come {example}, viene chiesto quando inserisci il testo.",
+  "savedTextBlankExample": "numero ordine"
 }

@@ -15,8 +15,9 @@ const _maxText = 4000;
 /// All of them together: the synced preferences hold 64 kB, for everything.
 const _maxAll = 24 * 1024;
 
-/// A text the user writes often, in Markdown. Synced (`texts.{id}`).
-typedef SavedText = ({String id, String name, String text});
+/// A text the user writes often, in Markdown, with a subject for new
+/// messages (or none). Synced (`texts.{id}`).
+typedef SavedText = ({String id, String name, String subject, String text});
 
 /// By name.
 final savedTextsProvider = Provider<List<SavedText>>((ref) {
@@ -26,15 +27,125 @@ final savedTextsProvider = Provider<List<SavedText>>((ref) {
       (
         id: e.key,
         name: jString(asJson(e.value), 'name'),
+        subject: jString(asJson(e.value), 'subject'),
         text: jString(asJson(e.value), 'text'),
       ),
   ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 });
 
-int _size(SavedText t) => utf8.encode(t.name + t.text).length;
+Json _json(SavedText t) => {
+  'name': t.name,
+  if (t.subject.isNotEmpty) 'subject': t.subject,
+  'text': t.text,
+};
+
+int _size(SavedText t) => utf8.encode(t.name + t.subject + t.text).length;
+
+final _blank = RegExp(
+  r'\{([\p{L}\p{N}][\p{L}\p{N} _\-]{0,39})\}',
+  unicode: true,
+);
+
+/// What the app fills in by itself.
+const _known = {'name', 'email', 'date'};
+
+/// The blanks of [t] to ask for, such as `order number` for
+/// `{order number}`.
+List<String> blanksOf(SavedText t) => {
+  for (final m in _blank.allMatches('${t.subject}\n${t.text}'))
+    if (!_known.contains(m[1])) m[1]!,
+}.toList();
+
+String _fillBlanks(String s, Map<String, String> values) =>
+    s.replaceAllMapped(_blank, (m) => values[m[1]] ?? m[0]!);
+
+/// Asks for the blanks of [t]. Null when the user goes back.
+Future<SavedText?> fillSavedText(BuildContext context, SavedText t) async {
+  final blanks = blanksOf(t);
+  if (blanks.isEmpty) return t;
+  final values = await showDialog<Map<String, String>>(
+    context: context,
+    builder: (_) => _BlanksDialog(t.name, blanks),
+  );
+  return values == null
+      ? null
+      : (
+          id: t.id,
+          name: t.name,
+          subject: _fillBlanks(t.subject, values),
+          text: _fillBlanks(t.text, values),
+        );
+}
+
+class _BlanksDialog extends StatefulWidget {
+  const _BlanksDialog(this.title, this.blanks);
+  final String title;
+  final List<String> blanks;
+
+  @override
+  State<_BlanksDialog> createState() => _BlanksDialogState();
+}
+
+class _BlanksDialogState extends State<_BlanksDialog> {
+  late final _fields = [for (final _ in widget.blanks) TextEditingController()];
+
+  @override
+  void dispose() {
+    for (final c in _fields) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  void _done() => Navigator.pop(context, {
+    for (final (i, b) in widget.blanks.indexed) b: _fields[i].text.trim(),
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    return AlertDialog(
+      title: Text(widget.title),
+      scrollable: true,
+      content: SizedBox(
+        width: 400,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 12,
+          children: [
+            for (final (i, b) in widget.blanks.indexed)
+              TextField(
+                key: Key('blank.$b'),
+                controller: _fields[i],
+                autofocus: i == 0,
+                textInputAction: i < widget.blanks.length - 1
+                    ? TextInputAction.next
+                    : TextInputAction.done,
+                onSubmitted: i < widget.blanks.length - 1
+                    ? null
+                    : (_) => _done(),
+                decoration: InputDecoration(labelText: b),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(l.cancel),
+        ),
+        FilledButton(
+          key: const Key('blank.done'),
+          onPressed: _done,
+          child: Text(l.insert),
+        ),
+      ],
+    );
+  }
+}
 
 /// The text the user picks, null for none.
-Future<String?> pickSavedText(BuildContext context) => showDialog<String>(
+Future<SavedText?> pickSavedText(BuildContext context) => showDialog<SavedText>(
   context: context,
   builder: (context) => Consumer(
     builder: (context, ref, _) {
@@ -57,7 +168,7 @@ Future<String?> pickSavedText(BuildContext context) => showDialog<String>(
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  onTap: () => Navigator.pop(context, t.text),
+                  onTap: () => Navigator.pop(context, t),
                 ),
             ],
           ),
@@ -134,11 +245,13 @@ class _TextEditor extends ConsumerStatefulWidget {
 
 class _TextEditorState extends ConsumerState<_TextEditor> {
   late final _name = TextEditingController(text: widget.was?.name);
+  late final _subject = TextEditingController(text: widget.was?.subject);
   late final _text = TextEditingController(text: widget.was?.text);
 
   @override
   void dispose() {
     _name.dispose();
+    _subject.dispose();
     _text.dispose();
     super.dispose();
   }
@@ -152,6 +265,7 @@ class _TextEditorState extends ConsumerState<_TextEditor> {
           widget.was?.id ??
           DateTime.now().microsecondsSinceEpoch.toRadixString(36),
       name: _name.text.trim(),
+      subject: _subject.text.trim(),
       text: _text.text.trim(),
     );
     final others = ref.read(savedTextsProvider).where((o) => o.id != t.id);
@@ -159,7 +273,8 @@ class _TextEditorState extends ConsumerState<_TextEditor> {
       context.toasts.error(context.l10n.savedTextsFull);
       return;
     }
-    _set(t.id, {'name': t.name, 'text': t.text});
+    // Null takes out what was there.
+    _set(t.id, {'subject': null, ..._json(t)});
     Navigator.pop(context);
   }
 
@@ -170,12 +285,7 @@ class _TextEditorState extends ConsumerState<_TextEditor> {
     _set(was.id, null);
     context.toasts.show(
       l.savedTextDeleted(was.name),
-      action: ToastAction(
-        l.undo,
-        () => prefs.set(_path, {
-          was.id: {'name': was.name, 'text': was.text},
-        }),
-      ),
+      action: ToastAction(l.undo, () => prefs.set(_path, {was.id: _json(was)})),
     );
     Navigator.pop(context);
   }
@@ -227,6 +337,17 @@ class _TextEditorState extends ConsumerState<_TextEditor> {
               ),
               const SizedBox(height: 16),
               TextField(
+                key: const Key('text.subject'),
+                controller: _subject,
+                maxLength: 200,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: InputDecoration(
+                  labelText: l.savedTextSubject,
+                  counterText: '',
+                ),
+              ),
+              const SizedBox(height: 16),
+              TextField(
                 key: const Key('text.text'),
                 controller: _text,
                 minLines: 6,
@@ -250,7 +371,8 @@ class _TextEditorState extends ConsumerState<_TextEditor> {
               ),
               const SizedBox(height: 8),
               Text(
-                l.signatureHelp('{name}', '{email}', '{date}'),
+                '${l.signatureHelp('{name}', '{email}', '{date}')} '
+                '${l.savedTextBlanks('{${l.savedTextBlankExample}}')}',
                 style: t.textTheme.bodySmall?.copyWith(
                   color: t.colorScheme.onSurfaceVariant,
                 ),

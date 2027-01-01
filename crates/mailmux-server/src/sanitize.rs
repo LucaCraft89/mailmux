@@ -163,6 +163,14 @@ fn percent_decode(s: &str) -> String {
 mod tests {
     use super::*;
 
+    /// RUSTSEC-2026-0756: this crashed a version of ammonia with an option on.
+    #[test]
+    fn deep_css_is_no_trouble() {
+        let (open, close) = ("a(".repeat(5000), ")".repeat(5000));
+        let (out, _) = sanitize_html(&format!("<p style='color:{open}{close}'>Hi</p><style>{open}</style>"));
+        assert!(out.contains("Hi"));
+    }
+
     #[test]
     fn strips_scripts_and_remote_images() {
         let (out, blocked) = sanitize_html(

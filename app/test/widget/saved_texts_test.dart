@@ -110,6 +110,36 @@ void main() {
     expect(body.text, startsWith('AWrite to me@example.com.B'));
   });
 
+  testWidgets('its subject and its blanks', (tester) async {
+    prefs = {
+      'texts': {
+        'a': {
+          'name': 'Return',
+          'subject': 'Return of {order number}',
+          'text': 'I send back {order number}: {reason}. {name}',
+        },
+      },
+    };
+    await open(tester, const ComposeScreen(draft: ComposeDraft()));
+    await tester.tap(find.byKey(const Key('compose.texts')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('text.a')));
+    await settle(tester);
+    expect(find.byKey(const Key('blank.name')), findsNothing);
+    await tester.enterText(find.byKey(const Key('blank.order number')), '42');
+    await tester.enterText(find.byKey(const Key('blank.reason')), 'too big');
+    await tester.tap(find.byKey(const Key('blank.done')));
+    await settle(tester);
+    final texts = tester
+        .widgetList<EditableText>(find.byType(EditableText))
+        .map((e) => e.controller.text);
+    expect(texts, contains('Return of 42'));
+    expect(
+      texts.where((t) => t.startsWith('I send back 42: too big. ')),
+      isNotEmpty,
+    );
+  });
+
   testWidgets('no button without any', (tester) async {
     prefs = {};
     await open(tester, const ComposeScreen(draft: ComposeDraft()));

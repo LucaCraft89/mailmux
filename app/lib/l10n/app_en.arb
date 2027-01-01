@@ -3879,5 +3879,15 @@
       }
     }
   },
-  "searchLarge": "Over 5 MB"
+  "searchLarge": "Over 5 MB",
+  "savedTextSubject": "Subject, for new messages (optional)",
+  "savedTextBlanks": "Anything else in braces, such as {example}, is asked for when you insert the text.",
+  "@savedTextBlanks": {
+    "placeholders": {
+      "example": {
+        "type": "String"
+      }
+    }
+  },
+  "savedTextBlankExample": "order number"
 }

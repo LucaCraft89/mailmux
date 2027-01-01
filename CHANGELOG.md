@@ -9,6 +9,8 @@
 - **Rules can clean up**: archive or delete mail some days after it came. Starred conversations and
   those you wrote in stay
 - **Search helps along**: recent searches, people, and filters such as *Unread* to tap
+- **Saved texts** can bring a subject, and blanks such as `{order number}` that are asked for when
+  you insert them
 - Android: the back button returns from a search, a folder or a selection to the inbox. It closed
   the app
 
