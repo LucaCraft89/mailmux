@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../l10n/l10n.dart';
 import '../api/api_client.dart';
 import '../api/api_error.dart';
 import '../api/models.dart';
@@ -211,7 +212,7 @@ class _DesktopTray implements NoticeTray {
     Uint8List? picture,
   }) async {
     final l = deviceStrings();
-    final subject = n.subject.isEmpty ? l.noSubject : n.subject;
+    final subject = l.subjectOf(n.subject, n.snippet);
     await NativeDesktopApp._show(
       id: noticeId(n.threadId),
       title: n.sender,

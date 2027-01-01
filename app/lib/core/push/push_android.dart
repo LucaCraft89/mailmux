@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:unifiedpush/unifiedpush.dart';
 
 import '../../features/compose/quick_reply.dart';
+import '../../l10n/l10n.dart';
 import '../api/api_client.dart';
 import '../api/api_error.dart';
 import '../api/models.dart';
@@ -274,7 +275,7 @@ class _AndroidTray implements NoticeTray {
     Uint8List? avatar,
     Uint8List? picture,
   }) async {
-    final subject = n.subject.isEmpty ? _l.noSubject : n.subject;
+    final subject = _l.subjectOf(n.subject, n.snippet);
     final line = n.snippet.isEmpty ? subject : '$subject · ${n.snippet}';
     final face = await _avatar(n, avatar);
     const esc = HtmlEscape(HtmlEscapeMode.element);

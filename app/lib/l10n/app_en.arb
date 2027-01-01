@@ -3971,5 +3971,6 @@
   },
   "enclosedKeyUse": "Use this key",
   "signedKeyGiven": "You accepted it",
-  "signedKeyOwn": "Your own key"
+  "signedKeyOwn": "Your own key",
+  "encryptedSubject": "Encrypted message"
 }

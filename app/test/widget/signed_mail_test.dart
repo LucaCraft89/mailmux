@@ -2,11 +2,19 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:mailmux/l10n/l10n.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../helpers/fakes.dart';
 
 void main() {
+  test('encrypted mail has a name in lists', () {
+    final l = lookupAppLocalizations(const Locale('en'));
+    expect(l.subjectOf('...', ''), 'Encrypted message');
+    expect(l.subjectOf('...', 'see below'), '...');
+    expect(l.subjectOf(' ', ''), '(no subject)');
+  });
+
   Map<String, dynamic>? signature;
   Map<String, dynamic>? encryption;
   var keys = <Map<String, dynamic>>[];

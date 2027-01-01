@@ -750,7 +750,7 @@ class ThreadTile extends ConsumerWidget {
     final who = thread.participants.isEmpty
         ? l.noSender
         : thread.participants.join(', ');
-    final subject = thread.subject.isEmpty ? l.noSubject : thread.subject;
+    final subject = l.subjectOf(thread.subject, thread.snippet);
     final chips = labelChips(ref, thread.labels, view);
 
     Widget avatar(double size) => Tooltip(
