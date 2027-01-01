@@ -1706,5 +1706,9 @@
   "pecShowEnvelope": "Mostra busta",
   "pecHideEnvelope": "Nascondi busta",
   "trustReasonCertified": "Posta certificata (PEC), firmata dal gestore ({domain})",
-  "pecClaimed": "Si presenta come posta certificata (PEC)"
+  "pecClaimed": "Si presenta come posta certificata (PEC)",
+  "markAllRead": "Segna tutto come letto",
+  "unreadOnly": "Solo da leggere",
+  "unreadNone": "Niente da leggere qui.",
+  "unreadShowAll": "Mostra tutto"
 }

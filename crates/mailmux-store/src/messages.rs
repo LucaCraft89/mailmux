@@ -672,6 +672,8 @@ pub struct ThreadQuery<'a> {
     pub snoozed: bool,
     /// Only threads with a starred message, in any mailbox but Trash and Spam.
     pub starred: bool,
+    /// Only threads with an unread message.
+    pub unread: bool,
     /// Only threads in this inbox category (see [`ThreadSummary::category`]).
     pub category: Option<&'a str>,
     /// Only threads with this Mailmux label, in any mailbox.
@@ -758,7 +760,8 @@ const SUMMARY: &str = "t.id, t.subject, t.last_date, t.snoozed_until, t.muted,
 /// conditions in use are written out, so that the planner can also start from
 /// a small folder.
 /// The threads of `q`, or only their ids.
-fn list_sql(q: &ThreadQuery<'_>, ids: bool) -> String {
+/// `much_unread`: too much to gather all of it first.
+fn list_sql(q: &ThreadQuery<'_>, ids: bool, much_unread: bool) -> String {
     let mut msgs = String::new();
     if let Some(within) = q.within {
         msgs += &format!(" AND {within}");
@@ -803,6 +806,11 @@ fn list_sql(q: &ThreadQuery<'_>, ids: bool) -> String {
                  SELECT 1 FROM message_mailboxes mm JOIN mailboxes mb ON mb.id = mm.mailbox_id
                  WHERE mm.message_id = m.id AND mb.role NOT IN ('trash', 'spam'))))"
         );
+    }
+    if q.unread && much_unread {
+        cond += &has("NOT m.is_seen");
+    } else if q.unread {
+        cond += &format!(" AND t.id = ANY(ARRAY(SELECT m.thread_id FROM messages m WHERE NOT m.is_seen{msgs}))");
     }
     if let Some(c) = q.category {
         if c != "primary" {
@@ -870,7 +878,12 @@ async fn list_rows(tx: &mut Tx, q: &ThreadQuery<'_>, ids: bool, limit: i64) -> R
         others.extend(crate::tabs::BUILT_IN.iter().filter(|t| **t != "primary").map(|t| t.to_string()));
         others.extend(crate::tabs::list(tx).await?.iter().map(|t| t.id.to_string()));
     }
-    let sql = list_sql(q, ids);
+    let much_unread = q.unread
+        && sqlx::query_scalar::<_, i64>("SELECT count(*) FROM (SELECT 1 FROM messages WHERE NOT is_seen LIMIT 2001) x")
+            .fetch_one(&mut **tx)
+            .await?
+            > 2000;
+    let sql = list_sql(q, ids, much_unread);
     Ok(sqlx::query(&sql)
     .bind(folders)
     .bind(q.before)
@@ -2208,6 +2221,11 @@ pub(crate) mod tests {
         assert_eq!(list_threads(&mut tx, &starred).await.unwrap().len(), 1);
         let page2 = list_threads(&mut tx, &ThreadQuery { limit: 10, before: threads[0].last_date, before_id: Some(threads[0].id), ..Default::default() }).await.unwrap();
         assert!(page2.is_empty());
+        let unread = ThreadQuery { limit: 10, unread: true, ..Default::default() };
+        assert!(list_thread_ids(&mut tx, &unread).await.unwrap().is_empty());
+        set_thread_flags(&mut tx, u.id, t, Some(false), None, None).await.unwrap();
+        assert_eq!(list_thread_ids(&mut tx, &unread).await.unwrap(), vec![t.0]);
+        set_thread_flags(&mut tx, u.id, t, Some(true), None, None).await.unwrap();
         set_thread_flags(&mut tx, u.id, t, None, Some(false), None).await.unwrap();
         assert!(list_threads(&mut tx, &starred).await.unwrap().is_empty());
         set_thread_flags(&mut tx, u.id, t, None, Some(true), None).await.unwrap();

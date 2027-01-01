@@ -38,6 +38,7 @@ import '../mail/mail_controllers.dart';
 import '../mail/mail_view.dart';
 import '../mail/offline_download.dart';
 import '../mail/smart_folders.dart';
+import '../mail/thread_actions.dart';
 import '../mail/thread_list.dart';
 import '../mail/thread_view.dart';
 import '../settings/push_settings.dart';
@@ -642,9 +643,11 @@ class _ListPaneState extends ConsumerState<_ListPane> {
                     folder: smart,
                   ),
                 )
-              // A phone pulls the list down.
-              else if (widget.wide)
-                _LookButton(view: widget.view),
+              else ...[
+                _UnreadButtons(view: widget.view),
+                // A phone pulls the list down.
+                if (widget.wide) _LookButton(view: widget.view),
+              ],
             ],
           ),
         ),
@@ -675,6 +678,50 @@ class _ListPaneState extends ConsumerState<_ListPane> {
               selectedId: widget.selectedId,
             ),
           ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Only what is unread, and nothing unread any more.
+class _UnreadButtons extends ConsumerWidget {
+  const _UnreadButtons({required this.view});
+  final MailView view;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = context.l10n;
+    final some = ref.watch(
+      threadListProvider(view).select((s) => s.items.any((t) => t.unread)),
+    );
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (some)
+          IconButton(
+            key: const Key('list.markAllRead'),
+            visualDensity: VisualDensity.compact,
+            tooltip: l.markAllRead,
+            onPressed: () => markAllRead(context, ref, view),
+            icon: const Icon(Icons.done_all, size: 20),
+          ),
+        IconButton(
+          key: const Key('list.unread'),
+          visualDensity: VisualDensity.compact,
+          tooltip: l.unreadOnly,
+          isSelected: view.unread,
+          style: view.unread
+              ? IconButton.styleFrom(
+                  backgroundColor: Theme.of(context)
+                      .colorScheme
+                      .secondaryContainer,
+                )
+              : null,
+          onPressed: () => ref
+              .read(selectedViewProvider.notifier)
+              .select(view.withUnread(!view.unread)),
+          icon: const Icon(Icons.filter_list, size: 20),
         ),
       ],
     );
@@ -909,7 +956,8 @@ class MailDrawer extends ConsumerWidget {
     ];
     final anyHidden = hiddenFolders.isNotEmpty || hiddenLabels.isNotEmpty;
     // Any inbox tab selects the Inbox entry.
-    final at = view.category == null ? view : view.withCategory(null);
+    final all = view.withUnread(false);
+    final at = all.category == null ? all : all.withCategory(null);
     // Hidden entries open under "More"; one that is selected keeps it open.
     final moreOpen =
         anyHidden &&

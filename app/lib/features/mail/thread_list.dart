@@ -306,7 +306,18 @@ class _ThreadListState extends ConsumerState<ThreadList> {
                   icon: Icons.inbox_outlined,
                   text: widget.view.isSearch
                       ? l.searchNoResults
+                      : v.unread
+                      ? l.unreadNone
                       : l.threadListEmpty,
+                  action: v.unread
+                      ? TextButton(
+                          key: const Key('list.showAll'),
+                          onPressed: () => ref
+                              .read(selectedViewProvider.notifier)
+                              .select(v.withUnread(false)),
+                          child: Text(l.unreadShowAll),
+                        )
+                      : null,
                 ),
               ],
             )

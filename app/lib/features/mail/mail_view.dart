@@ -77,6 +77,7 @@ class MailView {
     this.address,
     this.groupId,
     this.category,
+    this.unread = false,
   }) : query = null,
        byMeaning = false,
        mailboxId = null,
@@ -90,6 +91,7 @@ class MailView {
     this.groupId,
     this.byMeaning = false,
   }) : folder = null,
+       unread = false,
        mailboxId = null,
        mailboxName = null,
        labelId = null,
@@ -103,6 +105,7 @@ class MailView {
     this.accountId,
     this.address,
     this.groupId,
+    this.unread = false,
   }) : folder = null,
        query = null,
        byMeaning = false,
@@ -115,6 +118,7 @@ class MailView {
     String this.mailboxId,
     String this.mailboxName, {
     required String this.accountId,
+    this.unread = false,
   }) : folder = null,
        address = null,
        groupId = null,
@@ -143,6 +147,7 @@ class MailView {
         accountId: scope.accountId,
         address: scope.address,
         groupId: scope.groupId,
+        unread: unread,
       );
     }
     return MailView.folder(
@@ -151,6 +156,7 @@ class MailView {
       address: scope.address,
       groupId: scope.groupId,
       category: category,
+      unread: unread,
     );
   }
 
@@ -161,7 +167,37 @@ class MailView {
     address: address,
     groupId: groupId,
     category: category,
+    unread: unread,
   );
+
+  /// The same place with only what is [unread], or with everything. A search
+  /// has `is:unread` for it.
+  MailView withUnread(bool unread) => isSearch || unread == this.unread
+      ? this
+      : isLabel
+      ? MailView.label(
+          labelId!,
+          labelName ?? '',
+          accountId: accountId,
+          address: address,
+          groupId: groupId,
+          unread: unread,
+        )
+      : isMailbox
+      ? MailView.mailbox(
+          mailboxId!,
+          mailboxName ?? '',
+          accountId: accountId!,
+          unread: unread,
+        )
+      : MailView.folder(
+          folder,
+          accountId: accountId,
+          address: address,
+          groupId: groupId,
+          category: category,
+          unread: unread,
+        );
 
   /// A search not limited to any account.
   bool get isUnscoped => accountId == null && groupId == null;
@@ -193,6 +229,9 @@ class MailView {
   /// Display name only; not part of equality.
   final String? labelName;
 
+  /// Only conversations with something unread.
+  final bool unread;
+
   bool get isSearch => query != null;
   bool get isMailbox => mailboxId != null;
   bool get isLabel => labelId != null;
@@ -208,7 +247,8 @@ class MailView {
       other.byMeaning == byMeaning &&
       other.mailboxId == mailboxId &&
       other.labelId == labelId &&
-      other.category == category;
+      other.category == category &&
+      other.unread == unread;
 
   @override
   int get hashCode => Object.hash(
@@ -221,9 +261,10 @@ class MailView {
     mailboxId,
     labelId,
     category,
+    unread,
   );
 
   @override
   String toString() =>
-      'MailView($folder, $accountId, $address, $groupId, $query, $mailboxId, $labelId, $category)';
+      'MailView($folder, $accountId, $address, $groupId, $query, $mailboxId, $labelId, $category, $unread)';
 }

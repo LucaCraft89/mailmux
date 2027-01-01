@@ -1203,6 +1203,7 @@ class MailmuxApi {
     String? mailboxId,
     String? category,
     String? label,
+    bool unread = false,
     String? before,
     String? beforeId,
     int limit = 50,
@@ -1220,6 +1221,7 @@ class MailmuxApi {
       'mailbox_id': mailboxId,
       'category': category,
       'label': label,
+      if (unread) 'unread': 'true',
       'before': before,
       'before_id': beforeId,
       'limit': '$limit',
@@ -1235,6 +1237,7 @@ class MailmuxApi {
     String? mailboxId,
     String? category,
     String? label,
+    bool unread = false,
   }) async => AllThreads.fromJson(
     await _obj(
       'GET',
@@ -1250,6 +1253,7 @@ class MailmuxApi {
         'mailbox_id': mailboxId,
         'category': category,
         'label': label,
+        if (unread) 'unread': 'true',
       },
     ),
   );

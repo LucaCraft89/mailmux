@@ -26,6 +26,8 @@
 - Copying works in the browser over plain `http://` too. The buttons did nothing
 - **Select everything**: with all rows ticked, one more tap takes in the whole folder or search, up to
   10,000 conversations, to archive, delete, label or mark them in one go
+- **Only unread**: the button above a list leaves only unread conversations. Those you open there stay
+  until you leave the list. The button beside it marks everything in the list as read, with undo
 - Ticked conversations can be marked as read or unread, and starred. On a phone the actions that do
   not fit are in the menu, in words
 - **Undo** puts mail back where it was. It put everything in the inbox, also what had been deleted
