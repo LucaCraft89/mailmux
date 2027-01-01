@@ -204,9 +204,10 @@ class ComposeDraft {
   /// addresses, removed from the recipients. [attribution] is the localised
   /// "On `date`, `name` wrote:" line. [format] is the user's default; the
   /// quote is written in it. With [encryption], the message came encrypted
-  /// and the answer will be too.
+  /// and the answer will be too. [replyTo] is where the sender wants answers.
   factory ComposeDraft.reply({
     required MessageRow msg,
+    List<Person> replyTo = const [],
     required String bodyText,
     required bool all,
     required Set<String> ownAddresses,
@@ -234,9 +235,14 @@ class ComposeDraft {
       for (final a in msg.toAddrs) {
         addTo(to, a);
       }
-    } else {
-      addTo(to, msg.fromAddr);
     }
+    // The form of a web site writes as the user, to the user.
+    if (to.isEmpty) {
+      for (final p in replyTo) {
+        addTo(to, p.address);
+      }
+    }
+    if (to.isEmpty) addTo(to, msg.fromAddr);
     if (all) {
       for (final a in [if (!fromMe) ...msg.toAddrs, ...msg.ccAddrs]) {
         addTo(cc, a);

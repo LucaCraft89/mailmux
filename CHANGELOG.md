@@ -43,6 +43,8 @@
   the message. Your message then says when somebody opened it, and keeps that apart from Apple Mail,
   Gmail and mail filters loading it on their own. Off unless you turn it on for a message. Needs a
   server that can be reached from the internet
+- **Reply** goes where the sender asks for answers (*Reply-To*). It went to the sender's address, which
+  for ticket systems, contact forms, some mailing lists and certified mail is often one nobody reads
 - *Sent* names who a message went to, with their picture. It showed your own name on every row
 - Android: **App lock** asks for your fingerprint, face or PIN before Mailmux opens (Settings, *This
   device*), at once or some minutes after you left it. Recent apps then show no mail

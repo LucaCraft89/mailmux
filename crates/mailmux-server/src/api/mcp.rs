@@ -762,6 +762,20 @@ fn reply_subject(s: &str) -> String {
     if s.get(..3).is_some_and(|p| p.eq_ignore_ascii_case("re:")) { s.to_string() } else { format!("Re: {s}") }
 }
 
+/// Where the sender of `m` wants answers.
+pub(super) async fn answers_to(st: &AppState, user: mailmux_core::UserId, own: &[accounts::Account], m: &MessageRow) -> Vec<String> {
+    let asked = match super::mail::load_raw(st, user, m.id).await {
+        Ok((_, raw)) => mailmux_mime::parse(&raw).reply_to,
+        Err(_) => Vec::new(),
+    };
+    let to = others(own, asked.into_iter().map(|a| a.address));
+    if to.is_empty() { vec![m.from_addr.clone()] } else { to }
+}
+
+fn others(own: &[accounts::Account], all: impl Iterator<Item = String>) -> Vec<String> {
+    all.filter(|a| super::send::valid_addr(a) && !own.iter().any(|o| o.is_me(a))).collect()
+}
+
 /// The message an assistant wrote, checked, and the account to send it from.
 pub(super) async fn composed(st: &AppState, agent: &Agent, args: &Value) -> ApiResult<(AccountId, DraftContent)> {
     // What the user cannot see in the composer must not be in there.
@@ -797,7 +811,7 @@ pub(super) async fn composed(st: &AppState, agent: &Agent, args: &Value) -> ApiR
     let (account, from) = account.ok_or_else(|| bad("account: one of list_accounts"))?;
     if let Some(m) = &original {
         if to.is_empty() {
-            to = vec![m.from_addr.clone()];
+            to = answers_to(st, agent.user_id, &own, m).await;
         }
         if subject.is_empty() {
             subject = reply_subject(&m.subject);

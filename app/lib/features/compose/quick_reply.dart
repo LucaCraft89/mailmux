@@ -65,6 +65,7 @@ Future<void> sendQuickReply(
   await initializeDateFormatting(l.localeName);
   final draft = ComposeDraft.reply(
     msg: msg,
+    replyTo: body.details?.replyTo ?? const [],
     bodyText: body.text,
     encryption: body.encryption?.ifOpened,
     all: false,
