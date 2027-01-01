@@ -178,7 +178,9 @@ void main() {
     await open(tester);
     await tester.longPress(find.text('In primary'));
     await settle(tester);
-    await tester.tap(find.byTooltip('Move to tab…'));
+    await tester.tap(find.byKey(const Key('bulk.more')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('bulk.tab')));
     await settle(tester);
     await tester.tap(find.byKey(const Key('tab.senders')));
     await settle(tester);
