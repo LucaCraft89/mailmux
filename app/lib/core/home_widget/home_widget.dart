@@ -3,7 +3,7 @@ import 'dart:ui' show Brightness;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../l10n/gen/app_localizations.dart';
+import '../../l10n/l10n.dart';
 import '../api/api_client.dart';
 import '../api/models.dart';
 import '../widgets/sender_avatar.dart' show initialOf, letterColors;
@@ -53,7 +53,7 @@ String homeWidgetMail(
         'id': t.id,
         'notice': jsonEncode({'thread': t.id, 'subject': t.subject}),
         'who': t.participants.isEmpty ? l.noSender : t.participants.join(', '),
-        'subject': t.subject.isEmpty ? l.noSubject : t.subject,
+        'subject': l.subjectOf(t.subject, t.snippet),
         'snippet': t.snippet,
         'date': t.lastDate?.millisecondsSinceEpoch ?? 0,
         'unread': t.unread,

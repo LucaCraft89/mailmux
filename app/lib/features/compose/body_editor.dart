@@ -131,7 +131,7 @@ class EditCommands {
   void prefixLines(String prefix, {bool numbered = false}) {
     final s = _sel;
     final text = c.text;
-    final start = text.lastIndexOf('\n', s.start == 0 ? 0 : s.start - 1) + 1;
+    final start = _lineStart(text, s.start);
     var end = text.indexOf('\n', s.end);
     if (end < 0) end = text.length;
     final lines = text.substring(start, end).split('\n');
@@ -149,7 +149,13 @@ class EditCommands {
       start,
       end,
       out,
-      TextSelection(baseOffset: start, extentOffset: start + out.length),
+      // The cursor stays where it was: a selected marker would go with the
+      // next letter typed.
+      s.isCollapsed
+          ? TextSelection.collapsed(
+              offset: math.max(start, s.start + out.length - (end - start)),
+            )
+          : TextSelection(baseOffset: start, extentOffset: start + out.length),
     );
   }
 
@@ -220,6 +226,41 @@ class EditCommands {
 
   static String _attr(String s) =>
       s.replaceAll('&', '&amp;').replaceAll('"', '&quot;');
+}
+
+int _lineStart(String text, int at) =>
+    at == 0 ? 0 : text.lastIndexOf('\n', at - 1) + 1;
+
+/// Enter in a Markdown list or quote starts the next item; in an empty item
+/// it ends the list.
+class ContinueList extends TextInputFormatter {
+  static final _item = RegExp(r'^(\s*)(?:([-*+>])|(\d{1,8})\.) (.*)$');
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final text = newValue.text;
+    final at = newValue.selection.start - 1;
+    if (!newValue.selection.isCollapsed ||
+        at < 0 ||
+        text[at] != '\n' ||
+        text.length != oldValue.text.length + 1 ||
+        text.replaceRange(at, at + 1, '') != oldValue.text) {
+      return newValue;
+    }
+    final start = _lineStart(text, at);
+    final m = _item.firstMatch(text.substring(start, at));
+    if (m == null) return newValue;
+    final (from, to, put) = m[4]!.trim().isEmpty
+        ? (start, at + 1, '')
+        : (at + 1, at + 1, '${m[1]}${m[2] ?? '${int.parse(m[3]!) + 1}.'} ');
+    return TextEditingValue(
+      text: text.replaceRange(from, to, put),
+      selection: TextSelection.collapsed(offset: from + put.length),
+    );
+  }
 }
 
 // ---- The editor ----
@@ -559,6 +600,9 @@ class _BodyEditorState extends State<BodyEditor> implements FileIntakeTarget {
         key: const Key('compose.body'),
         controller: widget.controller,
         focusNode: _focus,
+        inputFormatters: [
+          if (widget.format == BodyFormat.markdown) ContinueList(),
+        ],
         onTap: widget.onTap,
         contentInsertionConfiguration: widget.onFilesArrived == null
             ? null

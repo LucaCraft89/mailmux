@@ -101,14 +101,18 @@ pub async fn send_now(tx: &mut Tx, id: Uuid) -> Result<bool> {
 }
 
 /// Claims up to `limit` due messages of any user (system transaction).
-pub async fn claim_due(tx: &mut Tx, limit: i64) -> Result<Vec<OutboxRow>> {
+/// One message of an account at a time, and none of the `busy` accounts.
+pub async fn claim_due(tx: &mut Tx, limit: i64, busy: &[Uuid]) -> Result<Vec<OutboxRow>> {
     let rows = sqlx::query(
         "UPDATE outbox SET status = 'sending', attempts = attempts + 1
-         WHERE id IN (SELECT id FROM outbox WHERE status = 'pending' AND send_at <= now()
-                      ORDER BY send_at LIMIT $1 FOR UPDATE SKIP LOCKED)
+         WHERE id IN (SELECT o.id FROM outbox o WHERE o.status = 'pending' AND o.send_at <= now() AND NOT o.account_id = ANY($2)
+                        AND NOT EXISTS (SELECT 1 FROM outbox e WHERE e.account_id = o.account_id AND e.status = 'pending'
+                                        AND (e.send_at, e.id) < (o.send_at, o.id))
+                      ORDER BY o.send_at LIMIT $1 FOR UPDATE SKIP LOCKED)
          RETURNING *",
     )
     .bind(limit)
+    .bind(busy)
     .fetch_all(&mut **tx)
     .await?;
     Ok(rows.iter().map(row).collect())
@@ -195,7 +199,7 @@ mod tests {
 
         // The sender claims only what is due (other users' rows may be due too).
         let mut sys = store.system_tx().await.unwrap();
-        let claimed: Vec<Uuid> = claim_due(&mut sys, 100).await.unwrap().into_iter().map(|r| r.id).collect();
+        let claimed: Vec<Uuid> = claim_due(&mut sys, 100, &[]).await.unwrap().into_iter().map(|r| r.id).collect();
         sys.commit().await.unwrap();
         assert!(claimed.contains(&due) && !claimed.contains(&later));
 
@@ -220,8 +224,11 @@ mod tests {
         tx.commit().await.unwrap();
 
         let mut sys = store.system_tx().await.unwrap();
-        let claimed: Vec<Uuid> = claim_due(&mut sys, 100).await.unwrap().into_iter().map(|r| r.id).collect();
-        assert!(claimed.contains(&due) && claimed.contains(&later));
+        // One after the other: both are of the same account.
+        assert!(!claim_due(&mut sys, 100, &[acc.id.0]).await.unwrap().iter().any(|r| r.user_id == u.id));
+        for _ in 0..2 {
+            assert_eq!(claim_due(&mut sys, 100, &[]).await.unwrap().iter().filter(|r| r.user_id == u.id).count(), 1);
+        }
         assert!(recover_interrupted(&mut sys).await.unwrap().iter().any(|(who, _)| *who == u.id));
         sys.commit().await.unwrap();
         let mut tx = store.user_tx(u.id).await.unwrap();

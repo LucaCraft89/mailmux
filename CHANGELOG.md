@@ -24,6 +24,9 @@
   show in subjects and names. They were empty boxes. The fonts come from your server (36 MB), never
   from Google
 - Copying works in the browser over plain `http://` too. The buttons did nothing
+- A mail server that does not answer no longer holds up mail sent from your other accounts
+- Writing: Enter goes on with a list and a second Enter ends it. The list and quote buttons did
+  nothing at the top of a message with a signature, and what you typed replaced the new item
 - Much faster searches with `label:`, `is:muted` and `group:`: on 40,000 messages they took two
   seconds, now a twentieth of one
 

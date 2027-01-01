@@ -9,6 +9,16 @@ extension L10nX on BuildContext {
   AppLocalizations get l10n => AppLocalizations.of(this);
 }
 
+extension SubjectX on AppLocalizations {
+  /// The subject for lists and notifications. Encrypted mail has "..." in its
+  /// place, and nothing to preview.
+  String subjectOf(String subject, String snippet) => switch (subject.trim()) {
+    '' => noSubject,
+    '...' || '…' when snippet.isEmpty => encryptedSubject,
+    _ => subject,
+  };
+}
+
 /// User-facing text for an error. Server messages are shown only where they
 /// are meant for users (validation, provider rejections).
 String describeError(AppLocalizations l, Object error) {

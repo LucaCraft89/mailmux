@@ -1677,5 +1677,6 @@
   "enclosedKeyBody": "Nessuna chiave è pubblicata per {address}, ma una è arrivata con il messaggio. Prova chi ha scritto solo se è davvero la sua: confronta l'impronta con la persona, per esempio al telefono.",
   "enclosedKeyUse": "Usa questa chiave",
   "signedKeyGiven": "Accettata da te",
-  "signedKeyOwn": "La tua chiave"
+  "signedKeyOwn": "La tua chiave",
+  "encryptedSubject": "Messaggio cifrato"
 }
