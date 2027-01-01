@@ -60,6 +60,16 @@ fn for_programs(content_type: &str) -> bool {
         || matches!(t.as_str(), "application/pkcs7-signature" | "application/x-pkcs7-signature" | "text/calendar" | "application/ics" | "application/ms-tnef")
 }
 
+/// As the column `messages.attachment_names` has it.
+pub fn names(parsed: &ParsedMessage) -> Vec<String> {
+    parsed.attachments.iter().filter_map(|a| a.filename.clone()).collect()
+}
+
+/// Whether anything is attached besides what the text shows.
+pub fn any(parsed: &ParsedMessage) -> bool {
+    parsed.attachments.iter().any(|a| !a.is_inline)
+}
+
 /// As the column `messages.files` has it. Pictures within the text are not files.
 pub fn of(parsed: &ParsedMessage) -> Value {
     parsed
@@ -105,26 +115,30 @@ async fn batch(st: &AppState) -> anyhow::Result<usize> {
     let todo = files::unknown(&mut tx, BATCH).await?;
     tx.commit().await?;
     for (user, id, hash) in &todo {
-        let list = match read(st, *user, &BlobHash(hash.clone())).await {
-            Ok(l) => l,
+        let (list, names) = match read(st, *user, &BlobHash(hash.clone())).await {
+            Ok((list, names, any)) => (list, Some((names, any))),
             // A missing or unreadable blob must not stall the queue.
             Err(e) => {
                 tracing::debug!(message = %id.0, error = ?e, "message unreadable");
-                json!([])
+                (json!([]), None)
             }
         };
         let mut tx = st.store.user_tx(*user).await?;
-        files::set(&mut tx, *id, &list).await?;
+        files::set(&mut tx, *id, &list, names.as_ref().map(|(n, any)| (&n[..], *any))).await?;
         tx.commit().await?;
     }
     Ok(todo.len() + indexed)
 }
 
-async fn read(st: &AppState, user: UserId, hash: &BlobHash) -> anyhow::Result<Value> {
+async fn read(st: &AppState, user: UserId, hash: &BlobHash) -> anyhow::Result<(Value, Vec<String>, bool)> {
     let ct = st.blobs.get(user, hash).await?;
     let dek = st.keys.dek(&st.store, user).await?;
     let raw = dek.decrypt(&ct, &blob_aad(user, hash))?;
-    Ok(tokio::task::spawn_blocking(move || of(&mailmux_mime::parse(&raw))).await?)
+    Ok(tokio::task::spawn_blocking(move || {
+        let parsed = mailmux_mime::parse(&raw);
+        (of(&parsed), names(&parsed), any(&parsed))
+    })
+    .await?)
 }
 
 #[cfg(test)]
