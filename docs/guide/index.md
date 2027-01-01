@@ -46,7 +46,8 @@ takes in what the list has not loaded yet, up to 10,000 conversations.
 ## Attachments
 
 PDF, pictures, Office and text files open in Mailmux, without a download. So do mails that are
-attached to a mail, with their own attachments. Search finds
+attached to a mail, with their own attachments. Files that Outlook hides in a `winmail.dat` show as what
+they are. Search finds
 the words in them, and in [scans](../install/extras#search-in-scans) if the server is
 set up for it.
 

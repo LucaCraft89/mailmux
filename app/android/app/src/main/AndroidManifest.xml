@@ -39,6 +39,10 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <meta-data
+              android:name="android.app.shortcuts"
+              android:resource="@xml/shortcuts"
+              />
             <!-- "Open your email app" in other apps. -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
@@ -62,6 +66,14 @@
                 <data android:scheme="io.github.lucacraft89.mailmux" android:host="signed-in"/>
             </intent-filter>
         </activity>
+        <!-- What a long press on the icon offers. -->
+        <activity
+            android:name=".ShortcutActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay"/>
         <!-- Email addresses tapped and things shared in other apps. -->
         <activity
             android:name=".OutsideActivity"

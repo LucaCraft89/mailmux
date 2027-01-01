@@ -1048,16 +1048,12 @@ impl StoreSink {
             date: parsed.date.or_else(|| Some(chrono::Utc::now())),
             snippet: parsed.snippet.clone(),
             body_text: parsed.text_body.clone(),
-            has_attachments: parsed.attachments.iter().any(|a| !a.is_inline),
+            has_attachments: crate::files::any(parsed),
             code: mailmux_mime::login_code(parsed),
             sender_verified: auth.sender_verified(parsed),
             category: Some(mailmux_mime::classify(parsed).as_str().to_string()),
             automatic: parsed.auto_submitted.as_deref().is_some_and(|v| v != "no"),
-            attachment_names: parsed
-                .attachments
-                .iter()
-                .filter_map(|a| a.filename.clone())
-                .collect(),
+            attachment_names: crate::files::names(parsed),
             files: Some(crate::files::of(parsed)),
             recipient_names: parsed
                 .to

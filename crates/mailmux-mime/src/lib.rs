@@ -23,6 +23,7 @@ mod protected;
 mod receipt;
 mod subject;
 mod text;
+mod tnef;
 mod trust;
 
 use chrono::{DateTime, TimeZone, Utc};
@@ -208,10 +209,15 @@ pub fn dmarc_passed(results: &str, domain: &str) -> bool {
 /// Parse a raw RFC 5322 message. Never panics; on unparseable input the
 /// result holds best-effort fields (at least `size` and a text body).
 pub fn parse(raw: &[u8]) -> ParsedMessage {
-    let mut p = std::panic::catch_unwind(|| parse_inner(&charset::mended(protected::opened(raw)))).unwrap_or_else(|_| fallback(raw));
+    let mut p = std::panic::catch_unwind(|| parse_inner(&readable(raw))).unwrap_or_else(|_| fallback(raw));
     p.size = raw.len();
     make_storable(&mut p);
     p
+}
+
+/// The message with what its parts hold in places a parser reads.
+fn readable(raw: &[u8]) -> std::borrow::Cow<'_, [u8]> {
+    tnef::unwrapped(charset::mended(protected::opened(raw)))
 }
 
 /// Longest id or address kept, in bytes: the longest line mail may have.
@@ -266,7 +272,7 @@ fn make_storable(p: &mut ParsedMessage) {
 pub fn extract_part(raw: &[u8], part_index: u32) -> Option<Vec<u8>> {
     std::panic::catch_unwind(|| {
         // As in `parse`, so that the parts are the same.
-        let raw = charset::mended(protected::opened(raw));
+        let raw = readable(raw);
         let msg = MessageParser::default().parse(&raw[..])?;
         let part = msg.parts.get(part_index as usize)?;
         match &part.body {

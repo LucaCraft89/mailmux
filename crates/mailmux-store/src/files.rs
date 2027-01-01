@@ -81,8 +81,16 @@ pub async fn unknown(tx: &mut Tx, limit: i64) -> Result<Vec<(UserId, MessageId, 
     Ok(rows.into_iter().map(|(u, m, h)| (UserId(u), MessageId(m), h)).collect())
 }
 
-pub async fn set(tx: &mut Tx, id: MessageId, files: &serde_json::Value) -> Result<()> {
-    sqlx::query("UPDATE messages SET files = $2 WHERE id = $1").bind(id.0).bind(files).execute(&mut **tx).await?;
+/// `names` of all that is attached, with whether any of it is a file of its
+/// own: a later version may find more in a message than the one that stored it.
+pub async fn set(tx: &mut Tx, id: MessageId, files: &serde_json::Value, names: Option<(&[String], bool)>) -> Result<()> {
+    sqlx::query("UPDATE messages SET files = $2, attachment_names = coalesce($3, attachment_names), has_attachments = coalesce($4, has_attachments) WHERE id = $1")
+        .bind(id.0)
+        .bind(files)
+        .bind(names.map(|n| n.0))
+        .bind(names.map(|n| n.1))
+        .execute(&mut **tx)
+        .await?;
     Ok(())
 }
 
@@ -140,8 +148,10 @@ mod tests {
         assert_eq!((pdf[0].size, pdf[0].part_index), (7, 2));
 
         // The one that is not known yet.
-        set(&mut tx, ids[3], &json!([file("z", "other")])).await.unwrap();
+        set(&mut tx, ids[3], &json!([file("z", "other")]), None).await.unwrap();
         assert_eq!(list(&mut tx, "TRUE", |q| q, None, None, 9).await.unwrap().len(), 6);
+        set(&mut tx, ids[3], &json!([file("z", "other")]), Some((&["z".into()], true))).await.unwrap();
+        assert_eq!(crate::messages::get_message(&mut tx, ids[3]).await.unwrap().attachment_names, ["z"]);
         tx.commit().await.unwrap();
         let mut sys = store.system_tx().await.unwrap();
         assert!(!unknown(&mut sys, 100_000).await.unwrap().iter().any(|(user, ..)| *user == u));

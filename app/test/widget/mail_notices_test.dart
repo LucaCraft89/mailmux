@@ -9,6 +9,8 @@ import 'package:mailmux/core/push/device_push.dart';
 import 'package:mailmux/core/push/mail_notices.dart';
 import 'package:mailmux/features/accounts/account_scope.dart';
 import 'package:mailmux/features/compose/compose_screen.dart';
+import 'package:mailmux/features/shell/mail_shortcuts.dart'
+    show searchFocusProvider;
 import 'package:mailmux/features/mail/mail_controllers.dart';
 import 'package:mailmux/features/mail/mail_view.dart';
 import 'package:mailmux/features/mail/notice_opener.dart';
@@ -115,6 +117,7 @@ void main() {
       threadId: 't9',
       subject: 'Lunch',
       reply: null,
+      show: null,
     );
     await pumpApp(
       tester,
@@ -150,11 +153,22 @@ void main() {
       threadId: null,
       subject: '',
       reply: null,
+      show: null,
     );
     await settle(tester);
     expect(find.byType(ThreadScreen), findsNothing);
     expect(c.read(selectedViewProvider).folder, Folder.inbox);
     expect(c.read(accountScopeProvider), const AccountScope.account('a1'));
+
+    // From the app's icon.
+    openNotice('{"show":"starred"}');
+    await settle(tester);
+    expect(c.read(selectedViewProvider).folder, Folder.starred);
+    openNotice('{"show":"search"}');
+    await settle(tester);
+    expect(c.read(selectedViewProvider).folder, Folder.inbox);
+    expect(c.read(searchFocusProvider).hasFocus, isTrue);
+    c.read(searchFocusProvider).unfocus();
 
     // A message being written is not closed.
     unawaited(openComposer(tester.element(find.byType(NoticeOpener))));
@@ -165,6 +179,7 @@ void main() {
       threadId: null,
       subject: '',
       reply: null,
+      show: null,
     );
     await settle(tester);
     expect(find.byType(ComposeScreen), findsOneWidget);
@@ -181,6 +196,7 @@ void main() {
           threadId: 't1',
           subject: 'Keys',
           reply: (messageId: 'm1', text: 'I do', clientId: 'c1'),
+          show: null,
         );
         await pumpApp(
           tester,
