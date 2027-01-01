@@ -841,18 +841,22 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
   }
 
   Future<void> _insertSaved() async {
-    final text = await pickSavedText(context);
+    final picked = await pickSavedText(context);
+    if (picked == null || !mounted) return;
+    final text = await fillSavedText(context, picked);
     if (text == null || !mounted) return;
     final account = _account;
-    final filled = account == null
-        ? text
+    String fill(String s) => account == null
+        ? s
         : fillSignature(
-            text,
+            s,
             account: account,
             userName: ref.read(currentUserProvider)?.displayName ?? '',
             locale: Localizations.localeOf(context).toLanguageTag(),
           );
-    _insert(_format == BodyFormat.html ? markdownToHtml(filled) : filled);
+    if (_subject.text.trim().isEmpty) _subject.text = fill(text.subject);
+    final body = fill(text.text);
+    _insert(_format == BodyFormat.html ? markdownToHtml(body) : body);
   }
 
   void _insert(String insert) {

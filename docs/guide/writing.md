@@ -33,7 +33,8 @@ stays in the **Outbox** until you decide.
 ## Less typing
 
 - **Signatures** for each account, one for new messages and one for replies.
-- **Saved texts**: pieces you write often, inserted with a button.
+- **Saved texts**: pieces you write often, inserted with a button. One can bring a subject for
+  new messages, and blanks such as `{order number}`, which Mailmux asks for.
 - **Groups of contacts**: type the name of the group in *To*.
 - **Draft with AI**, if [the admin set it up](../admin/ai): say in a few words what you
   want. You read and send it yourself.

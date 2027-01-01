@@ -1417,7 +1417,7 @@ pub async fn add_file_text(tx: &mut Tx, id: MessageId, text: &str) -> Result<()>
 }
 
 /// Which of the new messages `ids` to notify about: unread ones in an inbox
-/// but not `silent` nor in a quiet tab, and `loud` ones anywhere but in Spam
+/// but not `silent`, in a quiet tab nor only for quiet addresses, and `loud` ones anywhere but in Spam
 /// and Trash.
 pub async fn to_notify(tx: &mut Tx, ids: &[Uuid], loud: &[Uuid], silent: &[Uuid]) -> Result<Vec<Uuid>> {
     Ok(sqlx::query_scalar(concat!(
@@ -1428,6 +1428,10 @@ pub async fn to_notify(tx: &mut Tx, ids: &[Uuid], loud: &[Uuid], silent: &[Uuid]
                 AND NOT EXISTS (SELECT 1 FROM quiet_tabs q WHERE q.tab = coalesce(",
         msg_category!(),
         ", 'primary'))
+                AND NOT EXISTS (SELECT 1 FROM quiet_accounts q WHERE q.account_id = m.account_id AND q.address = '')
+                AND NOT (SELECT mm_own(array_prepend(lower(a.email), a.aliases), m.from_addr, m.to_addrs || m.cc_addrs || m.bcc_addrs)
+                                <@ ARRAY(SELECT q.address FROM quiet_accounts q WHERE q.account_id = m.account_id)
+                         FROM accounts a WHERE a.id = m.account_id)
                 AND EXISTS (SELECT 1 FROM message_mailboxes mm JOIN mailboxes mb ON mb.id = mm.mailbox_id
                             WHERE mm.message_id = m.id AND mb.role = 'inbox')))"
     ))
@@ -2208,6 +2212,22 @@ pub(crate) mod tests {
             (vec![list, junk], vec![], 2),
         ] {
             assert_eq!(to_notify(&mut tx, &ids, &loud, &silent).await.unwrap().len(), want, "{loud:?} {silent:?}");
+        }
+
+        // Accounts and addresses that do not notify; a rule still can.
+        use crate::{groups::GroupAddress, quiet};
+        sqlx::query("UPDATE accounts SET aliases = '{shop@x.example}' WHERE id = $1").bind(acc.id.0).execute(&mut *tx).await.unwrap();
+        sqlx::query("UPDATE messages SET to_addrs = '{shop@x.example}' WHERE id = $1").bind(inbox).execute(&mut *tx).await.unwrap();
+        let one = |a: &str| GroupAddress { account_id: acc.id.0, address: a.into() };
+        for (whole, some, want) in [
+            (vec![], vec![one("n@x.example")], 1),
+            (vec![], vec![one("Shop@x.example"), one("not@mine.example")], 0),
+            (vec![acc.id.0, Uuid::new_v4()], vec![], 0),
+            (vec![], vec![], 1),
+        ] {
+            quiet::set_accounts(&mut tx, u, &whole, &some).await.unwrap();
+            assert_eq!(to_notify(&mut tx, &ids, &[], &[]).await.unwrap().len(), want, "{whole:?} {some:?}");
+            assert_eq!(to_notify(&mut tx, &ids, &[inbox], &[]).await.unwrap().len(), 1);
         }
 
         // Kept for the apps; in quiet hours only the loud one goes out.

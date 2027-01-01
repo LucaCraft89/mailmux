@@ -31,6 +31,9 @@ Type words, and combine them with operators as in Gmail:
 
 An operator applies to several words with brackets: `subject:(train ticket)`.
 
+Tap the search bar for filters, your last searches and, once you type a name, the people it
+fits. The last searches stay on the device, and signing out removes them.
+
 ## Keep a search
 
 **Save search** puts it into the navigation as a smart folder, on every device.

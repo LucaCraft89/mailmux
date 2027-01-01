@@ -3788,7 +3788,7 @@
   "ruleNotify": "Notification",
   "ruleNotifyUsual": "As usual",
   "noticeTabs": "Notify me about",
-  "noticeRules": "Single senders and addresses",
+  "noticeRules": "Single senders",
   "noticeRulesHint": "With a rule: always notify, or never",
   "noticePerTab": "Notifications per tab",
   "signatureLikeMain": "Same as {email}",
@@ -3801,5 +3801,93 @@
   },
   "ruleHintAddress": "Name, address or domain",
   "ruleHintWords": "order, shipping",
-  "ruleSearch": "Search"
+  "ruleSearch": "Search",
+  "noticeAccounts": "Accounts and addresses",
+  "noticeAccountsAll": "All of them notify",
+  "noticeAccountsBut": "Not: {names}",
+  "@noticeAccountsBut": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "noticeAccountsIntro": "New mail to these notifies you, on all your devices. A rule that always notifies still gets through.",
+  "senderNotice": "Notifications from this sender",
+  "senderNoticeTitle": "Mail from this sender",
+  "senderNoticeSome": "Only for some of its mail…",
+  "senderNoticeSomeHint": "For example adverts, but not orders and parcels",
+  "senderNoticeAlways": "{address} always notifies",
+  "@senderNoticeAlways": {
+    "placeholders": {
+      "address": {
+        "type": "String"
+      }
+    }
+  },
+  "senderNoticeNever": "{address} does not notify any more",
+  "@senderNoticeNever": {
+    "placeholders": {
+      "address": {
+        "type": "String"
+      }
+    }
+  },
+  "senderNoticeUsual": "{address} notifies as usual",
+  "@senderNoticeUsual": {
+    "placeholders": {
+      "address": {
+        "type": "String"
+      }
+    }
+  },
+  "ruleLater": "Clean up",
+  "ruleLaterKeep": "Keep",
+  "ruleLaterArchiveAfter": "Archive after",
+  "ruleLaterTrashAfter": "Delete after",
+  "ruleLaterDays": "Days",
+  "ruleLaterHint": "Starred conversations and those you wrote in stay. Deleted mail goes to the Trash.",
+  "ruleLaterArchive": "{days, plural, =1{Archive after 1 day} other{Archive after {days} days}}",
+  "@ruleLaterArchive": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "ruleLaterTrash": "{days, plural, =1{Delete after 1 day} other{Delete after {days} days}}",
+  "@ruleLaterTrash": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "searchFrom": "From {who}",
+  "@searchFrom": {
+    "placeholders": {
+      "who": {
+        "type": "String"
+      }
+    }
+  },
+  "searchTo": "To {who}",
+  "@searchTo": {
+    "placeholders": {
+      "who": {
+        "type": "String"
+      }
+    }
+  },
+  "searchLarge": "Over 5 MB",
+  "savedTextSubject": "Subject, for new messages (optional)",
+  "savedTextBlanks": "Anything else in braces, such as {example}, is asked for when you insert the text.",
+  "@savedTextBlanks": {
+    "placeholders": {
+      "example": {
+        "type": "String"
+      }
+    }
+  },
+  "savedTextBlankExample": "order number"
 }

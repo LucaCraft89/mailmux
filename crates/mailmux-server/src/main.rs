@@ -26,6 +26,7 @@ mod outbox;
 mod providers;
 mod signatures;
 mod snooze;
+mod later;
 mod caldav;
 mod outlook_calendar;
 mod carddav;
@@ -243,6 +244,7 @@ async fn serve() -> anyhow::Result<()> {
     keep(&state, &shutdown_rx, "webhooks::run", webhooks::run);
     keep(&state, &shutdown_rx, "signatures::run", signatures::run);
     keep(&state, &shutdown_rx, "snooze::run", snooze::run);
+    keep(&state, &shutdown_rx, "later::run", later::run);
     keep(&state, &shutdown_rx, "api::digest::run", api::digest::run);
     keep(&state, &shutdown_rx, "categories::run", categories::run);
     keep(&state, &shutdown_rx, "trust::run", trust::run);

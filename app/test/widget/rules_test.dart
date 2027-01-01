@@ -1,10 +1,12 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:mailmux/features/compose/body_editor.dart';
+import 'package:mailmux/features/mail/sender_notices.dart';
 import 'package:mailmux/features/settings/rules_screen.dart';
 import 'package:mailmux/features/settings/settings_pages.dart';
 import 'package:mailmux/features/shell/home_shell.dart';
@@ -18,7 +20,9 @@ void main() {
   late List<Map<String, dynamic>> imports;
   late List<Map<String, String>> searches;
   Set<String>? quiet;
+  Map<String, dynamic>? quietAccounts;
   setUp(() {
+    quietAccounts = {'account_ids': <Object>[], 'addresses': <Object>[]};
     searches = [];
     quiet = {};
     rules = [
@@ -86,6 +90,11 @@ void main() {
         final tab = body['tab'] as String;
         body['quiet'] == true ? quiet!.add(tab) : quiet!.remove(tab);
         return jsonResponse({'ok': true});
+      case '/api/v1/push/accounts' when quietAccounts != null:
+        if (req.method == 'PUT') {
+          quietAccounts = jsonDecode(req.body) as Map<String, dynamic>;
+        }
+        return jsonResponse(quietAccounts!);
       case '/api/v1/threads':
         return jsonResponse([]);
       case '/api/v1/mailboxes':
@@ -214,9 +223,13 @@ void main() {
     await settle(tester);
     expect(find.byKey(const Key('rule.error')), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('rule.action.mark_read')));
+    final read = find.byKey(const Key('rule.action.mark_read'));
     final star = find.byKey(const Key('rule.action.star'));
-    await tester.ensureVisible(star);
+    final list = find.byType(ListView).last;
+    await tester.dragUntilVisible(read, list, const Offset(0, -100));
+    await settle(tester);
+    await tester.tap(read);
+    await tester.dragUntilVisible(star, list, const Offset(0, -100));
     await settle(tester);
     await tester.tap(star);
     await settle(tester);
@@ -362,6 +375,120 @@ void main() {
     await tester.tap(row);
     await settle(tester);
     expect(quiet, isEmpty);
+  });
+
+  testWidgets('accounts and addresses that do not notify', (tester) async {
+    await openRules(tester);
+    Navigator.of(tester.element(find.byType(RulesScreen))).push(
+      MaterialPageRoute<void>(
+        builder: (_) => const SettingsPageScreen(SettingsPage.notifications),
+      ),
+    );
+    await settle(tester);
+    final row = find.byKey(const Key('notice.accounts'));
+    expect(find.text('All of them notify'), findsOneWidget);
+    await tester.ensureVisible(row);
+    await settle(tester);
+    await tester.tap(row);
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('notice.address.shop@example.com')));
+    await settle(tester);
+    expect(quietAccounts, {
+      'account_ids': <Object>[],
+      'addresses': [
+        {'account_id': accountId, 'address': 'shop@example.com'},
+      ],
+    });
+    // The whole account is on again, then off.
+    await tester.tap(find.byKey(const Key('notice.account.$accountId')));
+    await settle(tester);
+    expect(quietAccounts!['addresses'], isEmpty);
+    await tester.tap(find.byKey(const Key('notice.account.$accountId')));
+    await settle(tester);
+    expect(quietAccounts!['account_ids'], [accountId]);
+    await tester.tap(find.byType(BackButton).last);
+    await settle(tester);
+    expect(textContaining('Not: '), findsWidgets);
+  });
+
+  testWidgets('a rule cleans up after some days', (tester) async {
+    await openRules(tester);
+    await tester.tap(find.byKey(const Key('rule.r1')));
+    await settle(tester);
+    await pick(tester, 'rule.later', 'Delete after');
+    final days = find.byKey(const Key('rule.later.days'));
+    await tester.enterText(days, '0');
+    await tester.tap(find.byKey(const Key('rule.save')));
+    await settle(tester);
+    expect(writes, isEmpty);
+    await tester.enterText(days, '7');
+    await tester.tap(find.byKey(const Key('rule.save')));
+    await settle(tester);
+    expect((jsonDecode(writes.single.body)['actions'] as List).last, {
+      'type': 'later',
+      'then': 'trash',
+      'days': 7,
+    });
+    expect(textContaining('Delete after 7 days'), findsWidgets);
+  });
+
+  testWidgets('an older server cannot clean up later', (tester) async {
+    quietAccounts = null;
+    await openRules(tester);
+    await tester.tap(find.byKey(const Key('rule.r1')));
+    await settle(tester);
+    expect(find.byKey(const Key('rule.later')), findsNothing);
+  });
+
+  testWidgets('whether a sender notifies is a rule', (tester) async {
+    await openRules(tester);
+    Navigator.of(tester.element(find.byType(RulesScreen))).push(
+      MaterialPageRoute<void>(
+        builder: (_) => Consumer(
+          builder: (context, ref, _) => TextButton(
+            onPressed: () =>
+                chooseSenderNotice(context, ref, 'Ads@Shop.example'),
+            child: const Text('go'),
+          ),
+        ),
+      ),
+    );
+    await settle(tester);
+    Future<void> choose(String kind) async {
+      await tester.tap(find.text('go'));
+      await settle(tester);
+      await tester.tap(find.byKey(Key('sender.notice.$kind')));
+      await settle(tester);
+    }
+
+    await choose('silent');
+    expect(rules.last['query'], 'from:=ads@shop.example');
+    expect(rules.last['actions'], [
+      {'type': 'silent'},
+    ]);
+    await choose('notify');
+    expect(rules, hasLength(2));
+    expect(rules.last['actions'], [
+      {'type': 'notify'},
+    ]);
+    await choose('usual');
+    expect(rules, hasLength(1));
+
+    // Only some of it: the rule form, with the subject to fill in.
+    await choose('some');
+    await tester.enterText(
+      find.byKey(const Key('rule.text.1')),
+      'order, tracking',
+    );
+    await tester.tap(find.byKey(const Key('rule.save')));
+    await settle(tester);
+    expect(
+      rules.last['query'],
+      'from:=ads@shop.example -subject:(order OR tracking)',
+    );
+    expect(rules.last['actions'], [
+      {'type': 'silent'},
+    ]);
   });
 
   testWidgets('a Mailmux label action is shown and kept on edit', (

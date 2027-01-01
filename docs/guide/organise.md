@@ -28,6 +28,9 @@ and choose what happens.
   contain*, none of them may be there.
 - **Account or address** keeps a rule to one account, or to a single address of it.
 - You see at once what it would catch.
+- **Clean up** archives or deletes the mail some days after it came: codes after a day, offers
+  after a month. Starred conversations and those you wrote in stay, and deleted mail goes to
+  the Trash first.
 - **Write it as a search** takes everything that works in [search](./search), for what the
   form cannot say.
 - **Also apply to matching mail already here** tidies up what is there.
@@ -44,8 +47,12 @@ Drag mail to another tab, or **Move to tab** in its menu, and tick *All mail fro
 sender* to keep it that way. Settings, Inbox and clean-up, **Your tabs** makes new ones.
 
 Tired of notifications for Promotions or Updates? Settings, Notifications, **Notify me
-about** has a switch for each tab, for all your devices. A rule with *Always notify* still
+about** has a switch for each tab, for all your devices. **Accounts and addresses** below
+them turns off a whole account or one of its addresses. A rule with *Always notify* still
 gets through.
+
+For one sender, open a mail and choose **Notifications from this sender** in the menu: always,
+never, or never for some of its mail, such as a shop's offers but not its parcels.
 
 ## Sign-in codes
 

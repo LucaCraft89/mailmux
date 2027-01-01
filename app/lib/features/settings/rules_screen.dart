@@ -18,6 +18,7 @@ import '../mail/labels.dart';
 import '../mail/tabs.dart';
 import '../../core/widgets/page_column.dart';
 import '../../core/widgets/loading.dart';
+import 'quiet_accounts.dart';
 import 'rule_form.dart';
 
 final rulesProvider = FutureProvider.autoDispose<List<MailRule>>(
@@ -52,6 +53,8 @@ String describeActions(
           labels[a.labelId]?.name ?? '?',
         ),
         'tab' => l.ruleActionTabNamed(tabName(l, a.tab ?? '', tabs)),
+        'later' when a.then == 'trash' => l.ruleLaterTrash(a.days ?? 0),
+        'later' => l.ruleLaterArchive(a.days ?? 0),
         _ => a.type,
       },
     )
@@ -494,11 +497,18 @@ Future<void> editRule(
   MailRule? rule,
   String? query,
   String? accountId,
+  RuleForm? form,
+  List<RuleAction> actions = const [],
 }) => Navigator.of(context).push(
   MaterialPageRoute<void>(
     fullscreenDialog: true,
-    builder: (_) =>
-        RuleEditor(rule: rule, initialQuery: query, initialAccount: accountId),
+    builder: (_) => RuleEditor(
+      rule: rule,
+      initialQuery: form?.query ?? query,
+      initialForm: form,
+      initialAccount: accountId,
+      initialActions: actions,
+    ),
   ),
 );
 
@@ -508,7 +518,13 @@ class RuleEditor extends ConsumerStatefulWidget {
     this.rule,
     this.initialQuery,
     this.initialAccount,
+    this.initialForm,
+    this.initialActions = const [],
   });
+
+  /// [initialQuery] with lines that are still to fill in.
+  final RuleForm? initialForm;
+  final List<RuleAction> initialActions;
   final MailRule? rule;
   final String? initialQuery;
   final String? initialAccount;
@@ -528,7 +544,7 @@ class _RuleEditorState extends ConsumerState<RuleEditor> {
 
   /// The conditions; null while the search is written by hand. The text in
   /// [_query] is what counts, and only an edit here changes it.
-  late RuleForm? _conditions = _formOf(_query.text);
+  late RuleForm? _conditions = widget.initialForm ?? _formOf(_query.text);
 
   /// For the fields of the conditions, which come and go.
   late List<TextEditingController> _texts = _controllers();
@@ -584,9 +600,15 @@ class _RuleEditorState extends ConsumerState<RuleEditor> {
   }
 
   late final Set<String> _flags = {
-    for (final a in widget.rule?.actions ?? const <RuleAction>[])
-      if (a.type != 'label' && a.type != 'add_label' && a.type != 'tab') a.type,
+    for (final a in widget.rule?.actions ?? widget.initialActions)
+      if (!const {'label', 'add_label', 'tab', 'later'}.contains(a.type))
+        a.type,
   };
+  late final _later = widget.rule?.actions
+      .where((a) => a.type == 'later')
+      .firstOrNull;
+  late String? _then = _later?.then;
+  late final _days = TextEditingController(text: '${_later?.days ?? 30}');
   late String? _mmLabel = widget.rule?.actions
       .where((a) => a.type == 'add_label')
       .firstOrNull
@@ -630,6 +652,7 @@ class _RuleEditorState extends ConsumerState<RuleEditor> {
       c.dispose();
     }
     _hook.dispose();
+    _days.dispose();
     super.dispose();
   }
 
@@ -678,6 +701,7 @@ class _RuleEditorState extends ConsumerState<RuleEditor> {
       'silent',
     ])
       if (_flags.contains(t)) RuleAction(t),
+    if (_then case final t?) RuleAction.later(t, int.parse(_days.text.trim())),
     if (_flags.contains('webhook')) RuleAction.webhook(_hook.text.trim()),
   ];
 
@@ -739,6 +763,64 @@ class _RuleEditorState extends ConsumerState<RuleEditor> {
       if (mounted) setState(() => _busy = false);
     }
   }
+
+  /// What happens some days after the mail came.
+  Widget _laterField(AppLocalizations l) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 12,
+        children: [
+          Expanded(
+            child: DropdownButtonFormField<String?>(
+              key: const Key('rule.later'),
+              initialValue: _then,
+              isExpanded: true,
+              decoration: InputDecoration(
+                labelText: l.ruleLater,
+                prefixIcon: const Icon(Icons.auto_delete_outlined),
+              ),
+              items: [
+                DropdownMenuItem(child: Text(l.ruleLaterKeep)),
+                DropdownMenuItem(
+                  value: 'archive',
+                  child: Text(l.ruleLaterArchiveAfter),
+                ),
+                DropdownMenuItem(
+                  value: 'trash',
+                  child: Text(l.ruleLaterTrashAfter),
+                ),
+              ],
+              onChanged: (v) => setState(() => _then = v),
+            ),
+          ),
+          if (_then != null)
+            SizedBox(
+              width: 112,
+              child: TextFormField(
+                key: const Key('rule.later.days'),
+                controller: _days,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(labelText: l.ruleLaterDays),
+                validator: (v) => switch (int.tryParse(v?.trim() ?? '')) {
+                  final n? when n >= 1 && n <= 3650 => null,
+                  _ => '1–3650',
+                },
+              ),
+            ),
+        ],
+      ),
+      if (_then != null)
+        Padding(
+          padding: const EdgeInsetsDirectional.only(start: 12, top: 4),
+          child: Text(
+            l.ruleLaterHint,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ),
+    ],
+  );
 
   /// The conditions, one card each.
   List<Widget> _formFields(
@@ -1171,6 +1253,11 @@ class _RuleEditorState extends ConsumerState<RuleEditor> {
                   if (v != null) _flags.add(v);
                 }),
               ),
+              if (_then != null ||
+                  ref.watch(quietAccountsProvider).value != null) ...[
+                const SizedBox(height: 12),
+                _laterField(l),
+              ],
               const SizedBox(height: 8),
               check('archive', l.ruleActionArchive, Icons.archive_outlined),
               check(

@@ -46,6 +46,7 @@ import '../settings/app_update.dart';
 import '../settings/settings_screen.dart';
 import 'layout_prefs.dart';
 import 'mail_shortcuts.dart';
+import 'search_suggestions.dart';
 import '../accounts/reconnect.dart';
 import '../mail/inbox_tabs.dart';
 import '../mail/files_screen.dart';
@@ -486,6 +487,7 @@ class _ListPaneState extends ConsumerState<_ListPane> {
     if (query.isEmpty) return _clear();
     final current = ref.read(selectedViewProvider);
     if (!current.isSearch) _beforeSearch = current;
+    ref.read(recentSearchesProvider.notifier).add(query);
     ref.read(selectedViewProvider.notifier).search(query);
   }
 
@@ -503,8 +505,50 @@ class _ListPaneState extends ConsumerState<_ListPane> {
     }
   }
 
+  /// Whether the system's back button leaves the app from here.
+  bool get _atHome {
+    final v = widget.view;
+    return !ref.read(searchFocusProvider).hasFocus &&
+        ref.read(threadSelectionProvider).isEmpty &&
+        widget.selectedId == null &&
+        !v.isSearch &&
+        v.folder == Folder.inbox;
+  }
+
+  /// One step back towards the inbox.
+  void _back() {
+    final focus = ref.read(searchFocusProvider);
+    final scaffold = Scaffold.maybeOf(context);
+    if (scaffold?.isDrawerOpen ?? false) return scaffold!.closeDrawer();
+    if (focus.hasFocus) return focus.unfocus();
+    if (ref.read(threadSelectionProvider).isNotEmpty) {
+      return ref.read(threadSelectionProvider.notifier).clear();
+    }
+    if (widget.selectedId != null) {
+      return ref.read(selectedThreadProvider.notifier).select(null);
+    }
+    if (widget.view.isSearch) return _clear();
+    ref.read(selectedViewProvider.notifier).selectFolder(Folder.inbox);
+  }
+
   @override
   Widget build(BuildContext context) {
+    ref.watch(threadSelectionProvider.select((s) => s.isEmpty));
+    final focus = ref.watch(searchFocusProvider);
+    final pane = _pane(context);
+    return ListenableBuilder(
+      listenable: focus,
+      builder: (context, _) => PopScope(
+        canPop: _atHome,
+        onPopInvokedWithResult: (popped, _) {
+          if (!popped) _back();
+        },
+        child: pane,
+      ),
+    );
+  }
+
+  Widget _pane(BuildContext context) {
     final l = context.l10n;
     final accounts = ref.watch(accountByIdProvider);
     // Two panes always show the drawer or a rail with its own menu button.
@@ -526,33 +570,40 @@ class _ListPaneState extends ConsumerState<_ListPane> {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
-          child: SearchBar(
-            key: const Key('search.bar'),
+          child: SearchSuggestions(
             controller: _search,
-            focusNode: ref.watch(searchFocusProvider),
-            hintText: l.searchHint,
-            elevation: const WidgetStatePropertyAll(0),
-            leading: hasDrawerButton
-                ? IconButton(
-                    tooltip: l.openNavigation,
-                    icon: const Icon(Icons.menu),
-                    onPressed: () => Scaffold.of(context).openDrawer(),
-                  )
-                : const Padding(
-                    padding: EdgeInsets.only(left: 8),
-                    child: Icon(Icons.search),
+            focus: ref.watch(searchFocusProvider),
+            onSearch: _submit,
+            child: SearchBar(
+              key: const Key('search.bar'),
+              controller: _search,
+              focusNode: ref.watch(searchFocusProvider),
+              hintText: l.searchHint,
+              elevation: const WidgetStatePropertyAll(0),
+              leading: hasDrawerButton
+                  ? IconButton(
+                      tooltip: l.openNavigation,
+                      icon: const Icon(Icons.menu),
+                      onPressed: () => Scaffold.of(context).openDrawer(),
+                    )
+                  : const Padding(
+                      padding: EdgeInsets.only(left: 8),
+                      child: Icon(Icons.search),
+                    ),
+              trailing: [
+                if (widget.view.isSearch)
+                  IconButton(
+                    tooltip: l.clearSearch,
+                    icon: const Icon(Icons.close),
+                    onPressed: _clear,
                   ),
-            trailing: [
-              if (widget.view.isSearch)
-                IconButton(
-                  tooltip: l.clearSearch,
-                  icon: const Icon(Icons.close),
-                  onPressed: _clear,
-                ),
-              const AccountSwitcherButton(),
-            ],
-            onSubmitted: _submit,
-            textInputAction: TextInputAction.search,
+                const AccountSwitcherButton(),
+              ],
+              onSubmitted: _submit,
+              // On phones the field would keep the focus.
+              onTapOutside: (_) => ref.read(searchFocusProvider).unfocus(),
+              textInputAction: TextInputAction.search,
+            ),
           ),
         ),
         Padding(

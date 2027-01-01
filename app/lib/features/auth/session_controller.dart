@@ -15,6 +15,7 @@ import '../../core/passkeys/passkeys.dart';
 import '../../core/platform/platform_info.dart';
 import '../../core/providers.dart';
 import '../../core/sso/sso.dart';
+import '../theme/theme_controller.dart' show sharedPreferencesProvider;
 
 /// The server is older than signing in through the browser.
 class BrowserLoginTooOld implements Exception {
@@ -82,6 +83,8 @@ final currentUserProvider = Provider<Me?>(
 class SessionController extends Notifier<SessionState> {
   static const _kServer = 'server_url';
   static const _kToken = 'session_token';
+
+  static const kRecentSearches = 'search_recent';
 
   /// A sign-in in the browser: Android may end the app meanwhile.
   static const _kBrowser = 'browser_login';
@@ -457,6 +460,7 @@ class SessionController extends Notifier<SessionState> {
   Future<void> expire() async {
     await ref.read(credentialStoreProvider).delete(_kToken);
     await _offline.forget();
+    await ref.read(sharedPreferencesProvider).remove(kRecentSearches);
     state = SessionState(phase: SessionPhase.loggedOut, server: state.server);
   }
 }

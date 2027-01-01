@@ -352,6 +352,8 @@ List<SettingsEntry> settingsEntries(AppLocalizations l, WidgetRef ref) {
         within: l.notifications,
         words: [
           l.noticeTabs,
+          l.noticeAccounts,
+          l.noticeRules,
           for (final c in inboxCategories) categoryLabel(l, c),
         ].join(' '),
         page: SettingsPage.notifications,
