@@ -20,9 +20,26 @@ pub struct AuthFacts {
     pub auth_results_trusted: bool,
     /// Mailmux's own DKIM check, when it arrived.
     pub dkim_domain: Option<String>,
+    /// Certified mail with a valid signature of its provider (see
+    /// [`vouched`](Self::vouched)).
+    pub certified: bool,
 }
 
 impl AuthFacts {
+    /// Takes the signature of certified mail into account; costs nothing for
+    /// other mail. Blocks for a moment.
+    pub fn vouched(mut self, parsed: &mailmux_mime::ParsedMessage, raw: &[u8], roots: &mailmux_signature::smime::Roots) -> Self {
+        if parsed.certified.is_some() {
+            let from = mailmux_mime::single_from(raw).unwrap_or_default();
+            let now = chrono::Utc::now();
+            let sent = parsed.date.unwrap_or(now).min(now);
+            self.certified = mailmux_mime::protected(raw)
+                .map(|p| mailmux_signature::check(&p, &from, sent, &[], roots))
+                .is_some_and(|c| c.status == mailmux_signature::Status::Valid);
+        }
+        self
+    }
+
     /// For a message of `account` (user transaction).
     pub async fn load(
         tx: &mut Tx,
@@ -38,6 +55,7 @@ impl AuthFacts {
                 parsed.authserv_id().as_deref(),
             ),
             dkim_domain,
+            certified: false,
         })
     }
 
@@ -72,6 +90,7 @@ pub async fn assess(
         own_name: facts.own_name,
         untrusted_auth_results: !auth.auth_results_trusted,
         dkim_domain: auth.dkim_domain.clone(),
+        certified: auth.certified,
     };
     Ok(mailmux_mime::assess_trust(parsed, &cx))
 }
@@ -125,7 +144,7 @@ async fn batch(st: &AppState) -> anyhow::Result<usize> {
                 let r2 = raw.clone();
                 let parsed = tokio::task::spawn_blocking(move || mailmux_mime::parse(&r2)).await?;
                 let mut tx = st.store.user_tx(m.user).await?;
-                let mut auth = AuthFacts::load(&mut tx, m.account, &parsed, m.dkim_domain.clone()).await?;
+                let mut auth = AuthFacts::load(&mut tx, m.account, &parsed, m.dkim_domain.clone()).await?.vouched(&parsed, &raw, &st.smime_roots);
                 // No transaction stays open across the DNS lookups.
                 tx.commit().await?;
                 // Older mail never had our own check: try it now (a key

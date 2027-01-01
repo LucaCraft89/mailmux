@@ -194,12 +194,25 @@ pub struct MessageBody {
     /// Whether a message encrypted with OpenPGP could be opened
     /// (docs/dev/api.md, `Encryption`).
     encryption: Option<std::sync::Arc<Encryption>>,
+    /// Italian certified mail or a receipt of it (docs/dev/api.md,
+    /// `Certified`).
+    certified: Option<CertifiedView>,
     /// Whether `/messages/{id}/viruses` checks the attachments.
     virus_scan: bool,
     /// The address that asked for a read receipt, until the user decided.
     receipt_to: Option<String>,
     /// Who confirmed to have read this message of the user.
     read_by: Vec<mailmux_store::receipts::ReadBy>,
+}
+
+#[derive(Serialize)]
+pub struct CertifiedView {
+    #[serde(flatten)]
+    certified: mailmux_mime::Certified,
+    /// The provider's signature was checked.
+    verified: bool,
+    /// The files of the message in the envelope, at `<id>.<part>`.
+    attachments: Vec<mailmux_mime::Attachment>,
 }
 
 #[derive(Serialize)]
@@ -373,6 +386,132 @@ pub struct MessageParams {
     images: bool,
 }
 
+/// What [`fill_remote`] has to fetch, by its place in the text.
+type Remote = Vec<Option<String>>;
+
+/// A message as the reader gets to see it: its formatted text made safe, and
+/// whether that left remote images out.
+fn shown(raw: &[u8], images: bool) -> (mailmux_mime::ParsedMessage, Option<String>, bool, Remote) {
+    let mut parsed = mailmux_mime::parse(raw);
+    // Built to stall the server: the text will do.
+    parsed.html_body = parsed.html_body.filter(|h| mailmux_mime::html_depth(h) <= mailmux_mime::MAX_HTML_NESTING);
+    let (html, blocked, remote) = match parsed.html_body.as_deref() {
+        Some(h) if images => {
+            let (clean, remote) = crate::sanitize::sanitize_with_images(h);
+            (Some(inline_images(&clean, &mut parsed.attachments, raw)), false, remote)
+        }
+        Some(h) => {
+            let (clean, blocked) = crate::sanitize::sanitize_html(h);
+            (Some(inline_images(&clean, &mut parsed.attachments, raw)), blocked, Vec::new())
+        }
+        None => (None, false, Vec::new()),
+    };
+    (parsed, html, blocked, remote)
+}
+
+/// Fetches the remote images of `html` and puts them in.
+async fn fill_remote(st: &AppState, html: &mut Option<String>, remote: Remote) {
+    let Some(h) = html.as_mut().filter(|_| !remote.is_empty()) else { return };
+    let (at, urls): (Vec<usize>, Vec<String>) = remote.into_iter().enumerate().filter_map(|(i, u)| Some((i, u?))).unzip();
+    let got: HashMap<usize, String> = st.web.images(&urls).await.into_iter().map(|(n, data)| (at[n], data)).collect();
+    // An empty image where one is missing, rather than a broken one.
+    *h = crate::sanitize::inline_cid(h, |id| {
+        let i = crate::sanitize::remote_index(id)?;
+        Some(got.get(&i).cloned().unwrap_or_else(|| BLANK.to_string()))
+    });
+}
+
+/// A message, or a mail attached to it: `<id>`, or `<id>.3` for the mail in
+/// part 3, whose own attached mail in part 2 is `<id>.3.2`.
+#[derive(Deserialize)]
+#[serde(try_from = "String")]
+pub struct Within {
+    id: Uuid,
+    parts: Vec<u32>,
+}
+
+/// More mail within mail than anybody attaches.
+const MAX_WITHIN: usize = 8;
+
+impl TryFrom<String> for Within {
+    type Error = &'static str;
+    fn try_from(s: String) -> Result<Self, Self::Error> {
+        const BAD: &str = "not a message id";
+        let mut it = s.split('.');
+        let id = it.next().and_then(|id| id.parse().ok()).ok_or(BAD)?;
+        let parts = it.map(|p| p.parse().map_err(|_| BAD)).collect::<Result<Vec<u32>, _>>()?;
+        if parts.len() > MAX_WITHIN {
+            return Err(BAD);
+        }
+        Ok(Self { id, parts })
+    }
+}
+
+impl Within {
+    /// The mail itself, opened if it came encrypted.
+    async fn load(&self, st: &AppState, user: mailmux_core::UserId) -> ApiResult<Vec<u8>> {
+        let (_, mut raw, _) = load_open(st, user, MessageId(self.id)).await?;
+        if self.parts.is_empty() {
+            return Ok(raw);
+        }
+        let parts = self.parts.clone();
+        tokio::task::spawn_blocking(move || {
+            for p in parts {
+                let att = mailmux_mime::parse(&raw).attachments.into_iter().find(|a| a.part_index == p)?;
+                raw = att.is_mail().then(|| mailmux_mime::extract_part(&raw, p)).flatten()?;
+            }
+            Some(raw)
+        })
+        .await
+        .map_err(anyhow::Error::from)?
+        .ok_or(ApiError::NotFound)
+    }
+}
+
+#[derive(Serialize)]
+pub struct AttachedMail {
+    subject: Option<String>,
+    from: Option<mailmux_mime::EmailAddress>,
+    to: Vec<mailmux_mime::EmailAddress>,
+    cc: Vec<mailmux_mime::EmailAddress>,
+    date: Option<DateTime<Utc>>,
+    text: String,
+    /// Sanitised, as in [`MessageBody`].
+    html: Option<String>,
+    attachments: Vec<mailmux_mime::Attachment>,
+    remote_content_blocked: bool,
+    virus_scan: bool,
+}
+
+/// A mail attached to a message, to read like any other. Nothing vouches for
+/// it: whoever attached it can have written it.
+pub async fn attached_mail(
+    State(st): State<AppState>,
+    user: AuthUser,
+    Path(at): Path<Within>,
+    Query(p): Query<MessageParams>,
+) -> ApiResult<impl IntoResponse> {
+    if at.parts.is_empty() {
+        return Err(ApiError::NotFound);
+    }
+    let raw = at.load(&st, user.id).await?;
+    let (parsed, mut html, blocked, remote) = tokio::task::spawn_blocking(move || shown(&raw, p.images)).await.map_err(anyhow::Error::from)?;
+    fill_remote(&st, &mut html, remote).await;
+    let mail = AttachedMail {
+        subject: parsed.subject,
+        from: parsed.from,
+        to: parsed.to,
+        cc: parsed.cc,
+        date: parsed.date,
+        text: parsed.text_body,
+        html,
+        attachments: parsed.attachments,
+        remote_content_blocked: blocked,
+        virus_scan: st.virus_scanner.is_some(),
+    };
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(mail)))
+}
+
 pub async fn get_message(
     State(st): State<AppState>,
     user: AuthUser,
@@ -383,21 +522,18 @@ pub async fn get_message(
     let raw = std::sync::Arc::new(raw);
     let encryption = encryption.map(std::sync::Arc::new);
     let signature = crate::signatures::check(&st, user.id, &row, &raw, encryption.as_ref()).await?;
-    let (parsed, invite, bookings, parcels, plans, mut html, blocked, remote, receipt_to, delivery) = tokio::task::spawn_blocking(move || {
-        let mut parsed = mailmux_mime::parse(&raw);
-        // Built to stall the server: the text will do.
-        parsed.html_body = parsed.html_body.filter(|h| mailmux_mime::html_depth(h) <= mailmux_mime::MAX_HTML_NESTING);
-        let (html, blocked, remote) = match parsed.html_body.as_deref() {
-            Some(h) if p.images => {
-                let (clean, remote) = crate::sanitize::sanitize_with_images(h);
-                (Some(inline_images(&clean, &mut parsed.attachments, &raw)), false, remote)
+    let (mut parsed, inside, invite, bookings, parcels, plans, mut html, blocked, remote, receipt_to, delivery, raw) = tokio::task::spawn_blocking(move || {
+        let (mut parsed, mut html, mut blocked, mut remote) = shown(&raw, p.images);
+        // Certified mail: what the envelope holds, with the pictures in there.
+        let mut inside = Vec::new();
+        if let Some(mailmux_mime::Certified { kind: mailmux_mime::CertifiedKind::Message, part: Some(part), .. }) = parsed.certified {
+            if let Some(raw) = mailmux_mime::extract_part(&raw, part) {
+                let inner;
+                (inner, html, blocked, remote) = shown(&raw, p.images);
+                (parsed.text_body, parsed.html_body) = (inner.text_body, inner.html_body);
+                inside = inner.attachments;
             }
-            Some(h) => {
-                let (clean, blocked) = crate::sanitize::sanitize_html(h);
-                (Some(inline_images(&clean, &mut parsed.attachments, &raw)), blocked, Vec::new())
-            }
-            None => (None, false, Vec::new()),
-        };
+        }
         let invite = parsed.has_calendar.then(|| mailmux_mime::invite(&raw)).flatten();
         let bookings = match &parsed.html_body {
             Some(h) if invite.is_none() => mailmux_mime::bookings(h),
@@ -407,19 +543,11 @@ pub async fn get_message(
         let parcels = mailmux_mime::parcels(&parsed);
         let receipt_to = mailmux_mime::receipt_to(&parsed, &raw);
         let delivery = mailmux_mime::delivery(&parsed, &raw);
-        (parsed, invite, bookings, parcels, plans, html, blocked, remote, receipt_to, delivery)
+        (parsed, inside, invite, bookings, parcels, plans, html, blocked, remote, receipt_to, delivery, raw)
     })
     .await
     .map_err(anyhow::Error::from)?;
-    if let Some(h) = html.as_mut().filter(|_| !remote.is_empty()) {
-        let (at, urls): (Vec<usize>, Vec<String>) = remote.into_iter().enumerate().filter_map(|(i, u)| Some((i, u?))).unzip();
-        let got: HashMap<usize, String> = st.web.images(&urls).await.into_iter().map(|(n, data)| (at[n], data)).collect();
-        // An empty image where one is missing, rather than a broken one.
-        *h = crate::sanitize::inline_cid(h, |id| {
-            let i = crate::sanitize::remote_index(id)?;
-            Some(got.get(&i).cloned().unwrap_or_else(|| BLANK.to_string()))
-        });
-    }
+    fill_remote(&st, &mut html, remote).await;
     let fresh = row.date.is_some_and(|d| chrono::Utc::now() - d < chrono::Duration::days(1));
     let code = fresh.then(|| mailmux_mime::login_code(&parsed)).flatten();
     let mut tx = st.store.user_tx(user.id).await?;
@@ -434,7 +562,11 @@ pub async fn get_message(
     let auto_calendar = mailmux_store::calendar::auto_calendar(&mut tx, MessageId(id)).await?;
     let dkim = messages::dkim_domain(&mut tx, MessageId(id)).await?;
     let auth = crate::trust::AuthFacts::load(&mut tx, row.account_id, &parsed, dkim).await?;
+    let auth = auth.vouched(&parsed, &raw, &st.smime_roots);
+    let envelope = parsed.attachments.len();
+    parsed.attachments.extend(inside);
     let trust = crate::trust::assess(&mut tx, &parsed, &auth).await?;
+    let inside = parsed.attachments.split_off(envelope);
     // Headers the sender may have written prove nothing.
     let mut delivery = if auth.auth_results_trusted { delivery } else { mailmux_mime::Delivery::default() };
     delivery.signed_by = delivery.signed_by.or(auth.dkim_domain);
@@ -483,6 +615,7 @@ pub async fn get_message(
         },
         signature,
         encryption,
+        certified: parsed.certified.map(|certified| CertifiedView { certified, verified: auth.certified, attachments: inside }),
         virus_scan: st.virus_scanner.is_some(),
         receipt_to,
         read_by,
@@ -575,9 +708,9 @@ pub async fn get_raw(State(st): State<AppState>, user: AuthUser, Path(id): Path<
 }
 
 /// What the virus scanner says about each attachment; 404 without one.
-pub async fn scan_attachments(State(st): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> ApiResult<Json<serde_json::Value>> {
+pub async fn scan_attachments(State(st): State<AppState>, user: AuthUser, Path(at): Path<Within>) -> ApiResult<Json<serde_json::Value>> {
     let scanner = st.virus_scanner.as_ref().ok_or(ApiError::NotFound)?;
-    let (_, raw, _) = load_open(&st, user.id, MessageId(id)).await?;
+    let raw = at.load(&st, user.id).await?;
     let files = tokio::task::spawn_blocking(move || {
         let parsed = mailmux_mime::parse(&raw);
         parsed.attachments.iter().filter_map(|a| Some((a.part_index, mailmux_mime::extract_part(&raw, a.part_index)?))).collect::<Vec<_>>()
@@ -598,8 +731,8 @@ pub async fn scan_attachments(State(st): State<AppState>, user: AuthUser, Path(i
 
 /// An attachment and its content; a conflict when the scanner finds a virus
 /// in it, unless `infected` ones are wanted too.
-async fn file_of(st: &AppState, user: &AuthUser, id: Uuid, part: u32, infected: bool) -> ApiResult<(mailmux_mime::Attachment, Vec<u8>)> {
-    let (_, raw, _) = load_open(st, user.id, MessageId(id)).await?;
+async fn file_of(st: &AppState, user: &AuthUser, at: &Within, part: u32, infected: bool) -> ApiResult<(mailmux_mime::Attachment, Vec<u8>)> {
+    let raw = at.load(st, user.id).await?;
     let (att, bytes) = tokio::task::spawn_blocking(move || {
         let att = mailmux_mime::parse(&raw).attachments.into_iter().find(|a| a.part_index == part)?;
         Some((att, mailmux_mime::extract_part(&raw, part)?))
@@ -620,8 +753,8 @@ async fn file_of(st: &AppState, user: &AuthUser, id: Uuid, part: u32, infected: 
 const THUMBNAIL: u32 = 480;
 
 /// A small JPEG copy of an attached picture; 400 for what is none.
-pub async fn attachment_thumbnail(State(st): State<AppState>, user: AuthUser, Path((id, part)): Path<(Uuid, u32)>) -> ApiResult<impl IntoResponse> {
-    let (_, bytes) = file_of(&st, &user, id, part, false).await?;
+pub async fn attachment_thumbnail(State(st): State<AppState>, user: AuthUser, Path((at, part)): Path<(Within, u32)>) -> ApiResult<impl IntoResponse> {
+    let (_, bytes) = file_of(&st, &user, &at, part, false).await?;
     let small = crate::api::theme_files::thumbnail(bytes, THUMBNAIL)
         .await?
         .ok_or_else(|| ApiError::BadRequest("not a picture that can be read".into()))?;
@@ -630,8 +763,8 @@ pub async fn attachment_thumbnail(State(st): State<AppState>, user: AuthUser, Pa
 
 /// The text of an Office, PDF or text attachment, to look at without the
 /// program for it; null when it has none.
-pub async fn attachment_text(State(st): State<AppState>, user: AuthUser, Path((id, part)): Path<(Uuid, u32)>) -> ApiResult<Json<serde_json::Value>> {
-    let (att, bytes) = file_of(&st, &user, id, part, false).await?;
+pub async fn attachment_text(State(st): State<AppState>, user: AuthUser, Path((at, part)): Path<(Within, u32)>) -> ApiResult<Json<serde_json::Value>> {
+    let (att, bytes) = file_of(&st, &user, &at, part, false).await?;
     let kind = crate::extract::Kind::of(att.filename.as_deref(), &att.content_type)
         .ok_or_else(|| ApiError::BadRequest("no text can be read from this kind of file".into()))?;
     let text = crate::extract::text(kind, &bytes).await;
@@ -650,10 +783,10 @@ pub struct AttachmentParams {
 pub async fn get_attachment(
     State(st): State<AppState>,
     user: AuthUser,
-    Path((id, part)): Path<(Uuid, u32)>,
+    Path((at, part)): Path<(Within, u32)>,
     Query(p): Query<AttachmentParams>,
 ) -> ApiResult<impl IntoResponse> {
-    let (att, bytes) = file_of(&st, &user, id, part, p.infected).await?;
+    let (att, bytes) = file_of(&st, &user, &at, part, p.infected).await?;
     let filename = att.filename.unwrap_or_else(|| "attachment".into()).replace(|c: char| c.is_control() || matches!(c, '"' | '\\'), "_");
     Ok((
         [
@@ -1003,4 +1136,20 @@ pub async fn events(
     let live = futures::StreamExt::take_until(stream.merge(disk).merge(clock).merge(backups).merge(updates).merge(apps), Box::pin(stop));
     // nginx would otherwise hold the events back.
     ([(header::HeaderName::from_static("x-accel-buffering"), "no")], Sse::new(live).keep_alive(KeepAlive::default()))
+}
+
+#[cfg(test)]
+mod within_tests {
+    use super::Within;
+
+    #[test]
+    fn mail_within_mail() {
+        let id = "01a2b1d1-0c60-75a4-a734-7543fecb889b";
+        let at = |s: &str| Within::try_from(s.to_string()).map(|w| (w.id.to_string(), w.parts));
+        assert_eq!(at(id), Ok((id.into(), vec![])));
+        assert_eq!(at(&format!("{id}.3.2")), Ok((id.into(), vec![3, 2])));
+        for bad in ["", ".3", "x.3", &format!("{id}."), &format!("{id}.-1"), &format!("{id}.3/4"), &format!("{id}{}", ".1".repeat(9))] {
+            assert!(at(bad).is_err(), "{bad}");
+        }
+    }
 }

@@ -4047,5 +4047,26 @@
     }
   },
   "selectEverythingHere": "Select everything in this list",
-  "selectEverythingFound": "Select everything found"
+  "selectEverythingFound": "Select everything found",
+  "attachedMailHint": "Anyone who attaches a mail can change it first. Who sent this one cannot be checked.",
+  "pecMessage": "Certified mail (PEC)",
+  "pecOrdinary": "Ordinary mail, not certified, sent to a PEC address",
+  "pecAccepted": "PEC receipt: accepted by your provider",
+  "pecNotAccepted": "PEC: your provider did not accept the message",
+  "pecDelivered": "PEC receipt: delivered",
+  "pecNotDelivered": "PEC: not delivered",
+  "pecLate": "PEC: not delivered yet, your provider keeps trying",
+  "pecTakenOver": "PEC: taken over by the recipient's provider",
+  "pecVirus": "PEC: a virus was found in the message",
+  "pecReceipt": "PEC receipt",
+  "pecVerified": "The signature of the PEC provider is valid.",
+  "pecUnverified": "The signature of the PEC provider could not be confirmed. Anyone can make mail look like this.",
+  "pecShowEnvelope": "Show envelope",
+  "pecHideEnvelope": "Hide envelope",
+  "trustReasonCertified": "Certified mail (PEC), signed by its provider ({domain})",
+  "@trustReasonCertified": {
+    "placeholders": {
+      "domain": {}
+    }
+  }
 }

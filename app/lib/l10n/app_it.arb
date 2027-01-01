@@ -1689,5 +1689,21 @@
   "undone": "Annullato",
   "selectedNewest": "Selezionate le {count} più recenti. Ce ne sono altre.",
   "selectEverythingHere": "Seleziona tutto l’elenco",
-  "selectEverythingFound": "Seleziona tutti i risultati"
+  "selectEverythingFound": "Seleziona tutti i risultati",
+  "attachedMailHint": "Chi allega un messaggio può prima modificarlo. Non si può verificare chi l'ha inviato.",
+  "pecMessage": "Posta certificata (PEC)",
+  "pecOrdinary": "Posta ordinaria, non certificata, inviata a un indirizzo PEC",
+  "pecAccepted": "Ricevuta PEC: accettata dal tuo gestore",
+  "pecNotAccepted": "PEC: il tuo gestore non ha accettato il messaggio",
+  "pecDelivered": "Ricevuta PEC: consegnata",
+  "pecNotDelivered": "PEC: mancata consegna",
+  "pecLate": "PEC: non ancora consegnata, il gestore continua a provare",
+  "pecTakenOver": "PEC: presa in carico dal gestore del destinatario",
+  "pecVirus": "PEC: trovato un virus nel messaggio",
+  "pecReceipt": "Ricevuta PEC",
+  "pecVerified": "La firma del gestore PEC è valida.",
+  "pecUnverified": "Non è stato possibile verificare la firma del gestore PEC. Chiunque può creare un messaggio che sembra così.",
+  "pecShowEnvelope": "Mostra busta",
+  "pecHideEnvelope": "Nascondi busta",
+  "trustReasonCertified": "Posta certificata (PEC), firmata dal gestore ({domain})"
 }

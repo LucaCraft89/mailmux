@@ -2273,7 +2273,11 @@ class MessageBody {
     this.receiptTo,
     this.readBy = const [],
     this.code,
+    this.certified,
   });
+
+  /// Italian certified mail or a receipt of it.
+  final CertifiedMail? certified;
 
   /// A one-time code to copy; only for a day.
   final String? code;
@@ -2348,6 +2352,9 @@ class MessageBody {
       encryption: j['encryption'] is Map<String, dynamic>
           ? MailEncryption.fromJson(j['encryption'] as Json)
           : null,
+      certified: j['certified'] is Map<String, dynamic>
+          ? CertifiedMail.fromJson(j['certified'] as Json)
+          : null,
       autoCalendar: jStringOrNull(j, 'auto_calendar'),
       spamFiltered: jBool(j, 'spam_filtered'),
       virusScan: jBool(j, 'virus_scan'),
@@ -2364,6 +2371,94 @@ class MessageBody {
       invite: j['invite'] is Map<String, dynamic>
           ? Invite.fromJson(j['invite'] as Json)
           : null,
+    );
+  }
+}
+
+/// What makes a message Italian certified mail (`Certified` in
+/// docs/dev/api.md).
+class CertifiedMail {
+  const CertifiedMail({
+    required this.kind,
+    this.part,
+    this.note = '',
+    this.verified = false,
+    this.attachments = const [],
+  });
+
+  /// `message`, `ordinary`, or what a receipt says.
+  final String kind;
+
+  /// The part with the message in the envelope.
+  final int? part;
+
+  /// What the provider wrote around it.
+  final String note;
+
+  /// The provider's signature was checked.
+  final bool verified;
+
+  /// The files of the message in the envelope.
+  final List<AttachmentInfo> attachments;
+
+  /// The text shown is the one in the envelope.
+  bool get hasInside => kind == 'message' && part != null;
+
+  factory CertifiedMail.fromJson(Json j) => CertifiedMail(
+    kind: jString(j, 'kind'),
+    part: (j['part'] as num?)?.toInt(),
+    note: jString(j, 'note'),
+    verified: jBool(j, 'verified'),
+    attachments: asJsonList(j['attachments'])
+        .map(AttachmentInfo.fromJson)
+        .toList(),
+  );
+}
+
+/// A mail attached to a message.
+class AttachedMail {
+  const AttachedMail({
+    required this.subject,
+    required this.from,
+    required this.to,
+    required this.cc,
+    required this.date,
+    required this.text,
+    required this.html,
+    required this.attachments,
+    required this.remoteContentBlocked,
+    required this.virusScan,
+  });
+  final String subject;
+  final Person? from;
+  final List<Person> to;
+  final List<Person> cc;
+  final DateTime? date;
+  final String text;
+
+  /// Sanitised server-side, like [MessageBody.html].
+  final String? html;
+  final List<AttachmentInfo> attachments;
+  final bool remoteContentBlocked;
+  final bool virusScan;
+
+  factory AttachedMail.fromJson(Json j) {
+    final html = jStringOrNull(j, 'html');
+    return AttachedMail(
+      subject: jStringOrNull(j, 'subject') ?? '',
+      from: j['from'] is Map<String, dynamic>
+          ? Person.fromJson(j['from'] as Json)
+          : null,
+      to: asJsonList(j['to']).map(Person.fromJson).toList(),
+      cc: asJsonList(j['cc']).map(Person.fromJson).toList(),
+      date: jDate(j, 'date'),
+      text: jString(j, 'text'),
+      html: (html == null || html.trim().isEmpty) ? null : html,
+      attachments: asJsonList(j['attachments'])
+          .map(AttachmentInfo.fromJson)
+          .toList(),
+      remoteContentBlocked: jBool(j, 'remote_content_blocked'),
+      virusScan: jBool(j, 'virus_scan'),
     );
   }
 }

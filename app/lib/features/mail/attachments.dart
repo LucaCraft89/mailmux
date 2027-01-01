@@ -223,6 +223,7 @@ class AttachmentChips extends ConsumerWidget {
                     PreviewKind.pdf => Icons.picture_as_pdf_outlined,
                     PreviewKind.text ||
                     PreviewKind.office => Icons.description_outlined,
+                    PreviewKind.mail => Icons.mail_outline,
                     null => Icons.download,
                   }, size: 18),
                   label: Text('${fileName(l, a)} · ${fileSize(a.size)}'),
@@ -350,6 +351,10 @@ class _InfectedDialog extends StatelessWidget {
     );
   }
 }
+
+/// The files of a message that its text does not show already.
+List<AttachmentInfo> shownFiles(List<AttachmentInfo> all) =>
+    all.where((a) => !a.inBody && (!a.isInline || a.filename != null)).toList();
 
 /// What to call a file: its name, or what the parts of a bounce are.
 String fileName(AppLocalizations l, AttachmentInfo a) =>

@@ -150,6 +150,11 @@ fn has_word(hay: &str, word: &str) -> bool {
 }
 
 pub fn classify(p: &ParsedMessage) -> Category {
+    use crate::CertifiedKind::{Accepted, Delivered, TakenOver};
+    if let Some(c) = &p.certified {
+        // Receipts that all is well are for the record.
+        return if matches!(c.kind, Accepted | Delivered | TakenOver) { Category::Updates } else { Category::Primary };
+    }
     let from = p.from.as_ref().map(|f| f.address.to_ascii_lowercase()).unwrap_or_default();
     let (local, domain) = from.rsplit_once('@').unwrap_or(("", ""));
     // First label of a sender subdomain, digits dropped (`email2` = `email`).

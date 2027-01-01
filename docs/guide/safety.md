@@ -50,6 +50,18 @@ Nothing is sent unless you press **Send receipt**. Likely scams and mail in Spam
 
 S/MIME and OpenPGP signatures are checked and shown.
 
+## Certified mail (PEC)
+
+Italian certified mail arrives in an envelope of the provider. Mailmux shows the message in it, with
+its files, and says whether the provider's signature is valid. **Show envelope** has the original
+parts, `postacert.eml` and `daticert.xml`. Receipts are filed under the message they are about.
+
+Anyone can write *Per conto di* or *Posta certificata* in a mail. If the signature is missing or not
+valid, Mailmux says so and warns as it does for forged senders.
+
+To use a PEC address, add it like any other IMAP account. For legal proof keep the
+whole message: **Download original** in the menu under it.
+
 ## Encrypted mail
 
 Mail encrypted with OpenPGP (PGP, GPG) opens like any other once Mailmux has your private key, and

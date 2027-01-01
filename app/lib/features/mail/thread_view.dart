@@ -43,6 +43,7 @@ import 'thread_list.dart' show copyLoginCode;
 import 'signed_mail.dart';
 import 'trust_badge.dart';
 import 'booking_card.dart';
+import 'certified_mail.dart';
 import 'parcel_card.dart';
 import 'plan_card.dart';
 import 'follow_ups.dart';
@@ -789,9 +790,20 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
           final body = withImages?.value ?? plain;
           final loadingImages = withImages?.isLoading ?? false;
           final flat = TextButton.styleFrom(padding: EdgeInsets.zero);
-          final files = body.attachments
-              .where((a) => !a.inBody && (!a.isInline || a.filename != null))
-              .toList();
+          final signature = body.signature == null
+              ? null
+              : SignatureLine(
+                  encryption: body.encryption,
+                  signature: body.signature!,
+                  messageId: message.id,
+                  from: message.fromAddr,
+                );
+          final certified = body.certified;
+          // Of certified mail, those of the message in the envelope.
+          final inside = certified?.hasInside ?? false;
+          final files = shownFiles(
+            inside ? certified!.attachments : body.attachments,
+          );
           final ownAddress = (ref.watch(accountsProvider).value ?? const [])
               .any((a) => a.isMe(message.fromAddr));
           // Not for likely scams: it would only confirm the address.
@@ -840,15 +852,17 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
                 ),
               if (body.trust case final trust?)
                 TrustBanner(trust: trust, messageId: message.id),
+              if (certified != null)
+                CertifiedCard(
+                  certified: certified,
+                  messageId: message.id,
+                  envelope: shownFiles(body.attachments),
+                  scanned: body.virusScan,
+                  signature: certified.verified ? signature : null,
+                ),
               if (body.encryption case final e? when e.opened)
                 EncryptionLine(subject: e.subject),
-              if (body.signature case final signature?)
-                SignatureLine(
-                  encryption: body.encryption,
-                  signature: signature,
-                  messageId: message.id,
-                  from: message.fromAddr,
-                ),
+              if (!(inside && certified!.verified)) ?signature,
               if (body.code case final code?
                   when !inSpam &&
                       body.trust?.level != 'suspicious' &&
@@ -1011,7 +1025,9 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
               if (files.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 AttachmentChips(
-                  messageId: message.id,
+                  messageId: inside
+                      ? '${message.id}.${certified!.part}'
+                      : message.id,
                   files: files,
                   scanned: body.virusScan,
                 ),

@@ -58,6 +58,9 @@ pub struct TrustContext {
     /// Signing domain of a DKIM signature that Mailmux verified itself when
     /// the message arrived, aligned with the From domain.
     pub dkim_domain: Option<String>,
+    /// Certified mail whose provider's signature was checked: "On behalf of
+    /// anna@..." in front of the provider's own address is how it has to be.
+    pub certified: bool,
 }
 
 const STRONG: i8 = -3;
@@ -110,7 +113,9 @@ pub fn assess(msg: &ParsedMessage, cx: &TrustContext) -> Trust {
 
     // Impersonation.
     let name = msg.from.as_ref().and_then(|f| f.name.as_deref()).unwrap_or("").trim();
-    if let Some(addr) = address_in(name) {
+    if cx.certified {
+        add("certified", Some(from_domain.clone()), 1);
+    } else if let Some(addr) = address_in(name) {
         if domain_of(&addr).map(|d| base_domain(&d)) != Some(base_domain(&from_domain)) {
             add("name_address_mismatch", Some(addr), STRONG);
         }
@@ -133,7 +138,7 @@ pub fn assess(msg: &ParsedMessage, cx: &TrustContext) -> Trust {
     if from_domain.split('.').any(|l| l.starts_with("xn--")) || !from_domain.is_ascii() {
         add("international_domain", Some(from_domain.clone()), MEDIUM);
     }
-    if let Some(rt) = msg.reply_to.first().map(|a| a.address.trim().to_lowercase()) {
+    if let Some(rt) = msg.reply_to.first().filter(|_| !cx.certified).map(|a| a.address.trim().to_lowercase()) {
         let rt_domain = domain_of(&rt).unwrap_or_default();
         if !rt_domain.is_empty() && !from_domain.is_empty() && base_domain(&rt_domain) != base_domain(&from_domain) {
             // Answers to an organisation going to a free mailbox instead.

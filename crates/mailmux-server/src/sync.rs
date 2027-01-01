@@ -1013,7 +1013,7 @@ impl StoreSink {
         let mut tx = self.st.store.user_tx(self.user).await?;
         // Before the blob lock: DNS lookups may take a while. A first import
         // leaves its mail to the background job instead of waiting on DNS.
-        let mut auth = crate::trust::AuthFacts::load(&mut tx, self.account, parsed, None).await?;
+        let mut auth = crate::trust::AuthFacts::load(&mut tx, self.account, parsed, None).await?.vouched(parsed, raw, &self.st.smime_roots);
         let check_later = auth.needs_own_check(parsed) && !self.news;
         if auth.needs_own_check(parsed) && !check_later {
             let from = parsed.from.as_ref().map(|f| f.address.as_str()).unwrap_or_default();
