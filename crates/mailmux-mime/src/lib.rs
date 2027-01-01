@@ -39,7 +39,7 @@ pub use parcel::{parcels, Parcel};
 pub use plans::{plans, Plan};
 pub use plain_event::{plain_events, Moment, PlainEvent, Repeat};
 pub use receipt::{read_receipt, receipt_to, ReadReceipt};
-pub use protected::{protected, single_from, with_content, Protected};
+pub use protected::{protected, single_from, enclosed_keys, with_content, Protected};
 pub use invite::{as_cancelled, calendar_change, calendar_file, has_event, invite, invite_reply, invite_uid, organizer, repeats, without_details, without_people, Attendee, CalendarChange, Invite};
 pub use trust::{assess as assess_trust, AuthSummary, Trust, TrustContext, TrustLevel, TrustReason};
 

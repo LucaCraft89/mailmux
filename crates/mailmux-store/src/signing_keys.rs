@@ -12,12 +12,14 @@ const MOST: i64 = 10;
 pub struct SigningKey {
     pub fingerprint: String,
     pub key: Vec<u8>,
+    /// `domain`, `keyserver`, `user` (given by them), or `earlier` for one
+    /// they gave before that.
     pub source: String,
 }
 
-/// The keys known for `address`.
+/// The keys known for `address`, the one the user gave first.
 pub async fn of(tx: &mut Tx, address: &str) -> Result<Vec<SigningKey>> {
-    Ok(sqlx::query_as("SELECT fingerprint, key, source FROM signing_keys WHERE address = lower($1) ORDER BY checked_at DESC")
+    Ok(sqlx::query_as("SELECT fingerprint, key, source FROM signing_keys WHERE address = lower($1) ORDER BY source = 'user' DESC, checked_at DESC")
         .bind(address)
         .fetch_all(&mut **tx)
         .await?)
@@ -28,7 +30,8 @@ pub async fn keep(tx: &mut Tx, user: UserId, address: &str, k: &SigningKey) -> R
     sqlx::query(
         "INSERT INTO signing_keys (user_id, address, fingerprint, key, source) VALUES ($1, lower($2), $3, $4, $5)
          ON CONFLICT (user_id, address, fingerprint)
-         DO UPDATE SET key = excluded.key, source = excluded.source, checked_at = now()",
+         DO UPDATE SET key = excluded.key, checked_at = now(),
+             source = CASE WHEN signing_keys.source = 'user' THEN 'user' ELSE excluded.source END",
     )
     .bind(user.0)
     .bind(address)
@@ -39,7 +42,7 @@ pub async fn keep(tx: &mut Tx, user: UserId, address: &str, k: &SigningKey) -> R
     .await?;
     sqlx::query(
         "DELETE FROM signing_keys WHERE address = lower($1) AND user_id = $2 AND fingerprint NOT IN (
-             SELECT fingerprint FROM signing_keys WHERE address = lower($1) AND user_id = $2 ORDER BY checked_at DESC, fingerprint = $3 DESC LIMIT $4)",
+             SELECT fingerprint FROM signing_keys WHERE address = lower($1) AND user_id = $2 ORDER BY source = 'user' DESC, checked_at DESC, fingerprint = $3 DESC LIMIT $4)",
     )
     .bind(address)
     .bind(user.0)
@@ -48,6 +51,16 @@ pub async fn keep(tx: &mut Tx, user: UserId, address: &str, k: &SigningKey) -> R
     .execute(&mut **tx)
     .await?;
     Ok(())
+}
+
+/// Keeps a key that the user gave for `address`: the one to encrypt to.
+pub async fn given(tx: &mut Tx, user: UserId, address: &str, fingerprint: &str, key: &[u8]) -> Result<()> {
+    sqlx::query("UPDATE signing_keys SET source = 'earlier' WHERE address = lower($1) AND user_id = $2 AND source = 'user'")
+        .bind(address)
+        .bind(user.0)
+        .execute(&mut **tx)
+        .await?;
+    keep(tx, user, address, &SigningKey { fingerprint: fingerprint.into(), key: key.to_vec(), source: "user".into() }).await
 }
 
 /// Addresses whose keys were last looked at over a week ago, marked as
@@ -91,6 +104,15 @@ mod tests {
             keep(&mut tx, ids[0], "anna@x.example", &k(&format!("B{i}"), b"3")).await.unwrap();
         }
         assert_eq!(of(&mut tx, "anna@x.example").await.unwrap().len(), MOST as usize);
+        // What the user gave stays first, whatever is found later.
+        for f in ["B1", "C1"] {
+            given(&mut tx, ids[0], "anna@x.example", f, b"4").await.unwrap();
+        }
+        keep(&mut tx, ids[0], "anna@x.example", &k("C1", b"5")).await.unwrap();
+        keep(&mut tx, ids[0], "anna@x.example", &k("C2", b"5")).await.unwrap();
+        let all = of(&mut tx, "anna@x.example").await.unwrap();
+        assert_eq!((&*all[0].fingerprint, &*all[0].source, &*all[0].key), ("C1", "user", &b"5"[..]));
+        assert_eq!(all.iter().filter(|k| k.source == "user").count(), 1);
         sqlx::query("UPDATE signing_keys SET checked_at = now() - interval '8 days'").execute(&mut *tx).await.unwrap();
         tx.commit().await.unwrap();
         let mut tx = store.user_tx(ids[1]).await.unwrap();

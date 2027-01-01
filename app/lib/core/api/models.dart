@@ -2461,6 +2461,8 @@ class MailEncryption {
 
   bool get opened => status == 'opened';
 
+  MailEncryption? get ifOpened => opened ? this : null;
+
   factory MailEncryption.fromJson(Json j) =>
       MailEncryption(jString(j, 'status'), jStringOrNull(j, 'subject'));
 }
@@ -2612,6 +2614,7 @@ class SendRequest {
     this.from,
     this.remindDays,
     this.askReceipt = false,
+    this.encrypt = false,
     this.inReplyToMessage,
     this.attachments = const [],
     this.format,
@@ -2633,6 +2636,9 @@ class SendRequest {
 
   /// Ask the recipients to confirm that they read it.
   final bool askReceipt;
+
+  /// Encrypt to the keys of all recipients, and sign.
+  final bool encrypt;
   final String? inReplyToMessage;
   final List<Attachment> attachments;
 
@@ -2654,6 +2660,7 @@ class SendRequest {
     'from': ?from,
     'remind_days': ?remindDays,
     if (askReceipt) 'ask_receipt': true,
+    if (encrypt) 'encrypt': true,
     'format': ?format,
     'source': ?source,
   };
@@ -2670,6 +2677,7 @@ class SendRequest {
     from: jStringOrNull(j, 'from'),
     remindDays: jInt(j, 'remind_days') > 0 ? jInt(j, 'remind_days') : null,
     askReceipt: jBool(j, 'ask_receipt'),
+    encrypt: jBool(j, 'encrypt'),
     inReplyToMessage: jStringOrNull(j, 'in_reply_to_message'),
     attachments: Attachment.listFrom(j),
     format: jStringOrNull(j, 'format'),
@@ -2914,6 +2922,7 @@ class Draft {
     this.from,
     this.remindDays,
     this.askReceipt = false,
+    this.encrypt = false,
     this.inReplyToMessage,
     this.attachments = const [],
     this.format,
@@ -2944,6 +2953,9 @@ class Draft {
 
   /// Ask the recipients to confirm that they read it.
   final bool askReceipt;
+
+  /// Encrypt to the keys of all recipients, and sign.
+  final bool encrypt;
   final String? inReplyToMessage;
   final List<Attachment> attachments;
   final String? format;
@@ -2970,6 +2982,7 @@ class Draft {
     from: jStringOrNull(j, 'from'),
     remindDays: jInt(j, 'remind_days') > 0 ? jInt(j, 'remind_days') : null,
     askReceipt: jBool(j, 'ask_receipt'),
+    encrypt: jBool(j, 'encrypt'),
     inReplyToMessage: jStringOrNull(j, 'in_reply_to_message'),
     attachments: Attachment.listFrom(j),
     format: jStringOrNull(j, 'format'),
@@ -2994,6 +3007,7 @@ class Draft {
     'from': ?from,
     'remind_days': ?remindDays,
     if (askReceipt) 'ask_receipt': true,
+    if (encrypt) 'encrypt': true,
     'attachments': [for (final a in attachments) a.toJson()],
     'format': ?format,
     'source': ?source,
@@ -3013,6 +3027,7 @@ class DraftSave {
     this.from,
     this.remindDays,
     this.askReceipt = false,
+    this.encrypt = false,
     this.inReplyToMessage,
     this.attachments = const [],
     this.format,
@@ -3035,6 +3050,9 @@ class DraftSave {
 
   /// Ask the recipients to confirm that they read it.
   final bool askReceipt;
+
+  /// Encrypt to the keys of all recipients, and sign.
+  final bool encrypt;
   final String? inReplyToMessage;
   final List<Attachment> attachments;
   final String? format;
@@ -3054,6 +3072,7 @@ class DraftSave {
     'from': ?from,
     'remind_days': ?remindDays,
     if (askReceipt) 'ask_receipt': true,
+    if (encrypt) 'encrypt': true,
     'attachments': [for (final a in attachments) a.toJson()],
     'format': ?format,
     'source': ?source,

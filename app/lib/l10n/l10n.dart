@@ -33,6 +33,7 @@ String describeError(AppLocalizations l, Object error) {
     BadRequestException(message: 'sso_unreachable') => l.ssoUnreachable,
     BadRequestException(:final message) =>
       cardDavError(l, message) ??
+          encryptError(l, message) ??
           (message.isEmpty ? l.errorUnexpected : message),
     ConflictException(:final message) => message,
     TooLargeException() => l.errorTooLarge,
@@ -54,3 +55,14 @@ String? cardDavError(AppLocalizations l, String code) => switch (code) {
   'caldav_server' || 'caldav_too_large' => l.calendarErrorServer,
   _ => null,
 };
+
+/// Why a message could not be encrypted, from the server's words; null for
+/// anything else.
+String? encryptError(AppLocalizations l, String message) {
+  const noKey = 'pgp_no_key: ';
+  final at = message.indexOf(noKey);
+  if (at >= 0) return l.encryptMissing(message.substring(at + noKey.length));
+  if (message.contains('pgp_own_key')) return l.encryptNoOwnKey;
+  if (message.contains('encrypted_too_large')) return l.encryptTooLarge;
+  return null;
+}

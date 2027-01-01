@@ -4,7 +4,8 @@ use axum::extract::{Path, State};
 use axum::Json;
 use mailmux_core::UserId;
 use mailmux_signature::secret::{self, KeyError, SecretKey};
-use mailmux_store::{accounts, private_keys};
+use mailmux_signature::pgp;
+use mailmux_store::{accounts, private_keys, signing_keys};
 use serde::Deserialize;
 use serde_json::json;
 use zeroize::Zeroizing;
@@ -115,4 +116,53 @@ pub async fn delete(State(st): State<AppState>, user: AuthUser, Path(fingerprint
     tx.commit().await?;
     st.store.audit(Some(user.id), "user", "pgp_key.deleted", json!({ "fingerprint": fingerprint }), None).await?;
     Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+pub struct PeopleRequest {
+    addresses: Vec<String>,
+}
+
+/// Before an encrypted message is sent: whose keys are missing. Looks up
+/// the ones not known yet.
+pub async fn people(State(st): State<AppState>, user: AuthUser, Json(req): Json<PeopleRequest>) -> ApiResult<Json<serde_json::Value>> {
+    if req.addresses.len() > 100 {
+        return Err(ApiError::BadRequest("too many addresses".into()));
+    }
+    let bare: Vec<String> = req.addresses.iter().filter_map(|a| super::send::parse_recipient(a)).map(|(_, a)| a).collect();
+    Ok(Json(json!({ "missing": crate::openpgp::missing(&st, user.id, &bare).await? })))
+}
+
+#[derive(Deserialize)]
+pub struct GivenRequest {
+    address: String,
+    /// The public key file, armoured.
+    key: String,
+}
+
+/// Takes somebody's public key from the user.
+pub async fn give(State(st): State<AppState>, user: AuthUser, Json(req): Json<GivenRequest>) -> ApiResult<Json<serde_json::Value>> {
+    let (_, address) = super::send::parse_recipient(&req.address).ok_or_else(|| ApiError::BadRequest("not an address".into()))?;
+    let a = address.clone();
+    let found = tokio::task::spawn_blocking(move || {
+        // Text around the key is fine.
+        let text = req.key;
+        let at = text.find("-----BEGIN PGP PUBLIC KEY BLOCK-----").ok_or("key_unreadable")?;
+        let keys = pgp::keys_for(&text.as_bytes()[at..], &a);
+        if keys.is_empty() {
+            return Err("key_other_address");
+        }
+        keys.into_iter().find(|k| pgp::can_encrypt_to(&k.bytes)).ok_or("key_cannot_encrypt")
+    });
+    let key = found.await.map_err(anyhow::Error::from)?.map_err(|e| ApiError::BadRequest(e.into()))?;
+    keep_given(&st, user.id, &address, &key).await?;
+    Ok(Json(json!({ "fingerprint": key.fingerprint })))
+}
+
+pub(crate) async fn keep_given(st: &AppState, user: UserId, address: &str, key: &pgp::Key) -> ApiResult<()> {
+    let mut tx = st.store.user_tx(user).await?;
+    signing_keys::given(&mut tx, user, address, &key.fingerprint, &key.bytes).await?;
+    tx.commit().await?;
+    st.store.audit(Some(user), "user", "pgp_key.accepted", json!({ "address": address, "fingerprint": key.fingerprint }), None).await?;
+    Ok(())
 }

@@ -114,10 +114,20 @@ class _SignatureLineState extends ConsumerState<SignatureLine> {
     final toasts = context.toasts;
     setState(() => _busy = true);
     try {
-      final (:found, :status) = await ref
-          .read(apiProvider)
-          .findSigningKey(widget.messageId);
-      if (!found) {
+      final api = ref.read(apiProvider);
+      final (:found, :status, :enclosed) = await api.findSigningKey(
+        widget.messageId,
+      );
+      if (enclosed != null) {
+        if (!mounted) return;
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (_) => _EnclosedKey(from: widget.from, key_: enclosed),
+        );
+        if (ok == true) {
+          await api.findSigningKey(widget.messageId, accept: enclosed);
+        }
+      } else if (!found) {
         toasts.show(l.signedKeyNotFound(widget.from));
       } else if (status == 'no_key') {
         toasts.show(l.signedOtherKey(widget.from));
@@ -248,6 +258,44 @@ class _SignatureLineState extends ConsumerState<SignatureLine> {
   }
 }
 
+/// The key came with the message itself: for the user to believe or not.
+class _EnclosedKey extends StatelessWidget {
+  const _EnclosedKey({required this.from, required this.key_});
+  final String from;
+  final String key_;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    return AlertDialog(
+      title: Text(l.enclosedKeyTitle),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 12,
+        children: [
+          Text(l.enclosedKeyBody(from)),
+          SelectableText(
+            spacedKey(key_),
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: Text(l.cancel),
+        ),
+        FilledButton(
+          key: const Key('signature.accept'),
+          onPressed: () => Navigator.pop(context, true),
+          child: Text(l.enclosedKeyUse),
+        ),
+      ],
+    );
+  }
+}
+
 /// What the signature says, and what it does not.
 class _SignatureSheet extends StatelessWidget {
   const _SignatureSheet({
@@ -288,12 +336,12 @@ class _SignatureSheet extends StatelessWidget {
           if (s.issuer case final issuer?) fact(l.signedIssuer, issuer),
           if (s.key case final key?) fact(l.signedKey, spacedKey(key)),
           if (s.keySource case final source?)
-            fact(
-              l.signedKeySource,
-              source == 'domain'
-                  ? l.signedKeyFromDomain(from.split('@').last)
-                  : 'keys.openpgp.org',
-            ),
+            fact(l.signedKeySource, switch (source) {
+              'domain' => l.signedKeyFromDomain(from.split('@').last),
+              'user' || 'earlier' => l.signedKeyGiven,
+              'own' => l.signedKeyOwn,
+              _ => 'keys.openpgp.org',
+            }),
           if (s.signedAt case final at?)
             fact(l.signedWhen, formatFullDate(at, locale: locale)),
           if (signed)

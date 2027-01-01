@@ -10,9 +10,15 @@ void main() {
   Map<String, dynamic>? signature;
   Map<String, dynamic>? encryption;
   var keys = <Map<String, dynamic>>[];
+  Map<String, dynamic>? sent;
+  String? enclosed;
+  var theirs = false;
   setUp(() {
     encryption = null;
     keys = [];
+    sent = null;
+    enclosed = null;
+    theirs = false;
   });
   var published = true;
   var sameKey = true;
@@ -60,8 +66,23 @@ void main() {
           'encryption': ?encryption,
         });
       case '/api/v1/messages/m0/signature/key':
-        if (published && sameKey) signature = pgp('valid');
-        return jsonResponse({'found': published, 'signature': signature});
+        final accepted = req.url.queryParameters['accept'];
+        if (published && sameKey || accepted != null && accepted == enclosed) {
+          signature = pgp('valid');
+        }
+        return jsonResponse({
+          'found': published,
+          'enclosed': accepted == null ? enclosed : null,
+          'signature': signature,
+        });
+      case '/api/v1/keys/people':
+        if (req.method == 'PUT') theirs = true;
+        return jsonResponse({
+          'missing': theirs ? <String>[] : ['anna@example.com'],
+        });
+      case '/api/v1/send' || '/api/v1/drafts/d1/send':
+        sent ??= jsonDecode(req.body) as Map<String, dynamic>;
+        return jsonResponse({'ok': true});
       case '/api/v1/keys':
         if (req.method == 'GET') return jsonResponse(keys);
         final body = jsonDecode(req.body) as Map<String, dynamic>;
@@ -82,6 +103,11 @@ void main() {
         return jsonResponse({'error': 'not found'}, 404);
     }
   }
+
+  List<String> texts(WidgetTester tester) => [
+    for (final e in tester.widgetList<EditableText>(find.byType(EditableText)))
+      e.controller.text,
+  ];
 
   Future<void> open(WidgetTester tester) async {
     await pumpApp(
@@ -172,15 +198,66 @@ void main() {
     expect(find.text('The real subject'), findsOneWidget);
     expect(find.text('This message is encrypted'), findsNothing);
 
-    // An answer travels in the open, so it does not repeat the text.
+    // The answer is encrypted as well, so it has the text and the subject.
     await tester.ensureVisible(find.text('Reply').last);
     await tester.tap(find.text('Reply').last);
     await settle(tester);
-    final texts = tester
-        .widgetList<EditableText>(find.byType(EditableText))
-        .map((e) => e.controller.text);
-    expect(texts.where((t) => t.contains('> Ciao')), isEmpty);
-    expect(texts.where((t) => t.contains('Re: Bonifico')), isNotEmpty);
+    expect(texts(tester).where((t) => t.contains('> Ciao')), isNotEmpty);
+    expect(texts(tester), contains('Re: The real subject'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await settle(tester);
+    expect(find.textContaining('No OpenPGP key is known'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('compose.send')));
+    await settle(tester);
+    expect(find.textContaining('No OpenPGP key is known'), findsNWidgets(2));
+    expect(sent, isNull);
+
+    await tester.tap(find.byKey(const Key('compose.key.anna@example.com')));
+    await settle(tester);
+    await tester.enterText(find.byKey(const Key('pgp.key')), 'THEIRS');
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('pgp.ok')));
+    await settle(tester);
+    await tester.pump(const Duration(milliseconds: 500));
+    await settle(tester);
+    expect(find.textContaining('Only the recipients'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('compose.send')));
+    await settle(tester);
+    expect(sent?['encrypt'], true);
+    expect(sent?['subject'], 'Re: The real subject');
+    await tester.pump(const Duration(seconds: 30));
+  });
+
+  testWidgets('without encryption the secret stays out', (tester) async {
+    encryption = {'status': 'opened', 'subject': 'The real subject'};
+    signature = null;
+    await open(tester);
+    await tester.ensureVisible(find.text('Reply').last);
+    await tester.tap(find.text('Reply').last);
+    await settle(tester);
+    await tester.pump(const Duration(milliseconds: 500));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('compose.encrypt.off')));
+    await settle(tester);
+    expect(texts(tester).where((t) => t.contains('> Ciao')), isEmpty);
+    expect(texts(tester), contains('Re: Bonifico'));
+    expect(find.byKey(const Key('compose.encrypted')), findsNothing);
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('a key that came with the message is asked about', (
+    tester,
+  ) async {
+    signature = pgp('no_key');
+    published = false;
+    enclosed = 'FFFF0000';
+    await open(tester);
+    await tester.tap(find.byKey(const Key('signature.find.m0')));
+    await settle(tester);
+    expect(find.text('FFFF 0000'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('signature.accept')));
+    await settle(tester);
+    expect(find.text('Signed by anna@example.com'), findsOneWidget);
   });
 
   testWidgets('a damaged one stays closed', (tester) async {

@@ -14,6 +14,7 @@ use chrono::Utc;
 use mailmux_core::UserId;
 use mailmux_signature::{pgp, secret::Opened, smime::Roots, Check, Kind};
 use mailmux_store::messages::MessageRow;
+use mailmux_store::private_keys;
 use mailmux_store::signing_keys::{self, SigningKey};
 use reqwest::Url;
 use serde::Serialize;
@@ -30,7 +31,8 @@ const PER_ROUND: i64 = 50;
 pub struct SignatureView {
     #[serde(flatten)]
     pub check: Check,
-    /// Where the OpenPGP key came from: `domain` or `keyserver`.
+    /// Where the OpenPGP key came from: `domain`, `keyserver`, `user` or
+    /// `earlier` (see `signing_keys`); `own` for the user's.
     pub key_source: Option<String>,
 }
 
@@ -44,6 +46,28 @@ pub fn roots(file: Option<&Path>) -> anyhow::Result<Roots> {
 /// Checks a message's signature; None when it has none. One inside an
 /// encrypted message counts once that is opened (`raw` is, then).
 pub async fn check(st: &AppState, user: UserId, row: &MessageRow, raw: &Arc<Vec<u8>>, encryption: Option<&Arc<Encryption>>) -> anyhow::Result<Option<SignatureView>> {
+    check_with(st, user, row, raw, encryption, None).await
+}
+
+/// The key that came with the message, if it made the signature: the user
+/// may want to take it for the sender's.
+pub async fn enclosed(st: &AppState, user: UserId, row: &MessageRow, raw: &Arc<Vec<u8>>, encryption: Option<&Arc<Encryption>>) -> anyhow::Result<Option<pgp::Key>> {
+    let (r, from) = (raw.clone(), row.from_addr.clone());
+    let keys = tokio::task::spawn_blocking(move || {
+        let files = mailmux_mime::enclosed_keys(&r, &from);
+        files.iter().flat_map(|f| pgp::keys_for(f, &from)).take(5).collect::<Vec<_>>()
+    });
+    for k in keys.await? {
+        let try_it = SigningKey { fingerprint: k.fingerprint.clone(), key: k.bytes.clone(), source: "user".into() };
+        let view = check_with(st, user, row, raw, encryption, Some(try_it)).await?;
+        if view.is_some_and(|v| v.check.status == mailmux_signature::Status::Valid && v.check.key.as_ref() == Some(&k.fingerprint)) {
+            return Ok(Some(k));
+        }
+    }
+    Ok(None)
+}
+
+async fn check_with(st: &AppState, user: UserId, row: &MessageRow, raw: &Arc<Vec<u8>>, encryption: Option<&Arc<Encryption>>, also: Option<SigningKey>) -> anyhow::Result<Option<SignatureView>> {
     let r = raw.clone();
     let inside = encryption.filter(|e| e.opened.as_ref().is_some_and(Opened::is_signed)).cloned();
     let p = tokio::task::spawn_blocking(move || mailmux_mime::protected(&r)).await?;
@@ -51,7 +75,13 @@ pub async fn check(st: &AppState, user: UserId, row: &MessageRow, raw: &Arc<Vec<
         return Ok(None);
     }
     let mut tx = st.store.user_tx(user).await?;
-    let known = signing_keys::of(&mut tx, &row.from_addr).await?;
+    let mut known = signing_keys::of(&mut tx, &row.from_addr).await?;
+    known.extend(also);
+    // The user's own mail is signed with their own key.
+    for k in private_keys::list(&mut tx).await? {
+        let half = pgp::keys_for(k.public_key.as_bytes(), &row.from_addr).into_iter().next();
+        known.extend(half.map(|h| SigningKey { fingerprint: h.fingerprint, key: h.bytes, source: "own".into() }));
+    }
     tx.commit().await?;
     let now = Utc::now();
     let (st, raw, received) = (st.clone(), raw.clone(), row.date.unwrap_or(now).min(now));

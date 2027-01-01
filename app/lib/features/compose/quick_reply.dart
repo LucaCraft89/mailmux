@@ -66,8 +66,7 @@ Future<void> sendQuickReply(
   final draft = ComposeDraft.reply(
     msg: msg,
     bodyText: body.text,
-    // The answer travels in the open.
-    quotes: !(body.encryption?.opened ?? false),
+    encryption: body.encryption?.ifOpened,
     all: false,
     ownAddresses: ownAddresses(accounts),
     from: from,
@@ -102,6 +101,7 @@ Future<void> sendQuickReply(
         subject: draft.subject,
         text: out.text,
         html: out.html,
+        encrypt: draft.encrypt,
         inReplyToMessage: msg.id,
         format: format.name,
         source: format == BodyFormat.plain ? null : source,

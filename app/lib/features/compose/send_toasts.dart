@@ -36,6 +36,7 @@ String sendError(AppLocalizations l, String? error) => switch (error) {
   'the server was not running when it was due' => l.sendErrorLate,
   final e? when e.startsWith('interrupted while sending') =>
     l.sendErrorInterrupted,
+  final e? when encryptError(l, e) != null => encryptError(l, e)!,
   _ => shortError(error),
 };
 

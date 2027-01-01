@@ -4,13 +4,14 @@ use std::io::Read;
 
 use chrono::{DateTime, Utc};
 use pgp::composed::{
-    ArmorOptions, Deserializable, DecryptionOptions, EncryptionCaps, KeyType, Message, SecretKeyParamsBuilder, SignedSecretKey, SubkeyParamsBuilder, TheRing,
+    ArmorOptions, Deserializable, DecryptionOptions, EncryptionCaps, KeyType, Message, SecretKeyParamsBuilder, SignedPublicKey, SignedSecretKey, SubkeyParamsBuilder, TheRing,
 };
 use pgp::crypto::ecc_curve::ECCCurve;
+use pgp::crypto::sym::SymmetricKeyAlgorithm;
 use pgp::errors::Error;
 use pgp::packet::Signature;
 use pgp::ser::Serialize;
-use pgp::types::{KeyDetails, Password};
+use pgp::types::{KeyDetails, Password, SigningKey};
 use zeroize::Zeroizing;
 
 use crate::pgp as public;
@@ -148,7 +149,7 @@ pub fn new_key(name: &str, address: &str) -> Result<SecretKey, KeyError> {
             .can_certify(true)
             .can_sign(true)
             .primary_user_id(id)
-            .preferred_symmetric_algorithms([pgp::crypto::sym::SymmetricKeyAlgorithm::AES256, pgp::crypto::sym::SymmetricKeyAlgorithm::AES128].into_iter().collect())
+            .preferred_symmetric_algorithms([SymmetricKeyAlgorithm::AES256, SymmetricKeyAlgorithm::AES128].into_iter().collect())
             .preferred_hash_algorithms([pgp::crypto::hash::HashAlgorithm::Sha512, pgp::crypto::hash::HashAlgorithm::Sha256].into_iter().collect())
             .subkeys(vec![sub])
             .build()
@@ -233,6 +234,62 @@ fn open_inner(data: &[u8], keys: &[impl AsRef<[u8]>]) -> Result<Opened, OpenErro
     Ok(Opened { content, signatures })
 }
 
+/// Encrypts `content` to the keys in `to` and `hidden` (public halves); the
+/// message names the first but not the second. Signed with `signer`, one of
+/// the user's own, when that can sign. None when one of the keys cannot be
+/// encrypted to.
+pub fn seal(content: Vec<u8>, to: &[impl AsRef<[u8]>], hidden: &[impl AsRef<[u8]>], signer: Option<&[u8]>) -> Option<String> {
+    let run = || seal_inner(content, to, hidden, signer);
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).ok().flatten()
+}
+
+fn seal_inner(content: Vec<u8>, to: &[impl AsRef<[u8]>], hidden: &[impl AsRef<[u8]>], signer: Option<&[u8]>) -> Option<String> {
+    use public::Encrypts::{Primary, Sub};
+    if to.is_empty() && hidden.is_empty() {
+        return None;
+    }
+    let now = Utc::now().timestamp();
+    let mut rng = rand::rng();
+    // The form that every program reads; GnuPG knows no newer standard one.
+    let mut b = pgp::composed::MessageBuilder::from_bytes("", content).seipd_v1(&mut rng, SymmetricKeyAlgorithm::AES256);
+    for k in to {
+        let k = SignedPublicKey::from_bytes(k.as_ref()).ok()?;
+        match public::encrypts(&k, now)? {
+            Primary(k) => b.encrypt_to_key(&mut rng, k),
+            Sub(k) => b.encrypt_to_key(&mut rng, k),
+        }
+        .ok()?;
+    }
+    for k in hidden {
+        let k = SignedPublicKey::from_bytes(k.as_ref()).ok()?;
+        match public::encrypts(&k, now)? {
+            Primary(k) => b.encrypt_to_key_anonymous(&mut rng, k),
+            Sub(k) => b.encrypt_to_key_anonymous(&mut rng, k),
+        }
+        .ok()?;
+    }
+    let signer = signer.and_then(|k| SignedSecretKey::from_bytes(k).ok());
+    if let Some(key) = signer.as_ref().and_then(|k| signing_part(k, now)) {
+        b.sign(key, Password::empty(), key.hash_alg());
+    }
+    b.to_armored_string(&mut rng, ArmorOptions::default()).ok()
+}
+
+/// The part of the user's key that signs, if it is here.
+fn signing_part(key: &SignedSecretKey, now: i64) -> Option<&dyn SigningKey> {
+    let half = key.to_public_key();
+    let sub = key.secret_subkeys.iter().find(|s| {
+        let print = s.key.fingerprint();
+        let public = half.public_subkeys.iter().find(|p| p.key.fingerprint() == print);
+        !s.key.secret_params().is_encrypted() && public.is_some_and(|p| public::usable(&half, Some(p), now).is_ok())
+    });
+    if let Some(s) = sub {
+        return Some(&s.key);
+    }
+    let here = !key.primary_key.secret_params().is_encrypted();
+    (here && public::usable(&half, None, now).is_ok()).then_some(&key.primary_key)
+}
+
 fn find(data: &[u8], what: &[u8]) -> Option<usize> {
     // Programs put a few lines above it at most.
     data[..data.len().min(8 << 10)].windows(what.len()).position(|w| w == what)
@@ -290,5 +347,24 @@ mod tests {
         assert_eq!(open(&message(&me, None, "hi"), &[&back.bytes[..]]).unwrap().content, b"hi");
         assert_eq!(read_key(me.public.as_bytes(), "").err(), Some(KeyError::PublicOnly));
         assert_eq!(read_key(b"Hello", "").err(), Some(KeyError::Unreadable));
+    }
+
+    #[test]
+    fn sealed_for_everyone_it_goes_to() {
+        let (me, anna, bcc, other) = (new_key("", "me@x.example").unwrap(), new_key("", "anna@x.example").unwrap(), new_key("", "b@x.example").unwrap(), new_key("", "o@x.example").unwrap());
+        let half = |k: &SecretKey, a: &str| public::keys_for(k.public.as_bytes(), a).remove(0).bytes;
+        let (mine, annas) = (half(&me, "me@x.example"), half(&anna, "anna@x.example"));
+        assert!(public::can_encrypt_to(&annas) && !public::can_encrypt_to(b"x"));
+        let sealed = seal(b"The hut is ours.".to_vec(), &[&mine, &annas], &[half(&bcc, "b@x.example")], Some(&me.bytes)).unwrap();
+        for k in [&me, &anna, &bcc] {
+            let got = open(sealed.as_bytes(), &[&k.bytes[..]]).unwrap();
+            assert_eq!(got.content, b"The hut is ours.");
+            assert_eq!(got.check("me@x.example", Utc::now(), std::slice::from_ref(&mine)).unwrap().status, Status::Valid);
+        }
+        assert_eq!(open(sealed.as_bytes(), &[&other.bytes[..]]).unwrap_err(), OpenError::NoKey);
+        let none: [&[u8]; 0] = [];
+        assert!(!open(seal(b"x".to_vec(), &[&annas], &none, None).unwrap().as_bytes(), &[&anna.bytes[..]]).unwrap().is_signed());
+        assert!(seal(b"x".to_vec(), &none, &none, None).is_none());
+        assert!(seal(b"x".to_vec(), &[&b"junk"[..]], &none, None).is_none());
     }
 }

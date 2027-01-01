@@ -134,7 +134,50 @@ fn made_by(sig: &Signature, key: &impl KeyDetails) -> bool {
 }
 
 /// Whether `key` (its subkey `sub`, if that signed) could sign at `at`.
-fn usable(key: &SignedPublicKey, sub: Option<&SignedPublicSubKey>, at: i64) -> Result<(), Status> {
+pub(crate) fn usable(key: &SignedPublicKey, sub: Option<&SignedPublicSubKey>, at: i64) -> Result<(), Status> {
+    let own = standing(key, at)?;
+    let Some(sub) = sub else {
+        // Said nothing about what the key is for: it may sign.
+        let flags = own.key_flags();
+        return if flags.sign() || !(flags.certify() || flags.encrypt_comms() || flags.encrypt_storage() || flags.authentication()) {
+            Ok(())
+        } else {
+            Err(Status::Unsupported)
+        };
+    };
+    bound(key, sub, at, |s| {
+        // The subkey must agree, or anyone could claim it as theirs.
+        s.key_flags().sign() && s.embedded_signature().is_some_and(|b| b.verify_primary_key_binding(&sub.key, &key.primary_key).is_ok())
+    })
+    .map(|_| ())
+}
+
+/// The part of `key` to encrypt to at `at`: the newest subkey meant for it,
+/// else the key itself if it says so.
+pub(crate) fn encrypts(key: &SignedPublicKey, at: i64) -> Option<Encrypts<'_>> {
+    let own = standing(key, at).ok()?;
+    let may = |s: &Signature| s.key_flags().encrypt_comms() || s.key_flags().encrypt_storage();
+    let subs = key.public_subkeys.iter().filter(|s| s.key.algorithm().can_encrypt());
+    let newest = subs.filter_map(|s| Some((made(bound(key, s, at, may).ok()?), s))).max_by_key(|(t, _)| *t);
+    match newest {
+        Some((_, s)) => Some(Encrypts::Sub(s)),
+        None => (may(own) && key.primary_key.algorithm().can_encrypt()).then_some(Encrypts::Primary(key)),
+    }
+}
+
+pub(crate) enum Encrypts<'a> {
+    Primary(&'a SignedPublicKey),
+    Sub(&'a SignedPublicSubKey),
+}
+
+/// Whether mail can be encrypted to a key, as [`keys_for`] gives it, now.
+pub fn can_encrypt_to(key: &[u8]) -> bool {
+    let run = || SignedPublicKey::from_bytes(key).is_ok_and(|k| encrypts(&k, chrono::Utc::now().timestamp()).is_some());
+    std::panic::catch_unwind(run).unwrap_or(false)
+}
+
+/// What the key says about itself at `at`, unless it is withdrawn or expired.
+fn standing(key: &SignedPublicKey, at: i64) -> Result<&Signature, Status> {
     let primary = &key.primary_key;
     let born = i64::from(primary.created_at().as_secs());
     for r in &key.details.revocation_signatures {
@@ -152,26 +195,19 @@ fn usable(key: &SignedPublicKey, sub: Option<&SignedPublicSubKey>, at: i64) -> R
         .max_by_key(|s| made(s));
     let Some(own) = own else { return Err(Status::Unsupported) };
     in_time(own, born, at)?;
-    let Some(sub) = sub else {
-        // Said nothing about what the key is for: it may sign.
-        let flags = own.key_flags();
-        return if flags.sign() || !(flags.certify() || flags.encrypt_comms() || flags.encrypt_storage() || flags.authentication()) {
-            Ok(())
-        } else {
-            Err(Status::Unsupported)
-        };
-    };
+    Ok(own)
+}
+
+/// The newest signature that ties `sub` to the key for what `fits` asks.
+fn bound<'a>(key: &SignedPublicKey, sub: &'a SignedPublicSubKey, at: i64, fits: impl Fn(&Signature) -> bool) -> Result<&'a Signature, Status> {
+    let primary = &key.primary_key;
     let valid = || sub.signatures.iter().filter(|s| s.verify_subkey_binding(primary, &sub.key).is_ok());
     if valid().any(|s| s.typ() == Some(SignatureType::SubkeyRevocation) && withdrawn(s, at)) {
         return Err(Status::Revoked);
     }
-    let bound = valid()
-        .filter(|s| s.typ() == Some(SignatureType::SubkeyBinding) && s.key_flags().sign())
-        // The subkey must agree, or anyone could claim it as theirs.
-        .filter(|s| s.embedded_signature().is_some_and(|b| b.verify_primary_key_binding(&sub.key, primary).is_ok()))
-        .max_by_key(|s| made(s))
-        .ok_or(Status::Unsupported)?;
-    in_time(bound, i64::from(sub.key.created_at().as_secs()), at)
+    let newest = valid().filter(|s| s.typ() == Some(SignatureType::SubkeyBinding) && fits(s)).max_by_key(|s| made(s)).ok_or(Status::Unsupported)?;
+    in_time(newest, i64::from(sub.key.created_at().as_secs()), at)?;
+    Ok(newest)
 }
 
 /// A key replaced or retired still vouches for what it signed before; one

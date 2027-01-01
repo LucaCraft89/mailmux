@@ -104,6 +104,37 @@ pub fn with_content(raw: &[u8], content: &[u8]) -> Option<(Vec<u8>, Option<Strin
     std::panic::catch_unwind(run).ok().flatten()
 }
 
+/// OpenPGP keys that came with a message: in its Autocrypt header, for
+/// `from`, or as files. Nothing says yet that they are the sender's.
+pub fn enclosed_keys(raw: &[u8], from: &str) -> Vec<Vec<u8>> {
+    const MOST: usize = 5;
+    let run = || {
+        let msg = MessageParser::default().parse(raw)?;
+        let header = msg.parts.first()?.headers.iter().filter(|h| h.name.as_str().eq_ignore_ascii_case("autocrypt"));
+        let mut out: Vec<Vec<u8>> = header.filter_map(|h| autocrypt(raw.get(h.offset_start as usize..h.offset_end as usize)?, from)).collect();
+        for p in &msg.parts {
+            let named = p.attachment_name().is_some_and(|n| n.to_ascii_lowercase().ends_with(".asc"));
+            if is(p, "application", &["pgp-keys"]) || named {
+                out.extend(body(p).filter(|b| b.len() <= 1 << 20));
+            }
+        }
+        out.truncate(MOST);
+        Some(out)
+    };
+    std::panic::catch_unwind(run).ok().flatten().unwrap_or_default()
+}
+
+/// The key in an Autocrypt header (autocrypt.org, level 1) for `from`.
+fn autocrypt(value: &[u8], from: &str) -> Option<Vec<u8>> {
+    use base64::Engine;
+    let value: String = String::from_utf8_lossy(value).chars().filter(|c| !c.is_whitespace()).collect();
+    let get = |k: &str| value.split(';').find_map(|p| p.split_once('=').filter(|(n, _)| n.eq_ignore_ascii_case(k)).map(|(_, v)| v));
+    if !get("addr")?.eq_ignore_ascii_case(from.trim()) {
+        return None;
+    }
+    base64::engine::general_purpose::STANDARD.decode(get("keydata")?).ok()
+}
+
 /// The From address, when there is exactly one.
 pub fn single_from(raw: &[u8]) -> Option<String> {
     let find = || {
@@ -225,5 +256,13 @@ mod tests {
         let p = crate::parse(&whole);
         assert_eq!((p.text_body.as_str(), subject), ("Subject: no\r\n\r\nGrüße", None));
         assert_eq!(crate::parse(inline.as_bytes()).snippet, "");
+    }
+
+    #[test]
+    fn keys_that_come_along() {
+        let raw = b"From: a@x.example\r\nAutocrypt: addr=A@x.example; prefer-encrypt=mutual; keydata=\r\n YW\r\n Jj\r\nAutocrypt: addr=eve@x.example; keydata=eHl6\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\n\r\nHi\r\n--b\r\nContent-Type: application/pgp-keys\r\n\r\nKEY\r\n--b--\r\n";
+        let got = enclosed_keys(raw, "a@x.example");
+        assert_eq!((got.len(), &got[0][..], got[1].trim_ascii()), (2, &b"abc"[..], &b"KEY"[..]));
+        assert_eq!(enclosed_keys(raw, "b@x.example").len(), 1);
     }
 }

@@ -455,7 +455,7 @@ const BLANK: &str = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAAL
 
 /// Looks up the OpenPGP key of a message's sender, and checks again. Only
 /// when asked: the lookup tells the sender's domain that someone reads it.
-pub async fn find_signing_key(State(st): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> ApiResult<Json<serde_json::Value>> {
+pub async fn find_signing_key(State(st): State<AppState>, user: AuthUser, Path(id): Path<Uuid>, Query(q): Query<KeyQuery>) -> ApiResult<Json<serde_json::Value>> {
     let (row, raw, encryption) = load_open(&st, user.id, MessageId(id)).await?;
     let raw = std::sync::Arc::new(raw);
     let encryption = encryption.map(std::sync::Arc::new);
@@ -463,9 +463,25 @@ pub async fn find_signing_key(State(st): State<AppState>, user: AuthUser, Path(i
     if signature.is_none_or(|s| s.check.kind != mailmux_signature::Kind::Openpgp) {
         return Err(ApiError::BadRequest("this message has no OpenPGP signature".into()));
     }
+    if let Some(accept) = q.accept {
+        let key = crate::signatures::enclosed(&st, user.id, &row, &raw, encryption.as_ref()).await?;
+        let key = key.filter(|k| k.fingerprint == accept).ok_or(ApiError::NotFound)?;
+        super::keys::keep_given(&st, user.id, &row.from_addr, &key).await?;
+        let signature = crate::signatures::check(&st, user.id, &row, &raw, encryption.as_ref()).await?;
+        return Ok(Json(json!({ "found": true, "enclosed": null, "signature": signature })));
+    }
     let found = crate::signatures::look_up(&st, user.id, &row.from_addr).await?;
     let signature = crate::signatures::check(&st, user.id, &row, &raw, encryption.as_ref()).await?;
-    Ok(Json(json!({ "found": found, "signature": signature })))
+    let unknown = signature.as_ref().is_some_and(|s| s.check.status == mailmux_signature::Status::NoKey);
+    let enclosed = if unknown { crate::signatures::enclosed(&st, user.id, &row, &raw, encryption.as_ref()).await? } else { None };
+    Ok(Json(json!({ "found": found, "enclosed": enclosed.map(|k| k.fingerprint), "signature": signature })))
+}
+
+#[derive(Deserialize)]
+pub struct KeyQuery {
+    /// Fingerprint of the key that came with the message: the user takes it
+    /// for the sender's.
+    accept: Option<String>,
 }
 
 /// One-click unsubscribe (RFC 8058): the server tells the sender. Mail

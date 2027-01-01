@@ -40,6 +40,8 @@ String _describe(AppLocalizations l, ApiException e) => switch (e.message) {
   'key_public_only' => l.pgpPublicOnly,
   'key_cannot_decrypt' => l.pgpCannotDecrypt,
   'key_unreadable' => l.pgpUnreadable,
+  'key_other_address' => l.pgpOtherAddress,
+  'key_cannot_encrypt' => l.pgpCannotEncrypt,
   _ => describeError(l, e),
 };
 
@@ -321,33 +323,19 @@ abstract class _AskState<W extends ConsumerStatefulWidget, T extends Object>
   }
 }
 
-class _ImportDialog extends ConsumerStatefulWidget {
-  const _ImportDialog();
+/// A key from a file, or pasted.
+mixin _KeyField<W extends ConsumerStatefulWidget, T extends Object>
+    on _AskState<W, T> {
+  late final _key = TextEditingController()..addListener(() => setState(() {}));
 
   @override
-  ConsumerState<_ImportDialog> createState() => _ImportDialogState();
-}
-
-class _ImportDialogState extends _AskState<_ImportDialog, PgpKey> {
-  late final _key = TextEditingController()..addListener(() => setState(() {}));
-  final _passphrase = TextEditingController();
+  bool get ready => _key.text.trim().isNotEmpty;
 
   @override
   void dispose() {
     _key.dispose();
-    _passphrase.dispose();
     super.dispose();
   }
-
-  @override
-  String get title => context.l10n.pgpImport;
-  @override
-  String get button => context.l10n.pgpAdd;
-  @override
-  bool get ready => _key.text.trim().isNotEmpty;
-  @override
-  Future<PgpKey> ask() =>
-      ref.read(apiProvider).addPgpKey(_key.text.trim(), _passphrase.text);
 
   Future<void> _pick() async {
     final bytes = await ref.read(keyFilePickerProvider)();
@@ -361,9 +349,7 @@ class _ImportDialogState extends _AskState<_ImportDialog, PgpKey> {
     _key.text = text.trim();
   }
 
-  @override
-  List<Widget> fields(AppLocalizations l) => [
-    Text(l.pgpImportHelp),
+  List<Widget> keyFields(AppLocalizations l) => [
     OutlinedButton.icon(
       key: const Key('pgp.file'),
       onPressed: _pick,
@@ -383,6 +369,66 @@ class _ImportDialogState extends _AskState<_ImportDialog, PgpKey> {
         alignLabelWithHint: true,
       ),
     ),
+  ];
+}
+
+/// Takes somebody else's public key, to write to them encrypted. Pops true.
+class TheirKeyDialog extends ConsumerStatefulWidget {
+  const TheirKeyDialog(this.address, {super.key});
+  final String address;
+
+  @override
+  ConsumerState<TheirKeyDialog> createState() => _TheirKeyDialogState();
+}
+
+class _TheirKeyDialogState extends _AskState<TheirKeyDialog, bool>
+    with _KeyField {
+  @override
+  String get title => context.l10n.encryptAddKeyOf(widget.address);
+  @override
+  String get button => context.l10n.pgpAdd;
+  @override
+  Future<bool> ask() async {
+    await ref.read(apiProvider).giveKey(widget.address, _key.text.trim());
+    return true;
+  }
+
+  @override
+  List<Widget> fields(AppLocalizations l) => [
+    Text(l.encryptAddKeyHelp),
+    ...keyFields(l),
+  ];
+}
+
+class _ImportDialog extends ConsumerStatefulWidget {
+  const _ImportDialog();
+
+  @override
+  ConsumerState<_ImportDialog> createState() => _ImportDialogState();
+}
+
+class _ImportDialogState extends _AskState<_ImportDialog, PgpKey>
+    with _KeyField {
+  final _passphrase = TextEditingController();
+
+  @override
+  void dispose() {
+    _passphrase.dispose();
+    super.dispose();
+  }
+
+  @override
+  String get title => context.l10n.pgpImport;
+  @override
+  String get button => context.l10n.pgpAdd;
+  @override
+  Future<PgpKey> ask() =>
+      ref.read(apiProvider).addPgpKey(_key.text.trim(), _passphrase.text);
+
+  @override
+  List<Widget> fields(AppLocalizations l) => [
+    Text(l.pgpImportHelp),
+    ...keyFields(l),
     TextField(
       key: const Key('pgp.passphrase'),
       controller: _passphrase,

@@ -13,6 +13,9 @@ class ComposeDraft {
     this.from,
     this.remindDays,
     this.askReceipt = false,
+    this.encrypt = false,
+    this.secret = false,
+    this.openSubject,
     this.to = const [],
     this.cc = const [],
     this.bcc = const [],
@@ -39,6 +42,7 @@ class ComposeDraft {
       from: d.from,
       remindDays: d.remindDays,
       askReceipt: d.askReceipt,
+      encrypt: d.encrypt,
       to: d.to,
       cc: d.cc,
       bcc: d.bcc,
@@ -60,6 +64,7 @@ class ComposeDraft {
     from: d.from,
     remindDays: d.remindDays,
     askReceipt: d.askReceipt,
+    encrypt: d.encrypt,
     to: d.to,
     cc: d.cc,
     bcc: d.bcc,
@@ -80,6 +85,7 @@ class ComposeDraft {
     from: r.from,
     remindDays: r.remindDays,
     askReceipt: r.askReceipt,
+    encrypt: r.encrypt,
     to: r.to,
     cc: r.cc,
     bcc: r.bcc,
@@ -112,6 +118,9 @@ class ComposeDraft {
     to: to,
     cc: cc,
     subject: subject,
+    encrypt: encrypt,
+    secret: secret,
+    openSubject: openSubject,
     written: writtenText(text, format ?? BodyFormat.markdown),
     body: body,
     inReplyToMessage: inReplyToMessage,
@@ -133,6 +142,16 @@ class ComposeDraft {
 
   /// Ask the recipients to confirm that they read it.
   final bool askReceipt;
+
+  /// Encrypt to the keys of all recipients, and sign.
+  final bool encrypt;
+
+  /// [body] is text that came encrypted: it does not go out in the open
+  /// without a word.
+  final bool secret;
+
+  /// With [secret]: the subject to use when this is not encrypted.
+  final String? openSubject;
   final List<String> to;
   final List<String> cc;
   final List<String> bcc;
@@ -177,7 +196,8 @@ class ComposeDraft {
   /// Reply (or reply-all) to [msg]. [ownAddresses] are the user's account
   /// addresses, removed from the recipients. [attribution] is the localised
   /// "On `date`, `name` wrote:" line. [format] is the user's default; the
-  /// quote is written in it. Without [quotes] the original is left out.
+  /// quote is written in it. With [encryption], the message came encrypted
+  /// and the answer will be too.
   factory ComposeDraft.reply({
     required MessageRow msg,
     required String bodyText,
@@ -185,7 +205,7 @@ class ComposeDraft {
     required Set<String> ownAddresses,
     String? from,
     required String attribution,
-    bool quotes = true,
+    MailEncryption? encryption,
     BodyFormat format = BodyFormat.markdown,
   }) {
     final own = ownAddresses.map((a) => a.toLowerCase()).toSet();
@@ -221,15 +241,17 @@ class ComposeDraft {
       from: from,
       to: to,
       cc: cc,
-      subject: replySubject(msg.subject),
+      subject: replySubject(encryption?.subject ?? msg.subject),
+      encrypt: encryption != null,
+      secret: encryption != null,
+      openSubject: encryption == null ? null : replySubject(msg.subject),
       body: switch (format) {
-        _ when !quotes => '',
         BodyFormat.html => quoteHtml(attribution, bodyText),
         _ => quoted,
       },
       format: format,
       inReplyToMessage: msg.id,
-      quoted: quotes,
+      quoted: true,
     );
   }
 
@@ -259,6 +281,7 @@ class ComposeDraft {
     required String bodyText,
     required List<Attachment> attachments,
     bool asAttachment = false,
+    MailEncryption? encryption,
     BodyFormat format = BodyFormat.markdown,
   }) {
     final String body;
@@ -278,7 +301,10 @@ class ComposeDraft {
     return ComposeDraft(
       accountId: msg.accountId,
       from: from,
-      subject: forwardSubject(msg.subject),
+      subject: forwardSubject(encryption?.subject ?? msg.subject),
+      encrypt: encryption != null,
+      secret: encryption != null,
+      openSubject: encryption == null ? null : forwardSubject(msg.subject),
       body: body,
       format: format,
       inReplyToMessage: msg.id,

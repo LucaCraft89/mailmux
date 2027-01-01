@@ -57,6 +57,9 @@ pub struct SendRequest {
     /// Ask the recipients to confirm that they read it (RFC 8098).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) ask_receipt: bool,
+    /// Encrypt with OpenPGP to all recipients, and sign.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) encrypt: bool,
 }
 
 /// When to send: now (neither set), after `delay_secs` ("undo send"), or at
@@ -299,7 +302,14 @@ pub(crate) async fn send_or_queue(
             Ok(json!({ "ok": true }))
         }
         Some(at) => {
-            recipients(req)?;
+            let rcpts = recipients(req)?;
+            if req.encrypt {
+                // Now, while the user is there to do something about it.
+                let without = crate::openpgp::missing(st, user_id, &rcpts).await?;
+                if !without.is_empty() {
+                    return Err(ApiError::BadRequest(format!("pgp_no_key: {}", without.join(", "))));
+                }
+            }
             let id = crate::outbox::queue(st, user_id, req, at, timing.client_id).await?;
             Ok(json!({ "ok": true, "outbox_id": id, "send_at": at }))
         }
@@ -329,6 +339,32 @@ fn recipients(req: &SendRequest) -> ApiResult<Vec<String>> {
         return Err(ApiError::BadRequest("too many recipients".into()));
     }
     Ok(rcpts)
+}
+
+fn bare(list: &[String]) -> Vec<String> {
+    list.iter().filter_map(|a| parse_recipient(a)).map(|(_, a)| a).collect()
+}
+
+/// What gets encrypted: the body, with the real subject in its headers.
+fn protected_content(subject: &str, mut body: MimePart<'_>) -> std::io::Result<Vec<u8>> {
+    use mail_builder::headers::{text::Text, HeaderType};
+    if let Some((_, HeaderType::ContentType(ct))) = body.headers.first_mut() {
+        ct.attributes.push(("protected-headers".into(), "v1".into()));
+    }
+    body.headers.push(("Subject".into(), HeaderType::Text(Text::new(subject.to_string()))));
+    let mut out = Vec::new();
+    body.write_part(&mut out)?;
+    Ok(out)
+}
+
+/// PGP/MIME (RFC 3156).
+fn encrypted_body(armored: &str) -> MimePart<'_> {
+    let as_is = |ct: &'static str, data: &str| MimePart::new(ct, data.as_bytes().to_vec()).transfer_encoding("7bit");
+    let data = as_is("application/octet-stream; name=\"encrypted.asc\"", &armored.replace("\r\n", "\n").replace('\n', "\r\n"));
+    MimePart::new(
+        ContentType::new("multipart/encrypted").attribute("protocol", "application/pgp-encrypted"),
+        vec![as_is("application/pgp-encrypted", "Version: 1\r\n"), data],
+    )
 }
 
 /// Validate, build and send a message through the account's provider.
@@ -391,8 +427,23 @@ pub(crate) async fn send_mail(
         from: acc.email.clone(),
         to: rcpts.clone(),
     };
-    let raw = build(&files);
+    let sealed = if req.encrypt {
+        let hidden = bare(&req.bcc);
+        let open: Vec<String> = rcpts.iter().filter(|r| !hidden.iter().any(|h| h.eq_ignore_ascii_case(r))).cloned().collect();
+        let sealing = crate::openpgp::sealing(st, user_id, &acc.email, &open, &hidden).await?;
+        let mut raw = if req.ask_receipt { format!("Disposition-Notification-To: <{}>\r\n", acc.email).into_bytes() } else { Vec::new() };
+        raw.extend(sealing.autocrypt.as_bytes());
+        let content = protected_content(&req.subject, mime_body(&req.text, req.html.as_deref(), &files)).map_err(anyhow::Error::from)?;
+        let armored = sealing.seal(content).await?;
+        raw.extend(build_with(&id, &acc.display_name, &acc.email, &req.to, &req.cc, bcc, "...", reply.clone(), encrypted_body(&armored)));
+        Some(raw)
+    } else {
+        None
+    };
+    let raw = sealed.clone().unwrap_or_else(|| build(&files));
     let sent = match provider.max_send_size() {
+        // Its files are inside, where the provider cannot put them.
+        Some(max) if raw.len() > max && sealed.is_some() => return Err(ApiError::BadRequest("encrypted_too_large".into())),
         // Too large for one request: send the message without its files and
         // let the provider attach them separately.
         Some(max) if raw.len() > max && !files.is_empty() => {
@@ -417,7 +468,7 @@ pub(crate) async fn send_mail(
             tracing::warn!(error = ?e, "the reminder for a sent message was not saved");
         }
     }
-    let copy = (!provider.capabilities().saves_sent_copy).then(|| build(&files));
+    let copy = (!provider.capabilities().saves_sent_copy).then(|| sealed.unwrap_or_else(|| build(&files)));
     sent_now(st, user_id, acc.id, copy, rcpts.len()).await
 }
 
@@ -652,6 +703,27 @@ mod tests {
         );
         let s = String::from_utf8_lossy(&raw).to_lowercase();
         assert!(s.contains("multipart/mixed") && !s.contains("multipart/related"));
+    }
+
+    #[test]
+    fn an_encrypted_message_reads_back() {
+        let me = mailmux_signature::secret::new_key("Me", "me@x.example").unwrap();
+        let mine = mailmux_signature::pgp::keys_for(me.public.as_bytes(), "me@x.example").remove(0).bytes;
+        let none: [&[u8]; 0] = [];
+        let file = OutFile { filename: "città.pdf".into(), content_type: "application/pdf".into(), data: b"%PDF".to_vec(), cid: None };
+        for files in [&[][..], std::slice::from_ref(&file)] {
+            let content = protected_content("Perché no; \"sì\"", mime_body("Ciao, è tuo", None, files)).unwrap();
+            let armored = mailmux_signature::secret::seal(content, &[&mine], &none, Some(&me.bytes)).unwrap();
+            let raw = build_with("1@x.example", "Me", "me@x.example", &["a@b.it".into()], &[], &[], "...", None, encrypted_body(&armored));
+            assert!(raw.split(|b| *b == b'\n').all(|l| l.len() < 200 && l.is_ascii()), "{}", String::from_utf8_lossy(&raw));
+            let Some(mailmux_mime::Protected::PgpEncrypted { data }) = mailmux_mime::protected(&raw) else { panic!("not encrypted") };
+            let got = mailmux_signature::secret::open(&data, &[&me.bytes[..]]).unwrap();
+            assert_eq!(got.check("me@x.example", Utc::now(), std::slice::from_ref(&mine)).unwrap().status, mailmux_signature::Status::Valid);
+            let (whole, subject) = mailmux_mime::with_content(&raw, &got.content).unwrap();
+            assert_eq!(subject.as_deref(), Some("Perché no; \"sì\""));
+            let p = mailmux_mime::parse(&whole);
+            assert_eq!((p.text_body.trim(), p.subject.as_deref(), p.attachments.len()), ("Ciao, è tuo", Some("..."), files.len()));
+        }
     }
 
     #[test]

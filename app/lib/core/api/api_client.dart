@@ -1458,6 +1458,17 @@ class MailmuxApi {
         ),
       );
 
+  /// Which of [addresses] mail cannot be encrypted to. Looks up keys that are
+  /// not known yet.
+  Future<List<String>> pgpMissing(List<String> addresses) async => jStringList(
+    await _obj('POST', '/keys/people', body: {'addresses': addresses}),
+    'missing',
+  );
+
+  /// Takes the public [key] of somebody else.
+  Future<void> giveKey(String address, String key) =>
+      _obj('PUT', '/keys/people', body: {'address': address, 'key': key});
+
   Future<PgpKey> newPgpKey(String address, String name) async =>
       PgpKey.fromJson(
         await _obj(
@@ -1483,14 +1494,21 @@ class MailmuxApi {
 
   /// Looks up the OpenPGP key of a signed message's sender: whether one is
   /// published, and what the signature is worth now.
-  Future<({bool found, String status})> findSigningKey(String messageId) async {
+  /// `enclosed` is the key that came with the message and made the signature;
+  /// with [accept], its fingerprint, it is taken for the sender's.
+  Future<({bool found, String status, String? enclosed})> findSigningKey(
+    String messageId, {
+    String? accept,
+  }) async {
     final j = await _obj(
       'POST',
       '/messages/${Uri.encodeComponent(messageId)}/signature/key',
+      query: {'accept': ?accept},
     );
     final signature = j['signature'];
     return (
       found: j['found'] == true,
+      enclosed: jStringOrNull(j, 'enclosed'),
       status: signature is Map<String, dynamic>
           ? jString(signature, 'status')
           : '',

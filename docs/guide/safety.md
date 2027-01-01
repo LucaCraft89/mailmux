@@ -52,7 +52,8 @@ S/MIME and OpenPGP signatures are checked and shown.
 
 ## Encrypted mail
 
-Mail encrypted with OpenPGP (PGP, GPG) opens like any other once Mailmux has your private key:
+Mail encrypted with OpenPGP (PGP, GPG) opens like any other once Mailmux has your private key, and
+you can write encrypted yourself:
 **Settings**, your name at the top, **Encrypted mail**.
 
 - **Add your key**: export the *private* key from the program that has it (Thunderbird, Kleopatra,
@@ -72,8 +73,12 @@ Good to know:
   If somebody else runs it, they could read that mail too.
 - Encrypted mail **cannot be searched** by its text, is not kept on your devices, and assistants and
   AI features never see what is in it.
-- Mailmux **cannot send encrypted mail yet**. An answer leaves out the original text, and forwarding
-  asks first.
+- **To write encrypted**, press **Encrypt** in the composer. Mailmux looks for the recipients' public
+  keys at their mail domain, then at keys.openpgp.org. For somebody whose key is in neither place,
+  choose **Add their key**.
+- Subject, text and files are encrypted, and the message is signed. Who writes to whom, and when, is
+  not hidden. Each message carries your public key, so the others can answer encrypted.
+- Answers to encrypted mail are encrypted too. Without encryption, the original text is left out.
 - Messages that were changed on the way stay closed. So does mail encrypted with S/MIME, for now.
 
 ## Two-factor login

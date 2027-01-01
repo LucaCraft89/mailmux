@@ -207,6 +207,7 @@ pub fn router(state: AppState) -> Router {
         .route("/push/mail", get(push::mail))
         .route("/keys", get(keys::list).post(keys::add))
         .route("/keys/new", post(keys::create))
+        .route("/keys/people", post(keys::people).put(keys::give))
         .route("/keys/{fingerprint}", axum::routing::delete(keys::delete))
         .route("/keys/{fingerprint}/export", post(keys::export))
         .route("/push/quiet", get(push::quiet).put(push::set_quiet))

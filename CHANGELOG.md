@@ -5,7 +5,10 @@
 - **Encrypted mail opens in Mailmux**: add your OpenPGP (PGP, GPG) private key, or make a new one,
   under Settings, your name, *Encrypted mail*. Subject, text, files and signature inside are shown
   like those of any other message. It stays out of search, of AI features and of your devices'
-  storage. Sending encrypted mail comes later
+  storage
+- **Write encrypted**: once you have a key, the composer has an *Encrypt* button. The recipients' keys
+  are looked up, or added from a file. Subject, text and files are encrypted, and the message is signed
+- **Signature keys that come with a message** can be accepted when none is published
 
 ## 0.1.0-beta.9
 
