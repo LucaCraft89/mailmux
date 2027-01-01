@@ -110,6 +110,29 @@ Future<bool> confirmMany(BuildContext context, int n, String action) async {
       false;
 }
 
+/// Marks every conversation of [view] read, also what the list has not loaded.
+Future<void> markAllRead(
+  BuildContext context,
+  WidgetRef ref,
+  MailView view,
+) async {
+  final l = context.l10n;
+  final toasts = context.toasts;
+  try {
+    final all = await ref
+        .read(threadListProvider(view).notifier)
+        .everything(unread: true);
+    if (!context.mounted || ref.read(selectedViewProvider) != view) return;
+    if (all.ids.isEmpty) {
+      toasts.show(l.actionNothingChanged);
+      return;
+    }
+    await runFlags(context, ref, threadIds: all.ids, seen: true);
+  } on ApiException catch (e) {
+    toasts.error(describeError(l, e));
+  }
+}
+
 /// Keeps one toast about how far an action on [n] conversations is.
 void Function(int)? _progress(
   ToastController toasts,

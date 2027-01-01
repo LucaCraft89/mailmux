@@ -54,6 +54,9 @@ pub struct ThreadListParams {
     /// Only threads with a starred message (the Starred view).
     #[serde(default)]
     starred: bool,
+    /// Only threads with an unread message.
+    #[serde(default)]
+    unread: bool,
     /// Only threads in this inbox category (an inbox tab).
     category: Option<String>,
     /// Only threads with this Mailmux label, in any mailbox.
@@ -83,6 +86,7 @@ impl ThreadListParams {
             limit,
             snoozed: self.snoozed,
             starred: self.starred,
+            unread: self.unread,
             category: self.category.as_deref(),
             label: self.label,
         }

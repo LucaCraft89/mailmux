@@ -175,6 +175,10 @@ class ThreadListController extends Notifier<ThreadListState> {
   static const maxPage = 200;
   int _generation = 0;
 
+  /// In a list of unread mail: what was opened there. It stays until the
+  /// list is left, so that nothing moves away under the reader.
+  final _opened = <String>{};
+
   /// The inbox tab to fetch: the view's, else Primary while tabs are on.
   String? get _category =>
       view.category ??
@@ -191,6 +195,17 @@ class ThreadListController extends Notifier<ThreadListState> {
     ref.listen(liveEventsProvider.select((s) => s.revision), (prev, next) {
       if (prev != next) unawaited(refresh());
     });
+    if (view.unread) {
+      ref.listen(selectedViewProvider, (prev, next) {
+        if (next != view || prev == view) return;
+        _opened.clear();
+        removeLocally({
+          for (final t in state.items)
+            if (!t.unread) t.id,
+        });
+        unawaited(refresh());
+      });
+    }
     Future.microtask(refresh);
     return const ThreadListState();
   }
@@ -235,13 +250,18 @@ class ThreadListController extends Notifier<ThreadListState> {
           group: view.groupId,
           mailboxId: view.mailboxId,
           label: view.labelId,
+          unread: view.unread,
           category: _category,
           limit: limit,
         );
         if (!ref.mounted || gen != _generation) return;
         final (items, more) = await _downTo(first, first.length >= limit, gen);
         if (!ref.mounted || gen != _generation) return;
-        state = ThreadListState(items: items, loading: false, hasMore: more);
+        state = ThreadListState(
+          items: _withOpened(items),
+          loading: false,
+          hasMore: more,
+        );
       }
     } on ApiException catch (e) {
       if (e is UnauthorizedException) {
@@ -250,6 +270,21 @@ class ThreadListController extends Notifier<ThreadListState> {
       if (!ref.mounted || gen != _generation) return;
       state = state.copyWith(loading: false, loadingMore: false, error: e);
     }
+  }
+
+  List<ThreadSummary> _withOpened(List<ThreadSummary> items) {
+    if (_opened.isEmpty) return items;
+    final now = {for (final t in items) t.id};
+    final all = [...items];
+    for (final t in state.items) {
+      if (!_opened.contains(t.id) || now.contains(t.id)) continue;
+      final at = t.lastDate;
+      final i = at == null
+          ? -1
+          : all.indexWhere((x) => x.lastDate?.isBefore(at) ?? true);
+      all.insert(i < 0 ? all.length : i, t);
+    }
+    return all;
   }
 
   /// Adds pages to [items] until they reach as far as the list does now, so
@@ -302,6 +337,7 @@ class ThreadListController extends Notifier<ThreadListState> {
             group: view.groupId,
             mailboxId: view.mailboxId,
             label: view.labelId,
+            unread: view.unread,
             category: _category,
             before: before,
             beforeId: last.id,
@@ -336,8 +372,8 @@ class ThreadListController extends Notifier<ThreadListState> {
     );
   }
 
-  /// Every conversation here, loaded or not.
-  Future<AllThreads> everything() {
+  /// Every conversation here, or every [unread] one, loaded or not.
+  Future<AllThreads> everything({bool unread = false}) {
     final api = ref.read(apiProvider);
     return view.isSearch
         ? api.allFound(
@@ -353,6 +389,7 @@ class ThreadListController extends Notifier<ThreadListState> {
             group: view.groupId,
             mailboxId: view.mailboxId,
             label: view.labelId,
+            unread: unread || view.unread,
             category: _category,
           );
   }
@@ -380,6 +417,7 @@ class ThreadListController extends Notifier<ThreadListState> {
   /// Optimistically drops threads that an action moved out of this view.
   void removeLocally(Set<String> ids) {
     _generation++; // an in-flight refresh would bring them back
+    _opened.removeAll(ids);
     state = state.copyWith(
       loadingMore: false,
       items: [
@@ -408,8 +446,10 @@ class ThreadListController extends Notifier<ThreadListState> {
   }
 
   /// Local update after the thread was opened and marked read.
-  void markReadLocally(String id) =>
-      _replace(id, (t) => t.copyWith(unreadCount: 0));
+  void markReadLocally(String id) {
+    if (view.unread) _opened.add(id);
+    _replace(id, (t) => t.copyWith(unreadCount: 0));
+  }
 
   /// The thread was marked unread elsewhere (the reading pane).
   void setUnreadLocally(String id) => _replace(

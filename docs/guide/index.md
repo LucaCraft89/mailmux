@@ -28,6 +28,9 @@ coloured dot on the sender's picture shows the account.
 
 Every action shows **Undo** for a moment. It puts each message back where it was.
 
+The button with three lines above a list leaves only **unread** conversations. The one beside it
+marks everything in the list as read.
+
 To clean up a lot at once, open a folder or search, such as `from:shop older_than:1y`, tick
 one row, and choose **Select all** in the three dots of the bar. **Select everything** then
 takes in what the list has not loaded yet, up to 10,000 conversations.

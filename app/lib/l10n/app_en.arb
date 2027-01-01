@@ -4069,5 +4069,9 @@
       "domain": {}
     }
   },
-  "pecClaimed": "Claims to be certified mail (PEC)"
+  "pecClaimed": "Claims to be certified mail (PEC)",
+  "markAllRead": "Mark all as read",
+  "unreadOnly": "Only unread",
+  "unreadNone": "Nothing unread here.",
+  "unreadShowAll": "Show everything"
 }
