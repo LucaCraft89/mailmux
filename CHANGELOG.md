@@ -20,6 +20,10 @@
   you insert them
 - Android: the back button returns from a search, a folder or a selection to the inbox. It closed
   the app
+- In the browser, emoji and Chinese, Japanese, Korean, Arabic, Hebrew, Hindi, Thai and other scripts
+  show in subjects and names. They were empty boxes. The fonts come from your server (36 MB), never
+  from Google
+- Copying works in the browser over plain `http://` too. The buttons did nothing
 - Much faster searches with `label:`, `is:muted` and `group:`: on 40,000 messages they took two
   seconds, now a twentieth of one
 
