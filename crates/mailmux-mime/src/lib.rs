@@ -8,6 +8,7 @@
 mod booking;
 mod auto_reply;
 mod category;
+mod certified;
 mod charset;
 mod delivery;
 pub mod cms;
@@ -31,6 +32,7 @@ use std::collections::BTreeSet;
 pub use subject::normalize_subject;
 pub use auto_reply::{is_automatic, may_auto_reply};
 pub use category::{classify, Category};
+pub use certified::{Certified, CertifiedKind};
 pub use charset::decode_text;
 pub use delivery::{delivery, Delivery};
 pub use booking::{event_file, bookings, Booking};
@@ -75,6 +77,14 @@ pub struct Attachment {
     pub part_index: u32,
 }
 
+impl Attachment {
+    /// Whether it is a mail of its own. By name too: many programs label an
+    /// `.eml` file `application/octet-stream`.
+    pub fn is_mail(&self) -> bool {
+        self.content_type == "message/rfc822" || self.filename.as_deref().is_some_and(|n| n.trim().to_ascii_lowercase().ends_with(".eml"))
+    }
+}
+
 /// `List-Unsubscribe` data (RFC 2369 / RFC 8058).
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct ListUnsubscribe {
@@ -92,7 +102,8 @@ pub struct ParsedMessage {
     pub in_reply_to: Vec<String>,
     pub references: Vec<String>,
     pub subject: Option<String>,
-    /// Subject with reply/forward prefixes and `[list]` tags removed.
+    /// Subject with reply/forward prefixes and `[list]` tags removed. Empty
+    /// for certified mail, which never joins a conversation by subject.
     pub normalized_subject: String,
     pub from: Option<EmailAddress>,
     pub sender: Option<EmailAddress>,
@@ -130,6 +141,9 @@ pub struct ParsedMessage {
     pub authentication_results: Vec<String>,
     /// True when a `text/calendar` (or `application/ics`) part is present.
     pub has_calendar: bool,
+    /// Italian certified mail, or a receipt of it.
+    #[serde(default)]
+    pub certified: Option<Certified>,
     /// Size of the raw message in bytes.
     pub size: usize,
 }
@@ -296,9 +310,24 @@ fn parse_inner(raw: &[u8]) -> ParsedMessage {
     };
 
     let subject = msg.subject().map(|s| s.trim().to_string());
-    let normalized_subject = subject.as_deref().map(normalize_subject).unwrap_or_default();
+    let mut normalized_subject = subject.as_deref().map(normalize_subject).unwrap_or_default();
 
-    let (text_body, html_body) = bodies(&msg);
+    let (mut text_body, mut html_body) = bodies(&msg);
+    let certified = certified::certified(&msg, &text_body);
+    if let Some(Certified { kind: CertifiedKind::Message, part: Some(part), .. }) = certified {
+        let inner = certified::inner(&msg, part).map(|raw| charset::mended(raw.into()).into_owned());
+        if let Some(m) = inner.as_deref().and_then(|raw| MessageParser::default().parse(raw)) {
+            (text_body, html_body) = bodies(&m);
+        }
+    }
+    let mut references = id_list(&msg, HeaderName::References, "References");
+    if certified.is_some() {
+        // The message it is, or is about, as its sender's program named it.
+        let about = raw_header(&msg, "X-Riferimento-Message-ID").and_then(|v| normalize_message_id(&v));
+        references.extend(about.filter(|id| !references.contains(id)));
+        // That says what belongs together. Two with the same subject do not.
+        normalized_subject.clear();
+    }
     let snippet = make_snippet(&text_body);
 
     let mut list_unsubscribe = raw_header(&msg, "List-Unsubscribe").map(|v| ListUnsubscribe {
@@ -325,7 +354,7 @@ fn parse_inner(raw: &[u8]) -> ParsedMessage {
                 .and_then(|v| ids_from_raw(&v).into_iter().next())
         }),
         in_reply_to: id_list(&msg, HeaderName::InReplyTo, "In-Reply-To"),
-        references: id_list(&msg, HeaderName::References, "References"),
+        references,
         subject,
         normalized_subject,
         from: first_addr(msg.from()),
@@ -364,6 +393,7 @@ fn parse_inner(raw: &[u8]) -> ParsedMessage {
             .filter(|v| !v.is_empty() && v != "no"),
         authentication_results: raw_headers(&msg, "Authentication-Results"),
         has_calendar: msg.parts.iter().any(is_calendar),
+        certified,
         size: raw.len(),
     }
 }

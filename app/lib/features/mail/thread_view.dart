@@ -43,6 +43,7 @@ import 'thread_list.dart' show copyLoginCode;
 import 'signed_mail.dart';
 import 'trust_badge.dart';
 import 'booking_card.dart';
+import 'certified_mail.dart';
 import 'parcel_card.dart';
 import 'plan_card.dart';
 import 'follow_ups.dart';
@@ -688,6 +689,27 @@ class MessageCard extends ConsumerWidget {
   }
 }
 
+/// Saves [message] as it came. [context] is that of the screen with the button:
+/// the conversation under it may have gone from the list meanwhile.
+Future<void> _saveOriginal(BuildContext context, MessageRow message) async {
+  final api = ProviderScope.containerOf(
+    context,
+    listen: false,
+  ).read(apiProvider);
+  final l = context.l10n;
+  final toasts = context.toasts;
+  try {
+    final bytes = await api.messageRaw(message.id);
+    final name = message.subject.trim().characters.take(80).toString();
+    final path = await saveBytes('${name.isEmpty ? 'mail' : name}.eml', bytes);
+    toasts.show(path == null ? l.downloadStarted : l.savedTo(path));
+  } on ApiException catch (e) {
+    toasts.error(describeError(l, e));
+  } catch (_) {
+    toasts.error(l.errorUnexpected);
+  }
+}
+
 class _MessageBodySection extends ConsumerStatefulWidget {
   const _MessageBodySection({required this.message, this.onSplit});
   final MessageRow message;
@@ -709,24 +731,6 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
 
   /// As wide as on a computer; null: as the settings say.
   bool? _wide;
-
-  Future<void> _saveOriginal() async {
-    final l = context.l10n;
-    final toasts = context.toasts;
-    try {
-      final bytes = await ref.read(apiProvider).messageRaw(message.id);
-      final name = message.subject.trim().characters.take(80).toString();
-      final path = await saveBytes(
-        '${name.isEmpty ? 'mail' : name}.eml',
-        bytes,
-      );
-      toasts.show(path == null ? l.downloadStarted : l.savedTo(path));
-    } on ApiException catch (e) {
-      toasts.error(describeError(l, e));
-    } catch (_) {
-      toasts.error(l.errorUnexpected);
-    }
-  }
 
   /// Senders whose images always show, synced (`images.<address>`: true).
   List<String> get _alwaysPath => [
@@ -786,9 +790,20 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
           final body = withImages?.value ?? plain;
           final loadingImages = withImages?.isLoading ?? false;
           final flat = TextButton.styleFrom(padding: EdgeInsets.zero);
-          final files = body.attachments
-              .where((a) => !a.inBody && (!a.isInline || a.filename != null))
-              .toList();
+          final signature = body.signature == null
+              ? null
+              : SignatureLine(
+                  encryption: body.encryption,
+                  signature: body.signature!,
+                  messageId: message.id,
+                  from: message.fromAddr,
+                );
+          final certified = body.certified;
+          // Of certified mail, those of the message in the envelope.
+          final inside = certified?.hasInside ?? false;
+          final files = shownFiles(
+            inside ? certified!.attachments : body.attachments,
+          );
           final ownAddress = (ref.watch(accountsProvider).value ?? const [])
               .any((a) => a.isMe(message.fromAddr));
           // Not for likely scams: it would only confirm the address.
@@ -837,15 +852,17 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
                 ),
               if (body.trust case final trust?)
                 TrustBanner(trust: trust, messageId: message.id),
+              if (certified != null)
+                CertifiedCard(
+                  certified: certified,
+                  messageId: message.id,
+                  envelope: shownFiles(body.attachments),
+                  scanned: body.virusScan,
+                  signature: certified.verified ? signature : null,
+                ),
               if (body.encryption case final e? when e.opened)
                 EncryptionLine(subject: e.subject),
-              if (body.signature case final signature?)
-                SignatureLine(
-                  encryption: body.encryption,
-                  signature: signature,
-                  messageId: message.id,
-                  from: message.fromAddr,
-                ),
+              if (!(inside && certified!.verified)) ?signature,
               if (body.code case final code?
                   when !inSpam &&
                       body.trust?.level != 'suspicious' &&
@@ -1008,7 +1025,9 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
               if (files.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 AttachmentChips(
-                  messageId: message.id,
+                  messageId: inside
+                      ? '${message.id}.${certified!.part}'
+                      : message.id,
                   files: files,
                   scanned: body.virusScan,
                 ),
@@ -1100,7 +1119,7 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
                       MenuItemButton(
                         key: Key('saveOriginal.${message.id}'),
                         leadingIcon: const Icon(Icons.download_outlined),
-                        onPressed: _saveOriginal,
+                        onPressed: () => _saveOriginal(context, message),
                         child: Text(l.saveOriginal),
                       ),
                       MenuItemButton(
@@ -1110,7 +1129,8 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
                           MaterialPageRoute<void>(
                             builder: (_) => SourceScreen(
                               messageId: message.id,
-                              onSave: _saveOriginal,
+                              onSave: (context) =>
+                                  _saveOriginal(context, message),
                             ),
                           ),
                         ),

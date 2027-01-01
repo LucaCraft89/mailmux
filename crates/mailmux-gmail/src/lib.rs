@@ -139,7 +139,8 @@ impl GmailProvider {
             } => match to_mailbox.as_str() {
                 TRASH => self.trash(remote_id).await,
                 INBOX => self.modify(&ids, &[INBOX], &[TRASH, SPAM]).await,
-                target => self.modify(&ids, &[target], &[INBOX]).await,
+                SPAM => self.modify(&ids, &[SPAM], &[INBOX]).await,
+                target => self.modify(&ids, &[target], &[INBOX, TRASH, SPAM]).await,
             },
             RemoteAction::AddLabel { remote_id, mailbox } => match mailbox.as_str() {
                 TRASH => self.trash(remote_id).await,

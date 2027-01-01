@@ -1502,6 +1502,16 @@ class MailmuxApi {
         ),
       );
 
+  /// The mail attached to a message: [id] is `message.part`.
+  Future<AttachedMail> attachedMail(String id, {bool images = false}) async =>
+      AttachedMail.fromJson(
+        await _obj(
+          'GET',
+          '/messages/${Uri.encodeComponent(id)}/mail',
+          query: images ? {'images': 'true'} : null,
+        ),
+      );
+
   /// One-click unsubscribe: the server asks the sender.
   Future<void> unsubscribe(String messageId) =>
       _obj('POST', '/messages/${Uri.encodeComponent(messageId)}/unsubscribe');

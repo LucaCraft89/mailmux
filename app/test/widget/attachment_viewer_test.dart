@@ -33,6 +33,8 @@ void main() {
     expect(of(null, 'application/pdf'), PreviewKind.pdf);
     expect(of('conto.csv'), PreviewKind.text);
     expect(of('b.docx'), PreviewKind.office);
+    expect(of('Fattura.EML'), PreviewKind.mail);
+    expect(of(null, 'message/rfc822'), PreviewKind.mail);
     expect(of('a.zip'), null);
     // Script can hide in these.
     expect(of('a.svg', 'image/svg+xml'), null);
@@ -130,5 +132,79 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await settle(tester);
     expect(find.byKey(const Key('attachment.viewer')), findsNothing);
+  });
+
+  testWidgets('a mail attached to a mail attached to a mail', (tester) async {
+    final calls = <String>[];
+    Map<String, Object?> mail(
+      String subject,
+      String text,
+      List<Object> files,
+    ) => {
+      'subject': subject,
+      'from': {'name': 'Anna', 'address': 'anna@x.example'},
+      'to': [
+        {'name': null, 'address': 'me@x.example'},
+      ],
+      'cc': <Object>[],
+      'date': '2026-12-30T10:00:00Z',
+      'text': text,
+      'html': null,
+      'attachments': files,
+      'remote_content_blocked': false,
+      'virus_scan': false,
+    };
+    http.Response handler(http.Request r) {
+      final path = r.url.path.replaceFirst('/api/v1', '');
+      if (path.startsWith('/messages/')) calls.add(path);
+      return switch (path) {
+        '/setup' => jsonResponse({'needs_setup': false}),
+        '/auth/me' => jsonResponse(meJson()),
+        '/accounts' => jsonResponse([accountJson()]),
+        '/prefs' => jsonResponse({'revision': 0, 'doc': <String, Object>{}}),
+        '/messages/m1.3/mail' => jsonResponse(
+          mail('Outer', 'See the one attached', [
+            {
+              'part_index': 2,
+              'filename': 'inner.eml',
+              'content_type': 'application/octet-stream',
+              'size': 10,
+              'is_inline': false,
+            },
+          ]),
+        ),
+        '/messages/m1.3.2/mail' => jsonResponse(mail('Inner', 'Here I am', [])),
+        _ => jsonResponse(<Object>[]),
+      };
+    }
+
+    await pumpApp(
+      tester,
+      handler: handler,
+      stored: {'server_url': 'https://mail.example.com', 'session_token': 't'},
+    );
+    tester
+        .state<NavigatorState>(find.byType(Navigator))
+        .push(
+          MaterialPageRoute<void>(
+            builder: (_) => Scaffold(
+              body: AttachmentChips(
+                messageId: 'm1',
+                scanned: false,
+                files: [_file(3, null, 'message/rfc822')],
+              ),
+            ),
+          ),
+        );
+    await settle(tester);
+    await tester.tap(find.byType(ActionChip));
+    await settle(tester);
+    expect(find.text('Outer'), findsOneWidget);
+    expect(find.text('From: Anna <anna@x.example>'), findsOneWidget);
+    await tester.tap(find.byType(ActionChip));
+    await settle(tester);
+    expect(find.text('Inner'), findsOneWidget);
+    expect(find.textContaining('Here I am'), findsWidgets);
+    expect(calls, ['/messages/m1.3/mail', '/messages/m1.3.2/mail']);
   });
 }

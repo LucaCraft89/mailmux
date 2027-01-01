@@ -84,7 +84,19 @@ void main() {
         } else {
           inbox.removeAll(ids);
         }
-        return jsonResponse({'changed': ids.length, 'skipped': []});
+        return jsonResponse({
+          'changed': ids.length,
+          'skipped': [],
+          if (body['op'] == 'move' && provider == 'imap')
+            'undo': [
+              for (final id in ids) ['m-$id', accountId, 'mb-in', 'mb-work'],
+            ],
+        });
+      case '/api/v1/threads/restore':
+        final body = jsonDecode(req.body) as Map<String, dynamic>;
+        actions.add(body);
+        inbox.add('t0');
+        return jsonResponse({'changed': 1, 'left': []});
       case '/api/v1/threads/t0':
         return jsonResponse([
           {
@@ -184,6 +196,15 @@ void main() {
     expect(find.text('Conversation moved to Work'), findsOneWidget);
     expect(find.byKey(const Key('action.move')), findsNothing);
     expect(find.byType(ThreadTile), findsNWidgets(2));
+
+    await tester.tap(find.text('Undo'));
+    await settle(tester);
+    expect(actions.last, {
+      'moves': [
+        ['m-t0', accountId, 'mb-in', 'mb-work'],
+      ],
+    });
+    expect(find.byType(ThreadTile), findsNWidgets(3));
   });
 
   Future<void> openTrash(WidgetTester tester) async {

@@ -42,7 +42,8 @@ takes in what the list has not loaded yet, up to 10,000 conversations.
 
 ## Attachments
 
-PDF, pictures, Office and text files open in Mailmux, without a download. Search finds
+PDF, pictures, Office and text files open in Mailmux, without a download. So do mails that are
+attached to a mail, with their own attachments. Search finds
 the words in them, and in [scans](../install/extras#search-in-scans) if the server is
 set up for it.
 

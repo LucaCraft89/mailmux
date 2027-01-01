@@ -27,7 +27,7 @@ class SourceScreen extends ConsumerWidget {
   });
 
   final String messageId;
-  final VoidCallback onSave;
+  final void Function(BuildContext context) onSave;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -71,7 +71,7 @@ class SourceScreen extends ConsumerWidget {
             key: const Key('source.save'),
             tooltip: l.saveOriginal,
             icon: const Icon(Icons.download_outlined),
-            onPressed: onSave,
+            onPressed: () => onSave(context),
           ),
         ],
       ),

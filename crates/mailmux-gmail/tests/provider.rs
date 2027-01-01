@@ -728,7 +728,7 @@ async fn apply_sends_correct_modify_bodies() {
     .await;
     modify(
         "m2",
-        json!({"addLabelIds": ["Label_5"], "removeLabelIds": ["INBOX"]}),
+        json!({"addLabelIds": ["Label_5"], "removeLabelIds": ["INBOX", "TRASH", "SPAM"]}),
     )
     .mount(&server)
     .await;

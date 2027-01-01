@@ -7,12 +7,13 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
 import '../../l10n/l10n.dart';
+import 'attached_mail.dart';
 import 'attachments.dart' show fileName;
 import '../auth/session_controller.dart';
 import '../../core/widgets/loading.dart';
 import '../theme/theme_settings.dart';
 
-enum PreviewKind { image, pdf, text, office }
+enum PreviewKind { image, pdf, text, office, mail }
 
 /// How [a] can be shown, null if only by another program. By file name
 /// first: many senders label everything octet-stream. The server reads text
@@ -31,6 +32,8 @@ PreviewKind? previewKind(AttachmentInfo a) {
     case 'odt' || 'ods' || 'odp':
     case 'doc' || 'dot' || 'xls' || 'xlt' || 'ppt' || 'pps' || 'pot':
       return PreviewKind.office;
+    case 'eml':
+      return PreviewKind.mail;
   }
   return switch (a.contentType.toLowerCase()) {
     'image/png' ||
@@ -40,6 +43,7 @@ PreviewKind? previewKind(AttachmentInfo a) {
     'image/webp' ||
     'image/bmp' => PreviewKind.image,
     'application/pdf' => PreviewKind.pdf,
+    'message/rfc822' => PreviewKind.mail,
     _ => null,
   };
 }
@@ -153,6 +157,9 @@ class _AttachmentViewerState extends ConsumerState<AttachmentViewer> {
               ),
               PreviewKind.text => _text(file, office: false),
               PreviewKind.office => _text(file, office: true),
+              PreviewKind.mail => AttachedMailView(
+                id: '${widget.messageId}.${file.partIndex}',
+              ),
               null => _Problem(l.attachmentUnreadable),
             },
           ),

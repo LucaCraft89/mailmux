@@ -55,6 +55,8 @@ void main() {
                     'members': ['anna@example.org', 'maria@example.org'],
                   },
                 ]),
+                '/api/v1/contacts' when req.url.query.contains('q=sea') =>
+                  http.Response('bad gateway', 502),
                 '/api/v1/contacts' => jsonResponse([
                   {'email': 'maria@example.org', 'name': 'Maria Bianchi'},
                   {'email': 'mario@example.org', 'name': ''},
@@ -146,6 +148,16 @@ void main() {
     expect(find.byKey(const Key('chip.alice@x.org')), findsOneWidget);
     expect(find.text('Re: Plans'), findsOneWidget);
     expect(find.text('Reply'), findsOneWidget);
+  });
+
+  testWidgets('groups are suggested also when people cannot be asked for', (
+    tester,
+  ) async {
+    await pumpComposer(tester);
+    await tester.tap(field('compose.to'));
+    await tester.enterText(field('compose.to'), 'sea');
+    await settle(tester, 8);
+    expect(find.text('Sea trip 2027'), findsWidgets);
   });
 
   testWidgets('typing suggests contacts; Enter and taps pick them', (

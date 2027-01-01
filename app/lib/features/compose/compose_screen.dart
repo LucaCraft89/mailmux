@@ -922,7 +922,11 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
 
   /// Matching contact groups first, then people.
   Future<List<Contact>> _suggest(String q) async {
-    final people = ref.read(apiProvider).suggestContacts(q);
+    // It may fail before it is waited for, which is no reason to miss the groups.
+    final people = ref
+        .read(apiProvider)
+        .suggestContacts(q)
+        .onError<ApiException>((_, _) => const []);
     List<ContactGroup> groups;
     try {
       groups = await ref.read(contactGroupsProvider.future);
