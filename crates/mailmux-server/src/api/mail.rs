@@ -207,6 +207,8 @@ pub struct MessageBody {
     receipt_to: Option<String>,
     /// Who confirmed to have read this message of the user.
     read_by: Vec<mailmux_store::receipts::ReadBy>,
+    /// Whether it was opened, when the user sent it with a picture for that.
+    opens: Option<mailmux_store::tracking::Opens>,
 }
 
 #[derive(Serialize)]
@@ -576,9 +578,12 @@ pub async fn get_message(
     delivery.signed_by = delivery.signed_by.or(auth.dkim_domain);
     let spam_filtered = mailmux_store::spam::is_filtered(&mut tx, id).await?;
     let own = accounts::own_addresses(&mut tx).await?.contains(&row.from_addr.trim().to_lowercase());
-    let (mut receipt_to, mut read_by) = (receipt_to, Vec::new());
+    let (mut receipt_to, mut read_by, mut opens) = (receipt_to, Vec::new(), None);
     match &row.message_id_hdr {
-        Some(m) if own => read_by = receipts::readers(&mut tx, m).await?,
+        Some(m) if own => {
+            read_by = receipts::readers(&mut tx, m).await?;
+            opens = mailmux_store::tracking::of(&mut tx, m).await?;
+        }
         // Likely scams only want to know whether the address is alive.
         Some(m) if crate::auto_calendar::in_reach(&row.mailboxes) && trust.level != mailmux_mime::TrustLevel::Suspicious => {
             if receipt_to.is_some() && receipts::is_answered(&mut tx, m).await? {
@@ -623,6 +628,7 @@ pub async fn get_message(
         virus_scan: st.virus_scanner.is_some(),
         receipt_to,
         read_by,
+        opens,
     });
     Ok(if opened { ([(header::CACHE_CONTROL, "no-store")], body).into_response() } else { body.into_response() })
 }

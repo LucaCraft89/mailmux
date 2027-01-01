@@ -1613,6 +1613,12 @@ class MailmuxApi {
     body: {'send': send, 'subject': subject, 'text': text},
   );
 
+  /// Whether a message the user sent was opened, null when it was sent
+  /// without asking for that.
+  Future<SentOpens?> opens(String messageId) async => SentOpens.fromJson(
+    await _json('GET', '/messages/${Uri.encodeComponent(messageId)}/opens'),
+  );
+
   /// Uploads a file for a draft: an attachment or an inline image.
   Future<Attachment> upload(
     Uint8List bytes, {

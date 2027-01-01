@@ -1721,5 +1721,16 @@
   "appLockMinutes": "{count, plural, one{1 minuto} other{{count} minuti}}",
   "appLockAsk": "Apri Mailmux",
   "appLocked": "Mailmux è bloccato",
-  "appUnlock": "Sblocca"
+  "appUnlock": "Sblocca",
+  "trackAsk": "Mostra quando viene aperta",
+  "trackOn": "Mostrerà quando viene aperta",
+  "trackHow": "Un’immagine nascosta dice quando qualcuno la apre. Alcuni programmi non la caricano mai, altri la caricano senza che sia letta.",
+  "trackNone": "Nessun segno che sia stata aperta",
+  "trackOpenedShort": "Aperta",
+  "trackAutoShort": "Caricata da un programma, forse non letta",
+  "trackFilter": "un filtro di posta",
+  "trackOpened": "Aperta {date}",
+  "trackOpenedIn": "Aperta {date}, in {program}",
+  "trackAgain": "{count} volte, l’ultima {date}",
+  "trackAuto": "Caricata in automatico da {program}, {date}. Forse non è stata letta."
 }

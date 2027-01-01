@@ -193,7 +193,7 @@ async fn everything() {
     if let Ok(to) = std::env::var("MAILMUX_EWS_TEST_SEND_TO") {
         let from = config(None).email;
         let mail = format!("From: {from}\r\nTo: {to}\r\nBcc: hidden@out.example\r\nSubject: S{run}\r\nMessage-ID: <s{run}@ex.example>\r\nDate: Fri, 25 Dec 2026 10:00:00 +0000\r\n\r\nHi\r\n");
-        p.send(&Envelope { from, to: vec![to] }, mail.as_bytes()).await.unwrap();
+        p.send(&Envelope { from, to: vec![to], sent_copy: None }, mail.as_bytes()).await.unwrap();
         c = p.sync(Some(c), &mut m).await.unwrap();
         let sent = m.at(MailboxRole::Sent);
         assert_eq!(m.one(&format!("S{run}")).mailboxes, [sent]);

@@ -1233,6 +1233,7 @@ async fn send_posts_base64_mime_as_text_plain() {
             &Envelope {
                 from: "me@contoso.com".into(),
                 to: vec!["you@example.com".into()],
+                sent_copy: None,
             },
             &raw,
         )
@@ -1241,7 +1242,7 @@ async fn send_posts_base64_mime_as_text_plain() {
 }
 
 fn envelope() -> Envelope {
-    Envelope { from: "me@contoso.com".into(), to: vec!["you@example.com".into()] }
+    Envelope { from: "me@contoso.com".into(), to: vec!["you@example.com".into()], sent_copy: None }
 }
 
 #[tokio::test]

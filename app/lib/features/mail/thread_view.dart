@@ -881,6 +881,8 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
                 ),
               FollowUpLine(messageId: message.id),
               if (body.readBy.isNotEmpty) ReadByLine(readers: body.readBy),
+              if (body.opens case final opens?)
+                OpensLine(messageId: message.id, opens: opens),
               if (body.receiptTo case final to?)
                 ReceiptRequestCard(message: message, to: to),
               if (body.invite case final invite?)

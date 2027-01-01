@@ -855,6 +855,7 @@ async fn send_encodes_raw_as_base64url() {
     let env = Envelope {
         from: "me@gmail.com".into(),
         to: vec!["you@example.com".into()],
+        sent_copy: None,
     };
     provider(&server).await.send(&env, &raw).await.unwrap();
 }

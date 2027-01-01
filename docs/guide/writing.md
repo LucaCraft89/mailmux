@@ -27,6 +27,10 @@ next to it offers:
 opened the mail. Who did is shown on your message in *Sent*. Many mail programs ignore the
 request and others let people refuse, so no receipt does not mean unread.
 
+**Show when it is opened** goes further: it hides a tiny picture in the message, which the mail
+program of the recipient loads from your server. Nobody is asked. See
+[what it can and cannot tell](./safety#see-whether-your-mail-was-opened).
+
 If the server of your provider refuses a message, the notice says why, and the message
 stays in the **Outbox** until you decide.
 

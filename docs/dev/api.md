@@ -77,7 +77,7 @@ An app signs in through the browser like this: it makes a random `verifier` and 
 
 Single sign-on (OpenID Connect) needs `public_url`. Open `url` in the browser and keep `key` there; the provider sends the browser back to `<public_url>/#sso?state=...&code=...` (`code` is empty when it refused), and `finish` takes those with the `key`, once, within 15 minutes. Users link their account while signed in: accounts are not matched by e-mail address nor created.
 
-`Me = {"id","email","display_name","role":"admin"|"user","totp_enabled":bool,"recovery_codes_left":int}`
+`Me = {"id","email","display_name","role":"admin"|"user","totp_enabled":bool,"recovery_codes_left":int,"track_opens":bool (messages can be sent with `track_opens`)}`
 
 Two-factor codes: wherever a `code` (or login's `totp`) is taken, six digits are an
 authenticator code and anything else is tried as a recovery code (case, dashes and
@@ -177,6 +177,8 @@ says whether it wants NTLM or Basic.
 | GET | `/newsletters` | | `{"days":90,"newsletters":[{"account_id","address","name","messages","read","last_date","message_id","list_unsubscribe","unsubscribed_at"\|null,"accepted"}]}`: senders one can unsubscribe from, the most frequent of the last `days` days first, at most 200. Deleted mail counts; spam and suspicious mail do not. `message_id` is the latest message; `accepted`: the sender took the one-click request |
 | POST | `/newsletters/started` | `{"account_id","address"}` | ok: the user goes on to unsubscribe in a mail or on a web page. One-click requests are noted by themselves |
 | POST | `/messages/{id}/receipt` | `{"send":bool,"subject"?,"text"?}` | `{"ok":true}`: with `send` the read receipt (RFC 8098) went to `receipt_to`, otherwise none ever will. Only the first answer counts. 400 when the message asks for none, 502 when it could not be sent (ask again) |
+| GET | `/messages/{id}/opens` | | `Opens`, or `null` when it was not sent with `track_opens` |
+| GET | `/pictures/{token}.gif` | | no sign-in: the picture in a message sent with `track_opens`. The same for any token |
 | POST | `/messages/{id}/unsubscribe` | | `{"ok":true}` once the sender accepted the one-click request (RFC 8058); 400 when `list_unsubscribe.one_click` is false or has no https address, 502 when the sender refused |
 | POST | `/messages/{id}/invite/answer` | `{"answer":"accepted"\|"tentative"\|"declined","subject"?: string}` | `{"ok":true}` once an iTIP reply was mailed to the organizer from `invite.answer_from`; 400 when that is null |
 | POST | `/messages/{id}/invite/calendar` | | `{"result":"added"\|"updated"\|"removed"\|"absent"\|"outdated"\|"managed"\|"unsupported","calendar":name,"moved_from":name\|null}`: brings the calendar in line with the message's event. That is the one the event is in already, else the one for the message's account, else the main one. With `?target=` (the `id` of a `Calendar`) and `&calendar=` (one of its `calendars`' `url`) it goes there, and moves out of the one it was in, which `moved_from` then names (by UID; a cancellation removes it; `absent`: it was not there; `unsupported`: Outlook cannot hold how it repeats; `managed`: Google or Outlook holds it from the invitation itself and keeps it up to date; `outdated`: the calendar has a later version, nothing changed). A changed occurrence leaves the rest of its series. The user's alarms stay, the sender's are dropped. 400 `no_calendar`, or a `caldav_*` code (`caldav_refused`: read-only) |
@@ -268,6 +270,8 @@ user's is dropped on save; accounts and aliases deleted later are left out when 
 
 `MessageRow = {"id","account_id","thread_id","message_id_hdr","subject","from_addr","from_name","to_addrs","cc_addrs","date","snippet","has_attachments","attachment_names","is_seen","is_flagged","is_answered","is_draft","mailboxes":["role:name"]}`
 
+`Opens = {"sent_at","opened_at"|null,"last_opened_at"|null,"opened_by":"gmail"|"yahoo"|"other"|null,"opens":n (within ten minutes counts once),"auto_at"|null,"auto_by":"apple"|"gmail"|"scanner"|null (a program loaded the picture on its own)}`. `ThreadSummary.opens` is `opened`, `auto` or `no` for the latest such message, and missing when there is none; `MessageBody.opens` is `Opens` or null.
+
 `MessageBody = MessageRow + {"text","html"|null,"attachments":[{"filename","content_type","size","content_id","is_inline","in_body" (the `html` shows this picture),"part_index"}],"list_unsubscribe":{"uris","one_click"}|null,"has_calendar","invite":Invite|null,"bookings":[Booking],"code"?:string (a one-time code to sign in or confirm with, for a day),"parcels":[Parcel],"plans":[Plan],"auto_calendar"|null,"spam_filtered","remote_content_blocked","encryption":Encryption|null,"certified":Certified|null,"details":Details,"virus_scan","receipt_to":string|null,"read_by":[{"reader","read_at"}]}`. `receipt_to`: the address that asked for a read receipt, until `/messages/{id}/receipt` settles it. `read_by`: who confirmed to have read this message of the user. `virus_scan`: the server has a virus scanner, see `/messages/{id}/viruses`. `spam_filtered`: the user's own spam filter moved it to Spam. `html` is also null when it nests absurdly deep. `auto_calendar` names the calendar the events went to on their own.
 
 `Details = {"from":Person|null,"reply_to":[Person],"to":[Person],"cc":[Person],"bcc":[Person],"mailed_by"|null,"signed_by"|null,"tls":bool|null}` with `Person = {"name"|null,"address"}`. `mailed_by` (SPF) and `signed_by` (DKIM) are domains the receiving server or Mailmux itself confirmed; `tls` says whether the message reached that server encrypted. Each is null when unknown.
@@ -309,7 +313,7 @@ Only `/messages/{id}`, its attachments and forwarding open messages. Search, rul
 `html` is already sanitised server-side (no scripts, no remote images); still render it in a sandboxed view
 with JavaScript disabled. Inline images referenced as `cid:` are replaced by `data:` URIs (raster types only; at most 5 MB each, 15 MB per message).
 
-`SendRequest = {"ask_receipt"?: bool (asks the recipients for a read receipt),"encrypt"?: bool (with OpenPGP, to the keys of all recipients, and signed; 400 `pgp_no_key: addresses`, `pgp_own_key` when the user has no key, or `encrypted_too_large`),"remind_days"?: 1–365 (comes up under /follow-ups if nobody has answered this many days after it was sent),"account_id","from"?: one of the account's aliases,"to":[string],"cc":[string],"bcc":[string],"subject","text","html"?,"in_reply_to_message"?: uuid,"attachments"?:[AttachmentRef],"format"?,"source"?}` (each address `a@b.c` or `Name <a@b.c>`)
+`SendRequest = {"ask_receipt"?: bool (asks the recipients for a read receipt),"track_opens"?: bool (puts a picture in that shows when it is opened; 400 with `encrypt`, or when `Me.track_opens` is false),"encrypt"?: bool (with OpenPGP, to the keys of all recipients, and signed; 400 `pgp_no_key: addresses`, `pgp_own_key` when the user has no key, or `encrypted_too_large`),"remind_days"?: 1–365 (comes up under /follow-ups if nobody has answered this many days after it was sent),"account_id","from"?: one of the account's aliases,"to":[string],"cc":[string],"bcc":[string],"subject","text","html"?,"in_reply_to_message"?: uuid,"attachments"?:[AttachmentRef],"format"?,"source"?}` (each address `a@b.c` or `Name <a@b.c>`)
 (`in_reply_to_message` sets In-Reply-To/References from that stored message.)
 
 `AttachmentRef = {"upload_id","filename","content_type","size","inline"}`. Files come from `POST /uploads`
@@ -340,7 +344,7 @@ Each `data:` line is JSON with a `type`:
 
 ## Drafts
 
-`Draft = {"id","account_id"|null,"from"?,"remind_days"?,"ask_receipt"?,"encrypt"?,"revision","created_at","updated_at","to":[],"cc":[],"bcc":[],"subject","text","html"|null,"in_reply_to_message"|null,"attachments":[AttachmentRef],"format"|null,"source"|null}`.
+`Draft = {"id","account_id"|null,"from"?,"remind_days"?,"ask_receipt"?,"track_opens"?,"encrypt"?,"revision","created_at","updated_at","to":[],"cc":[],"bcc":[],"subject","text","html"|null,"in_reply_to_message"|null,"attachments":[AttachmentRef],"format"|null,"source"|null}`.
 `DraftSave` is the same without `id` and timestamps (`revision` only on update). Content is
 encrypted with the user's key. Drafts are kept by Mailmux and synced across its clients;
 they are not yet copied to the provider's Drafts folder.

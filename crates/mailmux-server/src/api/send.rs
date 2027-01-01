@@ -11,7 +11,7 @@ use mail_builder::MessageBuilder;
 
 use crate::api::uploads::{AttachmentRef, OutFile};
 use mailmux_core::{AccountId, Envelope, MessageId, OutgoingFile, ProviderError};
-use mailmux_store::{accounts, messages, outbox};
+use mailmux_store::{accounts, messages, outbox, tracking};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
@@ -57,6 +57,9 @@ pub struct SendRequest {
     /// Ask the recipients to confirm that they read it (RFC 8098).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) ask_receipt: bool,
+    /// Put a picture in that shows when it is opened (`api::tracking`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) track_opens: bool,
     /// Encrypt with OpenPGP to all recipients, and sign.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) encrypt: bool,
@@ -295,6 +298,9 @@ pub(crate) async fn send_or_queue(
     if let Some(done) = already(st, user_id, timing).await? {
         return Ok(done);
     }
+    if req.track_opens && (req.encrypt || !crate::api::tracking::available(&st.config)) {
+        return Err(ApiError::BadRequest("track_opens needs a server others can reach, and a message that is not encrypted".into()));
+    }
     let now = Utc::now();
     match timing.resolve(now)?.or(timing.client_id.map(|_| now)) {
         None => {
@@ -406,7 +412,9 @@ pub(crate) async fn send_mail(
     };
     // One id for all that is built: answers refer to it.
     let id = new_message_id(&acc.email);
-    let build = |files: &[OutFile]| {
+    let picture = if req.track_opens && !req.encrypt { crate::api::tracking::Picture::new(&st.config) } else { None };
+    let with_picture = picture.as_ref().map(|p| p.put_in(req.html.as_deref(), &req.text));
+    let build = |files: &[OutFile], html: Option<&str>| {
         let mut raw = if req.ask_receipt { format!("Disposition-Notification-To: <{}>\r\n", acc.email).into_bytes() } else { Vec::new() };
         raw.extend(build_message(
             &id,
@@ -417,7 +425,7 @@ pub(crate) async fn send_mail(
             bcc,
             &req.subject,
             &req.text,
-            req.html.as_deref(),
+            html,
             reply.clone(),
             files,
         ));
@@ -426,6 +434,8 @@ pub(crate) async fn send_mail(
     let envelope = Envelope {
         from: acc.email.clone(),
         to: rcpts.clone(),
+        // Without the picture: the user's own look at it is no opening.
+        sent_copy: picture.is_some().then(|| build(&files, req.html.as_deref())),
     };
     let sealed = if req.encrypt {
         let hidden = bare(&req.bcc);
@@ -440,7 +450,14 @@ pub(crate) async fn send_mail(
     } else {
         None
     };
-    let raw = sealed.clone().unwrap_or_else(|| build(&files));
+    let html = with_picture.as_deref().or(req.html.as_deref());
+    let raw = sealed.clone().unwrap_or_else(|| build(&files, html));
+    if let Some(p) = &picture {
+        // Before it is sent: some load it within a second.
+        let mut tx = st.store.user_tx(user_id).await?;
+        tracking::add(&mut tx, user_id, &p.token, &id).await?;
+        tx.commit().await?;
+    }
     let sent = match provider.max_send_size() {
         // Its files are inside, where the provider cannot put them.
         Some(max) if raw.len() > max && sealed.is_some() => return Err(ApiError::BadRequest("encrypted_too_large".into())),
@@ -457,18 +474,25 @@ pub(crate) async fn send_mail(
                 })
                 .collect();
             drop(raw);
-            provider.send_with_files(&envelope, &build(&[]), &out).await
+            provider.send_with_files(&envelope, &build(&[], html), &out).await
         }
         _ => provider.send(&envelope, &raw).await,
     };
-    sent.map_err(|e| ApiError::Upstream(e.to_string()))?;
+    if let Err(e) = sent {
+        if let Some(p) = &picture {
+            let mut tx = st.store.user_tx(user_id).await?;
+            tracking::remove(&mut tx, &p.token).await?;
+            tx.commit().await?;
+        }
+        return Err(ApiError::Upstream(e.to_string()));
+    }
     if let Some(days) = req.remind_days {
         // It is sent: a failure here must not make it look unsent.
         if let Err(e) = crate::follow_ups::add(st, user_id, acc.id, &id, req, days).await {
             tracing::warn!(error = ?e, "the reminder for a sent message was not saved");
         }
     }
-    let copy = (!provider.capabilities().saves_sent_copy).then(|| sealed.unwrap_or_else(|| build(&files)));
+    let copy = (!provider.capabilities().saves_sent_copy).then(|| sealed.unwrap_or_else(|| build(&files, req.html.as_deref())));
     sent_now(st, user_id, acc.id, copy, rcpts.len()).await
 }
 
@@ -490,7 +514,7 @@ pub(crate) async fn send_invite_reply(
     );
     let raw = build_with(&new_message_id(&acc.email), &acc.display_name, &acc.email, &to, &[], &[], subject, parent.map(|p| (p, vec![])), body);
     let provider = crate::sync::provider_for(st, acc).await?;
-    let envelope = Envelope { from: acc.email.clone(), to: to.to_vec() };
+    let envelope = Envelope { from: acc.email.clone(), to: to.to_vec(), sent_copy: None };
     provider.send(&envelope, &raw).await.map_err(|e| ApiError::Upstream(e.to_string()))?;
     let copy = (!provider.capabilities().saves_sent_copy).then_some(raw);
     sent_now(st, user_id, acc.id, copy, 1).await
@@ -508,7 +532,7 @@ pub(crate) async fn send_receipt(
 ) -> ApiResult<()> {
     let raw = receipt(&acc.display_name, &acc.email, to, subject, text, message_id);
     let provider = crate::sync::provider_for(st, acc).await?;
-    let envelope = Envelope { from: acc.email.clone(), to: vec![to.to_string()] };
+    let envelope = Envelope { from: acc.email.clone(), to: vec![to.to_string()], sent_copy: None };
     provider.send(&envelope, &raw).await.map_err(|e| ApiError::Upstream(e.to_string()))?;
     // Not worth a copy in Sent where the provider makes none.
     sent_now(st, user_id, acc.id, None, 1).await
@@ -537,7 +561,7 @@ pub(crate) async fn send_auto_reply(
     let to = [to.to_string()];
     let raw = auto_reply(&acc.display_name, &acc.email, &to, subject, text, reply);
     let provider = crate::sync::provider_for(st, acc).await.map_err(|e| ProviderError::Transient(e.to_string()))?;
-    provider.send(&Envelope { from: acc.email.clone(), to: to.to_vec() }, &raw).await?;
+    provider.send(&Envelope { from: acc.email.clone(), to: to.to_vec(), sent_copy: None }, &raw).await?;
     if !provider.capabilities().saves_sent_copy {
         st.sync.store_sent(acc.id, bytes::Bytes::from(raw));
     }

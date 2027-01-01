@@ -540,7 +540,7 @@ async fn greenmail_send_smtp() {
     pa.check().await.expect("check imap+smtp");
     let raw = message("hello-bob", &format!("{bob_user}@localhost"));
     pa.send(
-        &Envelope { from: format!("{alice_user}@localhost"), to: vec![format!("{bob_user}@localhost")] },
+        &Envelope { from: format!("{alice_user}@localhost"), to: vec![format!("{bob_user}@localhost")], sent_copy: None },
         &raw,
     )
     .await
