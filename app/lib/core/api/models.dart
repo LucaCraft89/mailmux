@@ -2727,6 +2727,7 @@ class SearchResult {
     required this.highlight,
     this.canSearchMeaning = false,
     this.pending,
+    this.begins = false,
   });
   final List<ThreadSummary> threads;
   final List<String> highlight;
@@ -2738,10 +2739,14 @@ class SearchResult {
   /// yet.
   final int? pending;
 
+  /// Nothing has the words; these have longer ones that begin like them.
+  final bool begins;
+
   factory SearchResult.fromJson(Json j) => SearchResult(
     threads: asJsonList(j['threads']).map(ThreadSummary.fromJson).toList(),
     highlight: jStringList(j, 'highlight'),
     canSearchMeaning: j['meaning'] == true,
+    begins: j['begins'] == true,
     pending: switch (j['by_meaning']) {
       {'pending': final int n} => n,
       _ => null,

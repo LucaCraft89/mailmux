@@ -64,6 +64,8 @@ fn flatten(children: Vec<Node>, is_and: bool) -> Node {
 pub enum Term {
     /// Bare word (full-text).
     Text(String),
+    /// `word*`: words that start with it.
+    Begins(String),
     /// Quoted phrase (full-text, word order matters).
     Phrase(String),
     From(String),
@@ -154,13 +156,33 @@ pub enum AgeUnit {
     Year,
 }
 
+/// The query with words that begin like those asked for, in place of them
+/// alone; None if it has no plain word of at least three letters.
+pub fn widened(node: &Node) -> Option<Node> {
+    fn walk(n: &Node, wider: &mut bool) -> Node {
+        match n {
+            Node::And(v) => Node::And(v.iter().map(|c| walk(c, wider)).collect()),
+            Node::Or(v) => Node::Or(v.iter().map(|c| walk(c, wider)).collect()),
+            Node::Term(Term::Text(s)) if s.chars().filter(|c| c.is_alphanumeric()).count() > 2 => {
+                *wider = true;
+                Node::Term(Term::Begins(s.clone()))
+            }
+            // Excluded words stay as they are.
+            n => n.clone(),
+        }
+    }
+    let mut wider = false;
+    let n = walk(node, &mut wider);
+    wider.then_some(n)
+}
+
 /// Positive (non-negated) free-text words and phrases, deduplicated, for highlighting.
 pub fn highlight_terms(node: &Node) -> Vec<String> {
     fn walk(n: &Node, negated: bool, out: &mut Vec<String>) {
         match n {
             Node::And(v) | Node::Or(v) => v.iter().for_each(|c| walk(c, negated, out)),
             Node::Not(c) => walk(c, !negated, out),
-            Node::Term(Term::Text(s) | Term::Phrase(s)) if !negated => {
+            Node::Term(Term::Text(s) | Term::Begins(s) | Term::Phrase(s)) if !negated => {
                 if !out.iter().any(|o| o == s) {
                     out.push(s.clone());
                 }
@@ -189,7 +211,7 @@ pub fn has_location_filter(node: &Node) -> bool {
 pub fn split_words(node: &Node) -> (String, Node) {
     fn words(n: &Node) -> Option<String> {
         match n {
-            Node::Term(Term::Text(s)) => Some(s.clone()),
+            Node::Term(Term::Text(s) | Term::Begins(s)) => Some(s.clone()),
             Node::Or(v) if !v.is_empty() => Some(v.iter().map(words).collect::<Option<Vec<_>>>()?.join(" ")),
             _ => None,
         }

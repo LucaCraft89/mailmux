@@ -6,6 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+mailmux-core.workspace = true
 chrono.workspace = true
 thiserror.workspace = true
 

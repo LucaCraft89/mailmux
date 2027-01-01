@@ -1,7 +1,7 @@
 //! Message ingest, provider-copy tracking, threads and the change feed.
 
 use chrono::{DateTime, Utc};
-use mailmux_core::{AccountId, BlobHash, Flags, MailboxId, MessageId, ThreadId, UserId};
+use mailmux_core::{words, AccountId, BlobHash, Flags, MailboxId, MessageId, ThreadId, UserId};
 use serde::Serialize;
 use sqlx::Row;
 use uuid::Uuid;
@@ -55,6 +55,9 @@ pub struct IngestOutcome {
     /// The sender had used the Message-ID for another mail: stored without it.
     pub id_taken: bool,
 }
+
+/// Characters of a text that go into the search index.
+const MAX_INDEXED: usize = 200_000;
 
 /// Mail dated further apart than this is not the same, whatever its Message-ID:
 /// copies keep the date of the original.
@@ -163,15 +166,18 @@ pub async fn ingest(
     let created = existing.is_none();
     let id = existing.unwrap_or_else(|| MessageId::new().0);
     if created || replaced {
+        let indexed: String = msg.body_text.chars().take(MAX_INDEXED).collect();
+        let parts = words::parts(&[&msg.subject, &msg.from_addr, &msg.from_name, &msg.attachment_names.join(" "), &indexed].map(|s| s.as_str()).join(" "));
         sqlx::query(
             "INSERT INTO messages (id, user_id, account_id, blob_hash, message_id_hdr, in_reply_to, references_hdr,
                 subject, normalized_subject, from_addr, from_name, to_addrs, cc_addrs, bcc_addrs, date, size,
-                snippet, has_attachments, attachment_names, sender_verified, category, files, code, search_tsv)
+                snippet, has_attachments, attachment_names, sender_verified, category, files, code, search_tsv, parts_indexed)
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,lower($10),$11,$12,$13,$14,$15,$16,$17,$18,$19,$21,$22,$23,$24,
                 setweight(to_tsvector('simple', unaccent(coalesce($8,''))), 'A') ||
                 setweight(to_tsvector('simple', unaccent($11 || ' ' || $10)), 'B') ||
                 setweight(to_tsvector('simple', unaccent(array_to_string($19, ' '))), 'C') ||
-                setweight(to_tsvector('simple', unaccent(left($20, 200000))), 'D'))
+                setweight(to_tsvector('simple', unaccent(left($20, 200000))), 'D') ||
+                strip(to_tsvector('simple', unaccent($25))), true)
              ON CONFLICT (id) DO UPDATE SET blob_hash = EXCLUDED.blob_hash, in_reply_to = EXCLUDED.in_reply_to,
                 references_hdr = EXCLUDED.references_hdr, subject = EXCLUDED.subject,
                 normalized_subject = EXCLUDED.normalized_subject, from_addr = EXCLUDED.from_addr,
@@ -179,7 +185,7 @@ pub async fn ingest(
                 bcc_addrs = EXCLUDED.bcc_addrs, date = EXCLUDED.date, size = EXCLUDED.size, snippet = EXCLUDED.snippet,
                 has_attachments = EXCLUDED.has_attachments, attachment_names = EXCLUDED.attachment_names,
                 sender_verified = EXCLUDED.sender_verified, category = EXCLUDED.category, files = EXCLUDED.files,
-                code = EXCLUDED.code, search_tsv = EXCLUDED.search_tsv",
+                code = EXCLUDED.code, search_tsv = EXCLUDED.search_tsv, parts_indexed = true",
         )
         .bind(id)
         .bind(user.0)
@@ -205,6 +211,7 @@ pub async fn ingest(
         .bind(&msg.category)
         .bind(&msg.files)
         .bind(&msg.code)
+        .bind(parts)
         .execute(&mut **tx)
         .await?;
         if replaced {
@@ -1606,17 +1613,43 @@ pub async fn files_to_index(tx: &mut Tx, limit: i64) -> Result<Vec<(UserId, Mess
 /// Adds the text found in a message's files to its search index, at the
 /// weight of body text, and marks the message done.
 pub async fn add_file_text(tx: &mut Tx, id: MessageId, text: &str) -> Result<()> {
+    let text: String = text.chars().take(MAX_INDEXED).map(|c| if c == '\0' { ' ' } else { c }).collect();
     sqlx::query(
         "UPDATE messages SET files_indexed = true,
              search_tsv = CASE WHEN $2 = '' THEN search_tsv
-                 ELSE coalesce(search_tsv, ''::tsvector) || setweight(to_tsvector('simple', unaccent(left($2, 200000))), 'D') END
+                 ELSE coalesce(search_tsv, ''::tsvector) || setweight(to_tsvector('simple', unaccent($2)), 'D')
+                     || strip(to_tsvector('simple', unaccent($3))) END
          WHERE id = $1 AND NOT files_indexed",
     )
     .bind(id.0)
-    .bind(text.replace('\0', " "))
+    .bind(&text)
+    .bind(words::parts(&text))
     .execute(&mut **tx)
     .await?;
     Ok(())
+}
+
+/// Adds the parts of their words to the search index of up to `limit` older
+/// messages, the newest first. Returns how many there were.
+pub async fn index_parts(tx: &mut Tx, limit: i64) -> Result<usize> {
+    let todo: Vec<(Uuid, Option<String>)> = sqlx::query_as(
+        "SELECT id, array_to_string(tsvector_to_array(search_tsv), ' ') FROM messages WHERE NOT parts_indexed
+         ORDER BY id DESC LIMIT $1 FOR UPDATE SKIP LOCKED",
+    )
+    .bind(limit)
+    .fetch_all(&mut **tx)
+    .await?;
+    let (ids, parts): (Vec<Uuid>, Vec<String>) = todo.into_iter().map(|(id, l)| (id, words::parts(&l.unwrap_or_default()))).unzip();
+    sqlx::query(
+        "UPDATE messages m SET parts_indexed = true,
+             search_tsv = CASE WHEN p.parts = '' THEN m.search_tsv ELSE m.search_tsv || strip(to_tsvector('simple', unaccent(p.parts))) END
+         FROM unnest($1::uuid[], $2::text[]) p(id, parts) WHERE m.id = p.id",
+    )
+    .bind(&ids)
+    .bind(&parts)
+    .execute(&mut **tx)
+    .await?;
+    Ok(ids.len())
 }
 
 /// Which of the new messages `ids` to notify about: unread ones in an inbox
@@ -1661,14 +1694,17 @@ pub async fn scans_to_index(tx: &mut Tx, limit: i64) -> Result<Vec<(UserId, Mess
 
 /// Like [`add_file_text`], for what was recognised in scans.
 pub async fn add_scan_text(tx: &mut Tx, id: MessageId, text: &str) -> Result<()> {
+    let text: String = text.chars().take(MAX_INDEXED).map(|c| if c == '\0' { ' ' } else { c }).collect();
     sqlx::query(
         "UPDATE messages SET scans_indexed = true,
              search_tsv = CASE WHEN $2 = '' THEN search_tsv
-                 ELSE coalesce(search_tsv, ''::tsvector) || setweight(to_tsvector('simple', unaccent(left($2, 200000))), 'D') END
+                 ELSE coalesce(search_tsv, ''::tsvector) || setweight(to_tsvector('simple', unaccent($2)), 'D')
+                     || strip(to_tsvector('simple', unaccent($3))) END
          WHERE id = $1 AND NOT scans_indexed",
     )
     .bind(id.0)
-    .bind(text.replace('\0', " "))
+    .bind(&text)
+    .bind(words::parts(&text))
     .execute(&mut **tx)
     .await?;
     Ok(())
@@ -1913,6 +1949,46 @@ pub(crate) mod tests {
         assert!(other.created && other.id_taken);
         let (again, _, _) = put(&mut tx, who, "INBOX/3", "k5", "Scan", 5000).await;
         assert!(!again.created && again.message_id == other.message_id, "moved or read anew");
+        tx.rollback().await.unwrap();
+        store.delete_user(u.id).await.unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore = "needs postgres"]
+    async fn parts_of_words_are_found_in_new_and_older_mail() {
+        let store = testutil::store().await;
+        let email = format!("p{}@example.com", Uuid::new_v4());
+        let u = store
+            .create_user(NewUser { id: UserId::new(), email: &email, display_name: "P", password_hash: None, role: Role::User, wrapped_dek: b"k" })
+            .await
+            .unwrap();
+        let mut tx = store.user_tx(u.id).await.unwrap();
+        let acc = accounts::create_account(&mut tx, u.id, ProviderKind::Imap, "me@x.example", "", b"c").await.unwrap();
+        let mut m = sample("p1@x", "p1");
+        m.body_text = "See www.shop.example/offers 会议记录 and no plain word".into();
+        m.attachment_names = vec!["report_final_v2.pdf".into()];
+        let id = ingest(&mut tx, u.id, acc.id, "1", &[], &Flags::default(), &m).await.unwrap().message_id;
+        add_file_text(&mut tx, id, "code AB-77/2026").await.unwrap();
+        async fn finds(tx: &mut Tx) -> Vec<&'static str> {
+            let mut out = Vec::new();
+            for w in ["report", "offers", "shop", "会议", "77", "plain", "other"] {
+                let n: i64 = sqlx::query_scalar("SELECT count(*) FROM messages WHERE search_tsv @@ plainto_tsquery('simple', $1)").bind(w).fetch_one(&mut **tx).await.unwrap();
+                out.extend((n > 0).then_some(w));
+            }
+            out
+        }
+        let all = ["report", "offers", "shop", "会议", "77", "plain"];
+        assert_eq!(finds(&mut tx).await, all);
+        sqlx::query("UPDATE messages SET parts_indexed = false, search_tsv = to_tsvector('simple', $2) WHERE id = $1")
+            .bind(id.0)
+            .bind("See www.shop.example/offers 会议记录 and no plain word report_final_v2.pdf code AB-77/2026")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        assert_eq!(finds(&mut tx).await, ["plain"]);
+        assert_eq!(index_parts(&mut tx, 10).await.unwrap(), 1);
+        assert_eq!(index_parts(&mut tx, 10).await.unwrap(), 0);
+        assert_eq!(finds(&mut tx).await, all);
         tx.rollback().await.unwrap();
         store.delete_user(u.id).await.unwrap();
     }

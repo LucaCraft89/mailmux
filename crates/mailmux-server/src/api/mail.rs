@@ -125,9 +125,16 @@ pub async fn search_ids(State(st): State<AppState>, user: AuthUser, Query(p): Qu
     let node = mailmux_search::parse(&p.q).map_err(|e| ApiError::BadRequest(e.to_string()))?;
     let mut tx = st.store.user_tx(user.id).await?;
     let within = within(&mut tx, p.account, p.address.as_deref(), p.group).await?;
-    let filter = mailmux_search::build_where(&node, 2);
-    let where_sql = scoped(&filter.sql, &node, within.as_deref());
-    let ids = messages::search_thread_ids(&mut tx, &where_sql, |q| bind(q, filter.params), MAX_SELECT as i64 + 1).await?;
+    let mut ids = Vec::new();
+    // The same as the list shows.
+    for node in std::iter::once(node.clone()).chain(mailmux_search::widened(&node)) {
+        let filter = mailmux_search::build_where(&node, 2);
+        let where_sql = scoped(&filter.sql, &node, within.as_deref());
+        ids = messages::search_thread_ids(&mut tx, &where_sql, |q| bind(q, filter.params), MAX_SELECT as i64 + 1).await?;
+        if !ids.is_empty() {
+            break;
+        }
+    }
     selected(&mut tx, ids).await
 }
 
@@ -1065,6 +1072,9 @@ pub struct SearchResponse {
     /// Found by meaning: best first, a single page.
     #[serde(skip_serializing_if = "Option::is_none")]
     by_meaning: Option<ByMeaning>,
+    /// Nothing has the words: these have longer ones that begin like them.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    begins: bool,
 }
 
 #[derive(Serialize)]
@@ -1096,19 +1106,35 @@ pub async fn search(State(st): State<AppState>, user: AuthUser, Query(p): Query<
             threads.sort_by_key(|t| ids.iter().position(|i| *i == t.id.0));
             let pending = vectors::pending(&mut tx, e.model(), e.outside).await?;
             tx.commit().await?;
-            return Ok(Json(SearchResponse { threads, highlight: vec![], meaning: true, by_meaning: Some(ByMeaning { pending }) }));
+            return Ok(Json(SearchResponse { threads, highlight: vec![], meaning: true, by_meaning: Some(ByMeaning { pending }), begins: false }));
         }
     }
-    let filter = mailmux_search::build_where(&node, 2);
-    let where_sql = scoped(&filter.sql, &node, within.as_deref());
-    let page = messages::SearchPage {
-        before: p.before,
-        before_id: p.before_id.map(ThreadId),
-        next_placeholder: 2 + filter.params.len(),
-    };
-    let threads = messages::search_threads(&mut tx, &where_sql, |q| bind(q, filter.params), limit, page).await?;
+    let after = (p.before, p.before_id.map(ThreadId));
+    let mut threads = found(&mut tx, &node, within.as_deref(), after, limit).await?;
+    let mut begins = false;
+    if threads.is_empty() {
+        // Nothing at all, not only on this page.
+        let none = after.0.is_none() || found(&mut tx, &node, within.as_deref(), (None, None), 1).await?.is_empty();
+        if let Some(wider) = mailmux_search::widened(&node).filter(|_| none) {
+            threads = found(&mut tx, &wider, within.as_deref(), after, limit).await?;
+            begins = !threads.is_empty();
+        }
+    }
     tx.commit().await?;
-    Ok(Json(SearchResponse { threads, highlight: mailmux_search::highlight_terms(&node), meaning: st.embedder.is_some(), by_meaning: None }))
+    Ok(Json(SearchResponse { threads, highlight: mailmux_search::highlight_terms(&node), meaning: st.embedder.is_some(), by_meaning: None, begins }))
+}
+
+async fn found(
+    tx: &mut mailmux_store::Tx,
+    node: &mailmux_search::Node,
+    within: Option<&str>,
+    (before, before_id): (Option<DateTime<Utc>>, Option<ThreadId>),
+    limit: i64,
+) -> ApiResult<Vec<messages::ThreadSummary>> {
+    let filter = mailmux_search::build_where(node, 2);
+    let where_sql = scoped(&filter.sql, node, within);
+    let page = messages::SearchPage { before, before_id, next_placeholder: 2 + filter.params.len() };
+    Ok(messages::search_threads(tx, &where_sql, |q| bind(q, filter.params), limit, page).await?)
 }
 
 /// Conversations found by meaning, at most: further ones hardly fit.

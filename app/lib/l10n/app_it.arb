@@ -1735,5 +1735,6 @@
   "trackOpenedIn": "Aperta {date}, in {program}",
   "trackAgain": "{count} volte, l’ultima {date}",
   "trackAuto": "Caricata in automatico da {program}, {date}. Forse non è stata letta.",
-  "rowTo": "A: {names}"
+  "rowTo": "A: {names}",
+  "searchBegins": "Nessuna mail contiene esattamente queste parole. Queste hanno parole che iniziano così."
 }

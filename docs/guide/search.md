@@ -13,6 +13,7 @@ Type words, and combine them with operators as in Gmail:
 | --- | --- |
 | `invoice march` | with both words, in the text, the subject or an attachment |
 | `"exactly this"` | with these words in this order |
+| `invoic*` | with words that begin so |
 | `-word` | without it. Works before operators too: `-from:shop.com` |
 | `a OR b`, `(a b)` | with either; brackets group |
 | `from:`, `to:`, `cc:`, `bcc:` | by a name, an address or a domain |

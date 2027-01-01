@@ -1,5 +1,6 @@
 //! What is attached to each message, for the list of all files. New mail is
-//! listed as it arrives; this fills in what came before.
+//! listed as it arrives; this fills in what came before, and what the search
+//! index has of older mail.
 
 use std::time::Duration;
 
@@ -14,6 +15,7 @@ use crate::keys::blob_aad;
 use crate::state::AppState;
 
 const BATCH: i64 = 50;
+const PARTS_BATCH: i64 = 200;
 const BUSY_PAUSE: Duration = Duration::from_millis(100);
 const IDLE: Duration = Duration::from_secs(300);
 
@@ -99,6 +101,7 @@ pub async fn run(st: AppState, mut shutdown: watch::Receiver<bool>) {
 
 async fn batch(st: &AppState) -> anyhow::Result<usize> {
     let mut tx = st.store.system_tx().await?;
+    let indexed = mailmux_store::messages::index_parts(&mut tx, PARTS_BATCH).await?;
     let todo = files::unknown(&mut tx, BATCH).await?;
     tx.commit().await?;
     for (user, id, hash) in &todo {
@@ -114,7 +117,7 @@ async fn batch(st: &AppState) -> anyhow::Result<usize> {
         files::set(&mut tx, *id, &list).await?;
         tx.commit().await?;
     }
-    Ok(todo.len())
+    Ok(todo.len() + indexed)
 }
 
 async fn read(st: &AppState, user: UserId, hash: &BlobHash) -> anyhow::Result<Value> {

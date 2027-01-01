@@ -521,6 +521,39 @@ fn sql_full_text() {
 }
 
 #[test]
+fn joined_words_are_looked_for_by_their_parts_too() {
+    let f = sql("www.shop.example", 1);
+    assert_eq!(
+        f.sql,
+        "(m.search_tsv @@ websearch_to_tsquery('simple', unaccent($1)) OR m.search_tsv @@ plainto_tsquery('simple', unaccent($2)))"
+    );
+    assert_eq!(f.params, vec![txt("www.shop.example"), txt("www shop example")]);
+    assert_eq!(sql("-会议", 1).sql.matches(" OR ").count(), 1);
+}
+
+#[test]
+fn a_star_asks_for_what_begins_so() {
+    let f = sql("report_fin*", 1);
+    assert_eq!(f.sql.matches("|| ':*'").count(), 2);
+    assert_eq!(f.params, vec![txt("report"), txt("fin")]);
+    for q in ["*", "o*", "\"fin*\""] {
+        assert!(!sql(q, 1).sql.contains(":*"), "{q}");
+    }
+    assert_eq!(parse("from:mar*").unwrap(), parse("from:mar").unwrap());
+    assert_eq!(parse("from:*").unwrap(), Node::empty());
+}
+
+#[test]
+fn a_wider_query_leaves_excluded_words_and_filters() {
+    let wide = |q: &str| crate::widened(&parse(q).unwrap());
+    assert_eq!(wide("ordin from:shop -spam to"), Some(parse("ordin* from:shop -spam to").unwrap()));
+    assert_eq!(wide("(bill OR invoic)"), Some(parse("(bill* OR invoic*)").unwrap()));
+    for q in ["", "from:shop", "\"in order\"", "-word", "ab", "done*"] {
+        assert_eq!(wide(q), None, "{q}");
+    }
+}
+
+#[test]
 fn sql_top_level_or_is_parenthesised() {
     let f = sql("a OR b", 5);
     assert_eq!(
