@@ -2133,6 +2133,8 @@ class Invite {
     this.more = 0,
     this.answer,
     this.answerFrom,
+    this.occurrence = false,
+    this.replaced,
   });
 
   /// `request`, `cancel`, `reply`, `counter` or `publish`.
@@ -2164,6 +2166,12 @@ class Invite {
   /// The user's address an answer would come from; null when there is
   /// nothing to answer.
   final String? answerFrom;
+
+  /// It is about one date of a series, and the others stay as they are.
+  final bool occurrence;
+
+  /// A later mail changed the event, or called it off.
+  final ({DateTime? date, bool cancelled})? replaced;
 
   /// Well past, and not to come again.
   bool over(DateTime now) =>
@@ -2199,6 +2207,14 @@ class Invite {
       more: jInt(j, 'more'),
       answer: jStringOrNull(j, 'answer'),
       answerFrom: jStringOrNull(j, 'answer_from'),
+      occurrence: jBool(j, 'occurrence'),
+      replaced: switch (j['replaced']) {
+        final Map<String, dynamic> r => (
+          date: DateTime.tryParse(jStringOrNull(r, 'date') ?? '')?.toLocal(),
+          cancelled: jBool(r, 'cancelled'),
+        ),
+        _ => null,
+      },
     );
   }
 }

@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
 import '../../core/toast/toast.dart';
+import '../../core/util/dates.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import 'calendar_button.dart';
@@ -214,6 +215,8 @@ class _InviteCardState extends ConsumerState<InviteCard> {
                   'yearly' => l.repeatsYearly,
                   _ => l.repeatsOther,
                 }),
+              if (i.occurrence)
+                line(Icons.event_repeat_outlined, l.inviteOccurrence),
               if (i.location case final place?)
                 line(Icons.place_outlined, place),
               if (i.organizer case final o?)
@@ -227,8 +230,20 @@ class _InviteCardState extends ConsumerState<InviteCard> {
                   ),
                 ),
               if (i.more > 0) line(Icons.event_note, l.inviteMore(i.more)),
+              if (i.replaced case final later?)
+                line(
+                  Icons.update,
+                  [
+                    later.cancelled
+                        ? l.inviteCancelledLater
+                        : l.inviteChangedLater,
+                    if (later.date case final d?)
+                      '(${formatFullDate(d, locale: Localizations.localeOf(context).toString())})',
+                  ].join(' '),
+                ),
               if (i.join case final call?
-                  when const {'request', 'publish'}.contains(i.method) &&
+                  when i.replaced == null &&
+                      const {'request', 'publish'}.contains(i.method) &&
                       !i.over(DateTime.now()))
                 Padding(
                   padding: const EdgeInsets.only(top: 12),
@@ -243,7 +258,9 @@ class _InviteCardState extends ConsumerState<InviteCard> {
                   ),
                 ),
               if (widget.messageId case final id?
-                  when i.answerFrom != null && i.organizer != null)
+                  when i.answerFrom != null &&
+                      i.organizer != null &&
+                      i.replaced == null)
                 Padding(
                   padding: const EdgeInsets.only(top: 12),
                   child: Wrap(
@@ -263,7 +280,7 @@ class _InviteCardState extends ConsumerState<InviteCard> {
                   ),
                 ),
               if (widget.messageId case final id?
-                  when i.start != null || cancelled)
+                  when (i.start != null || cancelled) && i.replaced == null)
                 if (const {'request', 'publish', 'cancel'}.contains(i.method))
                   CalendarButton(
                     messageId: id,

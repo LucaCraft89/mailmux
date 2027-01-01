@@ -54,6 +54,56 @@ void main() {
         ),
       );
 
+  testWidgets('one date of a series, and what a later mail changed', (
+    tester,
+  ) async {
+    final j = {
+      'method': 'request',
+      'title': 'Budget',
+      'join': 'https://meet.google.com/abc',
+      'start': DateTime.now().add(const Duration(days: 1)).toIso8601String(),
+      'organizer': {'name': 'Anna', 'address': 'anna@x.example'},
+      'answer_from': 'me@x.example',
+      'occurrence': true,
+    };
+    Future<void> mail(Map<String, dynamic> j) => tester.pumpWidget(
+      ProviderScope(
+        overrides: [calendarsProvider.overrideWith((_) async => const [])],
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: InviteCard(invite: Invite.fromJson(j), messageId: 'm'),
+          ),
+        ),
+      ),
+    );
+    const buttons = ['invite.join', 'invite.accepted', 'invite.calendar'];
+    await mail(j);
+    expect(find.textContaining('Only this date'), findsOneWidget);
+    for (final b in buttons) {
+      expect(find.byKey(Key(b)), findsOneWidget, reason: b);
+    }
+    await mail({
+      ...j,
+      'occurrence': false,
+      'replaced': {'date': '2026-12-20T10:00:00', 'cancelled': false},
+    });
+    expect(find.textContaining('Only this date'), findsNothing);
+    expect(
+      find.textContaining(RegExp('later message changed this event.*2026')),
+      findsOneWidget,
+    );
+    for (final b in buttons) {
+      expect(find.byKey(Key(b)), findsNothing, reason: b);
+    }
+    await mail({
+      ...j,
+      'replaced': {'date': null, 'cancelled': true},
+    });
+    expect(find.text('A later message cancelled this event'), findsOneWidget);
+  });
+
   testWidgets('joins the video call, unless it is long over', (tester) async {
     final now = DateTime.now();
     Map<String, dynamic> at(

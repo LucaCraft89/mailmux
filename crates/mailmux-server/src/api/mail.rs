@@ -248,6 +248,14 @@ pub struct InviteView {
     /// The user's address an answer would come from; null when there is
     /// nothing to answer.
     answer_from: Option<String>,
+    replaced: Option<Replaced>,
+}
+
+/// A later mail changed the event.
+#[derive(Serialize)]
+struct Replaced {
+    date: Option<chrono::DateTime<Utc>>,
+    cancelled: bool,
 }
 
 /// The account that answers `invite`, and the organizer's address. The
@@ -568,6 +576,9 @@ pub async fn get_message(
         Some(invite) => Some(InviteView {
             answer: messages::invite_answer(&mut tx, MessageId(id)).await?,
             answer_from: answering(&mut tx, row.account_id, &invite).await?.map(|(a, _)| a.email),
+            replaced: mailmux_store::calendar::replaced_by(&mut tx, MessageId(id))
+                .await?
+                .map(|(date, cancelled)| Replaced { date, cancelled }),
             invite,
         }),
         None => None,

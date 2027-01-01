@@ -1,5 +1,6 @@
 //! Calendar invitations (iTIP, RFC 5546) carried by a message.
 
+use calcard::common::timezone::Tz;
 use calcard::common::PartialDateTime;
 use calcard::icalendar::{
     ICalendar, ICalendarComponent, ICalendarComponentType, ICalendarEntry, ICalendarFrequency, ICalendarMethod,
@@ -7,7 +8,7 @@ use calcard::icalendar::{
     ICalendarStatus, ICalendarValue,
 };
 use calcard::{Entry, Parser};
-use chrono::{DateTime, Days, NaiveDate, NaiveDateTime, SecondsFormat, TimeDelta, TimeZone, Utc};
+use chrono::{DateTime, Days, FixedOffset, NaiveDate, NaiveDateTime, SecondsFormat, TimeDelta, TimeZone, Utc};
 use mail_parser::{MessageParser, PartType};
 use serde::Serialize;
 
@@ -41,6 +42,19 @@ pub struct Invite {
     pub attendees: Vec<Attendee>,
     /// Further events in the same file.
     pub more: usize,
+    /// It is about one date of a series, and the others stay as they are.
+    pub occurrence: bool,
+}
+
+/// Which state of which event a message brings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EventVersion {
+    pub uid: String,
+    /// The date of a series it is about; empty for all of it.
+    pub occurrence: String,
+    pub sequence: i64,
+    pub stamp: Option<DateTime<Utc>>,
+    pub cancels: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
@@ -54,6 +68,37 @@ pub struct Attendee {
 /// The first invitation in a raw message. Never panics.
 pub fn invite(raw: &[u8]) -> Option<Invite> {
     in_calendar(raw, read)
+}
+
+/// The state of the event that the invitation or cancellation in a raw
+/// message brings.
+pub fn event_version(raw: &[u8]) -> Option<EventVersion> {
+    in_calendar(raw, |ics| {
+        let cancels = match read(ics)?.method {
+            "cancel" => true,
+            "request" => false,
+            _ => return None,
+        };
+        let Entry::ICalendar(cal) = Parser::new(ics).entry() else { return None };
+        let ev = main_event(&cal)?;
+        let when = |p: &P| ev.property(p).and_then(|e| When::of(&cal, e));
+        Some(EventVersion {
+            uid: ev.uid()?.to_string(),
+            occurrence: match when(&P::RecurrenceId) {
+                Some(When::At(t)) => t.to_utc().to_rfc3339_opts(SecondsFormat::Secs, true),
+                other => other.map(|w| w.to_string()).unwrap_or_default(),
+            },
+            sequence: match ev.property(&P::Sequence).and_then(|s| s.values.first()) {
+                Some(ICalendarValue::Integer(n)) => *n,
+                _ => 0,
+            },
+            stamp: match when(&P::Dtstamp) {
+                Some(When::At(t)) => Some(t.to_utc()),
+                _ => None,
+            },
+            cancels,
+        })
+    })
 }
 
 /// The iTIP reply (an iCalendar file) that answers the invitation in a raw
@@ -353,7 +398,8 @@ fn read(ics: &str) -> Option<Invite> {
         _ => "publish",
     };
 
-    let start = ev.property(&P::Dtstart).and_then(|e| When::of(&cal, e));
+    // A cancelled date of a series may come without any other time.
+    let start = ev.property(&P::Dtstart).or_else(|| ev.property(&P::RecurrenceId)).and_then(|e| When::of(&cal, e));
     let end = ev.property(&P::Dtend).and_then(|e| When::of(&cal, e)).or_else(|| {
         let length = ev.property(&P::Duration)?.values.iter().find_map(|v| match v {
             ICalendarValue::Duration(d) => d.to_time_delta(),
@@ -396,6 +442,7 @@ fn read(ics: &str) -> Option<Invite> {
         organizer: ev.property(&P::Organizer).and_then(person),
         attendees: ev.properties(&P::Attendee).filter_map(person).take(MAX_ATTENDEES).collect(),
         more: events.iter().filter(|e| !e.is_recurrence_override()).count().saturating_sub(1),
+        occurrence: ev.is_recurrence_override(),
     })
 }
 
@@ -466,6 +513,34 @@ fn person(e: &ICalendarEntry) -> Option<Attendee> {
     })
 }
 
+/// A time zone by the name an event gives it.
+fn zone(cal: &ICalendar, name: &str) -> Option<Tz> {
+    let zones = cal.build_tz_resolver();
+    if let Some(tz) = zones.resolve(name) {
+        return Some(tz);
+    }
+    // "/some.program/Europe/Rome"
+    if name.starts_with('/') {
+        let parts: Vec<&str> = name.split('/').collect();
+        if let Some(tz) = [3, 2].iter().filter_map(|n| parts.len().checked_sub(*n)).find_map(|i| zones.resolve(&parts[i..].join("/"))) {
+            return Some(tz);
+        }
+    }
+    // "GMT+0200"
+    let offset = name.strip_prefix("GMT").or_else(|| name.strip_prefix("UTC"))?;
+    let east = match offset.chars().next()? {
+        '+' => 1,
+        '-' => -1,
+        _ => return None,
+    };
+    let digits = offset[1..].replace(':', "");
+    if digits.len() != 4 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let (hours, minutes): (i32, i32) = (digits[..2].parse().ok()?, digits[2..].parse().ok()?);
+    FixedOffset::east_opt(east * (hours * 60 + minutes) * 60).map(Tz::Fixed)
+}
+
 #[derive(Debug, Clone)]
 enum When {
     Day(NaiveDate),
@@ -486,7 +561,7 @@ impl When {
         let name = e.tz_id();
         let tz = match v.to_date_time()?.tz() {
             Some(fixed) => Some(fixed),
-            None => name.and_then(|n| cal.build_tz_resolver().resolve(n)),
+            None => name.and_then(|n| zone(cal, n)),
         };
         // The earlier of the two when clocks go back; none when they skip it.
         match tz.filter(|t| !t.is_floating()).and_then(|t| t.from_local_datetime(&local).earliest()) {
@@ -556,11 +631,39 @@ mod tests {
         assert_eq!((i.start.as_deref(), i.time_zone.as_deref()), (Some("2026-07-01T09:00:00"), None));
         let i = at("DTSTART;TZID=Customized Zone:20260701T090000");
         assert_eq!((i.start.as_deref(), i.time_zone.as_deref()), (Some("2026-07-01T09:00:00"), Some("Customized Zone")));
+        for zone in ["/freeassociation.sourceforge.net/Europe/Rome", "/x.example/2026/Europe/Rome", "GMT+0200", "UTC+02:00"] {
+            assert_eq!(at(&format!("DTSTART;TZID=\"{zone}\":20260701T090000")).start.as_deref(), Some("2026-07-01T09:00:00+02:00"), "{zone}");
+        }
+        assert_eq!(at("DTSTART;TZID=\"GMT+99999\":20260701T090000").start.as_deref(), Some("2026-07-01T09:00:00"));
         // One day, and three.
         let i = at("DTSTART;VALUE=DATE:20261224\nDTEND;VALUE=DATE:20261225");
         assert_eq!((span(&i), i.all_day), ((Some("2026-12-24"), None), true));
         assert_eq!(span(&at("DTSTART;VALUE=DATE:20261224\nDTEND;VALUE=DATE:20261227")), (Some("2026-12-24"), Some("2026-12-26")));
         assert_eq!(at("SUMMARY:x\nDTSTART:20261399T990000").start, None);
+    }
+
+    #[test]
+    fn one_date_of_a_series() {
+        let i = event("CANCEL", "RECURRENCE-ID;TZID=Europe/Rome:20260708T090000\nSUMMARY:x");
+        assert_eq!((i.method, i.occurrence, span(&i).0), ("cancel", true, Some("2026-07-08T09:00:00+02:00")));
+        let i = event("REQUEST", "RECURRENCE-ID;TZID=Europe/Rome:20260708T090000\nDTSTART;TZID=Europe/Rome:20260708T110000");
+        assert_eq!((i.occurrence, span(&i).0), (true, Some("2026-07-08T11:00:00+02:00")));
+        assert!(!event("CANCEL", "SUMMARY:x").occurrence);
+    }
+
+    #[test]
+    fn versions() {
+        let version = |m: &str, b: &str| {
+            event_version(format!("Content-Type: text/calendar\r\n\r\nBEGIN:VCALENDAR\r\nMETHOD:{m}\r\nBEGIN:VEVENT\r\nUID:u\r\n{b}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n").as_bytes())
+        };
+        let v = version("REQUEST", "SEQUENCE:2\r\nDTSTAMP:20260701T080000Z\r\nDTSTART:20260708T090000Z").unwrap();
+        assert_eq!((v.uid.as_str(), v.occurrence.as_str(), v.sequence, v.cancels), ("u", "", 2, false));
+        assert_eq!(v.stamp.unwrap().to_rfc3339(), "2026-07-01T08:00:00+00:00");
+        // However the date is written.
+        let a = version("CANCEL", "RECURRENCE-ID;TZID=Europe/Rome:20260708T090000").unwrap();
+        let b = version("CANCEL", "RECURRENCE-ID:20260708T070000Z").unwrap();
+        assert!(a == b && a.cancels && !a.occurrence.is_empty());
+        assert_eq!(version("REPLY", "SUMMARY:x"), None);
     }
 
     #[test]

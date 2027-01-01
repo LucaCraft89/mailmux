@@ -1,5 +1,6 @@
 //! The calendars that events from mail are added to.
 
+use chrono::{DateTime, Utc};
 use mailmux_core::{MessageId, UserId};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -119,6 +120,48 @@ pub async fn set_main(tx: &mut Tx, user: UserId, id: Uuid) -> Result<()> {
 
 fn hashed(uid: &str) -> Vec<u8> {
     Sha256::digest(uid.as_bytes()).to_vec()
+}
+
+/// Which state of which event a message brings.
+pub struct EventMail<'a> {
+    pub uid: &'a str,
+    pub occurrence: &'a str,
+    pub sequence: i64,
+    pub stamp: Option<DateTime<Utc>>,
+    pub cancels: bool,
+}
+
+pub async fn set_event(tx: &mut Tx, user: UserId, id: MessageId, e: &EventMail<'_>) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO event_mails (message_id, user_id, uid_hash, occurrence, sequence, stamp, cancels)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (message_id) DO NOTHING",
+    )
+    .bind(id.0)
+    .bind(user.0)
+    .bind(hashed(e.uid))
+    .bind(e.occurrence)
+    .bind(e.sequence)
+    .bind(e.stamp)
+    .bind(e.cancels)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// What a later mail of the same sender did to the event in message `id`:
+/// the date of that mail, and whether it called the event off.
+pub async fn replaced_by(tx: &mut Tx, id: MessageId) -> Result<Option<(Option<DateTime<Utc>>, bool)>> {
+    Ok(sqlx::query_as(
+        "SELECT m.date, n.cancels
+         FROM event_mails o JOIN messages om ON om.id = o.message_id
+         JOIN event_mails n ON n.user_id = o.user_id AND n.uid_hash = o.uid_hash AND n.occurrence IN ('', o.occurrence)
+         JOIN messages m ON m.id = n.message_id AND lower(m.from_addr) = lower(om.from_addr)
+         WHERE o.message_id = $1 AND (n.sequence, coalesce(n.stamp, '-infinity')) > (o.sequence, coalesce(o.stamp, '-infinity'))
+         ORDER BY n.sequence DESC, n.stamp DESC NULLS LAST LIMIT 1",
+    )
+    .bind(id.0)
+    .fetch_optional(&mut **tx)
+    .await?)
 }
 
 /// The target and calendar the event `uid` went to.
@@ -319,6 +362,56 @@ mod tests {
         assert_eq!((got.calendar, got.calendars, got.kind, got.auto, got.error), (t.calendar, t.calendars, t.kind, true, None));
         delete(&mut tx, users[0], t.id).await.unwrap();
         assert!(list(&mut tx, users[0]).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    #[ignore = "needs postgres"]
+    async fn a_later_mail_replaces_an_invitation() {
+        use crate::messages::{ingest, NewMessage};
+        use mailmux_core::{Flags, MailboxRole, ProviderKind, RemoteMailbox};
+        let store = crate::testutil::store().await;
+        let email = format!("calr{}@example.com", Uuid::new_v4());
+        let new = NewUser { id: UserId::new(), email: &email, display_name: "", password_hash: None, role: Role::User, wrapped_dek: b"k" };
+        let u = store.create_user(new).await.unwrap().id;
+        let mut tx = store.user_tx(u).await.unwrap();
+        let acc = crate::accounts::create_account(&mut tx, u, ProviderKind::Imap, &email, "", b"c").await.unwrap();
+        let inbox = RemoteMailbox { remote_id: "INBOX".into(), name: "INBOX".into(), role: MailboxRole::Inbox, delimiter: None, selectable: true };
+        crate::accounts::sync_mailboxes(&mut tx, u, acc.id, &[inbox]).await.unwrap();
+        let at = |n: i64| DateTime::from_timestamp(1_798_000_000 + n, 0);
+        let mut ids = Vec::new();
+        for (n, (from, uid, occurrence, sequence, stamp, cancels)) in [
+            ("anna@x.example", "a", "", 0, 1, false),
+            ("anna@x.example", "a", "d1", 0, 2, false),
+            ("anna@x.example", "a", "d2", 1, 1, true),
+            ("eve@x.example", "a", "", 9, 9, true),
+            ("anna@x.example", "b", "", 9, 9, false),
+            ("Anna@x.example", "a", "", 1, 0, false),
+            ("anna@x.example", "a", "", 1, 3, true),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let m = NewMessage { blob_hash: format!("{email}{n}"), from_addr: from.into(), date: at(n as i64), ..Default::default() };
+            let id = ingest(&mut tx, u, acc.id, &format!("INBOX/{n}"), &["INBOX".into()], &Flags::default(), &m).await.unwrap().message_id;
+            set_event(&mut tx, u, id, &EventMail { uid, occurrence, sequence, stamp: at(stamp), cancels }).await.unwrap();
+            ids.push(id);
+            if n == 4 {
+                // One date of it moving leaves the series; so do another
+                // sender and another event.
+                assert_eq!(replaced_by(&mut tx, ids[0]).await.unwrap(), None);
+            }
+            if n == 5 {
+                assert_eq!(replaced_by(&mut tx, ids[0]).await.unwrap(), Some((at(5), false)));
+            }
+        }
+        for n in [0, 1, 2, 5] {
+            assert_eq!(replaced_by(&mut tx, ids[n]).await.unwrap(), Some((at(6), true)), "{n}");
+        }
+        for n in [3, 4, 6] {
+            assert_eq!(replaced_by(&mut tx, ids[n]).await.unwrap(), None, "{n}");
+        }
+        tx.rollback().await.unwrap();
+        store.delete_user(u).await.unwrap();
     }
 
     #[tokio::test]
