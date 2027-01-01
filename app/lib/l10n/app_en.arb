@@ -4068,5 +4068,6 @@
     "placeholders": {
       "domain": {}
     }
-  }
+  },
+  "pecClaimed": "Claims to be certified mail (PEC)"
 }

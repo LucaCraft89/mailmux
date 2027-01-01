@@ -40,6 +40,7 @@ class _CertifiedCardState extends State<CertifiedCard> {
     final cs = t.colorScheme;
     final c = widget.certified;
     final (icon, title) = switch (c.kind) {
+      'message' when !c.verified => (Icons.gpp_maybe_outlined, l.pecClaimed),
       'message' => (Icons.verified_user_outlined, l.pecMessage),
       'ordinary' => (Icons.mark_email_unread_outlined, l.pecOrdinary),
       'accepted' => (Icons.check, l.pecAccepted),

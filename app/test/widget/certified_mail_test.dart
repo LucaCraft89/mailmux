@@ -43,6 +43,12 @@ void main() {
     expect(find.text('who signed it'), findsOneWidget);
   });
 
+  testWidgets('without a valid signature it only claims to be', (tester) async {
+    await show(tester, {'kind': 'message', 'part': 3, 'verified': false});
+    expect(find.text('Certified mail (PEC)'), findsNothing);
+    expect(find.text('Claims to be certified mail (PEC)'), findsOneWidget);
+  });
+
   testWidgets('receipts, also ones to come', (tester) async {
     await show(tester, {'kind': 'not_delivered', 'part': 4, 'verified': false});
     expect(find.text('PEC: not delivered'), findsOneWidget);

@@ -1705,5 +1705,6 @@
   "pecUnverified": "Non è stato possibile verificare la firma del gestore PEC. Chiunque può creare un messaggio che sembra così.",
   "pecShowEnvelope": "Mostra busta",
   "pecHideEnvelope": "Nascondi busta",
-  "trustReasonCertified": "Posta certificata (PEC), firmata dal gestore ({domain})"
+  "trustReasonCertified": "Posta certificata (PEC), firmata dal gestore ({domain})",
+  "pecClaimed": "Si presenta come posta certificata (PEC)"
 }
