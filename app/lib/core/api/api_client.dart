@@ -1705,6 +1705,15 @@ class MailmuxApi {
     query: {if (infected) 'infected': 'true'},
   )).bodyBytes;
 
+  /// The files [parts] in one zip file; a [ConflictException] if the server
+  /// finds a virus in one.
+  Future<Uint8List> attachmentsZip(String messageId, List<int> parts) async =>
+      (await _send(
+        'GET',
+        '/messages/${Uri.encodeComponent(messageId)}/attachments.zip',
+        query: {'parts': parts.join(',')},
+      )).bodyBytes;
+
   /// A small copy of an attached picture.
   Future<Uint8List> attachmentThumbnail(
     String messageId,

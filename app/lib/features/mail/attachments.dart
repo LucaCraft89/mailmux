@@ -74,6 +74,31 @@ Future<void> downloadAttachment(
   }
 }
 
+/// Saves [files] of a message as one zip file.
+Future<void> downloadAll(
+  BuildContext context,
+  WidgetRef ref,
+  String messageId,
+  List<AttachmentInfo> files,
+) async {
+  final l = context.l10n;
+  final toasts = context.toasts;
+  final api = ref.read(apiProvider);
+  try {
+    final zip = await api.attachmentsZip(messageId, [
+      for (final a in files) a.partIndex,
+    ]);
+    final path = await saveBytes('${l.attachments}.zip', zip);
+    toasts.show(path == null ? l.downloadStarted : l.savedTo(path));
+  } on ConflictException {
+    toasts.error(l.virusFound);
+  } on ApiException catch (e) {
+    toasts.error(describeError(l, e));
+  } catch (_) {
+    toasts.error(l.errorUnexpected);
+  }
+}
+
 /// The files of a message, to look at or download, and whether they hold a virus.
 class AttachmentChips extends ConsumerWidget {
   const AttachmentChips({
@@ -124,6 +149,10 @@ class AttachmentChips extends ConsumerWidget {
         )
         .take(_maxTiles)
         .toList();
+    final good = [
+      for (final a in files)
+        if (found[a.partIndex]?.virus == null) a,
+    ];
     final unchecked = files.any((a) => found[a.partIndex]?.checked == false);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -177,9 +206,7 @@ class AttachmentChips extends ConsumerWidget {
           ),
         if (pictures.isNotEmpty)
           Padding(
-            padding: EdgeInsets.only(
-              bottom: pictures.length < files.length ? 8 : 0,
-            ),
+            padding: EdgeInsets.only(bottom: files.length > 1 ? 8 : 0),
             child: Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -234,6 +261,13 @@ class AttachmentChips extends ConsumerWidget {
                       ? downloadAttachment(context, ref, messageId, a)
                       : _open(context, ref, a),
                 ),
+            if (good.length > 1)
+              ActionChip(
+                key: Key('files.all.$messageId'),
+                avatar: const Icon(Icons.folder_zip_outlined, size: 18),
+                label: Text(l.downloadAll),
+                onPressed: () => downloadAll(context, ref, messageId, good),
+              ),
           ],
         ),
         if (scan != null && !scan.hasError && bad.length < files.length)

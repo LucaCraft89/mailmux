@@ -1710,5 +1710,7 @@
   "markAllRead": "Segna tutto come letto",
   "unreadOnly": "Solo da leggere",
   "unreadNone": "Niente da leggere qui.",
-  "unreadShowAll": "Mostra tutto"
+  "unreadShowAll": "Mostra tutto",
+  "attachments": "Allegati",
+  "downloadAll": "Scarica tutto"
 }

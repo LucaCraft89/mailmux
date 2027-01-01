@@ -39,6 +39,7 @@
   the provider's notice around it, with a word on whether the provider's signature is valid. Receipts
   join the message they are about. Genuine PEC mail was marked as likely forged
 - **Mails attached to a mail** (`.eml`) open in Mailmux, with their attachments
+- **Download all** saves the attachments of a message in one zip file
 - **Accounts recover by themselves**: when a mail server refuses the right password for a while, or its
   certificate had lapsed, Mailmux tries again. It asked you to reconnect the account after a single
   refusal, and dropped what you had just archived or read. Syncing no longer stops for good after

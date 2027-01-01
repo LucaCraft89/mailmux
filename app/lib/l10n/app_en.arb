@@ -4073,5 +4073,7 @@
   "markAllRead": "Mark all as read",
   "unreadOnly": "Only unread",
   "unreadNone": "Nothing unread here.",
-  "unreadShowAll": "Show everything"
+  "unreadShowAll": "Show everything",
+  "attachments": "Attachments",
+  "downloadAll": "Download all"
 }

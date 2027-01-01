@@ -184,6 +184,7 @@ says whether it wants NTLM or Basic.
 | POST | `/messages/{id}/plans/{n}/calendar` | `{"title","start","end"?,"location"?}`: `start` and `end` both dates (the last day included) or both RFC 3339 times with an offset | the same for an event the user made out of the nth of `plans`; sending it again changes that event |
 | GET | `/messages/{id}/raw` | | `message/rfc822` bytes |
 | GET | `/messages/{id}/attachments/{part_index}` | `infected` | file download. 409 `virus found: …` if the server's scanner finds a virus, unless `infected=true` |
+| GET | `/messages/{id}/attachments.zip` | `parts=2,3,5` | these files in one zip file; 409 as above, for the whole of it |
 | GET | `/messages/{id}/attachments/{part_index}/text` | | `{"text"\|null,"cut":bool}`: the text of a PDF, Office, OpenDocument or text file, at most 200 kB (`cut` when there may be more); 400 for other kinds, 409 as above |
 | GET | `/messages/{id}/attachments/{part_index}/thumbnail` | | a JPEG of at most 480 px a side of a PNG, JPEG, GIF or WebP picture, upright; 400 for other kinds, 409 as above |
 | GET | `/messages/{id}/viruses` | | `{"files":[{"part_index","status":"clean"\|"infected"\|"unchecked","virus"?}]}`: what the scanner says about each attachment. `clean`: nothing known found; `unchecked`: the scanner is down or refuses the file. 404 on a server without one |
