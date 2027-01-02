@@ -45,6 +45,19 @@ void main() {
         'selectable': true,
       },
     ]),
+    '/api/v1/rules' => jsonResponse([
+      for (final (i, a) in [accountId, null].indexed)
+        {
+          'id': 'r$i',
+          'name': 'R$i',
+          'enabled': true,
+          'query': 'x',
+          'account_id': a,
+          'actions': [
+            {'type': 'star'},
+          ],
+        },
+    ]),
     '/api/v1/outbox' => jsonResponse([
       for (final a in [accountId, accountId, 'other'])
         {
@@ -155,6 +168,10 @@ void main() {
     await ask();
     expect(textContaining('Mail stays at the provider'), findsWidgets);
     expect(textContaining('2 messages from this account wait'), findsWidgets);
+    expect(
+      textContaining('A rule that is only for this account'),
+      findsWidgets,
+    );
     expect(find.byKey(const Key('account.delete.export')), findsNothing);
 
     await tester.pumpWidget(const SizedBox());

@@ -4247,5 +4247,13 @@
     }
   },
   "sendErrorFrom": "the address it was written from is no longer one of this account. Edit it to choose another",
-  "usedInRule": "A rule looks for it by name. Change the rule first, in Settings, Rules."
+  "usedInRule": "A rule looks for it by name. Change the rule first, in Settings, Rules.",
+  "deleteAccountRules": "{n, plural, =1{A rule that is only for this account is deleted too.} other{{n} rules that are only for this account are deleted too.}}",
+  "@deleteAccountRules": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  }
 }

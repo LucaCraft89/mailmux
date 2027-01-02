@@ -1775,5 +1775,6 @@
   "deleteAccountPop3": "Rimuovere {email} e tutta la sua posta da questo server? Con POP3 la posta inviata, e quella che il provider non conserva più, si trova solo qui e andrebbe persa. Se ti serve, esportala prima.",
   "deleteAccountWaiting": "{n, plural, =1{Un messaggio di questo account è in attesa di invio. Non verrà inviato e verrà eliminato anch'esso.} other{{n} messaggi di questo account sono in attesa di invio. Non verranno inviati e verranno eliminati anch'essi.}}",
   "sendErrorFrom": "l'indirizzo da cui è scritto non è più tra quelli dell'account. Modificalo per sceglierne un altro",
-  "usedInRule": "Una regola lo cerca per nome. Modifica prima la regola, in Impostazioni, Regole."
+  "usedInRule": "Una regola lo cerca per nome. Modifica prima la regola, in Impostazioni, Regole.",
+  "deleteAccountRules": "{n, plural, =1{Viene eliminata anche una regola valida solo per questo account.} other{Vengono eliminate anche {n} regole valide solo per questo account.}}"
 }
