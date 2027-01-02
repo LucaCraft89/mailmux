@@ -275,9 +275,16 @@ pub async fn run_on_new(st: &AppState, user: UserId, ids: &[MessageId]) -> anyho
         if incoming.is_empty() {
             break;
         }
-        if let Err(e) = run.rule(&mut tx, user, rule, &incoming).await {
-            tracing::warn!(rule = %rule.id, error = %e, "rule failed");
-        }
+        // One that fails is undone by itself: the others, and the
+        // notifications, go on.
+        sqlx::query("SAVEPOINT rule").execute(&mut *tx).await?;
+        match run.rule(&mut tx, user, rule, &incoming).await {
+            Ok(_) => sqlx::query("RELEASE SAVEPOINT rule").execute(&mut *tx).await?,
+            Err(e) => {
+                tracing::warn!(rule = %rule.id, error = %e, "rule failed");
+                sqlx::query("ROLLBACK TO SAVEPOINT rule").execute(&mut *tx).await?
+            }
+        };
     }
     run.silent.extend(&spam_ids);
 
@@ -447,7 +454,12 @@ impl Run {
     ) -> ApiResult<()> {
         for &id in msgs {
             messages::set_local_flags(tx, user, id, seen, flagged).await?;
-            let row = messages::get_message(tx, id).await?;
+            let row = match messages::get_message(tx, id).await {
+                Ok(row) => row,
+                // Deleted meanwhile.
+                Err(mailmux_store::StoreError::NotFound) => continue,
+                Err(e) => return Err(e.into()),
+            };
             let flags = Flags {
                 seen: row.is_seen,
                 flagged: row.is_flagged,
