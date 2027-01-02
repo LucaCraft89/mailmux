@@ -402,6 +402,7 @@ class ThreadListController extends Notifier<ThreadListState> {
             mailboxId: view.mailboxId,
             label: view.labelId,
             unread: unread || view.unread,
+            oldest: view.oldest,
             category: _category,
           );
   }
