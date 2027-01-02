@@ -58,7 +58,12 @@ fn is_word_break(c: char) -> bool {
 
 pub(crate) fn tokenize(input: &str) -> Vec<Tok> {
     let chars: Vec<char> = input.chars().collect();
-    let mut toks = Vec::new();
+    tokenize_spans(&chars).into_iter().map(|(t, _)| t).collect()
+}
+
+/// The tokens, each with the characters it stands on.
+pub(crate) fn tokenize_spans(chars: &[char]) -> Vec<(Tok, std::ops::Range<usize>)> {
+    let mut toks: Vec<(Tok, std::ops::Range<usize>)> = Vec::new();
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
@@ -68,35 +73,35 @@ pub(crate) fn tokenize(input: &str) -> Vec<Tok> {
         }
         match c {
             '(' => {
-                toks.push(Tok::LParen);
+                toks.push((Tok::LParen, i..i + 1));
                 i += 1;
             }
             ')' => {
-                toks.push(Tok::RParen);
+                toks.push((Tok::RParen, i..i + 1));
                 i += 1;
             }
             '{' => {
-                toks.push(Tok::LBrace);
+                toks.push((Tok::LBrace, i..i + 1));
                 i += 1;
             }
             '}' => {
-                toks.push(Tok::RBrace);
+                toks.push((Tok::RBrace, i..i + 1));
                 i += 1;
             }
             '|' => {
-                toks.push(Tok::Or);
+                toks.push((Tok::Or, i..i + 1));
                 i += 1;
             }
             '-' => {
                 // Negation only when directly attached to something.
                 if chars.get(i + 1).is_some_and(|n| !n.is_whitespace()) {
-                    toks.push(Tok::Not);
+                    toks.push((Tok::Not, i..i + 1));
                 }
                 i += 1;
             }
             c if is_quote(c) => {
-                let (text, next) = read_quoted(&chars, i + 1);
-                toks.push(Tok::Quoted(text));
+                let (text, next) = read_quoted(chars, i + 1);
+                toks.push((Tok::Quoted(text), i..next));
                 i = next;
             }
             _ => {
@@ -107,15 +112,15 @@ pub(crate) fn tokenize(input: &str) -> Vec<Tok> {
                 let word: String = chars[start..i].iter().collect();
                 match word.as_str() {
                     "OR" => {
-                        toks.push(Tok::Or);
+                        toks.push((Tok::Or, start..i));
                         continue;
                     }
                     "AND" => {
-                        toks.push(Tok::And);
+                        toks.push((Tok::And, start..i));
                         continue;
                     }
                     "NOT" => {
-                        toks.push(Tok::Not);
+                        toks.push((Tok::Not, start..i));
                         continue;
                     }
                     _ => {}
@@ -125,32 +130,27 @@ pub(crate) fn tokenize(input: &str) -> Vec<Tok> {
                     if KNOWN_FIELDS.contains(&name.as_str()) {
                         let rest = &word[colon + 1..];
                         if !rest.is_empty() {
-                            toks.push(Tok::Field {
-                                name,
-                                value: rest.to_string(),
-                                quoted: false,
-                            });
+                            toks.push((
+                                Tok::Field { name, value: rest.to_string(), quoted: false },
+                                start..i,
+                            ));
                             continue;
                         }
                         // Value is attached immediately after the colon.
                         match chars.get(i) {
                             Some(q) if is_quote(*q) => {
-                                let (text, next) = read_quoted(&chars, i + 1);
+                                let (text, next) = read_quoted(chars, i + 1);
                                 i = next;
-                                toks.push(Tok::Field {
-                                    name,
-                                    value: text,
-                                    quoted: true,
-                                });
+                                toks.push((Tok::Field { name, value: text, quoted: true }, start..i));
                             }
-                            Some('(') | Some('{') => toks.push(Tok::FieldGroup(name)),
+                            Some('(') | Some('{') => toks.push((Tok::FieldGroup(name), start..i)),
                             // `from:` with nothing attached: operator without value, dropped.
                             _ => {}
                         }
                         continue;
                     }
                 }
-                toks.push(Tok::Word(word));
+                toks.push((Tok::Word(word), start..i));
             }
         }
     }

@@ -2990,7 +2990,7 @@
   "folderDeleteBodyLabel": "The mail in it is kept, without this label.",
   "folderExists": "There is already a folder with this name",
   "folderNotEmpty": "There is still mail or another folder in it. Move or delete that first.",
-  "folderInRule": "A rule moves mail to this folder. Change the rule first.",
+  "folderInRule": "A rule uses this folder. Change the rule first.",
   "folderBadName": "This name can't be used. Leave out / and other special characters.",
   "newsletters": "Newsletters",
   "newslettersHint": "Who sends you newsletters, and how to stop them",
@@ -4246,5 +4246,6 @@
       }
     }
   },
-  "sendErrorFrom": "the address it was written from is no longer one of this account. Edit it to choose another"
+  "sendErrorFrom": "the address it was written from is no longer one of this account. Edit it to choose another",
+  "usedInRule": "A rule looks for it by name. Change the rule first, in Settings, Rules."
 }

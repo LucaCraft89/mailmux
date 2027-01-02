@@ -19,6 +19,8 @@
   difference, and folded messages open when something in them matches. What you searched your mail for is
   now marked in formatted mail too
 - **Contacts as a file**: the address book, or only the saved contacts, can be saved as a vCard file
+- Renaming a label, folder or group renames it in your rules and saved searches too. They stopped
+  finding anything. One that a rule looks for can only be deleted once the rule is changed
 - Removing a contact can be undone
 - **Send and archive**, when you answer or forward: the conversation leaves the inbox as you send
 - **After archiving or deleting**, the next or the previous conversation can open instead of the list:

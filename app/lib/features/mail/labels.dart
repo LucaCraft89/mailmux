@@ -433,8 +433,14 @@ class _LabelEditorState extends ConsumerState<_LabelEditor> {
     try {
       try {
         await ref.read(apiProvider).deleteLabel(old.id);
-      } on ConflictException {
-        if (mounted) setState(() => _error = context.l10n.aiPrivateLabelUsed);
+      } on ConflictException catch (e) {
+        if (mounted) {
+          setState(
+            () => _error = e.message == 'used_in_rule'
+                ? l.usedInRule
+                : l.aiPrivateLabelUsed,
+          );
+        }
         return;
       }
       ref.invalidate(labelsProvider);

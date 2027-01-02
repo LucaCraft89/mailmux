@@ -16,6 +16,7 @@ void main() {
   late List<Map<String, dynamic>> groups;
   late List<http.Request> requests;
   var aliases = const <String>[];
+  var inRule = false;
 
   http.Response route(http.Request req) {
     final p = req.url.path;
@@ -34,6 +35,7 @@ void main() {
       return jsonResponse(g);
     }
     if (p.startsWith('/api/v1/account-groups/') && req.method == 'DELETE') {
+      if (inRule) return jsonResponse({'error': 'used_in_rule'}, 409);
       groups.removeWhere((g) => g['id'] == p.split('/').last);
       return jsonResponse({'ok': true});
     }
@@ -132,6 +134,15 @@ void main() {
     await tester.tap(find.text('Cancel'));
     await settle(tester);
 
+    // A rule looks for it: refused, with the reason.
+    inRule = true;
+    await tester.tap(find.byKey(const Key('group.delete.g1')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('group.confirmDelete')));
+    await settle(tester);
+    expect(find.textContaining('A rule looks for it'), findsOneWidget);
+    expect(groups, isNotEmpty);
+    inRule = false;
     await tester.tap(find.byKey(const Key('group.delete.g1')));
     await settle(tester);
     await tester.tap(find.byKey(const Key('group.confirmDelete')));

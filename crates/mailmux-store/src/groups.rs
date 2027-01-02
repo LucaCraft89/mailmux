@@ -177,6 +177,8 @@ pub async fn update(
         .await
         .map_err(name_taken)?
         .rows_affected();
+    let user = sqlx::query_scalar("SELECT user_id FROM account_groups WHERE id = $1").bind(id).fetch_one(&mut **tx).await?;
+    crate::saved_queries::renamed(tx, UserId(user), crate::saved_queries::Named::Group, &[(old.name, name.to_string())]).await?;
     Ok((n > 0).then(|| AccountGroup { id, name: name.to_string(), account_ids: ids, addresses }))
 }
 

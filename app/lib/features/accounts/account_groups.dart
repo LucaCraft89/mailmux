@@ -228,7 +228,9 @@ class AccountGroupsSection extends ConsumerWidget {
     try {
       await ref.read(accountGroupsProvider.notifier).delete(g.id);
     } on ApiException catch (e) {
-      toasts.error(describeError(l, e));
+      toasts.error(
+        e.message == 'used_in_rule' ? l.usedInRule : describeError(l, e),
+      );
     }
   }
 

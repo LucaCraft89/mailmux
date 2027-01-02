@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 mailmux-core.workspace = true
+mailmux-search.workspace = true
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "chrono", "json", "migrate", "macros"] }
 tokio.workspace = true
 serde.workspace = true

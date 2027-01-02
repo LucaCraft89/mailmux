@@ -3498,6 +3498,7 @@ dependencies = [
  "chrono",
  "hex",
  "mailmux-core",
+ "mailmux-search",
  "serde",
  "serde_json",
  "sha2 0.10.9",

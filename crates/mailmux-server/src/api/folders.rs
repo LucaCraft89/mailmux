@@ -4,6 +4,7 @@ use axum::extract::{Path, State};
 use axum::Json;
 use mailmux_core::{AccountId, FolderChange, ProviderError, FOLDER_BAD_NAME, FOLDER_EXISTS, FOLDER_NOT_EMPTY};
 use mailmux_store::accounts::{self, Account, Mailbox};
+use mailmux_store::saved_queries;
 use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
@@ -59,6 +60,7 @@ pub async fn delete(State(st): State<AppState>, user: AuthUser, Path(id): Path<U
         .fetch_one(&mut *tx)
         .await
         .map_err(anyhow::Error::from)?;
+    let used = used || saved_queries::in_a_rule(&mut tx, user.id, saved_queries::Named::Folder, &b.name).await?;
     tx.commit().await?;
     if used {
         return Err(ApiError::Conflict("folder_in_rule".into()));
@@ -92,14 +94,20 @@ async fn change(st: &AppState, user: &AuthUser, acc: Account, change: FolderChan
             accounts::move_mailbox(&mut tx, acc.id, remote_id, now).await?;
         }
         // The change is made; without the list it shows after the next sync.
-        match provider.list_mailboxes().await {
+        let prefs = match provider.list_mailboxes().await {
             Ok(list) => accounts::sync_mailboxes(&mut tx, user, acc.id, &list).await?,
-            Err(e) => tracing::warn!(error = %e, "cannot list the folders after a change"),
-        }
+            Err(e) => {
+                tracing::warn!(error = %e, "cannot list the folders after a change");
+                None
+            }
+        };
         let all = accounts::list_mailboxes(&mut tx, Some(acc.id)).await?;
         tx.commit().await?;
         st.sync.sync_now(acc.id);
         st.notify(user, Event::Changed { seq_hint: None });
+        if let Some(revision) = prefs {
+            st.notify(user, Event::PrefsChanged { revision });
+        }
         Ok::<_, ApiError>(now.and_then(|now| all.into_iter().find(|b| b.remote_id == now)))
     });
     run.await.map_err(anyhow::Error::from)?
