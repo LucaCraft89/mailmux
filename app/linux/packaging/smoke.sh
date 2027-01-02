@@ -13,6 +13,12 @@ shift
 app=$!
 trap 'kill $app 2> /dev/null || true' EXIT
 window=$(timeout 60 xdotool search --sync --name '^Mailmux$' | tail -1)
+# Without a window `import` would wait for a click, and the job with it.
+if [ -z "$window" ]; then
+  echo "no window after a minute; still running: $(kill -0 $app 2> /dev/null && echo yes || echo no)" >&2
+  timeout 20 import -window root "$picture" || true
+  exit 1
+fi
 sleep 10
 import -window "$window" "$picture"
 kill -0 $app
