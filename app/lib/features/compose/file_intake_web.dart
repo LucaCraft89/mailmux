@@ -75,5 +75,17 @@ Future<List<PickedFile>> _read(web.FileList list) async {
   return out;
 }
 
-/// The web listens on the document instead (see [installFileIntake]).
-Widget wrapDropTarget(Widget child) => child;
+/// The composer listens on the document instead (see [installFileIntake]).
+///
+/// The desktop plugin listens on the web too. It fails on anything that is
+/// no file, and keeps dropped files in memory. All that is wanted of it is
+/// that a file dropped outside the composer does not replace the app.
+Widget wrapDropTarget(Widget child) {
+  final stay = ((web.DragEvent e) => e.preventDefault()).toJS;
+  web.window
+    ..ondragenter = stay
+    ..ondragover = stay
+    ..ondragleave = null
+    ..ondrop = stay;
+  return child;
+}

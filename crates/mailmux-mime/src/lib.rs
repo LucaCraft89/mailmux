@@ -37,7 +37,7 @@ pub use subject::normalize_subject;
 pub use auto_reply::{is_automatic, may_auto_reply};
 pub use category::{classify, Category};
 pub use certified::{Certified, CertifiedKind};
-pub use charset::decode_text;
+pub use charset::{decode_as, decode_text};
 pub use delivery::{delivery, Delivery};
 pub use booking::{event_file, bookings, Booking};
 pub use code::login_code;

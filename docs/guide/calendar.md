@@ -43,7 +43,8 @@ have no counterpart in Outlook; Mailmux says so and adds nothing.
 
 Mailmux fills your address book as you send and receive mail. In **Settings, Contacts** you
 can correct names, import a vCard file, join several addresses of one person, merge
-duplicates and make groups.
+duplicates and make groups. The download button saves the list you see as a vCard file,
+for your phone, another program or another Mailmux.
 
 **CardDAV** (Nextcloud, iCloud, Fastmail) brings in your existing address book every six
 hours. Changes you make in Mailmux stay in Mailmux, unless you turn on **Save my changes

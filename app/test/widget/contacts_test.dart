@@ -98,6 +98,9 @@ void main() {
       });
     }
     if (p == '/api/v1/contacts/duplicates') return jsonResponse(same);
+    if (p == '/api/v1/contacts/export') {
+      return http.Response('cards ${req.url.query}', 200);
+    }
     if (p == '/api/v1/contacts/import') {
       return jsonResponse({'imported': 2, 'duplicates': 0});
     }
@@ -190,6 +193,11 @@ void main() {
     await settle(tester);
     expect(writes.last.method, 'DELETE');
     expect(find.text('The Shop'), findsNothing);
+    await tester.tap(find.text('Undo'));
+    await settle(tester);
+    expect(writes.last.method, 'PUT');
+    expect(jsonDecode(writes.last.body), containsPair('name', 'The Shop'));
+    expect(find.text('The Shop'), findsOneWidget);
   });
 
   testWidgets('adds a contact, checking the address', (tester) async {
@@ -273,6 +281,7 @@ void main() {
   });
 
   testWidgets('imports a vCard file', (tester) async {
+    Uint8List? old;
     var file = 'BEGIN:VCARD\nFN:A\nEMAIL:a@x.example\nEND:VCARD\n';
     await open(
       tester,
@@ -281,7 +290,7 @@ void main() {
           ({required images}) async => [
             PickedFile(
               'contacts.vcf',
-              Uint8List.fromList(utf8.encode(file)),
+              old ?? Uint8List.fromList(utf8.encode(file)),
               'text/vcard',
             ),
           ],
@@ -293,11 +302,38 @@ void main() {
     expect(jsonDecode(writes.single.body), {'text': file});
     expect(textContaining('2 contacts imported'), findsWidgets);
 
+    // Not UTF-8: the server reads the file itself.
+    old = latin1.encode('BEGIN:VCARD\nFN:Nicolò\nEMAIL:n@x.example\n');
+    await tester.tap(find.byKey(const Key('contacts.import')));
+    await settle(tester);
+    expect(jsonDecode(writes.last.body), {'data': base64Encode(old)});
+    writes.removeLast();
+
+    old = null;
     file = 'not a card';
     await tester.tap(find.byKey(const Key('contacts.import')));
     await settle(tester);
     expect(writes, hasLength(1));
     expect(textContaining('not a vCard'), findsWidgets);
+  });
+
+  testWidgets('saves the list on screen as a file', (tester) async {
+    final got = <String, String>{};
+    await open(
+      tester,
+      overrides: [
+        contactsSaverProvider.overrideWithValue((name, bytes) async {
+          got[name] = utf8.decode(bytes);
+          return '/home/x/$name';
+        }),
+      ],
+    );
+    await tester.tap(find.text('Saved'));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('contacts.export')));
+    await settle(tester);
+    expect(got, {'contacts.vcf': 'cards saved=true'});
+    expect(textContaining('/home/x/contacts.vcf'), findsWidgets);
   });
 
   testWidgets('groups: list, create, edit members, delete', (tester) async {

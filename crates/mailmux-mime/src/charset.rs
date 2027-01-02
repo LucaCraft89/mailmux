@@ -17,6 +17,11 @@ pub fn decode_text(bytes: &[u8]) -> String {
     decode(bytes, None)
 }
 
+/// Text with a declared charset, believed unless the bytes contradict it.
+pub fn decode_as(bytes: &[u8], declared: Option<&str>) -> String {
+    decode(bytes, declared)
+}
+
 /// `bytes` as text. `declared` is believed unless the bytes contradict it.
 pub(crate) fn decode(bytes: &[u8], declared: Option<&str>) -> String {
     let name = declared.map(|d| d.split('*').next().unwrap_or(d).trim().trim_matches(['"', '\'']).to_ascii_lowercase()).unwrap_or_default();

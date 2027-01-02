@@ -1188,6 +1188,8 @@
       }
     }
   },
+  "contactsExport": "Save as vCard file",
+  "contactsExportEmpty": "There are no contacts to save.",
   "contactsImport": "Import vCard file",
   "contactsImported": "{count, plural, =0{No addresses found in the file} =1{1 contact imported} other{{count} contacts imported}}",
   "@contactsImported": {

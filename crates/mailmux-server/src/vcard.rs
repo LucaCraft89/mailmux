@@ -10,11 +10,29 @@ pub struct Entry {
     pub name: String,
 }
 
-/// Every EMAIL of every card, in file order, each with its card's name
-/// (FN, or N's given and family names when FN is missing).
+/// The program new cards name as their maker.
+const MAKER: &str = "-//Mailmux//EN";
+
+/// A card's addresses, and its name: FN, or N's given and family names when
+/// FN is missing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Card {
+    pub name: String,
+    pub emails: Vec<String>,
+    /// Mailmux wrote it: its addresses were one contact.
+    pub ours: bool,
+}
+
+/// Every EMAIL of every card, in file order, each with its card's name.
 pub fn parse(text: &str) -> Vec<Entry> {
+    cards(text).into_iter().flat_map(|c| c.emails.into_iter().map(move |email| Entry { email, name: c.name.clone() })).collect()
+}
+
+/// The cards in a file, those without an address too.
+pub fn cards(text: &str) -> Vec<Card> {
     let mut out = Vec::new();
     let mut in_card = false;
+    let mut ours = false;
     let (mut fn_name, mut n_name, mut emails) =
         (String::new(), String::new(), Vec::<String>::new());
     for line in unfold(text) {
@@ -30,6 +48,7 @@ pub fn parse(text: &str) -> Vec<Entry> {
         match prop.as_str() {
             "BEGIN" if value.eq_ignore_ascii_case("VCARD") => {
                 in_card = true;
+                ours = false;
                 fn_name.clear();
                 n_name.clear();
                 emails.clear();
@@ -41,13 +60,9 @@ pub fn parse(text: &str) -> Vec<Entry> {
                 } else {
                     fn_name.clone()
                 };
-                for e in emails.drain(..) {
-                    out.push(Entry {
-                        email: e,
-                        name: name.clone(),
-                    });
-                }
+                out.push(Card { name, emails: std::mem::take(&mut emails), ours });
             }
+            "PRODID" if in_card => ours = value.trim() == MAKER,
             "FN" if in_card => fn_name = clean(&unescape(&value)),
             "N" if in_card => {
                 // family;given;additional;prefix;suffix
@@ -76,7 +91,7 @@ pub fn parse(text: &str) -> Vec<Entry> {
 
 /// A new card (3.0, which every server takes).
 pub fn new_card(uid: &str, name: &str, emails: &[String]) -> String {
-    let mut out = String::from("BEGIN:VCARD\r\nVERSION:3.0\r\nPRODID:-//Mailmux//EN\r\n");
+    let mut out = format!("BEGIN:VCARD\r\nVERSION:3.0\r\nPRODID:{MAKER}\r\n");
     line(&mut out, &format!("UID:{uid}"));
     line(&mut out, &format!("FN:{}", escape(name)));
     line(&mut out, &n_of(name));
@@ -200,7 +215,7 @@ fn unfold(text: &str) -> Vec<String> {
     lines
 }
 
-/// Undoes vCard 2.1 quoted-printable; everything else is taken as UTF-8.
+/// Undoes vCard 2.1 quoted-printable, in the charset it names.
 fn decode(value: &str, params: &[String]) -> String {
     if !params
         .iter()
@@ -222,7 +237,7 @@ fn decode(value: &str, params: &[String]) -> String {
         out.push(b[i]);
         i += 1;
     }
-    String::from_utf8_lossy(&out).into_owned()
+    mailmux_mime::decode_as(&out, params.iter().find_map(|p| p.strip_prefix("CHARSET=")))
 }
 
 /// Splits a structured value on `;` that is not escaped.
@@ -348,6 +363,22 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn old_charsets() {
+        let v = "BEGIN:VCARD\nVERSION:2.1\nFN;CHARSET=ISO-8859-1;ENCODING=QUOTED-PRINTABLE:Nicol=F2 Ferri\nEMAIL:nf@x.example\nEND:VCARD\n\
+                 BEGIN:VCARD\nVERSION:2.1\nFN;ENCODING=QUOTED-PRINTABLE;CHARSET=windows-1250:=A3ukasz\nEMAIL:l@x.example\nEND:VCARD\n";
+        assert_eq!(parse(v).into_iter().map(|e| e.name).collect::<Vec<_>>(), ["Nicolò Ferri", "Łukasz"]);
+    }
+
+    #[test]
+    fn own_cards_are_told_apart() {
+        let both = ["a@x.example".to_string(), "b@x.example".to_string()];
+        let theirs = "BEGIN:VCARD\nPRODID:-//Other//EN\nFN:B\nEMAIL:a@x.example\nEMAIL:b@x.example\nEND:VCARD\n";
+        let all = cards(&format!("{}{theirs}", new_card("1", "Anna; B", &both)));
+        assert_eq!(all[0], Card { name: "Anna; B".into(), emails: both.to_vec(), ours: true });
+        assert_eq!(all[1], Card { name: "B".into(), emails: both.to_vec(), ours: false });
     }
 
     #[test]

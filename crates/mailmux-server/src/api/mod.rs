@@ -193,6 +193,7 @@ pub fn router(state: AppState) -> Router {
         .route("/carddav/{id}", patch(carddav::update).delete(carddav::delete))
         .route("/carddav/{id}/sync", post(carddav::sync))
         .route("/contacts/book", get(contacts::book))
+        .route("/contacts/export", get(contacts::export))
         .route("/contacts/duplicates", get(contacts::duplicates))
         .route(
             "/contacts/import",
