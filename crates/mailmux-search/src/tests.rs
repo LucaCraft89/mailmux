@@ -532,6 +532,13 @@ fn joined_words_are_looked_for_by_their_parts_too() {
 }
 
 #[test]
+fn a_word_of_many_pieces_costs_little() {
+    assert_eq!(build_where(&parse(&"a*".repeat(300)).unwrap(), 1).params.len(), 1);
+    let many: String = (0..300).map(|n| format!("w{n}*")).collect();
+    assert_eq!(build_where(&parse(&many).unwrap(), 1).params.len(), 40);
+}
+
+#[test]
 fn a_star_asks_for_what_begins_so() {
     let f = sql("report_fin*", 1);
     assert_eq!(f.sql.matches("|| ':*'").count(), 2);

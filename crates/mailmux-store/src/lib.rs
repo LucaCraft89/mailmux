@@ -137,6 +137,14 @@ impl Store {
         Ok(tx)
     }
 
+    /// Like [`Store::user_tx`], for what somebody waits for and may have asked
+    /// in a way that takes forever: each statement ends after 20 seconds.
+    pub async fn search_tx(&self, user: UserId) -> Result<Tx> {
+        let mut tx = self.user_tx(user).await?;
+        sqlx::query("SET LOCAL statement_timeout = '20s'").execute(&mut *tx).await?;
+        Ok(tx)
+    }
+
     /// Begin a cross-user transaction for background jobs (sync scheduler).
     /// Never call from a request handler.
     pub async fn system_tx(&self) -> Result<Tx> {
@@ -168,6 +176,19 @@ pub(crate) mod testutil {
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    #[ignore = "needs postgres"]
+    async fn a_search_ends() {
+        let store = super::testutil::store().await;
+        let mut tx = store.search_tx(mailmux_core::UserId::new()).await.unwrap();
+        let limit: String = sqlx::query_scalar("SHOW statement_timeout").fetch_one(&mut *tx).await.unwrap();
+        assert_eq!(limit, "20s");
+        tx.rollback().await.unwrap();
+        // The next to use the connection has none.
+        let limit: String = sqlx::query_scalar("SHOW statement_timeout").fetch_one(store.pool()).await.unwrap();
+        assert_eq!(limit, "0");
+    }
+
     #[tokio::test]
     #[ignore = "needs postgres"]
     async fn queries_are_not_compiled() {

@@ -33,7 +33,7 @@ pub async fn list(State(st): State<AppState>, user: AuthUser, Query(p): Query<Pa
         return Err(ApiError::BadRequest("unknown kind".into()));
     }
     let node = mailmux_search::parse(&p.q).map_err(|e| ApiError::BadRequest(e.to_string()))?;
-    let mut tx = st.store.user_tx(user.id).await?;
+    let mut tx = st.store.search_tx(user.id).await?;
     let within = within(&mut tx, p.account, p.address.as_deref(), p.group).await?;
     let after = match (p.before, p.before_id, p.before_n) {
         (Some(date), Some(message_id), Some(n)) => Some(files::After { date, message_id, n }),

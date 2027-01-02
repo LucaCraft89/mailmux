@@ -312,6 +312,18 @@ fn compressible(_: StatusCode, _: Version, headers: &HeaderMap, _: &Extensions) 
         )
 }
 
+/// `Content-Disposition` for a file that is always saved, never shown. A header
+/// is ASCII: other names are in it as RFC 6266 says, next to a plain one.
+fn download_as(name: &str) -> String {
+    let plain: String = name.chars().map(|c| if c.is_ascii() && !c.is_ascii_control() && !matches!(c, '"' | '\\' | '%') { c } else { '_' }).collect();
+    if plain == name {
+        return format!("attachment; filename=\"{name}\"");
+    }
+    let encoded: String =
+        name.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { char::from(b).to_string() } else { format!("%{b:02X}") }).collect();
+    format!("attachment; filename=\"{plain}\"; filename*=UTF-8''{encoded}")
+}
+
 /// CSP for the web app. Mail HTML is shown in sandboxed srcdoc iframes, which
 /// inherit this policy, so remote content stays blocked there too.
 /// The PDF viewer starts its worker from a blob; that inherits this policy
@@ -335,6 +347,15 @@ async fn version(_: auth::AuthUser) -> axum::Json<serde_json::Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_download_keeps_its_name() {
+        assert_eq!(download_as("bill 1.pdf"), "attachment; filename=\"bill 1.pdf\"");
+        assert_eq!(download_as("perché 50%.pdf"), "attachment; filename=\"perch_ 50_.pdf\"; filename*=UTF-8''perch%C3%A9%2050%25.pdf");
+        for name in ["città\r\nX: y", "\"quoted\\\"", "日本語\0", "😀"] {
+            assert!(HeaderValue::try_from(download_as(name)).is_ok(), "{name}");
+        }
+    }
 
     #[test]
     fn compresses_text_but_not_streams_or_files() {

@@ -59,6 +59,8 @@
 - **`winmail.dat` is unpacked**: the files that Outlook wraps in it show as what they are. One with nothing
   inside but Outlook's formatting no longer shows at all
 - **Android**: a long press on the app's icon offers *New message*, *Search* and *Starred*
+- **Files with an accent or other special letter in their name open and download.** The server answered with
+  an error, for `perché.pdf` as for `übersicht.docx`
 - **Join a video call from its invitation**: a button for Meet, Teams, Zoom, Webex and a few others
 - **Search finds more:** parts of joined words (`report` finds `report_final_v2.pdf`, `example` finds
   `www.example.org`), words in Chinese, Japanese and other scripts without spaces, and beginnings of words with
