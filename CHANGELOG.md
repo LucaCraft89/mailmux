@@ -4,7 +4,7 @@
 
 - **Notes on a conversation**: *Add a note* in its menu, for what you want to remember about it. Only
   you see it: it is never sent, and assistants cannot read it. The list shows which conversations
-  have one, and `has:note` or `note:invoice` finds them
+  have one, and `has:note` or `note:invoice` finds them. Rules that clean up leave them alone
 - On a full disk or quota, every try to store a message left half a file behind in the data folder
 
 ## 0.1.0-beta.9
