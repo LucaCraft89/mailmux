@@ -52,6 +52,7 @@ class PrefsServer {
 Future<ProviderContainer> start(
   PrefsServer server, [
   Map<String, Object> local = const {},
+  Future<String?> Function()? zone,
 ]) async {
   SharedPreferences.setMockInitialValues(local);
   final prefs = await SharedPreferences.getInstance();
@@ -65,6 +66,7 @@ Future<ProviderContainer> start(
         }),
       ),
       offlineStoreProvider.overrideWithValue(null),
+      deviceZoneProvider.overrideWithValue(zone ?? () async => null),
       sseClientProvider.overrideWithValue(SilentSse()),
       httpClientProvider.overrideWithValue(
         RecordingClient((r) async => server.handle(r), []),
@@ -118,6 +120,31 @@ void main() {
       },
     ]);
     expect(c.read(uiPrefsProvider).revision, 4);
+  });
+
+  test('the server learns where the user is, once a place', () async {
+    var here = 'Europe/Rome';
+    final server = PrefsServer()
+      ..revision = 1
+      ..doc = {'time_zone': 'Europe/Rome'};
+    final c = await start(server, const {}, () async => here);
+    await idle();
+    expect(server.patches, isEmpty);
+
+    // Another device is somewhere else: no quarrel about it.
+    server
+      ..revision = 2
+      ..doc = {'time_zone': 'Asia/Tokyo'};
+    c.read(uiPrefsProvider.notifier).onRemoteRevision(2);
+    await idle();
+    expect(server.patches, isEmpty);
+
+    here = 'Europe/London';
+    await c.read(uiPrefsProvider.notifier).refresh();
+    await idle();
+    expect(server.patches, [
+      {'time_zone': 'Europe/London'},
+    ]);
   });
 
   test('changes made offline are kept and sent on reconnect', () async {

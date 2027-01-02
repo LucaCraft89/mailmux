@@ -7,6 +7,7 @@ import '../../features/auth/session_controller.dart';
 import '../../features/theme/theme_controller.dart';
 import '../api/api_error.dart';
 import '../api/json.dart';
+import '../time_zone/time_zone.dart';
 
 /// The synced UI preferences as this client sees them: the server's document
 /// with any changes not yet sent laid over it.
@@ -57,6 +58,11 @@ Json combinePatches(Json older, Json newer) {
   return out;
 }
 
+/// Where this device is; null (in tests) to say nothing.
+final deviceZoneProvider = Provider<Future<String?> Function()>(
+  (_) => timeZoneHere,
+);
+
 final uiPrefsProvider = NotifierProvider<UiPrefsController, UiPrefs>(
   UiPrefsController.new,
 );
@@ -91,6 +97,7 @@ class UiPrefsController extends Notifier<UiPrefs> {
     _pending = {};
     _sending = false;
     _loaded = false;
+    _zone = null;
     if (session == null) return const UiPrefs();
     final sp = ref.read(sharedPreferencesProvider);
     try {
@@ -130,6 +137,26 @@ class UiPrefsController extends Notifier<UiPrefs> {
       return; // Offline: keep the cached copy.
     }
     await _flush();
+    await _tellZone(user);
+  }
+
+  /// What this client has told, or seen to be known already.
+  String? _zone;
+
+  /// The server needs the user's time zone to know when the days in a rule
+  /// begin. Told once, and again when this device is somewhere else: two
+  /// devices in different places would otherwise correct each other for ever.
+  Future<void> _tellZone(String user) async {
+    final here = await ref.read(deviceZoneProvider)();
+    if (here == null ||
+        !ref.mounted ||
+        user != _user ||
+        !_loaded ||
+        here == _zone) {
+      return;
+    }
+    _zone = here;
+    if (state.at(['time_zone']) != here) await set(['time_zone'], here);
   }
 
   /// First sign-in with synced preferences: this device's settings from

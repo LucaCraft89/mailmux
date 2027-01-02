@@ -27,7 +27,7 @@ Type words, and combine them with operators as in Gmail:
 | `account:`, `group:work` | of an account or a group of accounts |
 | `category:promotions` | in a tab |
 | `trust:suspicious` | with this [badge](./safety#the-badge) |
-| `after:2026/01/31`, `before:` | from a day on, or before it, by the clock of your device |
+| `after:2026/01/31`, `before:` | from a day on, or before it, by the clock of your device (in rules and for assistants: of the one you used last) |
 | `newer_than:7d`, `older_than:1y` | by age: `d`, `m`, `y` |
 | `larger:10M`, `smaller:100K` | by size |
 

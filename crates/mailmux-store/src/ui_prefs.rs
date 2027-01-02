@@ -27,6 +27,14 @@ pub async fn get(tx: &mut Tx) -> Result<UiPrefs> {
     })
 }
 
+/// Where the user is, as their apps said last: the name of a time zone, or an
+/// offset (`+02:00`).
+pub async fn time_zone(tx: &mut Tx, user: UserId) -> Result<Option<String>> {
+    let zone: Option<Option<String>> =
+        sqlx::query_scalar("SELECT doc->>'time_zone' FROM ui_prefs WHERE user_id = $1").bind(user.0).fetch_optional(&mut **tx).await?;
+    Ok(zone.flatten())
+}
+
 /// Merges `patch` (a JSON object; `null` removes a key) into the user's
 /// document and bumps the revision. Concurrent patches are serialized.
 pub async fn patch(tx: &mut Tx, user: UserId, patch: &Value) -> Result<UiPrefs> {

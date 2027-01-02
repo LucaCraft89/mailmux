@@ -166,7 +166,7 @@ pub async fn update(
         // What the rule no longer means must not be cleaned up by it.
         let waiting = rules::waiting(&mut tx, id).await?;
         if !waiting.is_empty() {
-            let still = hits(&mut tx, &r, &waiting).await?;
+            let still = hits(&mut tx, user.id, &r, &waiting).await?;
             rules::keep_waiting(&mut tx, id, &still).await?;
         }
     }
@@ -318,20 +318,21 @@ pub(crate) struct Run {
 }
 
 /// Which of `ids` the rule is about.
-async fn hits(tx: &mut Tx, rule: &Rule, ids: &[Uuid]) -> ApiResult<Vec<Uuid>> {
+async fn hits(tx: &mut Tx, user: UserId, rule: &Rule, ids: &[Uuid]) -> ApiResult<Vec<Uuid>> {
     let node = mailmux_search::parse(&rule.query).map_err(|e| ApiError::BadRequest(e.to_string()))?;
     if matches_everything(&node) && !all_of_account(&rule.query, rule.account_id) {
         return Ok(Vec::new());
     }
     let filter = mailmux_search::build_where(&node, 2);
-    let mut where_sql = filter.sql.clone();
+    let mut where_sql = filter.sql;
     match (rule.account_id, &rule.address) {
         (Some(a), Some(x)) => where_sql.push_str(&format!(" AND {}", mailmux_store::groups::address_filter(a, x))),
         // A Uuid prints as hex and dashes: safe to inline.
         (Some(a), None) => where_sql.push_str(&format!(" AND m.account_id = '{a}'::uuid")),
         (None, _) => {}
     }
-    let params = filter.params.clone();
+    let tz = super::mail::zone_for(tx, user, &filter.params).await?;
+    let params = filter.params;
     let found = rules::matching(
         tx,
         &where_sql,
@@ -341,7 +342,7 @@ async fn hits(tx: &mut Tx, rule: &Rule, ids: &[Uuid]) -> ApiResult<Vec<Uuid>> {
                     mailmux_search::SqlParam::Text(s) => q.bind(s),
                     mailmux_search::SqlParam::Int4(i) => q.bind(i),
                     mailmux_search::SqlParam::Int8(i) => q.bind(i),
-                    mailmux_search::SqlParam::Date(d) => q.bind(super::mail::day_text(d, None)),
+                    mailmux_search::SqlParam::Date(d) => q.bind(super::mail::day_text(d, tz.as_deref())),
                 };
             }
             q
@@ -355,7 +356,7 @@ async fn hits(tx: &mut Tx, rule: &Rule, ids: &[Uuid]) -> ApiResult<Vec<Uuid>> {
 impl Run {
     /// Match `rule` against `ids` and act on the matches. Returns how many matched.
     async fn rule(&mut self, tx: &mut Tx, user: UserId, rule: &Rule, ids: &[Uuid]) -> ApiResult<usize> {
-        let hits = hits(tx, rule, ids).await?;
+        let hits = hits(tx, user, rule, ids).await?;
         if hits.is_empty() {
             return Ok(0);
         }

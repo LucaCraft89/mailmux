@@ -29,7 +29,7 @@ use uuid::Uuid;
 use crate::api::auth::{bearer, token_hash};
 use crate::api::actions::ThreadOp;
 use crate::api::drafts::DraftContent;
-use crate::api::mail::{bind, load_raw};
+use crate::api::mail::{bind, zone_for, load_raw};
 use crate::api::rules::Run;
 use crate::api::send::parse_recipient;
 use crate::error::{ApiError, ApiResult};
@@ -495,20 +495,22 @@ pub(super) async fn search_mail(st: &AppState, agent: &Agent, args: &Value) -> A
         ),
         None => None,
     };
+    let tz = zone_for(&mut tx, agent.user_id, &filter.params).await?;
+    let tz = tz.as_deref();
     let mut pending = 0;
     let found = match meant {
         Some((e, to)) => {
             let Some(access) = agents::access_sql(agent, account) else { return Err(ApiError::NotFound) };
             let next = filter.params.len() + 1;
             let near =
-                vectors::nearest(&mut tx, &format!("({where_sql}) AND {access}"), |q| bind(q, filter.params, None), next, e.model(), &to, limit).await?;
+                vectors::nearest(&mut tx, &format!("({where_sql}) AND {access}"), |q| bind(q, filter.params, tz), next, e.model(), &to, limit).await?;
             let ids: Vec<Uuid> = e.good(near).into_iter().map(|t| t.1 .0).collect();
             let mut found = agents::search(&mut tx, agent, "m.id = ANY($4)", |q| q.bind(ids.clone()), account, None, limit).await?;
             found.sort_by_key(|m| ids.iter().position(|i| *i == m.id.0));
             pending = vectors::pending(&mut tx, e.model(), e.outside).await?;
             found
         }
-        None => agents::search(&mut tx, agent, &where_sql, |q| bind(q, filter.params, None), account, before, limit + 1).await?,
+        None => agents::search(&mut tx, agent, &where_sql, |q| bind(q, filter.params, tz), account, before, limit + 1).await?,
     };
     tx.commit().await?;
     let more = found.len() as i64 > limit;
