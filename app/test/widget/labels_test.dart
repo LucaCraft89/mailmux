@@ -97,7 +97,7 @@ void main() {
     );
     final dests = tester
         .widgetList<NavigationDrawerDestination>(
-          find.byType(NavigationDrawerDestination),
+          find.bySubtype<NavigationDrawerDestination>(),
         )
         .toList();
     expect(dests[drawer.selectedIndex!].key, const Key('drawer.label.L1'));

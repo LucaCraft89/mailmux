@@ -7,6 +7,7 @@ import '../../core/api/models.dart';
 import '../../l10n/l10n.dart';
 import '../accounts/account_scope.dart';
 import 'mail_controllers.dart';
+import 'mail_drag.dart';
 import 'mail_view.dart';
 import 'tabs.dart';
 import '../theme/theme_settings.dart';
@@ -109,25 +110,29 @@ class InboxTabs extends ConsumerWidget {
           padding: const EdgeInsets.symmetric(horizontal: 8),
           children: [
             for (final c in tabOrder(own))
-              _Tab(
-                key: Key('inbox.tab.$c'),
-                icon: categoryIcon(c),
-                name: tabName(l, c, own),
-                // Own tabs share one icon.
-                showName:
-                    box.maxWidth >= 640 ||
-                    c == current ||
-                    !inboxCategories.contains(c),
-                count: c == 'primary' ? 0 : counts?[c] ?? 0,
-                selected: c == current,
-                color: color,
-                onTap: () {
-                  if (c == current) return;
-                  Haptics.tick(ref);
-                  ref
-                      .read(selectedViewProvider.notifier)
-                      .select(view.withCategory(c == 'primary' ? null : c));
-                },
+              MailDropTarget(
+                on: TabDrop(c, tabName(l, c, own)),
+                radius: 12,
+                child: _Tab(
+                  key: Key('inbox.tab.$c'),
+                  icon: categoryIcon(c),
+                  name: tabName(l, c, own),
+                  // Own tabs share one icon.
+                  showName:
+                      box.maxWidth >= 640 ||
+                      c == current ||
+                      !inboxCategories.contains(c),
+                  count: c == 'primary' ? 0 : counts?[c] ?? 0,
+                  selected: c == current,
+                  color: color,
+                  onTap: () {
+                    if (c == current) return;
+                    Haptics.tick(ref);
+                    ref
+                        .read(selectedViewProvider.notifier)
+                        .select(view.withCategory(c == 'primary' ? null : c));
+                  },
+                ),
               ),
           ],
         ),

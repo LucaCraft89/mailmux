@@ -23,6 +23,7 @@ coloured dot on the sender's picture shows the account.
 | Archive, delete | Swipe left or right | Buttons in the row, or `e` and `#` |
 | Next tab | A swipe that is set to *Nothing* in Settings, Swipes and buttons | Click the tab |
 | Several at once | Tap the pictures, then the bar at the top | Tick them, or `x` |
+| File it | *Move to…* in the three dots | Drag the row onto a folder, label or tab |
 | Star | The star | The star, or `s` |
 | Everything else | The three dots | The three dots, or the right mouse button |
 
