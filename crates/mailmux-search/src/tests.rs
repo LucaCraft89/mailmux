@@ -492,7 +492,7 @@ fn sql_big_example() {
         2,
     );
     let expected = format!(
-        "(m.from_addr ILIKE $2 OR unaccent(m.from_name) ILIKE unaccent($2)) AND NOT COALESCE({}, FALSE) AND (unaccent(m.subject) ILIKE unaccent($4) OR unaccent(m.subject) ILIKE unaccent($5)) AND m.size > $6 AND m.date >= $7",
+        "(m.from_addr ILIKE $2 OR unaccent(m.from_name) ILIKE unaccent($2)) AND NOT COALESCE({}, FALSE) AND (unaccent(m.subject) ILIKE unaccent($4) OR unaccent(m.subject) ILIKE unaccent($5)) AND m.size > $6 AND m.date >= $7::text::timestamptz",
         label(3)
     );
     assert_eq!(f.sql, expected);
@@ -628,7 +628,7 @@ fn sql_dates_sizes_ages_account() {
     );
     assert_eq!(
         f.sql,
-        "m.date < $1 AND m.date < now() - make_interval(months => $2) AND m.date >= now() - make_interval(weeks => $3) AND m.size < $4 AND m.account_id IN (SELECT id FROM accounts WHERE email ILIKE $5 OR display_name ILIKE $5)"
+        "m.date < $1::text::timestamptz AND m.date < now() - make_interval(months => $2) AND m.date >= now() - make_interval(weeks => $3) AND m.size < $4 AND m.account_id IN (SELECT id FROM accounts WHERE email ILIKE $5 OR display_name ILIKE $5)"
     );
     assert_eq!(
         f.params,

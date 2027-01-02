@@ -334,7 +334,7 @@ async fn hits(tx: &mut Tx, rule: &Rule, ids: &[Uuid]) -> ApiResult<Vec<Uuid>> {
                     mailmux_search::SqlParam::Text(s) => q.bind(s),
                     mailmux_search::SqlParam::Int4(i) => q.bind(i),
                     mailmux_search::SqlParam::Int8(i) => q.bind(i),
-                    mailmux_search::SqlParam::Date(d) => q.bind(d),
+                    mailmux_search::SqlParam::Date(d) => q.bind(super::mail::day_text(d, None)),
                 };
             }
             q

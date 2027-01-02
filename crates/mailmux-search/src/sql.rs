@@ -269,11 +269,11 @@ impl Builder {
             },
             Term::Before(d) => {
                 let p = self.push(SqlParam::Date(*d));
-                format!("m.date < {p}")
+                format!("m.date < {p}::text::timestamptz")
             }
             Term::After(d) => {
                 let p = self.push(SqlParam::Date(*d));
-                format!("m.date >= {p}")
+                format!("m.date >= {p}::text::timestamptz")
             }
             Term::OlderThan(a) => self.age("<", *a),
             Term::NewerThan(a) => self.age(">=", *a),
