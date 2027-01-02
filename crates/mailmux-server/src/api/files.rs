@@ -26,6 +26,8 @@ pub struct Params {
     before: Option<DateTime<Utc>>,
     before_id: Option<Uuid>,
     before_n: Option<i64>,
+    /// As for a search.
+    tz: Option<String>,
 }
 
 pub async fn list(State(st): State<AppState>, user: AuthUser, Query(p): Query<Params>) -> ApiResult<Json<Vec<files::File>>> {
@@ -42,7 +44,7 @@ pub async fn list(State(st): State<AppState>, user: AuthUser, Query(p): Query<Pa
     let filter = mailmux_search::build_where(&node, files::FIRST_PLACEHOLDER);
     let where_sql = scoped(&filter.sql, &node, within.as_deref());
     let limit = p.limit.unwrap_or(50).clamp(1, 200);
-    let found = files::list(&mut tx, &where_sql, |q| bind(q, filter.params), p.kind.as_deref(), after, limit).await?;
+    let found = files::list(&mut tx, &where_sql, |q| bind(q, filter.params, p.tz.as_deref()), p.kind.as_deref(), after, limit).await?;
     tx.commit().await?;
     Ok(Json(found))
 }

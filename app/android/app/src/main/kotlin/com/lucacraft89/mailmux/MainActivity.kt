@@ -60,6 +60,9 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mailmux/time_zone").setMethodCallHandler { _, result ->
+            result.success(java.util.TimeZone.getDefault().id)
+        }
         lock = AppLock(this).also { MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mailmux/app_lock").setMethodCallHandler(it) }
         speech = Speech(this).also { MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mailmux/speech").setMethodCallHandler(it) }
         print = MailPrint(this).also { MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mailmux/print").setMethodCallHandler(it) }

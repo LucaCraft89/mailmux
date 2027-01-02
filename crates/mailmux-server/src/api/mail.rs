@@ -8,7 +8,7 @@ use axum::http::header;
 use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, FixedOffset, NaiveDate, TimeZone, Utc};
 use futures::Stream;
 use mailmux_core::{AccountId, Flags, MailboxId, MessageId, RemoteAction, ThreadId};
 use mailmux_store::messages::{self, ThreadQuery, ThreadSummary};
@@ -135,7 +135,7 @@ pub async fn search_ids(State(st): State<AppState>, user: AuthUser, Query(p): Qu
     for node in std::iter::once(node.clone()).chain(mailmux_search::widened(&node)) {
         let filter = mailmux_search::build_where(&node, 2);
         let where_sql = scoped(&filter.sql, &node, within.as_deref());
-        ids = messages::search_thread_ids(&mut tx, &where_sql, |q| bind(q, filter.params), MAX_SELECT as i64 + 1).await?;
+        ids = messages::search_thread_ids(&mut tx, &where_sql, |q| bind(q, filter.params, p.tz.as_deref()), MAX_SELECT as i64 + 1).await?;
         if !ids.is_empty() {
             break;
         }
@@ -1104,6 +1104,8 @@ pub struct SearchParams {
     /// By what the plain words mean, best first.
     #[serde(default)]
     meaning: bool,
+    /// The user's time zone (see [`start_of`]).
+    tz: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -1142,7 +1144,7 @@ pub async fn search(State(st): State<AppState>, user: AuthUser, Query(p): Query<
             let filter = mailmux_search::build_where(&rest, 1);
             let where_sql = scoped(&filter.sql, &node, within.as_deref());
             let next = 1 + filter.params.len();
-            let found = vectors::nearest(&mut tx, &where_sql, |q| bind(q, filter.params), next, e.model(), &to, limit.min(MAX_BY_MEANING)).await?;
+            let found = vectors::nearest(&mut tx, &where_sql, |q| bind(q, filter.params, p.tz.as_deref()), next, e.model(), &to, limit.min(MAX_BY_MEANING)).await?;
             let ids: Vec<Uuid> = e.good(found).into_iter().map(|t| t.0 .0).collect();
             let page = messages::SearchPage { before: None, before_id: None, next_placeholder: 3 };
             let mut threads = messages::search_threads(&mut tx, "m.thread_id = ANY($2)", |q| q.bind(ids.clone()), MAX_BY_MEANING, page).await?;
@@ -1153,13 +1155,14 @@ pub async fn search(State(st): State<AppState>, user: AuthUser, Query(p): Query<
         }
     }
     let after = (p.before, p.before_id.map(ThreadId));
-    let mut threads = found(&mut tx, &node, within.as_deref(), after, limit).await?;
+    let tz = p.tz.as_deref();
+    let mut threads = found(&mut tx, &node, within.as_deref(), tz, after, limit).await?;
     let mut begins = false;
     if threads.is_empty() {
         // Nothing at all, not only on this page.
-        let none = after.0.is_none() || found(&mut tx, &node, within.as_deref(), (None, None), 1).await?.is_empty();
+        let none = after.0.is_none() || found(&mut tx, &node, within.as_deref(), tz, (None, None), 1).await?.is_empty();
         if let Some(wider) = mailmux_search::widened(&node).filter(|_| none) {
-            threads = found(&mut tx, &wider, within.as_deref(), after, limit).await?;
+            threads = found(&mut tx, &wider, within.as_deref(), tz, after, limit).await?;
             begins = !threads.is_empty();
         }
     }
@@ -1171,13 +1174,14 @@ async fn found(
     tx: &mut mailmux_store::Tx,
     node: &mailmux_search::Node,
     within: Option<&str>,
+    tz: Option<&str>,
     (before, before_id): (Option<DateTime<Utc>>, Option<ThreadId>),
     limit: i64,
 ) -> ApiResult<Vec<messages::ThreadSummary>> {
     let filter = mailmux_search::build_where(node, 2);
     let where_sql = scoped(&filter.sql, node, within);
     let page = messages::SearchPage { before, before_id, next_placeholder: 2 + filter.params.len() };
-    Ok(messages::search_threads(tx, &where_sql, |q| bind(q, filter.params), limit, page).await?)
+    Ok(messages::search_threads(tx, &where_sql, |q| bind(q, filter.params, tz), limit, page).await?)
 }
 
 /// Conversations found by meaning, at most: further ones hardly fit.
@@ -1219,13 +1223,31 @@ pub(super) fn scoped(filter: &str, node: &mailmux_search::Node, within: Option<&
 
 type PgQuery<'q> = sqlx::query::Query<'q, sqlx::Postgres, sqlx::postgres::PgArguments>;
 
-pub(super) fn bind(mut q: PgQuery<'_>, params: Vec<mailmux_search::SqlParam>) -> PgQuery<'_> {
+/// When a day begins for the user: `tz` is the name of their time zone, or an
+/// offset (`+02:00`) where that is all the app knows. None: by the database's
+/// clock.
+fn start_of(day: NaiveDate, tz: Option<&str>) -> Option<DateTime<Utc>> {
+    fn at<Z: TimeZone>(z: &Z, day: NaiveDate) -> Option<DateTime<Utc>> {
+        // Where the clocks change at midnight, the day begins an hour later.
+        (0..=3).find_map(|h| z.from_local_datetime(&day.and_hms_opt(h, 0, 0)?).earliest()).map(|t| t.to_utc())
+    }
+    let tz = tz?;
+    match tz.parse::<chrono_tz::Tz>() {
+        Ok(z) => at(&z, day),
+        Err(_) => at(&tz.parse::<FixedOffset>().ok()?, day),
+    }
+}
+
+pub(super) fn bind<'q>(mut q: PgQuery<'q>, params: Vec<mailmux_search::SqlParam>, tz: Option<&str>) -> PgQuery<'q> {
     for p in params {
         q = match p {
             mailmux_search::SqlParam::Text(s) => q.bind(s),
             mailmux_search::SqlParam::Int4(i) => q.bind(i),
             mailmux_search::SqlParam::Int8(i) => q.bind(i),
-            mailmux_search::SqlParam::Date(d) => q.bind(d),
+            mailmux_search::SqlParam::Date(d) => match start_of(d, tz) {
+                Some(t) => q.bind(t),
+                None => q.bind(d),
+            },
         };
     }
     q
@@ -1329,6 +1351,25 @@ mod within_tests {
         assert_eq!(at(&format!("{id}.3.2")), Ok((id.into(), vec![3, 2])));
         for bad in ["", ".3", "x.3", &format!("{id}."), &format!("{id}.-1"), &format!("{id}.3/4"), &format!("{id}{}", ".1".repeat(9))] {
             assert!(at(bad).is_err(), "{bad}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_day_begins_where_the_user_is() {
+        let at = |y, m, d, tz| start_of(NaiveDate::from_ymd_opt(y, m, d).unwrap(), tz).map(|t| t.format("%m-%d %H:%M").to_string());
+        assert_eq!(at(2027, 1, 2, Some("Europe/Rome")).as_deref(), Some("01-01 23:00"));
+        assert_eq!(at(2027, 7, 2, Some("Europe/Rome")).as_deref(), Some("07-01 22:00"));
+        assert_eq!(at(2027, 1, 2, Some("America/New_York")).as_deref(), Some("01-02 05:00"));
+        assert_eq!(at(2027, 1, 2, Some("+05:30")).as_deref(), Some("01-01 18:30"));
+        // No midnight that day.
+        assert_eq!(at(2023, 4, 28, Some("Africa/Cairo")).as_deref(), Some("04-27 22:00"));
+        for unknown in [None, Some(""), Some("CET+1"), Some("'; DROP"), Some("+99:00")] {
+            assert_eq!(at(2027, 1, 2, unknown), None, "{unknown:?}");
         }
     }
 }

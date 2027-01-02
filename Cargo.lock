@@ -3417,6 +3417,7 @@ dependencies = [
  "calamine",
  "cfb",
  "chrono",
+ "chrono-tz",
  "encoding_rs",
  "flate2",
  "futures",

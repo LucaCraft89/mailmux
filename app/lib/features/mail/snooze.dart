@@ -40,11 +40,12 @@ List<SnoozeChoice> snoozeChoices(DateTime now) {
 String formatSnooze(DateTime at, {required String locale, DateTime? now}) {
   final n = now ?? DateTime.now();
   final time = DateFormat.Hm(locale).format(at);
-  final days = DateTime(
+  // In UTC, where every day has 24 hours.
+  final days = DateTime.utc(
     at.year,
     at.month,
     at.day,
-  ).difference(DateTime(n.year, n.month, n.day)).inDays;
+  ).difference(DateTime.utc(n.year, n.month, n.day)).inDays;
   if (days >= 0 && days < 7) {
     return '${DateFormat.E(locale).format(at)} $time';
   }

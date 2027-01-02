@@ -102,7 +102,7 @@ class _FormState extends ConsumerState<_Form> {
     } else {
       _on = false;
       _first = today;
-      _last = today.add(const Duration(days: 7));
+      _last = DateTime(today.year, today.month, today.day + 7);
     }
     final all = {for (final a in widget.accounts) a.id};
     _accounts = was == null ? all : was.accounts.toSet().intersection(all);
