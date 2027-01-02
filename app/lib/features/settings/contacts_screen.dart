@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
+import '../../core/files/file_saver.dart';
 import '../../core/toast/toast.dart';
 import '../../core/widgets/sender_avatar.dart';
 import '../../l10n/l10n.dart';
@@ -39,6 +41,11 @@ final contactBookProvider = FutureProvider.autoDispose
           ),
     );
 
+final contactsSaverProvider =
+    Provider<Future<String?> Function(String name, Uint8List bytes)>(
+      (ref) => saveBytes,
+    );
+
 /// Asks for a name and saves [email] to the address book. With [existing]
 /// it edits that contact's name.
 Future<void> editContact(
@@ -64,7 +71,7 @@ Future<void> editContact(
   try {
     await ref.read(apiProvider).saveContact(r.email, r.name, others: r.others);
     toasts.show(l.contactSaved(r.email));
-    refreshContacts(ref);
+    if (context.mounted) refreshContacts(ref);
   } on ApiException catch (e) {
     toasts.error(describeError(l, e));
   }
@@ -105,10 +112,29 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
   Future<void> _remove(Contact c) async {
     final l = context.l10n;
     final toasts = context.toasts;
+    final api = ref.read(apiProvider);
+    // The offer to undo may outlive this screen.
+    Future<void> bringBack() async {
+      try {
+        await api.saveContact(
+          c.email,
+          c.name,
+          others: c.others,
+          saved: c.saved,
+        );
+        if (mounted) refreshContacts(ref);
+      } on ApiException catch (e) {
+        toasts.error(describeError(l, e));
+      }
+    }
+
     try {
-      await ref.read(apiProvider).hideContact(c.email);
-      refreshContacts(ref);
-      toasts.show(l.contactRemoved(c.email));
+      await api.hideContact(c.email);
+      if (mounted) refreshContacts(ref);
+      toasts.show(
+        l.contactRemoved(c.email),
+        action: ToastAction(l.undo, () => unawaited(bringBack())),
+      );
     } on ApiException catch (e) {
       toasts.error(describeError(l, e));
     }
@@ -119,23 +145,49 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
     final toasts = context.toasts;
     final files = await ref.read(filePickerProvider)(images: false);
     if (files.isEmpty) return;
-    final String text;
+    final file = files.first.bytes;
+    String? text;
     try {
-      text = utf8.decode(files.first.bytes, allowMalformed: true);
+      text = utf8.decode(file);
+      // UTF-16.
+      if (text.contains('\x00')) text = null;
     } on FormatException {
-      toasts.error(l.contactsImportNotVcard);
-      return;
+      // An old program's export: the server finds out what it is.
     }
-    if (!text.toUpperCase().contains('BEGIN:VCARD')) {
+    if (text != null && !text.toUpperCase().contains('BEGIN:VCARD')) {
       toasts.error(l.contactsImportNotVcard);
       return;
     }
     try {
-      final n = await ref.read(apiProvider).importVcard(text);
+      final n = await ref
+          .read(apiProvider)
+          .importVcard(text: text, file: text == null ? file : null);
       toasts.show(l.contactsImported(n));
-      refreshContacts(ref);
+      if (mounted) refreshContacts(ref);
     } on ApiException catch (e) {
       toasts.error(describeError(l, e));
+    }
+  }
+
+  /// Saves the list on screen as a file; with the groups, everyone.
+  Future<void> _export() async {
+    final l = context.l10n;
+    final toasts = context.toasts;
+    final save = ref.read(contactsSaverProvider);
+    try {
+      final file = await ref
+          .read(apiProvider)
+          .exportVcard(saved: _saved, written: _view == 3);
+      if (file.isEmpty) {
+        toasts.show(l.contactsExportEmpty);
+        return;
+      }
+      final path = await save('contacts.vcf', file);
+      toasts.show(path == null ? l.downloadStarted : l.savedTo(path));
+    } on ApiException catch (e) {
+      toasts.error(describeError(l, e));
+    } catch (_) {
+      toasts.error(l.errorUnexpected);
     }
   }
 
@@ -168,6 +220,12 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
             tooltip: l.contactsImport,
             icon: const Icon(Icons.upload_file),
             onPressed: _import,
+          ),
+          IconButton(
+            key: const Key('contacts.export'),
+            tooltip: l.contactsExport,
+            icon: const Icon(Icons.download),
+            onPressed: _export,
           ),
         ],
       ),

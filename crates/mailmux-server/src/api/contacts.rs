@@ -2,7 +2,10 @@
 //! the user adds, renames or imports from vCard files.
 
 use axum::extract::{Path, Query, State};
+use axum::http::header;
+use axum::response::IntoResponse;
 use axum::Json;
+use base64::Engine;
 use mailmux_store::carddav;
 use mailmux_store::contacts::{self, Book, Contact};
 use serde::Deserialize;
@@ -48,6 +51,16 @@ pub struct BookParams {
     offset: Option<i64>,
 }
 
+impl BookParams {
+    fn which(&self) -> Book {
+        match (self.saved, self.written) {
+            (true, _) => Book::Saved,
+            (_, true) => Book::WrittenTo,
+            _ => Book::Everyone,
+        }
+    }
+}
+
 /// The address book, a page at a time.
 pub async fn book(
     State(st): State<AppState>,
@@ -58,11 +71,7 @@ pub async fn book(
     let list = contacts::book(
         &mut tx,
         &p.q,
-        match (p.saved, p.written) {
-            (true, _) => Book::Saved,
-            (_, true) => Book::WrittenTo,
-            _ => Book::Everyone,
-        },
+        p.which(),
         p.limit.unwrap_or(100),
         p.offset.unwrap_or(0),
     )
@@ -78,6 +87,13 @@ pub struct SaveContact {
     name: String,
     /// Every other address of the same person; unchanged when left out.
     others: Option<Vec<String>>,
+    /// False only brings back one that was removed, as mail knows it.
+    #[serde(default = "yes")]
+    saved: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// Most addresses one person has.
@@ -117,6 +133,10 @@ pub async fn save(
     }
     let mut tx = st.store.user_tx(user.id).await?;
     let mut c = contacts::save(&mut tx, user.id, &email, &req.name).await?;
+    if !req.saved {
+        contacts::unsave(&mut tx, &c.email).await?;
+        c.saved = false;
+    }
     if set {
         contacts::set_others(&mut tx, user.id, &c.email, &others).await?;
     }
@@ -131,26 +151,39 @@ pub async fn save(
 
 /// Longest display name kept.
 const MAX_NAME: usize = 200;
-/// Largest vCard file taken: Apple exports carry photos.
-pub const MAX_IMPORT_BYTES: usize = 32 * 1024 * 1024;
+/// Largest request with a vCard file: 32 MiB of it, in base64. Apple
+/// exports carry photos.
+pub const MAX_IMPORT_BYTES: usize = 44 * 1024 * 1024;
 /// Most addresses one import takes.
 const MAX_IMPORT: usize = 20_000;
 
 #[derive(Deserialize)]
 pub struct ImportReq {
     /// The .vcf file's text.
+    #[serde(default)]
     text: String,
+    /// The file itself in base64, when its charset is not known.
+    data: Option<String>,
 }
 
 /// Saves every address in a vCard file. A name the user already gave an
 /// address is replaced by the card's; a card without a name leaves it.
+/// Addresses that were one contact when Mailmux wrote the file are again.
 pub async fn import(
     State(st): State<AppState>,
     user: AuthUser,
     Json(req): Json<ImportReq>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    let entries = crate::vcard::parse(&req.text);
-    if entries.len() > MAX_IMPORT {
+    let text = match req.data {
+        Some(d) => {
+            let file = base64::engine::general_purpose::STANDARD.decode(d).map_err(|_| ApiError::BadRequest("data: not base64".into()))?;
+            mailmux_mime::decode_text(&file)
+        }
+        None => req.text,
+    };
+    let cards = crate::vcard::cards(&text);
+    let total: usize = cards.iter().map(|c| c.emails.len()).sum();
+    if total > MAX_IMPORT {
         return Err(ApiError::BadRequest(format!(
             "at most {MAX_IMPORT} addresses per import"
         )));
@@ -158,13 +191,20 @@ pub async fn import(
     let mut tx = st.store.user_tx(user.id).await?;
     let mut seen = std::collections::HashSet::new();
     let mut imported = 0;
-    for e in &entries {
-        if !seen.insert(e.email.clone()) {
-            continue;
+    for c in &cards {
+        let name: String = c.name.chars().take(MAX_NAME).collect();
+        for e in &c.emails {
+            if !seen.insert(e.clone()) {
+                continue;
+            }
+            // Cards must have a name: without one they bear the address.
+            let name = if c.emails.contains(&name.to_lowercase()) { "" } else { &name };
+            contacts::save(&mut tx, user.id, e, name).await?;
+            imported += 1;
         }
-        let name: String = e.name.chars().take(MAX_NAME).collect();
-        contacts::save(&mut tx, user.id, &e.email, &name).await?;
-        imported += 1;
+        if c.ours && c.emails.len() > 1 {
+            contacts::join(&mut tx, &c.emails).await?;
+        }
     }
     let tell = carddav::hurry(&mut tx).await?;
     tx.commit().await?;
@@ -172,6 +212,34 @@ pub async fn import(
         crate::carddav::changed();
     }
     Ok(Json(
-        json!({ "imported": imported, "duplicates": entries.len() - imported }),
+        json!({ "imported": imported, "duplicates": total - imported }),
+    ))
+}
+
+/// The address book as a vCard file, for other programs or another
+/// Mailmux: everyone, or only those of a list. A person is one card.
+pub async fn export(State(st): State<AppState>, user: AuthUser, Query(p): Query<BookParams>) -> ApiResult<impl IntoResponse> {
+    let mut tx = st.store.user_tx(user.id).await?;
+    let mut out = String::new();
+    let mut at = 0;
+    loop {
+        let page = contacts::book(&mut tx, &p.q, p.which(), 500, at).await?;
+        for c in &page {
+            let name = if c.name.trim().is_empty() { &c.email } else { &c.name };
+            let emails: Vec<String> = std::iter::once(&c.email).chain(&c.others).cloned().collect();
+            out.push_str(&crate::vcard::new_card(&format!("mailmux:{}", c.email), name, &emails));
+        }
+        at += page.len() as i64;
+        if page.len() < 500 {
+            break;
+        }
+    }
+    tx.commit().await?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "text/vcard; charset=utf-8"),
+            (header::CONTENT_DISPOSITION, "attachment; filename=\"contacts.vcf\""),
+        ],
+        out,
     ))
 }

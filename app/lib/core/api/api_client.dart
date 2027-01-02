@@ -1826,11 +1826,12 @@ class MailmuxApi {
     String email,
     String name, {
     List<String>? others,
+    bool saved = true,
   }) async => Contact.fromJson(
     await _obj(
       'PUT',
       '/contacts/${Uri.encodeComponent(email)}',
-      body: {'name': name, 'others': ?others},
+      body: {'name': name, 'others': ?others, if (!saved) 'saved': false},
     ),
   );
 
@@ -2126,10 +2127,25 @@ class MailmuxApi {
       _json('DELETE', '/contact-groups/${Uri.encodeComponent(id)}');
 
   /// Save every address of a vCard file; returns how many were saved.
-  Future<int> importVcard(String text) async {
-    final r = await _obj('POST', '/contacts/import', body: {'text': text});
+  /// A vCard file: its [text], or the [file] when it is in some old charset.
+  Future<int> importVcard({String? text, Uint8List? file}) async {
+    final r = await _obj(
+      'POST',
+      '/contacts/import',
+      body: {'text': ?text, if (file != null) 'data': base64Encode(file)},
+    );
     return (r['imported'] as num?)?.toInt() ?? 0;
   }
+
+  /// The address book, or a list of it, as a vCard file.
+  Future<Uint8List> exportVcard({
+    bool saved = false,
+    bool written = false,
+  }) async => (await _send(
+    'GET',
+    '/contacts/export',
+    query: {if (saved) 'saved': 'true', if (written) 'written': 'true'},
+  )).bodyBytes;
 
   /// Archive/trash/spam/inbox/move whole conversations.
   Future<ThreadActionResult> threadActions(

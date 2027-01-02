@@ -210,6 +210,12 @@ pub async fn save(tx: &mut Tx, user: UserId, email: &str, name: &str) -> Result<
     Ok(row_to_contact(&r))
 }
 
+/// Leaves an address in the book as one that is only known from mail.
+pub async fn unsave(tx: &mut Tx, email: &str) -> Result<()> {
+    sqlx::query("UPDATE contacts SET saved = false, name_locked = false WHERE email = $1").bind(email).execute(&mut **tx).await?;
+    Ok(())
+}
+
 /// The other addresses of the person whose main address is `email`.
 pub async fn others(tx: &mut Tx, email: &str) -> Result<Vec<String>> {
     Ok(sqlx::query_scalar("SELECT email FROM contacts WHERE main = lower($1) AND NOT hidden ORDER BY email")
@@ -239,6 +245,24 @@ pub async fn set_others(tx: &mut Tx, user: UserId, email: &str, others: &[String
     .bind(user.0)
     .bind(&main)
     .bind(&list)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Lists `emails` under the first of them, or under who that one is listed
+/// under. Those the user has joined already, to anyone, stay as they are.
+pub async fn join(tx: &mut Tx, emails: &[String]) -> Result<()> {
+    let Some(first) = emails.first() else { return Ok(()) };
+    sqlx::query(
+        "WITH target AS (SELECT coalesce((SELECT main FROM contacts WHERE email = $1), $1) AS email)
+         UPDATE contacts c SET main = t.email FROM target t
+         WHERE c.email = ANY($2) AND c.email <> t.email AND c.main IS NULL
+           AND NOT EXISTS (SELECT 1 FROM contacts o WHERE o.main = c.email)
+           AND c.email NOT IN (SELECT email FROM own_addresses)",
+    )
+    .bind(first)
+    .bind(emails)
     .execute(&mut **tx)
     .await?;
     Ok(())
@@ -508,6 +532,18 @@ mod tests {
             let b = book(&mut tx, q, Book::Saved, 10, 0).await.unwrap();
             assert_eq!((b.len(), b[0].email.as_str(), b[0].others.len()), (1, "mario@example.org", 2), "{q}");
         }
+        // Joining leaves alone what the user joined, and who has others.
+        let addr = |l: &[&str]| l.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+        for a in ["p1@y.example", "p2@y.example"] {
+            save(&mut tx, u.id, a, "Pia").await.unwrap();
+        }
+        join(&mut tx, &addr(&["p1@y.example", "p2@y.example", "m.rossi@work.example", "mario@example.org", me.as_str()])).await.unwrap();
+        assert_eq!(others(&mut tx, "p1@y.example").await.unwrap(), ["p2@y.example"]);
+        assert_eq!(others(&mut tx, "mario@example.org").await.unwrap().len(), 2);
+        save(&mut tx, u.id, "p3@y.example", "Pia").await.unwrap();
+        join(&mut tx, &addr(&["p2@y.example", "p1@y.example", "p3@y.example"])).await.unwrap();
+        assert_eq!(others(&mut tx, "p1@y.example").await.unwrap(), ["p2@y.example", "p3@y.example"]);
+        hide(&mut tx, u.id, "p1@y.example").await.unwrap();
         // Suggested once by name; by its own address when only that matches.
         let hits = |l: Vec<Contact>| l.into_iter().map(|c| c.email).collect::<Vec<_>>();
         assert_eq!(hits(suggest(&mut tx, "rossi", 10).await.unwrap()), ["mario@example.org", "mario@fake.example"]);

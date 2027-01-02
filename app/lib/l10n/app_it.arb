@@ -571,6 +571,8 @@
   "contactsEmpty": "Ancora nessun contatto. Compaiono man mano che invii e ricevi posta; aggiungili qui o importa un file vCard.",
   "contactsNoMatch": "Nessun contatto corrisponde.",
   "contactsMore": "Mostro i primi {count}. Cerca per trovare gli altri.",
+  "contactsExport": "Salva come file vCard",
+  "contactsExportEmpty": "Non ci sono contatti da salvare.",
   "contactsImport": "Importa file vCard",
   "contactsImported": "{count, plural, =0{Nessun indirizzo trovato nel file} =1{1 contatto importato} other{{count} contatti importati}}",
   "contactsImportNotVcard": "Il file non è un vCard (.vcf)",
