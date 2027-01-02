@@ -1204,6 +1204,7 @@ class MailmuxApi {
     String? category,
     String? label,
     bool unread = false,
+    bool oldest = false,
     String? before,
     String? beforeId,
     int limit = 50,
@@ -1222,6 +1223,7 @@ class MailmuxApi {
       'category': category,
       'label': label,
       if (unread) 'unread': 'true',
+      if (oldest) 'oldest': 'true',
       'before': before,
       'before_id': beforeId,
       'limit': '$limit',
@@ -1238,6 +1240,7 @@ class MailmuxApi {
     String? category,
     String? label,
     bool unread = false,
+    bool oldest = false,
   }) async => AllThreads.fromJson(
     await _obj(
       'GET',
@@ -1254,6 +1257,8 @@ class MailmuxApi {
         'category': category,
         'label': label,
         if (unread) 'unread': 'true',
+        // There is a limit to how many can be selected.
+        if (oldest) 'oldest': 'true',
       },
     ),
   );

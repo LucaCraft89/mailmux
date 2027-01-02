@@ -9,6 +9,7 @@ import '../helpers/fakes.dart';
 void main() {
   late Map<String, int> unread;
   late List<String> marked;
+  late Map<String, String> allQuery;
   setUp(() {
     unread = {'t1': 1, 't2': 0, 't3': 2};
     marked = [];
@@ -31,11 +32,13 @@ void main() {
       case '/prefs':
         return jsonResponse({'revision': 0, 'doc': <String, Object>{}});
       case '/threads':
+        final turned = r.url.queryParameters['oldest'] == 'true';
         return jsonResponse([
-          for (final id in shown)
+          for (final id in turned ? shown.reversed : shown)
             threadJson(id, 'Subject $id', unread: unread[id]!),
         ]);
       case '/threads/ids':
+        allQuery = r.url.queryParameters;
         return jsonResponse({
           'ids': shown,
           'more': false,
@@ -76,6 +79,31 @@ void main() {
     await tester.tap(filter);
     await settle(tester);
     expect(find.text('Subject t2'), findsOneWidget);
+  });
+
+  testWidgets('oldest first, and back', (tester) async {
+    await start(tester);
+    double y(String id) => tester.getTopLeft(find.text('Subject $id')).dy;
+    final arrows = find.byKey(const Key('list.oldest'));
+    expect(y('t1'), lessThan(y('t3')));
+    await tester.tap(arrows);
+    await settle(tester);
+    expect(y('t1'), greaterThan(y('t3')));
+    // Together with the other filter.
+    await tester.tap(filter);
+    await settle(tester);
+    expect(find.text('Subject t2'), findsNothing);
+    expect(y('t1'), greaterThan(y('t3')));
+    await tester.tap(arrows);
+    await settle(tester);
+    expect(find.text('Subject t2'), findsNothing);
+    expect(y('t1'), lessThan(y('t3')));
+    // All of them: from the end that is shown first.
+    await tester.tap(arrows);
+    await settle(tester);
+    await tester.tap(all);
+    await settle(tester);
+    expect(allQuery['oldest'], 'true');
   });
 
   testWidgets('marks all read, also those not loaded', (tester) async {

@@ -4228,5 +4228,6 @@
   "afterActionHint": "What opens when the open conversation is archived, deleted, snoozed or moved. From the keyboard, the next one opens instead of the list.",
   "afterList": "The list",
   "afterNext": "The next",
-  "afterPrevious": "The previous"
+  "afterPrevious": "The previous",
+  "oldestFirst": "Oldest first"
 }

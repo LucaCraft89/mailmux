@@ -644,7 +644,7 @@ class _ListPaneState extends ConsumerState<_ListPane> {
                   ),
                 )
               else ...[
-                _UnreadButtons(view: widget.view),
+                _ListButtons(view: widget.view),
                 // A phone pulls the list down.
                 if (widget.wide) _LookButton(view: widget.view),
               ],
@@ -684,9 +684,9 @@ class _ListPaneState extends ConsumerState<_ListPane> {
   }
 }
 
-/// Only what is unread, and nothing unread any more.
-class _UnreadButtons extends ConsumerWidget {
-  const _UnreadButtons({required this.view});
+/// The order, only what is unread, and nothing unread any more.
+class _ListButtons extends ConsumerWidget {
+  const _ListButtons({required this.view});
   final MailView view;
 
   @override
@@ -695,6 +695,11 @@ class _UnreadButtons extends ConsumerWidget {
     final some = ref.watch(
       threadListProvider(view).select((s) => s.items.any((t) => t.unread)),
     );
+    ButtonStyle? chosen(bool on) => on
+        ? IconButton.styleFrom(
+            backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
+          )
+        : null;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -707,17 +712,22 @@ class _UnreadButtons extends ConsumerWidget {
             icon: const Icon(Icons.done_all, size: 20),
           ),
         IconButton(
+          key: const Key('list.oldest'),
+          visualDensity: VisualDensity.compact,
+          tooltip: l.oldestFirst,
+          isSelected: view.oldest,
+          style: chosen(view.oldest),
+          onPressed: () => ref
+              .read(selectedViewProvider.notifier)
+              .select(view.withOldest(!view.oldest)),
+          icon: const Icon(Icons.swap_vert, size: 20),
+        ),
+        IconButton(
           key: const Key('list.unread'),
           visualDensity: VisualDensity.compact,
           tooltip: l.unreadOnly,
           isSelected: view.unread,
-          style: view.unread
-              ? IconButton.styleFrom(
-                  backgroundColor: Theme.of(context)
-                      .colorScheme
-                      .secondaryContainer,
-                )
-              : null,
+          style: chosen(view.unread),
           onPressed: () => ref
               .read(selectedViewProvider.notifier)
               .select(view.withUnread(!view.unread)),

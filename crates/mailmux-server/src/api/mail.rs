@@ -47,6 +47,10 @@ pub struct ThreadListParams {
     before: Option<DateTime<Utc>>,
     /// Id of the last thread of the previous page (tie-breaker for `before`).
     before_id: Option<Uuid>,
+    /// Oldest first. `before` and `before_id` are the last thread of the
+    /// previous page all the same.
+    #[serde(default)]
+    oldest: bool,
     limit: Option<i64>,
     /// Only snoozed threads (the Snoozed view).
     #[serde(default)]
@@ -83,6 +87,7 @@ impl ThreadListParams {
             mailbox: self.mailbox_id.map(MailboxId),
             before: self.before,
             before_id: self.before_id.map(ThreadId),
+            oldest: self.oldest,
             limit,
             snoozed: self.snoozed,
             starred: self.starred,

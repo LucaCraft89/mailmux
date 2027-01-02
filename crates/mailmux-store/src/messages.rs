@@ -753,6 +753,8 @@ pub struct ThreadQuery<'a> {
     pub before: Option<DateTime<Utc>>,
     /// Tie-breaker for `before`: id of the last thread on the previous page.
     pub before_id: Option<ThreadId>,
+    /// The other way round, oldest first; `before` then means after.
+    pub oldest: bool,
     pub limit: i64,
     /// Only snoozed threads, in any mailbox. Otherwise the inbox leaves
     /// them out.
@@ -862,8 +864,8 @@ const SUMMARY: &str = "t.id, t.subject, t.last_date, t.snoozed_until, t.muted,
                     FILTER (WHERE m.has_attachments AND m.files IS NOT NULL) AS files,
                 array_agg(DISTINCT m.account_id) AS account_ids";
 
-/// The query behind [`list_threads`]. It first picks the page's threads, newest
-/// first along `threads_page`, and stops when the page is full. Only the
+/// The query behind [`list_threads`]. It first picks the page's threads in
+/// order along `threads_page`, and stops when the page is full. Only the
 /// conditions in use are written out, so that the planner can also start from
 /// a small folder.
 /// The threads of `q`, or only their ids.
@@ -883,7 +885,14 @@ fn list_sql(q: &ThreadQuery<'_>, ids: bool, much_unread: bool) -> String {
         )
     };
     let mut cond = String::new();
-    if q.before.is_some() {
+    let order = if q.oldest { "t.last_date ASC NULLS FIRST, t.id ASC" } else { "t.last_date DESC NULLS LAST, t.id DESC" };
+    if q.oldest {
+        // Without a date there is no place in this order.
+        cond += " AND t.last_date IS NOT NULL";
+        if q.before.is_some() {
+            cond += " AND (t.last_date, t.id) > ($2, coalesce($4::uuid, '00000000-0000-0000-0000-000000000000'::uuid))";
+        }
+    } else if q.before.is_some() {
         cond += " AND (t.last_date, t.id) < ($2, coalesce($4::uuid, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid))";
     }
     if q.snoozed {
@@ -936,7 +945,7 @@ fn list_sql(q: &ThreadQuery<'_>, ids: bool, much_unread: bool) -> String {
         return format!(
             "SELECT t.id FROM threads t
              WHERE t.user_id = nullif(current_setting('mailmux.user_id', true), '')::uuid{any}{cond}
-             ORDER BY t.last_date DESC NULLS LAST, t.id DESC
+             ORDER BY {order}
              LIMIT $3"
         );
     }
@@ -944,12 +953,12 @@ fn list_sql(q: &ThreadQuery<'_>, ids: bool, much_unread: bool) -> String {
         "WITH page AS MATERIALIZED (
              SELECT t.id FROM threads t
              WHERE t.user_id = nullif(current_setting('mailmux.user_id', true), '')::uuid{any}{cond}
-             ORDER BY t.last_date DESC NULLS LAST, t.id DESC
+             ORDER BY {order}
              LIMIT $3)
          SELECT {SUMMARY}, {AVATAR_ADDR}
          FROM page JOIN threads t ON t.id = page.id JOIN messages m ON m.thread_id = t.id{msgs}
          GROUP BY t.id
-         ORDER BY t.last_date DESC NULLS LAST, t.id DESC"
+         ORDER BY {order}"
     )
 }
 
@@ -2140,6 +2149,21 @@ pub(crate) mod tests {
         assert!(prim.iter().all(|t| t.category == "primary"));
         assert_eq!(prim.len(), 2, "unclassified mail shows as primary");
         assert!(ids(prim).contains(&primary));
+
+        // Page by page, the oldest first is the newest first turned round;
+        // these all have the same date.
+        sqlx::query("UPDATE threads SET last_date = now()").execute(&mut *tx).await.unwrap();
+        let mut pages: [Vec<ThreadId>; 2] = Default::default();
+        for (oldest, seen) in [false, true].into_iter().zip(&mut pages) {
+            let mut q = ThreadQuery { role: Some("inbox"), oldest, limit: 1, ..Default::default() };
+            while let Some(t) = list_threads(&mut tx, &q).await.unwrap().pop() {
+                (q.before, q.before_id) = (t.last_date, Some(t.id));
+                seen.push(t.id);
+            }
+        }
+        pages[1].reverse();
+        assert_eq!(pages[0].len(), 4);
+        assert_eq!(pages[0], pages[1]);
 
         let c = unread_counts(&mut tx).await.unwrap();
         assert_eq!(c.categories.get("primary"), Some(&1));

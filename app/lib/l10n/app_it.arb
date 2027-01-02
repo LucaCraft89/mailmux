@@ -1770,5 +1770,6 @@
   "afterActionHint": "Cosa si apre quando la conversazione aperta viene archiviata, eliminata, posticipata o spostata. Con la tastiera, al posto dell'elenco si apre la successiva.",
   "afterList": "L'elenco",
   "afterNext": "La successiva",
-  "afterPrevious": "La precedente"
+  "afterPrevious": "La precedente",
+  "oldestFirst": "Prima i più vecchi"
 }
