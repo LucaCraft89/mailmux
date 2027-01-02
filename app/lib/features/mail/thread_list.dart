@@ -23,6 +23,7 @@ import 'destroy.dart';
 import '../../core/offline/letters.dart';
 import '../../core/offline/offline_cache.dart';
 import 'drafts_section.dart';
+import 'compose_actions.dart';
 import 'mail_controllers.dart';
 import 'mail_drag.dart';
 import 'mail_actions.dart';
@@ -624,6 +625,15 @@ class _ThreadListState extends ConsumerState<ThreadList> {
                     leadingIcon: const Icon(mergeIcon),
                     onPressed: () => mergeConversations(context, ref, picked),
                     child: Text(l.mergeThreads),
+                  ),
+                if (picked.length <= maxForwardMessages)
+                  MenuItemButton(
+                    key: const Key('bulk.forward'),
+                    leadingIcon: Icon(
+                      actionSettingsIcon(MailAction.forwardAttachment),
+                    ),
+                    onPressed: () => forwardConversations(context, ref, picked),
+                    child: Text(l.forwardAsAttachment),
                   ),
                 if (!all)
                   MenuItemButton(

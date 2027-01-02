@@ -21,6 +21,9 @@ After **Send** there are ten seconds to undo it; Settings changes the time. The 
 next to it offers:
 
 - **Schedule send**: the server sends it, so your devices may be off.
+- **Forward as attachment**, in the menu of a message: it goes along whole, as an `.eml` file, which is what
+  those who look into phishing ask for. To forward several, tick the conversations and choose it in
+  the menu of the bar (up to 50 messages and 25 MB).
 - **Send and archive**, when you answer or forward: the conversation leaves the inbox as you send.
   On a phone it is behind the three dots next to **Send**.
 - **If no answer in 3 days**: brings the conversation back when nobody replied.

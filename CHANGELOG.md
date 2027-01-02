@@ -5,6 +5,10 @@
 - **Notes on a conversation**: *Add a note* in its menu, for what you want to remember about it. Only
   you see it: it is never sent, and assistants cannot read it. The list shows which conversations
   have one, and `has:note` or `note:invoice` finds them. Rules that clean up leave them alone
+- **Forward several conversations at once**: tick them and choose *Forward as attachment* in the bar's menu.
+  Every message goes along whole, as an `.eml` file
+- A mail forwarded as an attachment was encoded in a way the mail standards forbid, so some programs
+  showed its text as garbage
 - Screen readers: with more than one notice on the screen, the whole window was announced as one button
   without a name. What lies behind a composer in full size is no longer read out
 - Attaching a file or saving something while the server's disk is full says so, instead of "internal error"

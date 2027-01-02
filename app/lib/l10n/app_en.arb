@@ -744,6 +744,15 @@
   "dragToReorder": "Drag to reorder",
   "forward": "Forward",
   "forwardAsAttachment": "Forward as attachment",
+  "forwardPreparing": "Getting the messages…",
+  "forwardTooMany": "That is more than {count} messages. Choose fewer.",
+  "@forwardTooMany": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "forwardedMessage": "---------- Forwarded message ---------",
   "forwardFrom": "From: {value}",
   "forwardDate": "Date: {value}",
