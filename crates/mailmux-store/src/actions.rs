@@ -25,11 +25,13 @@ pub async fn enqueue(tx: &mut Tx, user: UserId, account: AccountId, action: &Rem
 }
 
 /// Oldest action of `account`, if any. Rows that no longer parse (an action
-/// kind from a newer version) are dropped with a warning.
-pub async fn next(tx: &mut Tx, account: AccountId) -> Result<Option<PendingAction>> {
+/// kind from a newer version) are dropped with a warning. Those of the
+/// messages in `not` have to wait.
+pub async fn next(tx: &mut Tx, account: AccountId, not: &[String]) -> Result<Option<PendingAction>> {
     loop {
-        let Some(r) = sqlx::query("SELECT id, action, attempts FROM pending_actions WHERE account_id = $1 ORDER BY id LIMIT 1")
+        let Some(r) = sqlx::query("SELECT id, action, attempts FROM pending_actions WHERE account_id = $1 AND action->>'remote_id' <> ALL($2) ORDER BY id LIMIT 1")
             .bind(account.0)
+            .bind(not)
             .fetch_optional(&mut **tx)
             .await?
         else {
@@ -47,11 +49,12 @@ pub async fn next(tx: &mut Tx, account: AccountId) -> Result<Option<PendingActio
 }
 
 /// Up to `limit` actions queued right behind `id`, in order.
-pub async fn following(tx: &mut Tx, account: AccountId, id: i64, limit: i64) -> Result<Vec<PendingAction>> {
-    let rows = sqlx::query("SELECT id, action, attempts FROM pending_actions WHERE account_id = $1 AND id > $2 ORDER BY id LIMIT $3")
+pub async fn following(tx: &mut Tx, account: AccountId, id: i64, limit: i64, not: &[String]) -> Result<Vec<PendingAction>> {
+    let rows = sqlx::query("SELECT id, action, attempts FROM pending_actions WHERE account_id = $1 AND id > $2 AND action->>'remote_id' <> ALL($4) ORDER BY id LIMIT $3")
         .bind(account.0)
         .bind(id)
         .bind(limit)
+        .bind(not)
         .fetch_all(&mut **tx)
         .await?;
     // Stops at one that cannot be read: `next` deals with it.
@@ -114,25 +117,29 @@ mod tests {
 
         // Another user sees nothing.
         let mut tx = store.user_tx(o.id).await.unwrap();
-        assert!(next(&mut tx, acc.id).await.unwrap().is_none());
+        assert!(next(&mut tx, acc.id, &[]).await.unwrap().is_none());
         drop(tx);
 
         let mut tx = store.user_tx(u.id).await.unwrap();
-        let first = next(&mut tx, acc.id).await.unwrap().unwrap();
+        let first = next(&mut tx, acc.id, &[]).await.unwrap().unwrap();
         assert_eq!(first.action, a1);
         assert_eq!(failed(&mut tx, first.id, "timeout").await.unwrap(), 1);
-        assert_eq!(next(&mut tx, acc.id).await.unwrap().unwrap().attempts, 1);
+        assert_eq!(next(&mut tx, acc.id, &[]).await.unwrap().unwrap().attempts, 1);
         done(&mut tx, first.id).await.unwrap();
-        assert_eq!(next(&mut tx, acc.id).await.unwrap().unwrap().action, a2);
+        assert_eq!(next(&mut tx, acc.id, &[]).await.unwrap().unwrap().action, a2);
         assert_eq!(count(&mut tx, acc.id).await.unwrap(), 1);
 
-        let head = next(&mut tx, acc.id).await.unwrap().unwrap().id;
+        let head = next(&mut tx, acc.id, &[]).await.unwrap().unwrap().id;
         enqueue(&mut tx, u.id, acc.id, &a1).await.unwrap();
         enqueue(&mut tx, u.id, acc.id, &a2).await.unwrap();
-        let rest = following(&mut tx, acc.id, head, 10).await.unwrap();
+        let rest = following(&mut tx, acc.id, head, 10, &[]).await.unwrap();
         assert_eq!(rest.iter().map(|p| p.action.clone()).collect::<Vec<_>>(), [a1, a2]);
-        assert_eq!(following(&mut tx, acc.id, head, 1).await.unwrap().len(), 1);
+        assert_eq!(following(&mut tx, acc.id, head, 1, &[]).await.unwrap().len(), 1);
+        // A message that has to wait does not hold up the others.
+        let wait = [rest[1].action.remote_id().to_string()];
+        assert_eq!(next(&mut tx, acc.id, &wait).await.unwrap().unwrap().id, rest[0].id);
+        assert_eq!(following(&mut tx, acc.id, head, 10, &wait).await.unwrap().len(), 1);
         all_done(&mut tx, &[head, rest[0].id]).await.unwrap();
-        assert_eq!(next(&mut tx, acc.id).await.unwrap().unwrap().id, rest[1].id);
+        assert_eq!(next(&mut tx, acc.id, &[]).await.unwrap().unwrap().id, rest[1].id);
     }
 }

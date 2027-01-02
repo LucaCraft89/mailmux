@@ -68,6 +68,11 @@
 - **No message goes out twice** because the connection broke or the mail server took long to confirm it, or because the copy for *Sent*
   could not be stored. If nobody can tell whether it was sent, Mailmux asks you. The copy is stored later
 - **Refused recipients are named at once**, all of them. Mailmux tried again for 40 minutes before it said so
+- A message that the mail server cannot move for now does not hold up other changes in the account
+- When the mail server refuses to move or delete messages, for example because the mailbox is full, Mailmux says
+  so and why. They just came back before
+- Outlook and Exchange: one folder that the server refuses no longer stops the whole account
+- *Settings → Accounts* says when the mail server cannot hand over a message or a folder. Only the log did
 - The outbox shows the whole reason why a message was not sent on phones too, and banner buttons can be read on red
 - IMAP: archiving, deleting and the like reach the server during a first import too. They waited for its end
 - A control character in a contact, an event or a folder's name no longer makes a whole CardDAV or CalDAV

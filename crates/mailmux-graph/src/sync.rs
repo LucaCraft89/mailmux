@@ -33,7 +33,7 @@ use bytes::Bytes;
 use futures::{StreamExt, TryStreamExt};
 use std::time::Instant;
 
-use mailmux_core::{MailboxRole, RemoteMailbox, SyncCursor, SyncEvent, SyncSink};
+use mailmux_core::{MailboxRole, RemoteMailbox, Skipped, SyncCursor, SyncEvent, SyncSink};
 use serde::{Deserialize, Serialize};
 
 use crate::api::{seg, DeltaMessage, IdOnly, Page, MESSAGE_SELECT};
@@ -165,6 +165,7 @@ impl GraphProvider {
         run.discovered.clear(); // already in the listing's order below
         let mut queue: VecDeque<String> = list.sync_order().into();
         let mut visited = HashSet::new();
+        let mut skipped = Skipped::default();
 
         while let Some(id) = queue.pop_front() {
             if !cur.folders.contains_key(&id) || !visited.insert(id.clone()) {
@@ -191,10 +192,23 @@ impl GraphProvider {
                 Err(GraphError::NotFound(why)) => {
                     tracing::info!(folder = %id, %why, "folder vanished during sync; skipped");
                 }
-                r => r?,
+                Err(e @ (GraphError::Permanent(_) | GraphError::Transient(_) | GraphError::Lost(_))) => {
+                    let f = run.folders.iter().find(|f| f.remote_id == id);
+                    let name = f.map_or(id.as_str(), |f| &f.name);
+                    let inbox = f.is_some_and(|f| f.role == MailboxRole::Inbox);
+                    if inbox || !skipped.goes_on(name, matches!(e, GraphError::Permanent(_))) {
+                        return Err(e);
+                    }
+                    tracing::warn!(folder = %id, error = %e, "the server refuses this folder; skipped");
+                }
+                r => {
+                    r?;
+                    skipped.fine();
+                }
             }
             queue.extend(run.discovered.drain(..));
         }
+        emit(sink, SyncEvent::Missing { messages: 0, folders: skipped.names }).await?;
 
         if let Some(imp) = cur.import.as_mut().filter(|i| !i.done) {
             imp.done = true;

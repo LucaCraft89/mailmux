@@ -91,4 +91,27 @@ void main() {
     await settle(tester);
     expect(backup, findsNothing);
   });
+
+  testWidgets('says when the mail server refuses to move messages', (
+    tester,
+  ) async {
+    final sse = SilentSse();
+    await pumpApp(
+      tester,
+      handler: route,
+      sse: sse,
+      stored: {'server_url': 'https://mail.example.com', 'session_token': 't'},
+    );
+    sse.controllers.last.add(
+      SseMessage(
+        '{"type":"changes_refused","account_id":"$accountId","messages":3,'
+        '"error":"permanent error: Quota exceeded"}',
+      ),
+    );
+    await settle(tester);
+    expect(textContaining('3 messages are back where they were'), findsWidgets);
+    expect(textContaining(') Quota exceeded'), findsNothing);
+    expect(textContaining('). Quota exceeded'), findsWidgets);
+    await tester.pump(const Duration(seconds: 30));
+  });
 }

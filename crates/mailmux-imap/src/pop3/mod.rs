@@ -227,6 +227,7 @@ impl Pop3Provider {
             sink.checkpoint(&cur.to_sync()).await.map_err(sink_err)?;
         }
         cur.import_done = true;
+        sink.event(SyncEvent::Missing { messages: cur.missed.len() as u64, folders: Vec::new() }).await.map_err(sink_err)?;
 
         if let Some(days) = self.cfg.delete_after_days {
             let cutoff = today() - i64::from(days);

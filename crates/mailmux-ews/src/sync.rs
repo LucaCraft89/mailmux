@@ -13,7 +13,7 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use bytes::Bytes;
 use std::time::{Duration, Instant};
 
-use mailmux_core::{Flags, MailboxRole, RemoteMessageRef, SyncCursor, SyncEvent, SyncSink};
+use mailmux_core::{Flags, MailboxRole, RemoteMessageRef, Skipped, SyncCursor, SyncEvent, SyncSink};
 use roxmltree::Node;
 use serde::{Deserialize, Serialize};
 
@@ -239,6 +239,24 @@ impl Api {
     }
 }
 
+/// What came of a folder's sync; none if the sync goes on without it. The
+/// Inbox is worth an error.
+fn without<T>(f: &Folder, r: Result<T, EwsError>, skipped: &mut Skipped) -> Result<Option<T>, EwsError> {
+    match r {
+        Ok(t) => {
+            skipped.fine();
+            Ok(Some(t))
+        }
+        Err(e @ (EwsError::Permanent(_) | EwsError::Transient(_) | EwsError::Lost(_)))
+            if f.role != MailboxRole::Inbox && skipped.goes_on(&f.name, matches!(e, EwsError::Permanent(_))) =>
+        {
+            tracing::warn!(folder = f.name, error = %e, "the server refuses this folder; skipped");
+            Ok(None)
+        }
+        Err(e) => Err(e),
+    }
+}
+
 async fn emit(sink: &mut dyn SyncSink, e: SyncEvent) -> Result<(), EwsError> {
     sink.event(e).await.map_err(EwsError::Sink)
 }
@@ -262,16 +280,22 @@ impl EwsProvider {
         }
 
         let (known, new): (Vec<_>, Vec<_>) = folders.iter().partition(|f| cur.folders.get(&f.id).is_some_and(|s| s.done));
+        let mut skipped = Skipped::default();
         for part in known.chunks(LANES) {
             let pages = part.iter().map(|f| self.api.page(&f.id, &cur.folders[&f.id].state)).collect::<Vec<_>>();
             for (f, page) in part.iter().zip(futures::future::join_all(pages).await) {
-                self.folder(f, Some(page), &mut cur, sink).await?;
+                let r = self.folder(f, Some(page), &mut cur, sink).await;
+                without(f, r, &mut skipped)?;
             }
         }
         let inbox = folders.iter().find(|f| f.role == MailboxRole::Inbox);
         let mut looked = Instant::now();
         for f in new {
-            while !self.pages(f, None, &mut cur, sink, looked + self.live_interval).await? {
+            loop {
+                let r = self.pages(f, None, &mut cur, sink, looked + self.live_interval).await;
+                if without(f, r, &mut skipped)?.unwrap_or(true) {
+                    break;
+                }
                 // New mail does not wait for the end of a long import.
                 if let Some(i) = inbox.filter(|i| cur.folders.get(&i.id).is_some_and(|s| s.done)) {
                     emit(sink, SyncEvent::Live(true)).await?;
@@ -281,6 +305,7 @@ impl EwsProvider {
                 looked = Instant::now();
             }
         }
+        emit(sink, SyncEvent::Missing { messages: 0, folders: skipped.names }).await?;
         if cur.total.take().is_some() {
             let done = cur.fetched;
             // The engine takes done >= total as the end.
@@ -376,6 +401,19 @@ fn batches(l: &[(String, u64)]) -> Vec<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refused_folder_is_skipped_an_outage_is_not() {
+        let f = |name: &str, role| Folder { id: name.into(), name: name.into(), role, total: 0 };
+        let (a, b, inbox) = (f("a", MailboxRole::Custom), f("b", MailboxRole::Custom), f("in", MailboxRole::Inbox));
+        let (no, down) = (|| Err::<(), _>(EwsError::Permanent("x".into())), || Err::<(), _>(EwsError::Transient("x".into())));
+        let mut s = Skipped::default();
+        assert!(without(&inbox, no(), &mut s).is_err());
+        assert!(without(&a, no(), &mut s).unwrap().is_none() && without(&b, no(), &mut s).unwrap().is_none());
+        assert!(without(&a, down(), &mut s).unwrap().is_none() && without(&b, Ok(()), &mut s).unwrap().is_some());
+        assert!(without(&a, down(), &mut s).unwrap().is_none() && without(&b, down(), &mut s).is_err());
+        assert_eq!(s.names, ["a", "b", "a", "a"]);
+    }
 
     #[test]
     fn batches_by_size() {

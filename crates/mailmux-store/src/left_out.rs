@@ -32,6 +32,11 @@ pub async fn settled(tx: &mut Tx, account: AccountId, remote_id: &str) -> Result
     Ok(())
 }
 
+/// How many each account goes without for now.
+pub async fn counts(tx: &mut Tx) -> Result<Vec<(uuid::Uuid, i64)>> {
+    Ok(sqlx::query_as("SELECT account_id, count(*) FROM left_out WHERE tries >= 3 GROUP BY account_id").fetch_all(&mut **tx).await?)
+}
+
 /// Those to ask for again now.
 pub async fn due(tx: &mut Tx, account: AccountId) -> Result<Vec<RemoteMessageRef>> {
     let l: Vec<Json<RemoteMessageRef>> =

@@ -39,6 +39,7 @@ Start with the log: `docker compose logs --tail 100 mailmux`, or without Docker
   fetched.
 - **One message or folder is missing**: the mail server could not hand it over. Mailmux gets
   the rest and asks for that one again, a folder at each sync and a message some hours later.
+  *Settings → Accounts* shows how many are missing.
   The server's log says which: *cannot hand over this message* or *refuses this folder*.
 
 ## Accounts
