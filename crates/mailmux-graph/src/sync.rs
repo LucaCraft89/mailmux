@@ -290,12 +290,16 @@ impl GraphProvider {
     }
 
     /// Download bodies with bounded concurrency, preserving order; vanished messages map to `None`.
-    async fn fetch_bodies(&self, ids: Vec<String>) -> Result<Vec<Option<Bytes>>, GraphError> {
+    /// The text of each message; `None` for those deleted meanwhile, and
+    /// `Some(None)` where the server has an error of its own: the engine asks
+    /// for that one again.
+    async fn fetch_bodies(&self, ids: Vec<String>) -> Result<Vec<Option<Option<Bytes>>>, GraphError> {
         futures::stream::iter(ids)
             .map(|id| async move {
                 match self.api.mime(&id).await {
-                    Ok(b) => Ok(Some(b)),
+                    Ok(b) => Ok(Some(Some(b))),
                     Err(GraphError::NotFound(_)) => Ok(None),
+                    Err(GraphError::Transient(_)) => Ok(Some(None)),
                     Err(e) => Err(e),
                 }
             })
@@ -371,14 +375,12 @@ impl GraphProvider {
                 self.fetch_bodies(present.iter().map(|(m, _)| m.id.clone()).collect())
                     .await?
             } else {
-                vec![None; present.len()]
+                vec![Some(None); present.len()]
             };
             let mut events = Vec::with_capacity(present.len() + removed.len());
             let mut upserts = 0u64;
             for ((m, mailbox), body) in present.iter().zip(bodies) {
-                if raw && body.is_none() {
-                    continue; // deleted between listing and download
-                }
+                let Some(body) = body else { continue }; // deleted between listing and download
                 upserts += 1;
                 events.push(SyncEvent::Upsert {
                     message: to_ref(m, mailbox),

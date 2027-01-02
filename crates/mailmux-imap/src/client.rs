@@ -400,6 +400,15 @@ impl ImapSession {
         &self.caps
     }
 
+    pub(crate) fn is_open(&self) -> bool {
+        self.session.is_some()
+    }
+
+    /// After an error that leaves the connection unusable.
+    pub(crate) fn drop_session(&mut self) {
+        self.session = None;
+    }
+
     pub(crate) fn qresync_enabled(&self) -> bool {
         self.qresync_enabled
     }

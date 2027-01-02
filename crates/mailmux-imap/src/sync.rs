@@ -58,6 +58,22 @@ pub(crate) struct FolderState {
     /// Unix time of the last full flag re-read (servers without CONDSTORE).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_flag_scan: Option<u64>,
+    /// UIDs of messages the server would not hand over, asked for again
+    /// every `MISSED_AGAIN_SECS`.
+    #[serde(default, skip_serializing_if = "UidSet::is_empty")]
+    pub missed: UidSet,
+    /// Unix time when they were last asked for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub missed_at: Option<u64>,
+}
+
+impl FolderState {
+    fn add_missed(&mut self, missed: UidSet) {
+        if !missed.is_empty() {
+            self.missed_at.get_or_insert_with(now_secs);
+            self.missed.insert_all(missed.iter());
+        }
+    }
 }
 
 impl CursorState {
@@ -156,6 +172,9 @@ fn now_secs() -> u64 {
 const BODY_ITEMS: &str = "(UID FLAGS BODY.PEEK[])";
 const FLAG_ITEMS: &str = "(UID FLAGS)";
 const FLAG_SCAN_CHUNK: usize = 1000;
+const MISSED_AGAIN_SECS: u64 = 6 * 3600;
+/// Asking for each of them can cost two connections.
+const MISSED_AT_ONCE: usize = 20;
 
 pub(crate) struct SyncRun<'a> {
     pub cfg: &'a ImapConfig,
@@ -225,8 +244,11 @@ impl<'a> SyncRun<'a> {
             };
             if let Some(already) = pending {
                 importing = true;
-                let st = self.conn.status(t).await?;
-                total += u64::from(st.messages.unwrap_or(0)).saturating_sub(already);
+                match self.conn.status(t).await {
+                    Ok(st) => total += u64::from(st.messages.unwrap_or(0)).saturating_sub(already),
+                    Err(e) if self.refused(&e) => tracing::debug!(mailbox = %t, error = %e, "no STATUS"),
+                    Err(e) => return Err(e),
+                }
             }
         }
         if importing {
@@ -235,13 +257,117 @@ impl<'a> SyncRun<'a> {
         }
 
         for t in &targets {
-            self.sync_folder(t).await?;
-            self.import_backlog(t).await?;
+            let done = match self.sync_folder(t).await {
+                Ok(()) => self.import_backlog(t).await,
+                e => e,
+            };
+            match done {
+                // One folder that cannot be opened (no permission, damaged on
+                // the server) must not keep the others from syncing. The next
+                // sync tries it again.
+                Err(e) if self.refused(&e) && self.inbox.as_ref() != Some(t) => {
+                    tracing::warn!(mailbox = %t, error = %e, "the server refuses this folder; skipped");
+                }
+                d => d?,
+            }
         }
         if importing {
             self.emit(SyncEvent::Progress { done: self.done, total: self.total }).await?;
         }
         self.checkpoint().await
+    }
+
+    /// The server answered "no", and the connection is still good.
+    fn refused(&self, e: &ImapError) -> bool {
+        match e {
+            ImapError::No(_) | ImapError::Bad(_) | ImapError::NotFound(_) => true,
+            // `[UNAVAILABLE]`, `[SERVERBUG]` and the like; also what a failed
+            // connection is, which leaves none open.
+            ImapError::Connect(_) => self.conn.is_open(),
+            _ => false,
+        }
+    }
+
+    /// The messages `uids` of the selected folder, with their text. Those that
+    /// the server cannot read go to `missed`: some servers say so, others
+    /// (Dovecot) close the connection, at each new try.
+    async fn fetch_bodies(&mut self, name: &str, uidvalidity: u32, uids: &[u32], missed: &mut UidSet) -> Result<Vec<FetchItem>, ImapError> {
+        let lost = |e: &ImapError| matches!(e, ImapError::ConnectionLost | ImapError::Io(_));
+        match self.conn.uid_fetch(&seq_set(uids), BODY_ITEMS, None).await {
+            Ok((items, _)) => return Ok(items),
+            Err(e) if lost(&e) => self.conn.drop_session(),
+            Err(e) if self.refused(&e) => {}
+            Err(e) => return Err(e),
+        }
+        let mut out = Vec::new();
+        let mut left_out = Vec::new();
+        let mut unavailable = None;
+        for &uid in uids {
+            let mut tries = 0;
+            loop {
+                if !self.conn.is_open() {
+                    *self.conn = ImapSession::connect(self.cfg).await?;
+                    if self.conn.select(name, true, None).await?.uidvalidity != uidvalidity {
+                        return Err(ImapError::ConnectionLost);
+                    }
+                }
+                tries += 1;
+                let e = match self.conn.uid_fetch(&uid.to_string(), BODY_ITEMS, None).await {
+                    Ok((items, _)) => {
+                        out.extend(items);
+                        break;
+                    }
+                    Err(e) => e,
+                };
+                if lost(&e) {
+                    self.conn.drop_session();
+                    // Once can be the network.
+                    if tries < 2 {
+                        continue;
+                    }
+                } else if !self.refused(&e) {
+                    return Err(e);
+                }
+                tracing::warn!(mailbox = name, uid, error = %e, "the server cannot hand over this message; left out for now");
+                left_out.push(uid);
+                unavailable = matches!(e, ImapError::Connect(_)).then_some(e);
+                break;
+            }
+        }
+        if !self.conn.is_open() {
+            *self.conn = ImapSession::connect(self.cfg).await?;
+            self.conn.select(name, true, None).await?;
+        }
+        // Not one of many: that is the server having a bad time.
+        if left_out.len() >= 5 && left_out.len() == uids.len() {
+            if let Some(e) = unavailable {
+                return Err(e);
+            }
+        }
+        missed.insert_all(left_out);
+        Ok(out)
+    }
+
+    /// Asks again for what the server could not hand over.
+    async fn retry_missed(&mut self, name: &str, fs: &mut FolderState) -> Result<(), ImapError> {
+        let now = now_secs();
+        if fs.missed.is_empty() || fs.missed_at.is_some_and(|t| now.saturating_sub(t) < MISSED_AGAIN_SECS) {
+            return Ok(());
+        }
+        fs.missed_at = Some(now);
+        let all: Vec<u32> = fs.missed.iter().collect();
+        let from = (now / MISSED_AGAIN_SECS) as usize * MISSED_AT_ONCE % all.len();
+        let uids: Vec<u32> = all.iter().cycle().skip(from).take(all.len().min(MISSED_AT_ONCE)).copied().collect();
+        let mut still = UidSet::default();
+        let mut items = self.fetch_bodies(name, fs.uidvalidity, &uids, &mut still).await?;
+        for item in items.iter_mut() {
+            let raw = item.body.take();
+            self.emit(SyncEvent::Upsert { message: Self::msg_ref(name, fs.uidvalidity, item), raw }).await?;
+        }
+        fs.known.insert_all(items.iter().map(|i| i.uid));
+        fs.missed = fs.missed.difference(&UidSet::from_uids(uids));
+        fs.missed.insert_all(still.iter());
+        Ok(())
     }
 
     /// Everything but the import. Leaves the folder selected.
@@ -272,6 +398,8 @@ impl<'a> SyncRun<'a> {
                     import_floor: (top > 0).then_some(top + 1),
                     known: UidSet::default(),
                     last_flag_scan: Some(now_secs()),
+                    missed: UidSet::default(),
+                    missed_at: None,
                 };
                 self.state.folders.insert(name.to_string(), fs);
                 self.checkpoint().await?;
@@ -305,7 +433,9 @@ impl<'a> SyncRun<'a> {
             .filter(|u| *u > old_top)
             .collect();
         for chunk in new.chunks(self.cfg.batch_size.max(1) as usize) {
-            let (mut items, _) = self.conn.uid_fetch(&seq_set(chunk), BODY_ITEMS, None).await?;
+            let mut missed = UidSet::default();
+            let mut items = self.fetch_bodies(name, uidvalidity, chunk, &mut missed).await?;
+            fs.add_missed(missed);
             items.sort_by_key(|i| i.uid);
             for item in items.iter_mut() {
                 let raw = item.body.take();
@@ -357,6 +487,7 @@ impl<'a> SyncRun<'a> {
             fs.known = fs.known.difference(&removed);
         }
 
+        self.retry_missed(name, &mut fs).await?;
         if self.conn.capabilities().condstore() {
             fs.highestmodseq = sel.highestmodseq.or(fs.highestmodseq);
         }
@@ -371,8 +502,9 @@ impl<'a> SyncRun<'a> {
         // Not before its own import has begun.
         let Some(inbox) = self.inbox.clone().filter(|i| self.state.folders.contains_key(i)) else { return Ok(true) };
         self.emit(SyncEvent::Live(true)).await?;
-        self.sync_folder(&inbox).await?;
+        let r = self.sync_folder(&inbox).await;
         self.emit(SyncEvent::Live(false)).await?;
+        r?;
         if inbox == name {
             return Ok(self.state.folders.get(name).is_some_and(|f| f.uidvalidity == uidvalidity));
         }
@@ -393,7 +525,9 @@ impl<'a> SyncRun<'a> {
                 .collect();
             uids.reverse();
             for chunk in uids.chunks(self.cfg.batch_size.max(1) as usize) {
-                let (mut items, _) = self.conn.uid_fetch(&seq_set(chunk), BODY_ITEMS, None).await?;
+                let mut missed = UidSet::default();
+                let mut items = self.fetch_bodies(name, fs.uidvalidity, chunk, &mut missed).await?;
+                fs.add_missed(missed);
                 items.sort_by_key(|i| std::cmp::Reverse(i.uid));
                 for item in items.iter_mut() {
                     let raw = item.body.take();
@@ -458,6 +592,8 @@ mod tests {
                 import_floor: None,
                 known: UidSet::from_uids(vec![1, 2, 3, 9]),
                 last_flag_scan: None,
+                missed: UidSet::default(),
+                missed_at: None,
             },
         );
         let c = st.to_cursor();

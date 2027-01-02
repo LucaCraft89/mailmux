@@ -37,6 +37,9 @@ Start with the log: `docker compose logs --tail 100 mailmux`, or without Docker
 - **Not at all**: look at **Manage accounts**. An account that needs a new sign-in
   shows **Reconnect**. Below the [disk reserve](./monitoring#disk-space) nothing is
   fetched.
+- **One message or folder is missing**: the mail server could not hand it over. Mailmux gets
+  the rest and asks for that one again, a folder at each sync and a message some hours later.
+  The server's log says which: *cannot hand over this message* or *refuses this folder*.
 
 ## Accounts
 

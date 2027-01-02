@@ -257,6 +257,12 @@ impl GmailProvider {
                 match self.api.message(&crate::enc(&id), format).await {
                     Ok(m) => Ok((id, Some(m))),
                     Err(GmailError::NotFound(_)) => Ok((id, None)),
+                    // An error of its own with this one: without the text,
+                    // for which the engine asks again.
+                    Err(GmailError::Transient(_)) if format == "raw" => {
+                        let m = self.api.message(&crate::enc(&id), "minimal").await?;
+                        Ok((id, Some(m)))
+                    }
                     Err(e) => Err(e),
                 }
             })
@@ -265,11 +271,11 @@ impl GmailProvider {
             .await
     }
 
-    fn raw_of(m: &Message) -> Result<Bytes, GmailError> {
-        let raw = m.raw.as_deref().ok_or_else(|| {
-            GmailError::Permanent(format!("message {} returned no raw body", m.id))
-        })?;
-        Ok(Bytes::from(decode_b64url(raw)?))
+    fn raw_of(m: &Message) -> Result<Option<Bytes>, GmailError> {
+        Ok(match m.raw.as_deref() {
+            Some(raw) => Some(Bytes::from(decode_b64url(raw)?)),
+            None => None,
+        })
     }
 
     pub(crate) async fn sync_inner(
@@ -368,7 +374,7 @@ impl GmailProvider {
             self.check_unknown_labels(&refs.iter().collect::<Vec<_>>(), sink)
                 .await?;
             for (m, r) in msgs.iter().zip(refs) {
-                let raw = if rescan { None } else { Some(Self::raw_of(m)?) };
+                let raw = if rescan { None } else { Self::raw_of(m)? };
                 emit(sink, SyncEvent::Upsert { message: r, raw }).await?;
             }
 
@@ -438,7 +444,7 @@ impl GmailProvider {
                     (Change::Added, Some(m)) if self.excluded(&m) => None,
                     (Change::Added, Some(m)) => Some(SyncEvent::Upsert {
                         message: labels::to_ref(&m),
-                        raw: Some(Self::raw_of(&m)?),
+                        raw: Self::raw_of(&m)?,
                     }),
                     (Change::Labels, Some(m)) if self.excluded(&m) => {
                         Some(SyncEvent::Remove { remote_id: id })

@@ -123,14 +123,17 @@ impl JmapProvider {
         Ok(out)
     }
 
-    /// The messages' sources, in order; None for one that is gone.
-    async fn raws(&self, l: &[&Email]) -> Result<Vec<Option<Bytes>>, JmapError> {
+    /// The source of each; `None` for those gone meanwhile, and `Some(None)`
+    /// where the server has an error of its own: the engine asks for that one
+    /// again.
+    async fn raws(&self, l: &[&Email]) -> Result<Vec<Option<Option<Bytes>>>, JmapError> {
         let n = self.api.session().await?.concurrency;
         futures::stream::iter(l.iter().map(|e| e.blob_id.clone()).collect::<Vec<_>>())
             .map(|blob| async move {
                 match self.api.download(&blob).await {
-                    Ok(b) => Ok(Some(b)),
+                    Ok(b) => Ok(Some(Some(b))),
                     Err(JmapError::NotFound(_)) => Ok(None),
+                    Err(JmapError::Transient(_)) => Ok(Some(None)),
                     Err(e) => Err(e),
                 }
             })
@@ -225,9 +228,9 @@ impl JmapProvider {
             let at = |id: &str| ids.iter().position(|i| i == id);
             l.sort_by_key(|e| at(&e.id));
             self.check_mailboxes(&l, sink).await?;
-            let raws = if rescan { vec![None; l.len()] } else { self.raws(&l.iter().collect::<Vec<_>>()).await? };
+            let raws = if rescan { vec![Some(None); l.len()] } else { self.raws(&l.iter().collect::<Vec<_>>()).await? };
             for (e, raw) in l.iter().zip(raws) {
-                if raw.is_some() || rescan {
+                if let Some(raw) = raw {
                     emit(sink, SyncEvent::Upsert { message: e.to_ref(), raw }).await?;
                 }
             }
@@ -270,7 +273,7 @@ impl JmapProvider {
             let new: Vec<&Email> = l.iter().filter(|e| created.contains(&e.id)).collect();
             let raws = self.raws(&new).await?;
             for (e, raw) in new.into_iter().zip(raws) {
-                if raw.is_some() {
+                if let Some(raw) = raw {
                     emit(sink, SyncEvent::Upsert { message: e.to_ref(), raw }).await?;
                 }
             }

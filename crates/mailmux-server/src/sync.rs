@@ -22,6 +22,7 @@ use mailmux_crypto::DataKey;
 use mailmux_store::accounts::{self, Account, AccountStatus};
 use mailmux_store::actions;
 use mailmux_store::blob::hash_raw;
+use mailmux_store::left_out;
 use mailmux_store::messages::{self, NewMessage};
 use rand::Rng;
 use tokio::sync::{mpsc, oneshot, watch, Mutex};
@@ -474,6 +475,9 @@ async fn worker(
         }
         match res {
             Ok(c) => {
+                if let Err(e) = sink.ask_again().await {
+                    tracing::debug!(error = ?e, "still not handed over");
+                }
                 if let Err(e) = sink.checkpoint(&c).await {
                     tracing::error!(error = ?e, "final checkpoint failed");
                 }
@@ -954,11 +958,27 @@ impl StoreSink {
         let raw = match raw {
             Some(r) => r,
             None => match self.provider.fetch_raw(&message.remote_id).await {
-                Ok(r) => r,
+                Ok(r) => {
+                    left_out::settled(&mut tx, self.account, &message.remote_id).await?;
+                    r
+                }
                 // Deleted at the provider between listing and fetching: skip it
                 // rather than failing the whole sync; the next listing drops it.
                 Err(ProviderError::Permanent(e)) => {
                     tracing::info!(remote_id = %message.remote_id, error = %e, "message vanished before fetch; skipped");
+                    left_out::settled(&mut tx, self.account, &message.remote_id).await?;
+                    tx.commit().await?;
+                    return Ok(());
+                }
+                // A message that the server trips over each time must not
+                // keep all others from coming.
+                Err(ProviderError::Transient(e)) => {
+                    let tries = left_out::failed(&mut tx, self.user, self.account, &message).await?;
+                    tx.commit().await?;
+                    if tries < 3 {
+                        return Err(ProviderError::Transient(e).into());
+                    }
+                    tracing::warn!(remote_id = %message.remote_id, error = %e, tries, "the server cannot hand over this message; left out for now");
                     return Ok(());
                 }
                 Err(e) => return Err(e.into()),
@@ -1157,6 +1177,22 @@ impl StoreSink {
             tracing::info!(messages = old.len(), "deleted mail for good");
         }
         Ok(old.len())
+    }
+
+    /// Asks again for messages that the server could not hand over.
+    async fn ask_again(&mut self) -> anyhow::Result<()> {
+        let mut tx = self.st.store.user_tx(self.user).await?;
+        let due = left_out::due(&mut tx, self.account).await?;
+        for m in &due {
+            if messages::copy_exists(&mut tx, self.account, &m.remote_id).await? {
+                left_out::settled(&mut tx, self.account, &m.remote_id).await?;
+            }
+        }
+        tx.commit().await?;
+        for m in due {
+            self.handle(SyncEvent::Upsert { message: m, raw: None }).await?;
+        }
+        Ok(())
     }
 
     async fn gc(&mut self) -> anyhow::Result<()> {
