@@ -947,7 +947,12 @@ class _PreviewState extends State<_Preview> {
       child: FutureBuilder(
         future: _html,
         builder: (context, snap) => snap.hasData
-            ? MailHtmlView(html: snap.data!, text: htmlToText(snap.data!))
+            ? MailHtmlView(
+                html: snap.data!,
+                text: htmlToText(snap.data!),
+                // As mail looks once opened.
+                themed: true,
+              )
             : const Loading(),
       ),
     );
