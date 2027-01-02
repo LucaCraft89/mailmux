@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -213,6 +214,10 @@ Future<void> showShortcutsHelp(BuildContext context) {
     ('c', l.compose),
     ('u', l.lookForMail),
     ('/', l.shortcutSearch),
+    (
+      defaultTargetPlatform == TargetPlatform.macOS ? '⌘ F' : 'Ctrl F',
+      l.findInThread,
+    ),
     ('Esc', l.shortcutEscape),
     ('?', l.keyboardShortcuts),
   ];

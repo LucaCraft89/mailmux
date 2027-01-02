@@ -3,7 +3,9 @@ import '../../core/haptics.dart';
 import '../../core/motion/motion.dart';
 
 import 'dart:async';
+import 'dart:math';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -12,6 +14,7 @@ import '../../core/files/file_saver.dart';
 import '../../core/api/models.dart';
 import '../../core/prefs/ui_prefs.dart';
 import '../../core/util/dates.dart';
+import '../../core/util/find_text.dart';
 import '../../l10n/l10n.dart';
 import '../accounts/accounts_controller.dart';
 import '../accounts/address_picker.dart';
@@ -47,6 +50,7 @@ import 'bounce_card.dart';
 import 'certified_mail.dart';
 import 'parcel_card.dart';
 import 'plan_card.dart';
+import 'find_bar.dart';
 import 'follow_ups.dart';
 import 'invite_card.dart';
 import 'unsubscribe.dart';
@@ -129,6 +133,160 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
   bool _initialised = false;
   bool _markedRead = false;
 
+  // Find in conversation.
+  final _findFocus = FocusNode(debugLabel: 'find');
+  String _query = '';
+  FindOpen? _findOpen;
+
+  /// The match looked at, and how many times the user went to one.
+  ({String id, int n})? _here;
+  int _step = 0;
+  int _taken = 0;
+
+  /// Messages that show the older mail they quote.
+  final _whole = <String>{};
+  final _counts = <String, (MessageBody, String, bool, int)>{};
+
+  /// What the list has built, by place.
+  final _built = <int, BuildContext>{};
+
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_onKey);
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    _findFocus.dispose();
+    super.dispose();
+  }
+
+  bool _onKey(KeyEvent e) {
+    final kb = HardwareKeyboard.instance;
+    if (e is! KeyDownEvent ||
+        e.logicalKey != LogicalKeyboardKey.keyF ||
+        !(kb.isControlPressed || kb.isMetaPressed) ||
+        kb.isAltPressed ||
+        kb.isShiftPressed ||
+        !mounted ||
+        !(ModalRoute.of(context)?.isCurrent ?? true)) {
+      return false;
+    }
+    if (ref.read(findOpenProvider(widget.threadId))) {
+      _findFocus.requestFocus();
+    } else {
+      _findOpen?.set(true);
+    }
+    return true;
+  }
+
+  int _count(MessageRow m, MessageBody body) {
+    final whole = _whole.contains(m.id);
+    if (_counts[m.id] case (final b, final q, final w, final n)
+        when identical(b, body) && q == _query && w == whole) {
+      return n;
+    }
+    final shown = shownOf(
+      html: body.html,
+      text: body.text,
+      fold: !isForwardSubject(m.subject),
+      whole: whole,
+    );
+    final n = countOf(
+      shown.html == null
+          ? findInText(shown.text, [_query])
+          : findInHtml(shown.html!, [_query]),
+    );
+    _counts[m.id] = (body, _query, whole, n);
+    return n;
+  }
+
+  void _closeFind() {
+    _findOpen?.set(false);
+    setState(() {
+      _query = '';
+      _here = null;
+    });
+  }
+
+  void _goTo(List<MessageRow> msgs, ({String id, int n}) to) {
+    setState(() {
+      _here = to;
+      _step++;
+      _expanded.add(to.id);
+    });
+    unawaited(_bring(1 + msgs.indexWhere((m) => m.id == to.id)));
+  }
+
+  /// Scrolls until the list has built its item [i]; the mail does the rest.
+  Future<void> _bring(int i) async {
+    final step = _step;
+    for (var tries = 0; tries < 400; tries++) {
+      if (!mounted || step != _step || _built.isEmpty) return;
+      if (_built.containsKey(i)) return;
+      final up = i < _built.keys.reduce(min);
+      final p = Scrollable.maybeOf(_built.values.first)?.position;
+      if (p == null) return;
+      final to = (p.pixels + (up ? -0.8 : 0.8) * p.viewportDimension).clamp(
+        p.minScrollExtent,
+        p.maxScrollExtent,
+      );
+      if (to == p.pixels) return;
+      p.jumpTo(to);
+      await WidgetsBinding.instance.endOfFrame;
+    }
+  }
+
+  /// The bar, once the messages are there.
+  Widget _findBar(List<MessageRow> msgs) {
+    final found = <({String id, int n})>[];
+    var searching = false;
+    var more = false;
+    if (_query.isNotEmpty) {
+      for (final m in msgs) {
+        final body = ref.watch(messageBodyProvider(m.id));
+        if (body.value case final b?) {
+          final n = _count(m, b);
+          more |= n == maxFound;
+          for (var i = 0; i < n; i++) {
+            found.add((id: m.id, n: i));
+          }
+        } else {
+          searching |= body.isLoading;
+        }
+      }
+    }
+    final at = found.indexWhere((f) => f == _here);
+    if (at < 0 && found.isNotEmpty) {
+      // First in what is open already.
+      final open = found.where((f) => _expanded.contains(f.id)).firstOrNull;
+      if (open != null || !searching) {
+        final query = _query;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && query == _query) _goTo(msgs, open ?? found.first);
+        });
+      }
+    }
+    return FindBar(
+      focus: _findFocus,
+      at: at + 1,
+      all: found.length,
+      searching: searching,
+      more: more,
+      onQuery: (q) => setState(() {
+        _query = q;
+        _here = null;
+      }),
+      onStep: (by) {
+        if (found.isEmpty) return;
+        _goTo(msgs, found[(max(at, 0) + by) % found.length]);
+      },
+      onClose: _closeFind,
+    );
+  }
+
   void _initFrom(List<MessageRow> msgs) {
     if (_initialised || msgs.isEmpty) return;
     _initialised = true;
@@ -204,6 +362,8 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
         final subject = msgs.isEmpty ? widget.subject ?? '' : msgs.last.subject;
         final phone = isPhoneWidth(context);
         final anyFlagged = msgs.any((m) => m.isFlagged);
+        final finding = ref.watch(findOpenProvider(widget.threadId));
+        _findOpen = ref.read(findOpenProvider(widget.threadId).notifier);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -256,69 +416,142 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
                   ),
                 ),
               ),
+            if (finding) _findBar(msgs),
             Expanded(
-              child: ListView.builder(
-                padding: phone
-                    ? EdgeInsets.only(
-                        bottom: 24 + MediaQuery.viewPaddingOf(context).bottom,
-                      )
-                    : const EdgeInsets.fromLTRB(12, 4, 12, 24),
-                itemCount: msgs.length + 1,
-                itemBuilder: (context, i) {
-                  if (i == 0) {
-                    final summary = msgs.every((m) => m.isDraft)
-                        ? const SizedBox.shrink()
-                        : SummaryCard(
-                            threadId: widget.threadId,
-                            newest: newestMessage(msgs)!.id,
-                          );
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (!widget.showHeader)
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                            child: SelectableText(
-                              subject.isEmpty ? l.noSubject : subject,
-                              key: const Key('thread.subject'),
-                              style: Theme.of(context).textTheme.titleLarge,
-                            ),
-                          ),
-                        Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: phone ? 12 : 0,
-                          ),
-                          child: summary,
-                        ),
-                      ],
-                    );
-                  }
-                  final m = msgs[i - 1];
-                  final open = _expanded.contains(m.id);
-                  return MessageCard(
-                    key: ValueKey(m.id),
-                    message: m,
-                    expanded: open,
-                    onToggle: () => setState(
-                      () => open ? _expanded.remove(m.id) : _expanded.add(m.id),
-                    ),
-                    onStar: () => _toggleMessageStar(m),
-                    onSplit: i == 1 || m.isDraft
-                        ? null
-                        : () => splitConversation(
-                            context,
-                            ref,
-                            threadId: widget.threadId,
-                            messageId: m.id,
-                          ),
-                  );
+              child: FindHere(
+                query: finding ? _query : '',
+                messageId: _here?.id,
+                at: _here?.n ?? 0,
+                step: _step,
+                take: (step) {
+                  if (step <= _taken) return false;
+                  _taken = step;
+                  return true;
                 },
+                onWhole: (id, whole) =>
+                    setState(() => whole ? _whole.add(id) : _whole.remove(id)),
+                child: ListView.builder(
+                  padding: phone
+                      ? EdgeInsets.only(
+                          bottom: 24 + MediaQuery.viewPaddingOf(context).bottom,
+                        )
+                      : const EdgeInsets.fromLTRB(12, 4, 12, 24),
+                  itemCount: msgs.length + 1,
+                  itemBuilder: (context, i) {
+                    if (i == 0) {
+                      return _Built(
+                        index: 0,
+                        all: _built,
+                        child: () {
+                          final summary = msgs.every((m) => m.isDraft)
+                              ? const SizedBox.shrink()
+                              : SummaryCard(
+                                  threadId: widget.threadId,
+                                  newest: newestMessage(msgs)!.id,
+                                );
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (!widget.showHeader)
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    16,
+                                    4,
+                                    16,
+                                    8,
+                                  ),
+                                  child: SelectableText(
+                                    subject.isEmpty ? l.noSubject : subject,
+                                    key: const Key('thread.subject'),
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleLarge,
+                                  ),
+                                ),
+                              Padding(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: phone ? 12 : 0,
+                                ),
+                                child: summary,
+                              ),
+                            ],
+                          );
+                        }(),
+                      );
+                    }
+                    final m = msgs[i - 1];
+                    final open = _expanded.contains(m.id);
+                    return _Built(
+                      key: ValueKey(m.id),
+                      index: i,
+                      all: _built,
+                      child: MessageCard(
+                        message: m,
+                        expanded: open,
+                        onToggle: () => setState(
+                          () => open
+                              ? _expanded.remove(m.id)
+                              : _expanded.add(m.id),
+                        ),
+                        onStar: () => _toggleMessageStar(m),
+                        onSplit: i == 1 || m.isDraft
+                            ? null
+                            : () => splitConversation(
+                                context,
+                                ref,
+                                threadId: widget.threadId,
+                                messageId: m.id,
+                              ),
+                      ),
+                    );
+                  },
+                ),
               ),
             ),
           ],
         );
       },
     );
+  }
+}
+
+/// Keeps itself in [all] while the list has it.
+class _Built extends StatefulWidget {
+  const _Built({
+    super.key,
+    required this.index,
+    required this.all,
+    required this.child,
+  });
+  final int index;
+  final Map<int, BuildContext> all;
+  final Widget child;
+
+  @override
+  State<_Built> createState() => _BuiltState();
+}
+
+class _BuiltState extends State<_Built> {
+  void _leave(int i) {
+    if (identical(widget.all[i], context)) widget.all.remove(i);
+  }
+
+  @override
+  void didUpdateWidget(_Built old) {
+    super.didUpdateWidget(old);
+    if (old.index != widget.index) _leave(old.index);
+  }
+
+  @override
+  void dispose() {
+    _leave(widget.index);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    widget.all[widget.index] = context;
+    return widget.child;
   }
 }
 
@@ -511,6 +744,8 @@ class ThreadToolbar extends ConsumerWidget {
             onSelected: (v) {
               if (v is MailAction) {
                 run(v);
+              } else if (v == #find) {
+                ref.read(findOpenProvider(threadId).notifier).set(true);
               } else if (v == #senderNotice) {
                 chooseSenderNotice(context, ref, latest!.fromAddr);
               } else if (latest case final m?) {
@@ -532,6 +767,16 @@ class ThreadToolbar extends ConsumerWidget {
                     contentPadding: EdgeInsets.zero,
                     leading: Icon(icon(a)),
                     title: Text(label(a)),
+                  ),
+                ),
+              if (latest != null)
+                PopupMenuItem(
+                  key: const Key('menu.find'),
+                  value: #find,
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.find_in_page_outlined),
+                    title: Text(l.findInThread),
                   ),
                 ),
               if (latest != null &&
@@ -1028,6 +1273,7 @@ class _MessageBodySectionState extends ConsumerState<_MessageBodySection> {
                 ),
               ReadAloudBar(messageId: message.id),
               MessageText(
+                id: message.id,
                 html: body.html,
                 text: body.text,
                 highlight: highlight,

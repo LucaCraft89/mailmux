@@ -164,12 +164,8 @@ class _FilesScreenState extends ConsumerState<FilesScreen> {
         itemBuilder: (_, i) => _Row(
           files[i],
           onTap: () => _open(files[i]),
-          onDownload: () => downloadAttachment(
-            context,
-            ref,
-            files[i].messageId,
-            files[i].info,
-          ),
+          onDownload: () =>
+              downloadAttachment(context, files[i].messageId, files[i].info),
           onGoTo: files[i].threadId == null ? null : () => _goTo(files[i]),
         ),
       );

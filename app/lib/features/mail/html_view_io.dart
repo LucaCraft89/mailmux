@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'html_document.dart' show MarkArea;
 import 'html_view_linux.dart';
 import 'mail_zoom.dart';
 
@@ -48,6 +49,7 @@ Widget buildHtmlView(
   required void Function({required bool noWebKit}) onFailed,
   double? zoom,
   ZoomHandle? pinch,
+  void Function(List<MarkArea> marks)? onMarks,
 }) {
   if (Platform.isLinux) {
     return LinuxHtmlView(
@@ -57,6 +59,7 @@ Widget buildHtmlView(
       ),
       onHeight: onHeight,
       onFailed: onFailed,
+      onMarks: onMarks,
       zoom: zoom,
     );
   }
@@ -66,11 +69,13 @@ Widget buildHtmlView(
     width: width,
     onHeight: onHeight,
     onFailed: onFailed,
+    onMarks: onMarks,
   );
 }
 
 /// Shrinks what is wider than the view, down to a third, and answers with the
-/// height that the message then takes.
+/// height that the message then takes, and where the marks are. Older web
+/// views give places within a smaller page as if it were not.
 const _fit = '''
 (function () {
   var root = document.documentElement, body = document.body, zoom = 1;
@@ -84,7 +89,12 @@ const _fit = '''
     zoom = Math.max(0.34, zoom * root.clientWidth / (root.scrollWidth + 1));
     body.style.zoom = zoom;
   }
-  return root.clientWidth + ' ' + Math.ceil(root.getBoundingClientRect().height);
+  var by = body.getBoundingClientRect().width * zoom > root.clientWidth * 0.98 ? zoom : 1;
+  var marks = Array.prototype.map.call(document.querySelectorAll('mark[data-f]'), function (e) {
+    var r = e.getBoundingClientRect();
+    return [e.dataset.f, r.x * by, r.y * by, r.width * by, r.height * by].join(',');
+  });
+  return root.clientWidth + ' ' + Math.ceil(root.getBoundingClientRect().height) + ' ' + marks.join(';');
 })()
 ''';
 
@@ -95,11 +105,13 @@ class _WebView extends StatefulWidget {
     required this.width,
     required this.onHeight,
     required this.onFailed,
+    this.onMarks,
   });
   final String document;
   final double width;
   final void Function(double height) onHeight;
   final void Function({required bool noWebKit}) onFailed;
+  final void Function(List<MarkArea> marks)? onMarks;
 
   @override
   State<_WebView> createState() => _WebViewState();
@@ -143,6 +155,7 @@ class _WebViewState extends State<_WebView> {
         mounted && losses == _losses && run == _runs && width == widget.width;
     double? height;
     double? last;
+    var marks = const <MarkArea>[];
     // What the app runs itself works on Windows although the scripts of the
     // page are off. Android needs them on: the message is read by then, and
     // its policy allows none.
@@ -150,9 +163,11 @@ class _WebViewState extends State<_WebView> {
     try {
       for (var i = 0; i < 50 && height == null && current(); i++) {
         final got = await controller.evaluateJavascript(source: _fit);
-        final parts = '$got'.split(' ').map(double.tryParse).toList();
+        final answer = '$got'.replaceAll('"', '').split(' ');
+        final parts = answer.take(2).map(double.tryParse).toList();
         if (parts case [final laidOut?, final h?] when h > 0) {
           last = h;
+          marks = answer.length > 2 ? _marks(answer[2]) : const [];
           if ((laidOut - width).abs() <= 2) height = h;
         }
         if (height == null) {
@@ -171,8 +186,23 @@ class _WebViewState extends State<_WebView> {
     if (height == null && !Platform.isWindows) {
       height = (await controller.getContentHeight())?.toDouble();
     }
-    if (height != null && height > 0 && current()) widget.onHeight(height);
+    if (height != null && height > 0 && current()) {
+      widget.onHeight(height);
+      widget.onMarks?.call(marks);
+    }
   }
+
+  static List<MarkArea> _marks(String s) => [
+    for (final m in s.split(';'))
+      if (m.split(',').map(double.tryParse).toList() case [
+        final n?,
+        final x?,
+        final y?,
+        final w?,
+        final h?,
+      ])
+        (n: n.toInt(), area: Rect.fromLTWH(x, y, w, h)),
+  ];
 
   Future<void> _scripts(InAppWebViewController c, {required bool on}) =>
       c.setSettings(settings: _settings..javaScriptEnabled = on);

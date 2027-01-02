@@ -237,11 +237,13 @@ fn entry(body: &[u8]) -> Option<Entry> {
         raw.extend_from_slice(if quoted { &line[1..] } else { line });
         raw.extend_from_slice(b"\r\n");
     }
-    // Google Takeout, in the account's language.
+    // Google Takeout, in the account's language. One label with an accent and
+    // the whole list is encoded, as a subject would be.
+    let labels = labels.map(|l| mailmux_mime::parse(format!("Subject: {l}\r\n\r\n").as_bytes()).subject.unwrap_or(l));
     for l in labels.unwrap_or_default().split(',').map(str::trim) {
         match l {
-            "Unread" | "Da leggere" => flags.seen = false,
-            "Starred" | "Speciali" => flags.flagged = true,
+            "Unread" | "Da leggere" | "Non lus" | "Ungelesen" | "No leídos" | "Não lidas" => flags.seen = false,
+            "Starred" | "Speciali" | "Suivis" | "Markiert" | "Destacados" | "Com estrela" => flags.flagged = true,
             _ => {}
         }
     }
@@ -267,6 +269,8 @@ mod tests {
         assert!(entry(b"From - Thu\nX-Mozilla-Status: 0009\nSubject: x\n\ny\n").is_none());
         // Google Takeout.
         assert_eq!(read("From 1@xxx Thu\nX-Gmail-Labels: Inbox,Unread\nSubject: x\n\ny\n"), ("Subject: x\r\n\r\ny\r\n".into(), false, false, false));
+        let m = "From 1@xxx Thu\nX-Gmail-Labels: =?UTF-8?Q?Posta_in_arrivo,Speciali,Novit=C3=A0,Da_legg?=\n =?UTF-8?Q?ere?=\nSubject: x\n\ny\n";
+        assert_eq!(read(m), ("Subject: x\r\n\r\ny\r\n".into(), false, true, false));
     }
 
     #[test]

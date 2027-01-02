@@ -4204,5 +4204,20 @@
         "type": "String"
       }
     }
-  }
+  },
+  "findInThread": "Find in conversation",
+  "findPrevious": "Previous",
+  "findNext": "Next",
+  "findAt": "{at} of {all}",
+  "@findAt": {
+    "placeholders": {
+      "at": {
+        "type": "int"
+      },
+      "all": {
+        "type": "String"
+      }
+    }
+  },
+  "findNone": "Nothing found"
 }

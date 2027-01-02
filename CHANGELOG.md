@@ -15,6 +15,9 @@
   only for some of its mail
 - **Rules can clean up**: archive or delete mail some days after it came. Starred conversations,
   those you wrote in, and mail you filed in a folder or under a label stay
+- **Find in a conversation**: Ctrl+F, or *Find in conversation* in the menu. Accents and capitals make no
+  difference, and folded messages open when something in them matches. What you searched your mail for is
+  now marked in formatted mail too
 - **Search helps along**: recent searches, people, and filters such as *Unread* to tap
 - **Saved texts** can bring a subject, and blanks such as `{order number}` that are asked for when
   you insert them
@@ -69,6 +72,8 @@
   could not be stored. If nobody can tell whether it was sent, Mailmux asks you. The copy is stored later
 - **Refused recipients are named at once**, all of them. Mailmux tried again for 40 minutes before it said so
 - A message that the mail server cannot move for now does not hold up other changes in the account
+- Importing a Google Takeout file: read and starred mail keeps its state also when you have labels with accents
+- Reminders about unanswered mail no longer get stuck when the file of an answer is missing on the server
 - When the mail server refuses to move or delete messages, for example because the mailbox is full, Mailmux says
   so and why. They just came back before
 - Outlook and Exchange: one folder that the server refuses no longer stops the whole account

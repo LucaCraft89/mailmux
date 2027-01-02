@@ -4,6 +4,9 @@ import 'package:flutter/painting.dart';
 
 import 'mail_colors.dart';
 
+/// Where on the page a part of match [n] is.
+typedef MarkArea = ({int n, Rect area});
+
 /// Wraps server-sanitised mail HTML in a document with a restrictive CSP, as
 /// defence in depth on top of the sandbox: no scripts, no remote loads, no
 /// forms; only inline styles and data: images.
@@ -50,7 +53,8 @@ String buildSandboxedDocument(
       '<style>html,body{margin:0;height:auto!important;$look'
       'font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:14px;'
       'overflow-wrap:anywhere}${links}img{max-width:100%;height:auto}table{max-width:100%}'
-      'body{padding:$padding}${fit ? narrow : ''}${dim ? dimmed : ''}$fonts</style>'
+      'body{padding:$padding}${fit ? narrow : ''}${dim ? dimmed : ''}'
+      'mark[data-f]{background:#ffe082!important;color:#202124!important}$fonts</style>'
       '</head><body>$html</body></html>';
 }
 

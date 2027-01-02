@@ -1,11 +1,15 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/providers.dart';
+import '../../core/util/find_text.dart';
 import '../../l10n/l10n.dart';
+import 'find_bar.dart' show FindAt;
 import 'html_document.dart';
 import 'mail_colors.dart';
 import 'mail_zoom.dart';
@@ -29,6 +33,8 @@ class MailHtmlView extends ConsumerStatefulWidget {
     this.themed = false,
     this.bleed = false,
     this.wide = false,
+    this.needles = const [],
+    this.at,
   });
   final String html;
   final String text;
@@ -41,6 +47,10 @@ class MailHtmlView extends ConsumerStatefulWidget {
 
   /// As on a computer, to be moved sideways.
   final bool wide;
+
+  /// Words to mark, and the match to scroll to.
+  final List<String> needles;
+  final FindAt? at;
 
   @override
   ConsumerState<MailHtmlView> createState() => _MailHtmlViewState();
@@ -63,6 +73,8 @@ class _MailHtmlViewState extends ConsumerState<MailHtmlView> {
   final _aside = ScrollController();
   late String _text = textOfHtml(widget.html);
   double? _height;
+  List<MarkArea> _marks = const [];
+  final _page = GlobalKey();
 
   /// What the mail is laid out for.
   double? _width;
@@ -108,10 +120,15 @@ class _MailHtmlViewState extends ConsumerState<MailHtmlView> {
 
   void _build() {
     final cs = _colors!;
+    _marks = const [];
+    final html = markInHtml(
+      widget.html,
+      findInHtml(widget.html, widget.needles),
+    );
     final fonts =
         ref.read(googleSansProvider).value?.mailStyle(widget.html) ?? '';
     final plain = widget.themed
-        ? inThemeColors(widget.html, background: cs.surface, text: cs.onSurface)
+        ? inThemeColors(html, background: cs.surface, text: cs.onSurface)
         : null;
     // On a dark screen a white page is too bright: its colours change too.
     final dim =
@@ -119,7 +136,7 @@ class _MailHtmlViewState extends ConsumerState<MailHtmlView> {
     if (dim) {
       _background = cssColor(cs.surface);
       _document = buildSandboxedDocument(
-        inDarkColors(widget.html, background: cs.surface, text: cs.onSurface),
+        inDarkColors(html, background: cs.surface, text: cs.onSurface),
         fit: !widget.wide,
         side: 8,
         dim: true,
@@ -130,7 +147,7 @@ class _MailHtmlViewState extends ConsumerState<MailHtmlView> {
     }
     _background = plain == null ? '#ffffff' : cssColor(cs.surface);
     _document = plain == null
-        ? buildSandboxedDocument(widget.html, fit: !widget.wide, fonts: fonts)
+        ? buildSandboxedDocument(html, fit: !widget.wide, fonts: fonts)
         : buildSandboxedDocument(
             plain,
             fit: !widget.wide,
@@ -147,7 +164,9 @@ class _MailHtmlViewState extends ConsumerState<MailHtmlView> {
   @override
   void didUpdateWidget(MailHtmlView old) {
     super.didUpdateWidget(old);
+    if (old.at != widget.at) _show();
     if (old.html == widget.html &&
+        listEquals(old.needles, widget.needles) &&
         old.themed == widget.themed &&
         old.bleed == widget.bleed &&
         old.wide == widget.wide) {
@@ -167,9 +186,31 @@ class _MailHtmlViewState extends ConsumerState<MailHtmlView> {
     setState(() => _height = height);
   }
 
+  void _marked(int document, List<MarkArea> marks) {
+    if (!mounted || document != _document.hashCode) return;
+    setState(() => _marks = marks);
+    _show();
+  }
+
+  Iterable<Rect> get _current => [
+    for (final m in _marks)
+      if (m.n == widget.at?.n) m.area,
+  ];
+
+  /// Scrolls to the match looked at.
+  void _show() => scrollToMatch(widget.at, () {
+    final areas = _current;
+    final page = _page.currentContext?.findRenderObject();
+    return page == null || areas.isEmpty ? null : (page, areas.first);
+  }, mounted: () => mounted);
+
   Widget get _plain => Padding(
     padding: EdgeInsets.symmetric(horizontal: widget.bleed ? mailSide : 0),
-    child: PlainTextBody(text: widget.text),
+    child: PlainTextBody(
+      text: widget.text,
+      needles: widget.needles,
+      at: widget.at,
+    ),
   );
 
   @override
@@ -231,28 +272,32 @@ class _MailHtmlViewState extends ConsumerState<MailHtmlView> {
                       child: SizedBox(
                         width: width,
                         height: height,
-                        child: impl.buildHtmlView(
-                          _document,
-                          background: _background,
-                          width: width,
-                          zoom: busy ? null : zoom,
-                          pinch: handle,
-                          onHeight: (h) => _measured(document, h),
-                          onFailed: ({required noWebKit}) {
-                            if (!mounted) return;
-                            setState(() {
-                              _failed = true;
-                              _noWebKit = noWebKit;
-                            });
-                          },
-                          aside: () =>
-                              _aside.hasClients &&
-                                  _aside.position.maxScrollExtent > 0
-                              ? _aside.position
-                              : null,
-                          scroll: () => mounted
-                              ? Scrollable.maybeOf(context)?.position
-                              : null,
+                        key: _page,
+                        child: _under(
+                          impl.buildHtmlView(
+                            _document,
+                            background: _background,
+                            width: width,
+                            zoom: busy ? null : zoom,
+                            pinch: handle,
+                            onHeight: (h) => _measured(document, h),
+                            onFailed: ({required noWebKit}) {
+                              if (!mounted) return;
+                              setState(() {
+                                _failed = true;
+                                _noWebKit = noWebKit;
+                              });
+                            },
+                            aside: () =>
+                                _aside.hasClients &&
+                                    _aside.position.maxScrollExtent > 0
+                                ? _aside.position
+                                : null,
+                            scroll: () => mounted
+                                ? Scrollable.maybeOf(context)?.position
+                                : null,
+                            onMarks: (m) => _marked(document, m),
+                          ),
                         ),
                       ),
                     ),
@@ -263,15 +308,136 @@ class _MailHtmlViewState extends ConsumerState<MailHtmlView> {
           ),
     );
   }
+
+  /// A frame around the match looked at, over [mail].
+  Widget _under(Widget mail) => Stack(
+    fit: StackFit.expand,
+    children: [
+      mail,
+      for (final r in _current)
+        Positioned.fromRect(
+          rect: r.inflate(2),
+          child: IgnorePointer(
+            child: DecoratedBox(
+              key: const Key('mail.match'),
+              decoration: BoxDecoration(
+                color: const Color(0x66FF6D00),
+                border: Border.all(color: const Color(0xFFE65100), width: 2),
+                borderRadius: BorderRadius.circular(4),
+              ),
+            ),
+          ),
+        ),
+    ],
+  );
 }
 
-class PlainTextBody extends StatelessWidget {
-  const PlainTextBody({super.key, required this.text, this.highlight});
+/// Brings the match [at] into view, once for each time the user goes to one.
+/// [where] tells its place in what shows it, or null while that is not known.
+void scrollToMatch(
+  FindAt? at,
+  (RenderObject, Rect)? Function() where, {
+  required bool Function() mounted,
+}) {
+  if (at == null) return;
+  void go() {
+    if (!mounted()) return;
+    if (where() case (final page, final area)) {
+      page.showOnScreen(
+        rect: Rect.fromLTRB(
+          area.left - 8,
+          area.top - 80,
+          area.right + 8,
+          area.bottom + 80,
+        ),
+        duration: const Duration(milliseconds: 150),
+      );
+    }
+  }
+
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!mounted() || where() == null || !at.take(at.step)) return;
+    go();
+    // A message that was just unfolded has grown since.
+    Timer(const Duration(milliseconds: 400), go);
+  });
+}
+
+class PlainTextBody extends StatefulWidget {
+  const PlainTextBody({
+    super.key,
+    required this.text,
+    this.needles = const [],
+    this.at,
+  });
   final String text;
-  final List<InlineSpan>? highlight;
+
+  /// Words to mark, and the match to scroll to.
+  final List<String> needles;
+  final FindAt? at;
+
+  @override
+  State<PlainTextBody> createState() => _PlainTextBodyState();
+}
+
+class _PlainTextBodyState extends State<PlainTextBody> {
+  late List<Found> _found = findInText(widget.text, widget.needles);
+
+  @override
+  void initState() {
+    super.initState();
+    _show();
+  }
+
+  @override
+  void didUpdateWidget(PlainTextBody old) {
+    super.didUpdateWidget(old);
+    if (old.text != widget.text || !listEquals(old.needles, widget.needles)) {
+      _found = findInText(widget.text, widget.needles);
+    }
+    if (old.at != widget.at) _show();
+  }
+
+  void _show() => scrollToMatch(widget.at, () {
+    RenderEditable? text;
+    void look(RenderObject o) =>
+        o is RenderEditable ? text = o : o.visitChildren(look);
+    look(context.findRenderObject()!);
+    final f = _found.where((f) => f.n == widget.at?.n).firstOrNull;
+    if (f == null) return null;
+    final boxes = text?.getBoxesForSelection(
+      TextSelection(baseOffset: f.start, extentOffset: f.end),
+    );
+    return boxes == null || boxes.isEmpty
+        ? null
+        : (text!, boxes.first.toRect());
+  }, mounted: () => mounted);
+
+  List<TextSpan> _spans(ColorScheme cs) {
+    final t = widget.text;
+    final spans = <TextSpan>[];
+    var last = 0;
+    for (final f in _found) {
+      final here = f.n == widget.at?.n;
+      spans
+        ..add(TextSpan(text: t.substring(last, f.start)))
+        ..add(
+          TextSpan(
+            text: t.substring(f.start, f.end),
+            style: TextStyle(
+              backgroundColor: here ? cs.primary : cs.tertiaryContainer,
+              color: here ? cs.onPrimary : cs.onTertiaryContainer,
+            ),
+          ),
+        );
+      last = f.end;
+    }
+    return spans..add(TextSpan(text: t.substring(last)));
+  }
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return MailZoom(
       min: 0.7,
       max: 3,
@@ -279,11 +445,10 @@ class PlainTextBody extends StatelessWidget {
       builder: (context, zoom, {required busy, required handle}) =>
           SelectableText.rich(
             TextSpan(
-              text: highlight == null ? text : null,
-              children: highlight,
+              text: _found.isEmpty ? widget.text : null,
+              children: _found.isEmpty ? null : _spans(theme.colorScheme),
             ),
-            style: Theme.of(context).textTheme.bodyMedium
-                ?.apply(fontSizeFactor: zoom),
+            style: theme.textTheme.bodyMedium?.apply(fontSizeFactor: zoom),
           ),
     );
   }

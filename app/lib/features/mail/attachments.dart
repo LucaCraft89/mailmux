@@ -41,16 +41,19 @@ String fileSize(int bytes) {
   return '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';
 }
 
-/// Saves a file of a message; asks first when the scanner finds a virus.
+/// Saves a file of a message; [context] is that of the button: the message
+/// may have gone from below a page with its files. Asks first when the scanner finds a virus.
 Future<void> downloadAttachment(
   BuildContext context,
-  WidgetRef ref,
   String messageId,
   AttachmentInfo a,
 ) async {
   final l = context.l10n;
   final toasts = context.toasts;
-  final api = ref.read(apiProvider);
+  final api = ProviderScope.containerOf(
+    context,
+    listen: false,
+  ).read(apiProvider);
   try {
     Uint8List bytes;
     try {
@@ -77,13 +80,15 @@ Future<void> downloadAttachment(
 /// Saves [files] of a message as one zip file.
 Future<void> downloadAll(
   BuildContext context,
-  WidgetRef ref,
   String messageId,
   List<AttachmentInfo> files,
 ) async {
   final l = context.l10n;
   final toasts = context.toasts;
-  final api = ref.read(apiProvider);
+  final api = ProviderScope.containerOf(
+    context,
+    listen: false,
+  ).read(apiProvider);
   try {
     final zip = await api.attachmentsZip(messageId, [
       for (final a in files) a.partIndex,
@@ -124,7 +129,7 @@ class AttachmentChips extends ConsumerWidget {
           files: shown,
           start: shown.indexOf(a),
           onDownload: (context, file) =>
-              downloadAttachment(context, ref, messageId, file),
+              downloadAttachment(context, messageId, file),
         ),
       ),
     );
@@ -240,8 +245,7 @@ class AttachmentChips extends ConsumerWidget {
                   ),
                   side: BorderSide(color: cs.error),
                   tooltip: l.virusFound,
-                  onPressed: () =>
-                      downloadAttachment(context, ref, messageId, a),
+                  onPressed: () => downloadAttachment(context, messageId, a),
                 )
               else
                 ActionChip(
@@ -258,7 +262,7 @@ class AttachmentChips extends ConsumerWidget {
                       ? l.download
                       : l.attachmentOpen,
                   onPressed: () => previewKind(a) == null
-                      ? downloadAttachment(context, ref, messageId, a)
+                      ? downloadAttachment(context, messageId, a)
                       : _open(context, ref, a),
                 ),
             if (good.length > 1)
@@ -266,7 +270,7 @@ class AttachmentChips extends ConsumerWidget {
                 key: Key('files.all.$messageId'),
                 avatar: const Icon(Icons.folder_zip_outlined, size: 18),
                 label: Text(l.downloadAll),
-                onPressed: () => downloadAll(context, ref, messageId, good),
+                onPressed: () => downloadAll(context, messageId, good),
               ),
           ],
         ),
