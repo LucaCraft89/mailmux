@@ -31,9 +31,13 @@ const GRACE: chrono::Duration = chrono::Duration::hours(1);
 pub async fn queue(st: &AppState, user: UserId, req: &SendRequest, at: DateTime<Utc>, client: Option<Uuid>) -> ApiResult<Uuid> {
     let id = Uuid::now_v7();
     let dek = st.keys.dek(&st.store, user).await?;
-    let plain = serde_json::to_vec(req).map_err(anyhow::Error::from)?;
-    let enc = dek.encrypt(&plain, &outbox_aad(user, id)).map_err(anyhow::Error::from)?;
     let mut tx = st.store.user_tx(user).await?;
+    let mut req = req.clone();
+    if req.answers.is_none() {
+        req.answers = crate::api::send::answers(&mut tx, req.in_reply_to_message).await?;
+    }
+    let plain = serde_json::to_vec(&req).map_err(anyhow::Error::from)?;
+    let enc = dek.encrypt(&plain, &outbox_aad(user, id)).map_err(anyhow::Error::from)?;
     // Fails (404) for an account that is not the user's.
     mailmux_store::accounts::get_account(&mut tx, AccountId(req.account_id)).await?;
     if let Some(c) = client {

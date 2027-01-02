@@ -38,6 +38,10 @@ pub struct SendRequest {
     pub(crate) text: String,
     pub(crate) html: Option<String>,
     pub(crate) in_reply_to_message: Option<Uuid>,
+    /// What the answered message is called in mail headers, and what it
+    /// refers to: a queued answer may outlive it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) answers: Option<(String, Vec<String>)>,
     /// Uploaded files: attachments, and inline images the HTML refers to
     /// as `cid:{upload_id}@mailmux`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -393,6 +397,13 @@ fn encrypted_body(armored: &str) -> MimePart<'_> {
 }
 
 /// Validate, build and send a message through the account's provider.
+/// What an answer to `id` refers to. None also when that is gone by now, for
+/// good or for a new copy of it: no reason not to send the answer.
+pub(crate) async fn answers(tx: &mut mailmux_store::Tx, id: Option<Uuid>) -> ApiResult<Option<(String, Vec<String>)>> {
+    let Some(id) = id else { return Ok(None) };
+    Ok(messages::headers_to_answer(tx, MessageId(id)).await?)
+}
+
 pub(crate) async fn send_mail(
     st: &AppState,
     user_id: mailmux_core::UserId,
@@ -408,17 +419,9 @@ pub(crate) async fn send_mail(
         }
         acc = acc.writing_as(from);
     }
-    let reply = match req.in_reply_to_message {
-        Some(id) => {
-            let m = messages::get_message(&mut tx, MessageId(id)).await?;
-            let refs: Vec<String> =
-                sqlx::query_scalar("SELECT references_hdr FROM messages WHERE id = $1")
-                    .bind(id)
-                    .fetch_one(&mut *tx)
-                    .await?;
-            m.message_id_hdr.map(|p| (p, refs))
-        }
-        None => None,
+    let reply = match &req.answers {
+        Some(known) => Some(known.clone()),
+        None => answers(&mut tx, req.in_reply_to_message).await?,
     };
     tx.commit().await?;
 
@@ -660,6 +663,18 @@ async fn sent_now(
 
 #[cfg(test)]
 mod tests {
+    /// A queued answer keeps what it refers to, and an older one without it
+    /// can be read.
+    #[test]
+    fn a_queued_answer_knows_its_message() {
+        let old = r#"{"account_id":"00000000-0000-0000-0000-000000000001","html":null,"in_reply_to_message":null}"#;
+        let mut r: super::SendRequest = serde_json::from_str(old).unwrap();
+        assert_eq!(r.answers, None);
+        r.answers = Some(("a@x.example".into(), vec!["b@x.example".into()]));
+        let back: super::SendRequest = serde_json::from_slice(&serde_json::to_vec(&r).unwrap()).unwrap();
+        assert_eq!(back.answers, r.answers);
+    }
+
     use super::*;
 
     #[test]
