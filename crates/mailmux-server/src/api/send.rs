@@ -498,12 +498,20 @@ pub(crate) async fn send_mail(
         _ => provider.send(&envelope, &raw).await,
     };
     if let Err(e) = sent {
-        if let Some(p) = &picture {
+        if let Some(p) = picture.as_ref().filter(|_| !matches!(e, ProviderError::Unsure(_))) {
             let mut tx = st.store.user_tx(user_id).await?;
             tracking::remove(&mut tx, &p.token).await?;
             tx.commit().await?;
         }
-        return Err(ApiError::Upstream(e.to_string()));
+        return Err(match e {
+            // Not worth another try by itself: the user is told at once.
+            ProviderError::Permanent(m) => ApiError::BadRequest(m),
+            ProviderError::Unsure(m) => {
+                tracing::warn!(error = %m, "a message may have been sent or not");
+                ApiError::BadRequest(mailmux_store::outbox::INTERRUPTED.into())
+            }
+            e => ApiError::Upstream(e.to_string()),
+        });
     }
     if let Some(days) = req.remind_days {
         // It is sent: a failure here must not make it look unsent.
