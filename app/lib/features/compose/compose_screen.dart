@@ -1171,6 +1171,8 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
                 _ => l.draftSaved,
               },
               key: const Key('compose.saveStatus'),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
               style: Theme.of(context).textTheme.labelMedium?.copyWith(
                 color: _status == _SaveStatus.failed
                     ? Theme.of(context).colorScheme.error
@@ -1264,18 +1266,42 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
                       : l.compose,
                 ),
                 actions: [
-                  ?status,
-                  discard,
-                  ...more,
-                  Padding(
-                    padding: const EdgeInsets.only(right: 12),
-                    child: send,
+                  // With large text, what was saved gives way, not "Send".
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth:
+                          MediaQuery.sizeOf(context).width - kToolbarHeight,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (status != null) Flexible(child: status),
+                        discard,
+                        ...more,
+                        Padding(
+                          padding: const EdgeInsets.only(right: 12),
+                          child: send,
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
         body: _withBottomBar(
           bottom: widget.embedded
-              ? Row(children: [send, ...more, const Spacer(), ?status, discard])
+              ? Row(
+                  children: [
+                    send,
+                    ...more,
+                    Expanded(
+                      child: Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: status,
+                      ),
+                    ),
+                    discard,
+                  ],
+                )
               : null,
           child: PageColumn(
             maxWidth: 900,

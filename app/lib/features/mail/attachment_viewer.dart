@@ -381,6 +381,7 @@ class _PasswordDialogState extends State<_PasswordDialog> {
   Widget build(BuildContext context) {
     final l = context.l10n;
     return AlertDialog(
+      scrollable: true,
       title: Text(l.attachmentPassword),
       content: TextField(
         key: const Key('attachment.password'),

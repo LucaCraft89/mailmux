@@ -360,6 +360,7 @@ Future<void> importFilters(BuildContext context, WidgetRef ref) async {
     context: context,
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, setState) => AlertDialog(
+        scrollable: true,
         title: Text(l.rulesImport),
         content: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 480),

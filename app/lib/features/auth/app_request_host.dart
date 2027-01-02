@@ -81,6 +81,7 @@ class _AppRequestDialogState extends ConsumerState<_AppRequestDialog> {
     final t = Theme.of(context);
     final back = _back;
     return AlertDialog(
+      scrollable: true,
       icon: const Icon(Icons.devices),
       title: Text(back == null ? l.appRequestTitle : l.browserLoginDone),
       content: SizedBox(

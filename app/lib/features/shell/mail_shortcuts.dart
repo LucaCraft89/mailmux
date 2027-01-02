@@ -226,6 +226,7 @@ Future<void> showShortcutsHelp(BuildContext context) {
   return showDialog<void>(
     context: context,
     builder: (ctx) => AlertDialog(
+      scrollable: true,
       title: Text(l.keyboardShortcuts),
       content: SizedBox(
         width: 360,
