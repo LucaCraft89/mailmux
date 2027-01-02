@@ -108,7 +108,7 @@ async fn one(st: &AppState, user: UserId, id: MessageId) -> anyhow::Result<bool>
         return Ok(true);
     };
     tracing::warn!(account = %acc.id, error = %e, "out-of-office reply not sent");
-    if matches!(e, ProviderError::Permanent(_) | ProviderError::Unsupported(_)) {
+    if matches!(e, ProviderError::Permanent(_) | ProviderError::Unsupported(_) | ProviderError::Unsure(_)) {
         return Ok(true);
     }
     let mut tx = st.store.user_tx(user).await?;

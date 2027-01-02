@@ -24,6 +24,9 @@ pub enum GraphError {
     RateLimited(Option<Duration>),
     #[error("{0}")]
     Transient(String),
+    /// The request went out, but no answer came: it may have been done.
+    #[error("{0}")]
+    Lost(String),
     #[error("{0}")]
     Permanent(String),
     /// HTTP 404: message or folder gone.
@@ -43,7 +46,7 @@ impl From<GraphError> for ProviderError {
         match e {
             GraphError::Auth(m) => ProviderError::Auth(m),
             GraphError::RateLimited(retry_after) => ProviderError::RateLimited { retry_after },
-            GraphError::Transient(m) => ProviderError::Transient(m),
+            GraphError::Transient(m) | GraphError::Lost(m) => ProviderError::Transient(m),
             GraphError::Permanent(m) => ProviderError::Permanent(m),
             GraphError::NotFound(m) => ProviderError::Permanent(format!("not found: {m}")),
             // Only escapes when a freshly started delta is rejected again.
@@ -51,6 +54,26 @@ impl From<GraphError> for ProviderError {
                 ProviderError::Transient(format!("delta state rejected: {m}"))
             }
             GraphError::Sink(p) => p,
+        }
+    }
+}
+
+impl GraphError {
+    /// What broke off an API request.
+    pub(crate) fn broken_off(e: reqwest::Error) -> Self {
+        let sent = !e.is_connect() && !e.is_builder();
+        match Self::from(e) {
+            Self::Transient(m) if sent => Self::Lost(m),
+            e => e,
+        }
+    }
+
+    /// Of the request that sends a message: trying it again could make it
+    /// arrive twice.
+    pub(crate) fn of_sending(self) -> ProviderError {
+        match self {
+            Self::Lost(m) => ProviderError::Unsure(m),
+            e => e.into(),
         }
     }
 }
@@ -125,6 +148,7 @@ pub(crate) fn classify_api(status: StatusCode, headers: &HeaderMap, body: &str) 
         410 => GraphError::SyncStateGone(text),
         400 | 404 if sync_state => GraphError::SyncStateGone(text),
         429 => GraphError::RateLimited(retry_after(headers)),
+        504 => GraphError::Lost(text),
         // 503 with Retry-After is throttling in disguise; without it, a hiccup.
         503 if retry_after(headers).is_some() => GraphError::RateLimited(retry_after(headers)),
         401 => GraphError::Auth(format!(
@@ -218,7 +242,7 @@ mod tests {
         ));
         assert!(matches!(
             classify_api(StatusCode::GATEWAY_TIMEOUT, &h(None), "<html>"),
-            GraphError::Transient(_)
+            GraphError::Lost(_)
         ));
         assert!(matches!(
             classify_api(

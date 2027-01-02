@@ -860,6 +860,20 @@ async fn send_encodes_raw_as_base64url() {
     provider(&server).await.send(&env, &raw).await.unwrap();
 }
 
+/// Trying it again could make it arrive twice.
+#[tokio::test]
+async fn a_send_without_an_answer_is_not_repeated() {
+    let env = Envelope { from: "me@gmail.com".into(), to: vec!["you@example.com".into()], sent_copy: None };
+    for (status, unsure) in [(504, true), (500, false)] {
+        let server = MockServer::start().await;
+        mount_token(&server).await;
+        let at = path(format!("{B}/messages/send"));
+        Mock::given(method("POST")).and(at).respond_with(ResponseTemplate::new(status)).expect(1).mount(&server).await;
+        let e = provider(&server).await.send(&env, b"Subject: hi\r\n\r\n").await.unwrap_err();
+        assert_eq!((matches!(e, ProviderError::Unsure(_)), e.is_retryable()), (unsure, !unsure), "{e:?}");
+    }
+}
+
 #[tokio::test]
 async fn fetch_raw_decodes_padded_base64url() {
     let server = MockServer::start().await;

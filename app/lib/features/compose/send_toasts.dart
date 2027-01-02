@@ -31,11 +31,19 @@ String shortError(String? error) {
   return s;
 }
 
+/// Nobody can tell whether it went out: trying again could send it twice.
+bool mayBeSent(String? error) =>
+    error?.startsWith('interrupted while sending') ?? false;
+
+/// "Not sent: …", if that much is sure.
+String notSent(AppLocalizations l, String? error) => mayBeSent(error)
+    ? l.sendErrorInterrupted
+    : l.outboxFailed(sendError(l, error));
+
 /// [shortError] in the user's words where the server's are known.
 String sendError(AppLocalizations l, String? error) => switch (error) {
   'the server was not running when it was due' => l.sendErrorLate,
-  final e? when e.startsWith('interrupted while sending') =>
-    l.sendErrorInterrupted,
+  _ when mayBeSent(error) => l.sendErrorInterrupted,
   final e? when encryptError(l, e) != null => encryptError(l, e)!,
   _ => shortError(error),
 };
@@ -227,12 +235,14 @@ class SendToasts {
   void _failed(OutboxStatusEvent e, AppLocalizations l, int? toast) {
     late final int shown;
     Haptics.medium(_ref);
-    final retry = ToastAction(
-      l.retry,
-      key: const Key('sent.retry'),
-      () => _retry(e.outboxId, l, shown),
-    );
-    final message = l.outboxFailed(sendError(l, e.error));
+    final retry = mayBeSent(e.error)
+        ? ToastAction(l.openSent, key: const Key('sent.look'), _openSent)
+        : ToastAction(
+            l.retry,
+            key: const Key('sent.retry'),
+            () => _retry(e.outboxId, l, shown),
+          );
+    final message = notSent(l, e.error);
     if (toast == null) {
       shown = _toasts.error(message, action: retry);
     } else {
@@ -302,10 +312,12 @@ class SendToasts {
   }
 
   ToastAction _viewSent(AppLocalizations l) =>
-      ToastAction(l.view, key: const Key('sent.view'), () {
-        _ref.read(selectedThreadProvider.notifier).select(null);
-        _ref.read(selectedViewProvider.notifier).selectFolder(Folder.sent);
-      });
+      ToastAction(l.view, key: const Key('sent.view'), _openSent);
+
+  void _openSent() {
+    _ref.read(selectedThreadProvider.notifier).select(null);
+    _ref.read(selectedViewProvider.notifier).selectFolder(Folder.sent);
+  }
 
   void _forget(String id) => _tracked.remove(id)?.check?.cancel();
 

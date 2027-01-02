@@ -146,7 +146,7 @@ impl Http {
         let mut out = Vec::with_capacity(r.content_length().unwrap_or(0).min(MAX_ANSWER as u64) as usize);
         let mut parts = r.bytes_stream();
         while let Some(p) = parts.next().await {
-            out.extend_from_slice(&p?);
+            out.extend_from_slice(&p.map_err(EwsError::broken_off)?);
             if out.len() > MAX_ANSWER {
                 return Err(EwsError::Permanent("the server's answer is too large".into()));
             }
@@ -166,7 +166,7 @@ impl Http {
         if let Some(a) = auth {
             r = r.header(AUTHORIZATION, a);
         }
-        Ok(r.send().await?)
+        r.send().await.map_err(EwsError::broken_off)
     }
 
     async fn signed(&self, lane: &mut Lane, body: Bytes, limit: Duration) -> Result<Response, EwsError> {

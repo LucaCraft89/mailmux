@@ -372,7 +372,7 @@ impl MailProvider for GraphProvider {
             .api
             .send_json(Method::POST, "me/sendMail", Body::Text(b64), RAW_TIMEOUT)
             .await
-            .map_err(ProviderError::from)?;
+            .map_err(GraphError::of_sending)?;
         Ok(())
     }
 
@@ -424,8 +424,12 @@ impl MailProvider for GraphProvider {
             .as_str()
             .ok_or_else(|| ProviderError::Permanent("Graph returned a draft without an id".into()))?
             .to_string();
-        let sent = self.attach_and_send(&id, files).await;
-        if sent.is_err() {
+        let sent = match self.attach(&id, files).await {
+            Ok(()) => self.send_draft(&id).await.map_err(GraphError::of_sending),
+            Err(e) => Err(e.into()),
+        };
+        // If it may have gone out, it may be the copy in Sent by now.
+        if sent.as_ref().is_err_and(|e| !matches!(e, ProviderError::Unsure(_))) {
             if let Ok(path) = seg(&id).map(|s| format!("me/messages/{s}")) {
                 let _ = self
                     .api
@@ -433,7 +437,7 @@ impl MailProvider for GraphProvider {
                     .await;
             }
         }
-        sent.map_err(ProviderError::from)
+        sent
     }
 }
 
@@ -446,7 +450,7 @@ const INLINE_ATTACHMENT_MAX: usize = 2_000_000;
 const UPLOAD_CHUNK: usize = 320 * 1024 * 10;
 
 impl GraphProvider {
-    async fn attach_and_send(&self, id: &str, files: &[mailmux_core::OutgoingFile]) -> Result<(), GraphError> {
+    async fn attach(&self, id: &str, files: &[mailmux_core::OutgoingFile]) -> Result<(), GraphError> {
         let msg = format!("me/messages/{}", seg(id)?);
         for f in files {
             let inline = f.content_id.is_some();
@@ -493,10 +497,12 @@ impl GraphProvider {
                 self.api.upload_chunk(url, i * UPLOAD_CHUNK, chunk, f.data.len()).await?;
             }
         }
-        let _: serde_json::Value = self
-            .api
-            .send_json(Method::POST, &format!("{msg}/send"), Body::None, REQUEST_TIMEOUT)
-            .await?;
+        Ok(())
+    }
+
+    async fn send_draft(&self, id: &str) -> Result<(), GraphError> {
+        let path = format!("me/messages/{}/send", seg(id)?);
+        let _: serde_json::Value = self.api.send_json(Method::POST, &path, Body::None, REQUEST_TIMEOUT).await?;
         Ok(())
     }
 }

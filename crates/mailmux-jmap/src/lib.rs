@@ -206,7 +206,7 @@ impl JmapProvider {
             Ok(r) => error::method(&r[0]["notCreated"]["s"]),
             Err(e @ (JmapError::Permanent(_) | JmapError::RateLimited(_))) => e,
             // It may be on its way: the message stays where it is.
-            Err(e) => return Err(e),
+            Err(e) => return Err(JmapError::Sink(e.of_sending())),
         };
         if ours {
             if let Err(e) = self.destroy(&id).await {

@@ -146,7 +146,7 @@ impl Api {
     }
 
     async fn send(&self, r: RequestBuilder) -> Result<Response, JmapError> {
-        let r = self.signed(r).send().await?;
+        let r = self.signed(r).send().await.map_err(JmapError::broken_off)?;
         if r.status().is_success() {
             return Ok(r);
         }
@@ -227,7 +227,8 @@ impl Api {
         let list: Vec<Value> = calls.into_iter().enumerate().map(|(i, (name, args))| json!([name, args, i.to_string()])).collect();
         let body = json!({ "using": using, "methodCalls": list });
         let r = self.send(self.http.post(s.api.clone()).timeout(REQUEST_TIMEOUT).json(&body)).await?;
-        let mut answer: Value = r.json().await?;
+        let answer = r.bytes().await.map_err(JmapError::broken_off)?;
+        let mut answer: Value = serde_json::from_slice(&answer).map_err(|e| JmapError::Permanent(format!("this does not look like a JMAP server: {e}")))?;
         if let Some(state) = answer["sessionState"].as_str() {
             *self.seen.lock().unwrap() = state.to_string();
         }

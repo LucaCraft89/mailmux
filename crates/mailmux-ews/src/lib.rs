@@ -366,7 +366,7 @@ impl MailProvider for EwsProvider {
     async fn send(&self, _envelope: &Envelope, raw: &[u8]) -> Result<(), ProviderError> {
         let item = format!("<t:MimeContent CharacterSet=\"UTF-8\">{}</t:MimeContent>", STANDARD.encode(raw));
         let sent = "<t:DistinguishedFolderId Id=\"sentitems\"/>";
-        Ok(self.create_item(" MessageDisposition=\"SendAndSaveCopy\"", sent, &item).await?)
+        self.create_item(" MessageDisposition=\"SendAndSaveCopy\"", sent, &item).await.map_err(EwsError::of_sending)
     }
 
     /// Exchange takes them out of the headers, Bcc too.

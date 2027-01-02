@@ -373,7 +373,7 @@ impl MailProvider for GmailProvider {
                 api::RAW_TIMEOUT,
             )
             .await
-            .map_err(ProviderError::from)?;
+            .map_err(GmailError::of_sending)?;
         Ok(())
     }
 }
