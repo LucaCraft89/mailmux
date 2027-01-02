@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
 import '../auth/session_controller.dart';
 
@@ -22,6 +23,16 @@ class AccountsController extends AsyncNotifier<List<Account>> {
   Future<void> refresh() async {
     final next = await AsyncValue.guard(() => ref.read(apiProvider).accounts());
     if (ref.mounted) state = next;
+  }
+
+  /// Keeps what there is when the server does not answer.
+  Future<void> lookAgain() async {
+    try {
+      final next = await ref.read(apiProvider).accounts();
+      if (ref.mounted) state = AsyncData(next);
+    } on ApiException {
+      // The banner says that the server is away.
+    }
   }
 
   void applyStatus(String accountId, AccountStatus status) =>

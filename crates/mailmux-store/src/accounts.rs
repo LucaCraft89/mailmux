@@ -58,6 +58,15 @@ pub struct Account {
     pub aliases: Vec<String>,
     /// The names to send with from some of them, by address.
     pub alias_names: BTreeMap<String, String>,
+    pub missing: Missing,
+}
+
+/// What the mail server lists but refuses to hand over.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Missing {
+    pub messages: u64,
+    pub folders: Vec<String>,
 }
 
 impl Account {
@@ -97,6 +106,7 @@ fn row_to_account(r: &sqlx::postgres::PgRow) -> Account {
         spam_filter: r.get("spam_filter"),
         aliases: r.get::<Option<Vec<String>>, _>("aliases").unwrap_or_default(),
         alias_names: serde_json::from_value(r.get("alias_names")).unwrap_or_default(),
+        missing: serde_json::from_value(r.get("missing")).unwrap_or_default(),
     }
 }
 
@@ -212,7 +222,13 @@ pub async fn create_account(
 
 pub async fn list_accounts(tx: &mut Tx) -> Result<Vec<Account>> {
     let rows = sqlx::query("SELECT * FROM accounts ORDER BY created_at").fetch_all(&mut **tx).await?;
-    Ok(rows.iter().map(row_to_account).collect())
+    let mut list: Vec<Account> = rows.iter().map(row_to_account).collect();
+    for (id, n) in crate::left_out::counts(tx).await? {
+        if let Some(a) = list.iter_mut().find(|a| a.id.0 == id) {
+            a.missing.messages += n as u64;
+        }
+    }
+    Ok(list)
 }
 
 pub async fn get_account(tx: &mut Tx, id: AccountId) -> Result<Account> {
@@ -261,6 +277,16 @@ pub async fn set_import_progress(tx: &mut Tx, id: AccountId, progress: serde_jso
         .execute(&mut **tx)
         .await?;
     Ok(())
+}
+
+/// Gives whether that is news.
+pub async fn set_missing(tx: &mut Tx, id: AccountId, missing: &Missing) -> Result<bool> {
+    let r = sqlx::query("UPDATE accounts SET missing = $2 WHERE id = $1 AND missing IS DISTINCT FROM $2")
+        .bind(id.0)
+        .bind(sqlx::types::Json(missing))
+        .execute(&mut **tx)
+        .await?;
+    Ok(r.rows_affected() > 0)
 }
 
 /// Accounts the sync scheduler should run. Requires a system transaction.

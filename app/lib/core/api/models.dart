@@ -163,7 +163,14 @@ class Account {
     this.spamFilter = false,
     this.aliases = const [],
     this.aliasNames = const {},
+    this.missingMessages = 0,
+    this.missingFolders = const [],
   });
+
+  /// How many messages, and which folders, the mail server lists but does not
+  /// hand over.
+  final int missingMessages;
+  final List<String> missingFolders;
 
   /// Further addresses that reach this mailbox, lower case.
   final List<String> aliases;
@@ -232,6 +239,8 @@ class Account {
     spamFilter: spamFilter ?? this.spamFilter,
     aliases: aliases,
     aliasNames: aliasNames,
+    missingMessages: missingMessages,
+    missingFolders: missingFolders,
   );
 
   factory Account.fromJson(Json j) => Account(
@@ -253,6 +262,8 @@ class Account {
         for (final e in names.entries)
           if (e.value case final String name) e.key: name,
     },
+    missingMessages: jInt(jMap(j, 'missing'), 'messages'),
+    missingFolders: jStringList(jMap(j, 'missing'), 'folders'),
   );
 }
 
@@ -3098,6 +3109,11 @@ sealed class ServerEvent {
       jString(j, 'status'),
       jStringOrNull(j, 'error'),
     ),
+    'changes_refused' => ChangesRefusedEvent(
+      jString(j, 'account_id'),
+      jInt(j, 'messages', 1),
+      jString(j, 'error'),
+    ),
     _ => null,
   };
 }
@@ -3177,6 +3193,14 @@ class ServerGoingDownEvent extends ServerEvent {
 class PrefsChangedEvent extends ServerEvent {
   const PrefsChangedEvent(this.revision);
   final int revision;
+}
+
+/// The mail server would not move or delete messages.
+class ChangesRefusedEvent extends ServerEvent {
+  const ChangesRefusedEvent(this.accountId, this.messages, this.error);
+  final String accountId;
+  final int messages;
+  final String error;
 }
 
 /// A queued message was sent, will be tried again, or failed.

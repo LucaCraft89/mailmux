@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -32,11 +34,29 @@ final oauthConfiguredProvider = FutureProvider.autoDispose
       }
     });
 
-class AccountsScreen extends ConsumerWidget {
+class AccountsScreen extends ConsumerStatefulWidget {
   const AccountsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AccountsScreen> createState() => _AccountsScreenState();
+}
+
+class _AccountsScreenState extends ConsumerState<AccountsScreen> {
+  @override
+  void initState() {
+    super.initState();
+    // When mail last came, and what did not, is not told as it changes.
+    if (ref.read(accountsProvider).hasValue) {
+      unawaited(
+        Future(() {
+          if (mounted) ref.read(accountsProvider.notifier).lookAgain();
+        }),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l = context.l10n;
     final async = ref.watch(accountsProvider);
     final google =
@@ -306,6 +326,28 @@ class _AccountCard extends ConsumerWidget {
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ],
+            for (final note in [
+              if (account.missingMessages > 0)
+                l.missingMessages(account.missingMessages),
+              if (account.missingFolders.isNotEmpty)
+                l.missingFolders(account.missingFolders.join(', ')),
+            ])
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.info_outline, size: 16, color: cs.tertiary),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        note,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             if (account.aliases.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 8),

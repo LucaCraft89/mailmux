@@ -160,6 +160,7 @@ fn summary(events: &[SyncEvent]) -> Vec<String> {
             SyncEvent::RescanStart => "rescan-start".to_string(),
             SyncEvent::RescanEnd => "rescan-end".to_string(),
             SyncEvent::Live(on) => format!("live:{on}"),
+            SyncEvent::Missing { .. } => "missing".into(),
             SyncEvent::Progress { done, total } => format!(
                 "progress:{done}/{}",
                 total.map(|t| t.to_string()).unwrap_or_default()

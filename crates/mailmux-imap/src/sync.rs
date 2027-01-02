@@ -256,6 +256,7 @@ impl<'a> SyncRun<'a> {
             self.emit(SyncEvent::Progress { done: 0, total: self.total }).await?;
         }
 
+        let mut shut = Vec::new();
         for t in &targets {
             let done = match self.sync_folder(t).await {
                 Ok(()) => self.import_backlog(t).await,
@@ -267,6 +268,7 @@ impl<'a> SyncRun<'a> {
                 // sync tries it again.
                 Err(e) if self.refused(&e) && self.inbox.as_ref() != Some(t) => {
                     tracing::warn!(mailbox = %t, error = %e, "the server refuses this folder; skipped");
+                    shut.push(boxes.iter().find(|b| b.remote_id == *t).map_or(t, |b| &b.name).clone());
                 }
                 d => d?,
             }
@@ -274,6 +276,8 @@ impl<'a> SyncRun<'a> {
         if importing {
             self.emit(SyncEvent::Progress { done: self.done, total: self.total }).await?;
         }
+        let messages = self.state.folders.values().map(|f| f.missed.len()).sum();
+        self.emit(SyncEvent::Missing { messages, folders: shut }).await?;
         self.checkpoint().await
     }
 

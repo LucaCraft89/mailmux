@@ -1753,5 +1753,8 @@
   "bounceRefused": "Il destinatario lo ha rifiutato",
   "bounceUnreachable": "Il server di posta del destinatario non è raggiungibile",
   "bounceOther": "Il server di posta del destinatario lo ha respinto",
-  "bounceDetails": "Che cosa ha detto il server"
+  "bounceDetails": "Che cosa ha detto il server",
+  "missingMessages": "{count, plural, =1{Qui manca 1 messaggio: il server di posta ha un errore che lo riguarda. Mailmux continua a richiederlo.} other{Qui mancano {count} messaggi: il server di posta ha un errore che li riguarda. Mailmux continua a richiederli.}}",
+  "missingFolders": "Il server di posta non apre queste cartelle, quindi qui manca la loro posta: {names}",
+  "movesRefused": "{count, plural, =1{Un messaggio è tornato dov'era: il server di posta ha rifiutato la modifica} other{{count} messaggi sono tornati dov'erano: il server di posta ha rifiutato la modifica}} ({email}). {error}"
 }

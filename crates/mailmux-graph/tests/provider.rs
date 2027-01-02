@@ -250,6 +250,7 @@ impl SyncSink for Rec {
 fn summary(events: &[SyncEvent]) -> Vec<String> {
     events
         .iter()
+        .filter(|e| !matches!(e, SyncEvent::Missing { folders, .. } if folders.is_empty()))
         .map(|e| match e {
             SyncEvent::Mailboxes(m) => format!(
                 "mailboxes:{}",
@@ -270,6 +271,7 @@ fn summary(events: &[SyncEvent]) -> Vec<String> {
             SyncEvent::RescanStart => "rescan-start".to_string(),
             SyncEvent::RescanEnd => "rescan-end".to_string(),
             SyncEvent::Live(on) => format!("live:{on}"),
+            SyncEvent::Missing { folders, .. } => format!("missing:{}", folders.join(",")),
             SyncEvent::Progress { done, total } => format!(
                 "progress:{done}/{}",
                 total.map(|t| t.to_string()).unwrap_or_default()
@@ -829,7 +831,7 @@ async fn incremental_delta_reports_adds_updates_moves_and_removals() {
     }
     let mut rec = Rec::default();
     p.sync(Some(cur), &mut rec).await.unwrap();
-    assert!(rec.events.is_empty(), "{:?}", summary(&rec.events));
+    assert!(summary(&rec.events).is_empty(), "{:?}", summary(&rec.events));
 }
 
 #[tokio::test]
@@ -1598,4 +1600,26 @@ async fn a_message_the_server_trips_over_goes_on_without_its_text() {
     provider(&server).sync(None, &mut rec).await.unwrap();
     let seen = summary(&rec.events);
     assert!(seen.contains(&"upsert:m1@F-IN:noraw".to_string()) && seen.contains(&"upsert:m2@F-IN:raw".to_string()), "{seen:?}");
+}
+
+#[tokio::test]
+async fn one_folder_the_server_refuses_does_not_stop_the_rest() {
+    let server = MockServer::start().await;
+    mount_token(&server).await;
+    mount_standard_folders(&server).await;
+    mount_empty_deltas(&server, &["F-IN", "F-SENT", "F-SUB"]).await;
+    let refused = Mock::given(method("GET")).and(path(format!("{B}/mailFolders/F-WORK/messages/delta")));
+    refused.respond_with(ResponseTemplate::new(400)).mount(&server).await;
+    let mut rec = Rec::default();
+    provider(&server).sync(None, &mut rec).await.unwrap();
+    assert!(summary(&rec.events).contains(&"missing:Work".to_string()));
+
+    // An outage is no fault of the folders.
+    let server = MockServer::start().await;
+    mount_token(&server).await;
+    mount_standard_folders(&server).await;
+    mount_empty_deltas(&server, &["F-IN"]).await;
+    Mock::given(method("GET")).and(path_regex("/messages/delta$")).respond_with(ResponseTemplate::new(500)).mount(&server).await;
+    let e = provider(&server).sync(None, &mut Rec::default()).await.unwrap_err();
+    assert!(matches!(e, ProviderError::Transient(_)), "{e:?}");
 }

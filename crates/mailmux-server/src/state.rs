@@ -23,6 +23,9 @@ pub enum Event {
     /// A queued message was sent (`sent`), will be tried again (`retrying`)
     /// or needs the user (`failed`, with the provider's error).
     OutboxStatus { outbox_id: uuid::Uuid, status: &'static str, error: Option<String> },
+    /// The mail server would not move or delete messages, which are back
+    /// where they were.
+    ChangesRefused { account_id: uuid::Uuid, messages: u64, error: String },
     /// What push messages say, for apps that notify by themselves while they
     /// run (Linux, Windows).
     Notice { notice: crate::push::PushEvent },

@@ -734,17 +734,24 @@ async fn action_loop(
     let mut refs_moved = false;
     // After a refused batch: how many of its actions still go one by one.
     let mut alone = 0usize;
+    // Changes taken back since the queue was last empty, and why the last was.
+    let mut refused: Option<(u64, String)> = None;
+    // Messages that the server has an error with, and until when theirs wait:
+    // the others' go on.
+    let mut later: HashMap<String, tokio::time::Instant> = HashMap::new();
     loop {
         loop {
+            later.retain(|_, until| *until > tokio::time::Instant::now());
+            let not: Vec<String> = later.keys().cloned().collect();
             let next = async {
                 let mut tx = st.store.user_tx(acc.user_id).await?;
                 let mut batch = Vec::new();
-                if let Some(p) = actions::next(&mut tx, acc.id).await? {
+                if let Some(p) = actions::next(&mut tx, acc.id, &not).await? {
                     let key = if alone == 0 { provider.batch_key(&p.action) } else { None };
                     let (id, more) = (p.id, key.is_some());
                     batch.push(p);
                     if more {
-                        let rest = actions::following(&mut tx, acc.id, id, ACTION_BATCH - 1).await?;
+                        let rest = actions::following(&mut tx, acc.id, id, ACTION_BATCH - 1, &not).await?;
                         batch.extend(rest.into_iter().take_while(|p| provider.batch_key(&p.action) == key));
                     }
                 }
@@ -783,9 +790,14 @@ async fn action_loop(
             let away = match &outcome {
                 _ if signed_out => true,
                 Err(ProviderError::RateLimited { .. }) => true,
-                Err(e) if e.is_retryable() && p.attempts + 1 >= MAX_ACTION_ATTEMPTS => provider.list_mailboxes().await.is_err(),
+                Err(e) if e.is_retryable() => provider.list_mailboxes().await.is_err(),
                 _ => false,
             };
+            if batch.len() > 1 && !away && outcome.is_err() {
+                // An error of its own with one of them.
+                alone = batch.len();
+                continue;
+            }
             let res = async {
                 let mut tx = st.store.user_tx(acc.user_id).await?;
                 let retry = match &outcome {
@@ -819,11 +831,15 @@ async fn action_loop(
                 anyhow::Ok(retry)
             }
             .await;
-            if !matches!(res, Ok(Some(Ok(_))) | Err(_)) {
+            if !(away && matches!(res, Ok(Some(Ok(_))))) && res.is_ok() {
                 alone = alone.saturating_sub(1);
             }
             match res {
                 Ok(None) => {}
+                Ok(Some(Ok(n))) if !away => {
+                    let until = tokio::time::Instant::now() + backoff(n as u32).min(ACTION_WAIT);
+                    later.insert(p.action.remote_id().to_string(), until);
+                }
                 Ok(Some(Ok(n))) => {
                     let wait = backoff(n as u32);
                     tokio::time::sleep(match &outcome {
@@ -835,6 +851,9 @@ async fn action_loop(
                 }
                 Ok(Some(Err(e))) => {
                     tracing::warn!(error = %e, action = ?p.action, "provider action failed");
+                    if !matches!(p.action, RemoteAction::SetFlags { .. }) {
+                        refused = Some((refused.map_or(1, |(n, _)| n + 1), e.to_string()));
+                    }
                     st.notify(acc.user_id, Event::Changed { seq_hint: None });
                     let _ = st
                         .store
@@ -853,12 +872,19 @@ async fn action_loop(
                 }
             }
         }
+        if let Some((messages, error)) = refused.take() {
+            st.notify(acc.user_id, Event::ChangesRefused { account_id: acc.id.0, messages, error });
+        }
         if refs_moved {
             refs_moved = false;
             st.sync.sync_now(acc.id);
         }
-        if wake.recv().await.is_none() {
-            return;
+        let next = later.values().min().copied();
+        tokio::select! {
+            w = wake.recv() => if w.is_none() {
+                return;
+            },
+            _ = tokio::time::sleep_until(next.unwrap_or_else(tokio::time::Instant::now)), if next.is_some() => {}
         }
         while wake.try_recv().is_ok() {}
     }
@@ -1282,6 +1308,11 @@ impl StoreSink {
                 );
             }
             SyncEvent::Live(on) => self.live = on,
+            SyncEvent::Missing { messages, folders } => {
+                let mut tx = self.st.store.user_tx(self.user).await?;
+                accounts::set_missing(&mut tx, self.account, &accounts::Missing { messages, folders }).await?;
+                tx.commit().await?;
+            }
             SyncEvent::RescanEnd => {
                 let mut tx = self.st.store.user_tx(self.user).await?;
                 let gone = messages::unseen_after_rescan(&mut tx, self.account).await?;

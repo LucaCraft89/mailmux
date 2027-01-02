@@ -4174,5 +4174,35 @@
   "bounceRefused": "The other side refused it",
   "bounceUnreachable": "The other mail server cannot be reached",
   "bounceOther": "The other mail server turned it down",
-  "bounceDetails": "What the server said"
+  "bounceDetails": "What the server said",
+  "missingMessages": "{count, plural, =1{1 message is missing here: the mail server has an error with it. Mailmux keeps asking for it.} other{{count} messages are missing here: the mail server has an error with them. Mailmux keeps asking for them.}}",
+  "@missingMessages": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "missingFolders": "The mail server does not open these folders, so their mail is missing here: {names}",
+  "@missingFolders": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "movesRefused": "{count, plural, =1{A message is back where it was: the mail server refused the change} other{{count} messages are back where they were: the mail server refused the change}} ({email}). {error}",
+  "@movesRefused": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "email": {
+        "type": "String"
+      },
+      "error": {
+        "type": "String"
+      }
+    }
+  }
 }

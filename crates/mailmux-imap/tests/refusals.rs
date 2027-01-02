@@ -103,7 +103,7 @@ async fn server(mood: Arc<Mutex<Mood>>) -> u16 {
 }
 
 #[derive(Default)]
-struct Got(Vec<(String, u32)>);
+struct Got(Vec<(String, u32)>, Option<(u64, Vec<String>)>);
 
 #[async_trait]
 impl SyncSink for Got {
@@ -112,6 +112,8 @@ impl SyncSink for Got {
             let (folder, _, uid) = parse_remote_id(&message.remote_id).unwrap();
             assert!(String::from_utf8(raw.unwrap().to_vec()).unwrap().starts_with(&format!("Subject: {folder} {uid}\r\n")));
             self.0.push((folder, uid));
+        } else if let SyncEvent::Missing { messages, folders } = event {
+            self.1 = Some((messages, folders));
         }
         Ok(())
     }
@@ -148,6 +150,7 @@ async fn one_bad_folder_or_message_does_not_stop_the_rest() {
     assert_eq!(got.of("INBOX"), all_but(&[4, 9]));
     assert_eq!(got.of("Sent"), all_but(&[12]));
     assert!(got.of("Locked").is_empty());
+    assert_eq!(got.1, Some((3, vec!["Locked".into()])));
 
     // They are not asked for at each sync, which would cost a connection each.
     let before = mood.lock().unwrap().connections;
@@ -165,6 +168,7 @@ async fn one_bad_folder_or_message_does_not_stop_the_rest() {
     assert_eq!(got.of("INBOX"), [4]);
     assert_eq!(got.of("Sent"), [12]);
     assert_eq!(got.of("Locked"), all_but(&[]));
+    assert_eq!(got.1, Some((1, vec![])));
     assert_eq!(c.0["folders"]["INBOX"]["missed"], "9");
     assert!(c.0["folders"]["Sent"].get("missed").is_none());
 }

@@ -14,6 +14,7 @@ void main() {
   late int spam;
   late String provider;
   Object? sent;
+  Map<String, Object> missing = {};
 
   Map<String, dynamic> status() => {
     'spam': spam,
@@ -27,7 +28,12 @@ void main() {
     '/api/v1/setup' => jsonResponse({'needs_setup': false}),
     '/api/v1/auth/me' => jsonResponse(meJson()),
     '/api/v1/accounts' => jsonResponse([
-      {...accountJson(), 'provider': provider, 'spam_filter': on},
+      {
+        ...accountJson(),
+        'provider': provider,
+        'spam_filter': on,
+        'missing': missing,
+      },
     ]),
     '/api/v1/mailboxes' => jsonResponse([
       {
@@ -59,7 +65,14 @@ void main() {
     spam = 12;
     provider = 'imap';
     sent = null;
+    missing = {};
   });
+
+  Future<void> show(WidgetTester tester) async {
+    Navigator.of(tester.element(find.byType(HomeShell)))
+        .push(MaterialPageRoute<void>(builder: (_) => const AccountsScreen()));
+    await settle(tester);
+  }
 
   Future<void> open(WidgetTester tester) async {
     await pumpApp(
@@ -67,9 +80,7 @@ void main() {
       stored: {'server_url': 'https://mail.example.com', 'session_token': 't'},
       handler: route,
     );
-    Navigator.of(tester.element(find.byType(HomeShell)))
-        .push(MaterialPageRoute<void>(builder: (_) => const AccountsScreen()));
-    await settle(tester);
+    await show(tester);
   }
 
   final tile = find.byKey(const Key('account.$accountId.spamFilter'));
@@ -96,6 +107,23 @@ void main() {
       find.text('On. Learned from 30 spam messages and 80 others'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('it says what the mail server does not hand over', (
+    tester,
+  ) async {
+    await open(tester);
+    expect(textContaining('missing here'), findsNothing);
+    missing = {
+      'messages': 2,
+      'folders': ['Old, 2019', 'Shared'],
+    };
+    await tester.pageBack();
+    await settle(tester);
+    // News is looked for each time the page opens.
+    await show(tester);
+    expect(textContaining('2 messages are missing here'), findsWidgets);
+    expect(textContaining('missing here: Old, 2019, Shared'), findsWidgets);
   });
 
   testWidgets('no switch without a Spam folder', (tester) async {

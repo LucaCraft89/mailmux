@@ -307,6 +307,18 @@ class LiveEventsController extends Notifier<LiveState> {
         ref.read(uiPrefsProvider.notifier).onRemoteRevision(revision);
       case OutboxStatusEvent():
         ref.read(sendToastsProvider).onStatus(ev);
+      case ChangesRefusedEvent(:final accountId, :final messages, :final error):
+        final toasts = ref.read(toastsProvider.notifier);
+        final l = toasts.l10n;
+        if (l != null) {
+          toasts.error(
+            l.movesRefused(
+              messages,
+              ref.read(accountByIdProvider)[accountId]?.email ?? '',
+              shortError(error),
+            ),
+          );
+        }
       case NoticeEvent(:final payload):
         unawaited(_notice(payload));
       case null:

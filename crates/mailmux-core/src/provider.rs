@@ -93,9 +93,38 @@ pub enum SyncEvent {
     /// What follows, until the same with `false`, is mail that comes in while
     /// an import goes on: the user wants to know of it now.
     Live(bool),
+    /// What the server lists but refuses to hand over, as of this sync: how
+    /// many messages, and the names of folders. Providers that leave out the
+    /// text of such a message (`raw: None`) do not count it.
+    Missing { messages: u64, folders: Vec<String> },
     /// The re-list finished: stored copies not reported since `RescanStart`
     /// no longer exist at the provider. Both events must be idempotent.
     RescanEnd,
+}
+
+/// The folders that a sync goes on without: one that fails must not keep the
+/// others from coming.
+#[derive(Debug, Default)]
+pub struct Skipped {
+    pub names: Vec<String>,
+    hiccup: bool,
+}
+
+impl Skipped {
+    /// A folder failed: `for_good` by a refusal, or by what may pass. False
+    /// if the sync should end, as two of those in a row are not about the
+    /// folder.
+    pub fn goes_on(&mut self, name: &str, for_good: bool) -> bool {
+        if !for_good && std::mem::replace(&mut self.hiccup, true) {
+            return false;
+        }
+        self.names.push(name.to_string());
+        true
+    }
+
+    pub fn fine(&mut self) {
+        self.hiccup = false;
+    }
 }
 
 /// A change to the folders (or labels) at the provider.
