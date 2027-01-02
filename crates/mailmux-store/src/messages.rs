@@ -173,11 +173,7 @@ pub async fn ingest(
                 subject, normalized_subject, from_addr, from_name, to_addrs, cc_addrs, bcc_addrs, date, size,
                 snippet, has_attachments, attachment_names, sender_verified, category, files, code, search_tsv, parts_indexed)
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,lower($10),$11,$12,$13,$14,$15,$16,$17,$18,$19,$21,$22,$23,$24,
-                setweight(to_tsvector('simple', unaccent(coalesce($8,''))), 'A') ||
-                setweight(to_tsvector('simple', unaccent($11 || ' ' || $10)), 'B') ||
-                setweight(to_tsvector('simple', unaccent(array_to_string($19, ' '))), 'C') ||
-                setweight(to_tsvector('simple', unaccent(left($20, 200000))), 'D') ||
-                strip(to_tsvector('simple', unaccent($25))), true)
+                mm_index(coalesce($8,''), $11 || ' ' || $10, array_to_string($19, ' '), $20, $25), true)
              ON CONFLICT (id) DO UPDATE SET blob_hash = EXCLUDED.blob_hash, in_reply_to = EXCLUDED.in_reply_to,
                 references_hdr = EXCLUDED.references_hdr, subject = EXCLUDED.subject,
                 normalized_subject = EXCLUDED.normalized_subject, from_addr = EXCLUDED.from_addr,
@@ -1634,9 +1630,7 @@ pub async fn add_file_text(tx: &mut Tx, id: MessageId, text: &str) -> Result<()>
     let text: String = text.chars().take(MAX_INDEXED).map(|c| if c == '\0' { ' ' } else { c }).collect();
     sqlx::query(
         "UPDATE messages SET files_indexed = true,
-             search_tsv = CASE WHEN $2 = '' THEN search_tsv
-                 ELSE coalesce(search_tsv, ''::tsvector) || setweight(to_tsvector('simple', unaccent($2)), 'D')
-                     || strip(to_tsvector('simple', unaccent($3))) END
+             search_tsv = CASE WHEN $2 = '' THEN search_tsv ELSE mm_index_add(search_tsv, $2, $3) END
          WHERE id = $1 AND NOT files_indexed",
     )
     .bind(id.0)
@@ -1660,7 +1654,7 @@ pub async fn index_parts(tx: &mut Tx, limit: i64) -> Result<usize> {
     let (ids, parts): (Vec<Uuid>, Vec<String>) = todo.into_iter().map(|(id, l)| (id, words::parts(&l.unwrap_or_default()))).unzip();
     sqlx::query(
         "UPDATE messages m SET parts_indexed = true,
-             search_tsv = CASE WHEN p.parts = '' THEN m.search_tsv ELSE m.search_tsv || strip(to_tsvector('simple', unaccent(p.parts))) END
+             search_tsv = CASE WHEN p.parts = '' THEN m.search_tsv ELSE mm_index_add(m.search_tsv, '', p.parts) END
          FROM unnest($1::uuid[], $2::text[]) p(id, parts) WHERE m.id = p.id",
     )
     .bind(&ids)
@@ -1715,9 +1709,7 @@ pub async fn add_scan_text(tx: &mut Tx, id: MessageId, text: &str) -> Result<()>
     let text: String = text.chars().take(MAX_INDEXED).map(|c| if c == '\0' { ' ' } else { c }).collect();
     sqlx::query(
         "UPDATE messages SET scans_indexed = true,
-             search_tsv = CASE WHEN $2 = '' THEN search_tsv
-                 ELSE coalesce(search_tsv, ''::tsvector) || setweight(to_tsvector('simple', unaccent($2)), 'D')
-                     || strip(to_tsvector('simple', unaccent($3))) END
+             search_tsv = CASE WHEN $2 = '' THEN search_tsv ELSE mm_index_add(search_tsv, $2, $3) END
          WHERE id = $1 AND NOT scans_indexed",
     )
     .bind(id.0)
@@ -2007,6 +1999,57 @@ pub(crate) mod tests {
         assert_eq!(index_parts(&mut tx, 10).await.unwrap(), 1);
         assert_eq!(index_parts(&mut tx, 10).await.unwrap(), 0);
         assert_eq!(finds(&mut tx).await, all);
+        tx.rollback().await.unwrap();
+        store.delete_user(u.id).await.unwrap();
+    }
+
+    /// An index entry has room for 1 MB of different words.
+    #[tokio::test]
+    #[ignore = "needs postgres"]
+    async fn mail_with_too_many_words_is_stored_all_the_same() {
+        let store = testutil::store().await;
+        let email = format!("w{}@example.com", Uuid::new_v4());
+        let u = store
+            .create_user(NewUser { id: UserId::new(), email: &email, display_name: "W", password_hash: None, role: Role::User, wrapped_dek: b"k" })
+            .await
+            .unwrap();
+        let mut tx = store.user_tx(u.id).await.unwrap();
+        let acc = accounts::create_account(&mut tx, u.id, ProviderKind::Imap, "me@x.example", "", b"c").await.unwrap();
+        // Different words of `len` letters, `of` them from `first` on.
+        let words = |first: u32, of: usize, len: usize, sep: &str| {
+            let word = |mut n: usize| {
+                (0..len).map(|_| { let c = char::from_u32(first + (n % of) as u32).unwrap(); n /= of; c }).collect::<String>()
+            };
+            (0..MAX_INDEXED / (len + 1)).map(word).collect::<Vec<_>>().chunks(2).map(|w| w.join(sep)).collect::<Vec<_>>().join(" ")
+        };
+        for (i, body) in [
+            words(0x430, 32, 8, "-"),
+            words(0x430, 32, 4, "/"),
+            words(0x10428, 40, 9, "-"),
+            words(0x10428, 40, 5, "."),
+            words(0x20000, 40_000, 2, " "),
+            words(0x20000, 40_000, 7, "-"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let first: String = body.chars().take_while(|c| c.is_alphanumeric()).collect();
+            let m = NewMessage { subject: "zucchina".into(), body_text: body.clone(), ..sample(&format!("w{i}@x"), &format!("w{i}")) };
+            let id = ingest(&mut tx, u.id, acc.id, &i.to_string(), &[], &Flags::default(), &m).await.unwrap().message_id;
+            add_file_text(&mut tx, id, &words(0x10428, 39, 9, "-")).await.unwrap();
+            add_scan_text(&mut tx, id, &words(0x10428, 38, 9, "-")).await.unwrap();
+            sqlx::query("UPDATE messages SET parts_indexed = false WHERE id = $1").bind(id.0).execute(&mut *tx).await.unwrap();
+            for w in ["zucchina", &first] {
+                let found: bool = sqlx::query_scalar("SELECT search_tsv @@ plainto_tsquery('simple', $2) FROM messages WHERE id = $1")
+                    .bind(id.0)
+                    .bind(w)
+                    .fetch_one(&mut *tx)
+                    .await
+                    .unwrap();
+                assert!(found, "{i}: {w}");
+            }
+        }
+        assert_eq!(index_parts(&mut tx, 10).await.unwrap(), 6);
         tx.rollback().await.unwrap();
         store.delete_user(u.id).await.unwrap();
     }
