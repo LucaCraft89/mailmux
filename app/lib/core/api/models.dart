@@ -1073,6 +1073,7 @@ class ThreadSummary {
     this.own,
     this.snoozedUntil,
     this.muted = false,
+    this.note,
     this.labels = const [],
     this.trust = 'normal',
     this.code,
@@ -1108,6 +1109,9 @@ class ThreadSummary {
 
   /// New mail in it skips the inbox and does not notify.
   final bool muted;
+
+  /// The start of the user's note on it.
+  final String? note;
 
   /// `last_date` exactly as the server sent it. Used as the `before` paging
   /// cursor so no precision is lost (web DateTime has only milliseconds).
@@ -1161,6 +1165,7 @@ class ThreadSummary {
     own: own,
     snoozedUntil: snoozedUntil,
     muted: muted,
+    note: note,
     labels: labels ?? this.labels,
     trust: trust,
     code: code,
@@ -1194,6 +1199,7 @@ class ThreadSummary {
     },
     snoozedUntil: jDate(j, 'snoozed_until'),
     muted: jBool(j, 'muted'),
+    note: jStringOrNull(j, 'note'),
     labels: jStringList(j, 'labels'),
     trust: jString(j, 'trust', 'normal'),
     code: jStringOrNull(j, 'code'),
@@ -1361,6 +1367,7 @@ class MessageRow {
     required this.isDraft,
     required this.mailboxes,
     this.threadMuted = false,
+    this.threadNote,
   });
 
   final String id;
@@ -1387,6 +1394,10 @@ class MessageRow {
   /// Its conversation is muted (only from `GET /threads/{id}`).
   final bool threadMuted;
 
+  /// The user's note on its conversation, empty without one. Null from
+  /// servers that have no notes.
+  final String? threadNote;
+
   String get fromLabel => fromName.isNotEmpty ? fromName : fromAddr;
 
   MessageRow copyWith({bool? isSeen, bool? isFlagged}) => MessageRow(
@@ -1409,6 +1420,7 @@ class MessageRow {
     isDraft: isDraft,
     mailboxes: mailboxes,
     threadMuted: threadMuted,
+    threadNote: threadNote,
   );
 
   factory MessageRow.fromJson(Json j) => MessageRow(
@@ -1431,6 +1443,7 @@ class MessageRow {
     isDraft: jBool(j, 'is_draft'),
     mailboxes: jStringList(j, 'mailboxes'),
     threadMuted: jBool(j, 'thread_muted'),
+    threadNote: jStringOrNull(j, 'thread_note'),
   );
 }
 

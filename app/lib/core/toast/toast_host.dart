@@ -235,6 +235,9 @@ class _ToastHostState extends ConsumerState<ToastHost> {
                     onExit: (_) => _setHover(false),
                     child: GestureDetector(
                       behavior: HitTestBehavior.deferToChild,
+                      // Screen readers reach folded cards as they are; the tap
+                      // would become one of the whole window.
+                      excludeFromSemantics: true,
                       onTap: live.length > 1 ? _toggle : null,
                       child: AnimatedContainer(
                         duration: Durations.medium2,

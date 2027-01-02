@@ -254,6 +254,7 @@ impl Parser {
             "subject" => Term::Subject(s()),
             "filename" => Term::Filename(s()),
             "label" => Term::Label(s()),
+            "note" => Term::Note(s()),
             "account" => Term::Account(s()),
             "group" => Term::Group(s()),
             "category" => Term::Category(match lower.as_str() {
@@ -266,6 +267,7 @@ impl Parser {
             },
             "has" => match lower.as_str() {
                 "attachment" | "attachments" => Term::HasAttachment,
+                "note" | "notes" => Term::HasNote,
                 _ => return Ok(text_term(&format!("{name}:{value}"), quoted)),
             },
             "in" => Term::In(match lower.as_str() {

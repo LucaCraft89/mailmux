@@ -966,6 +966,19 @@ class ThreadTile extends ConsumerWidget {
             semanticLabel: l.mutedConversation,
           ),
         ),
+      if (thread.note case final note?)
+        Padding(
+          padding: const EdgeInsets.only(left: 4),
+          child: Tooltip(
+            message: note,
+            child: Icon(
+              Icons.sticky_note_2_outlined,
+              key: Key('thread.note.${thread.id}'),
+              size: 16,
+              color: cs.tertiary,
+            ),
+          ),
+        ),
       if (thread.risky)
         Padding(
           padding: const EdgeInsets.only(left: 4),

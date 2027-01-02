@@ -39,6 +39,7 @@ CREATE TABLE messages (
 CREATE TABLE threads (id uuid PRIMARY KEY, muted boolean NOT NULL DEFAULT false, snoozed_until timestamptz);
 CREATE TABLE message_mailboxes (message_id uuid NOT NULL, mailbox_id uuid NOT NULL);
 CREATE TABLE labels (id uuid PRIMARY KEY, user_id uuid NOT NULL, name text NOT NULL);
+CREATE TABLE thread_notes (msg_keys text[] NOT NULL, body text NOT NULL);
 CREATE TABLE label_members (label_id uuid NOT NULL, msg_key text NOT NULL);
 CREATE FUNCTION mm_msg_key(message_id_hdr text, blob_hash text) RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT coalesce(message_id_hdr, 'blob:' || blob_hash) $$;
 "#;
@@ -140,7 +141,9 @@ async fn run(pool: &sqlx::PgPool) -> Result<(), String> {
          UPDATE messages SET message_id_hdr = '<m2@test>' WHERE id = '{m2}';
          UPDATE messages SET trust = 'suspicious' WHERE id = '{m2}';
          INSERT INTO message_mailboxes VALUES ('{m1}', '{inbox}'), ('{m2}', '{trash}'), ('{m3}', '{progetti}');
-         INSERT INTO label_members VALUES ('{lbl}', '<m2@test>');"
+         INSERT INTO label_members VALUES ('{lbl}', '<m2@test>');
+         UPDATE messages SET thread_id = id;
+         INSERT INTO thread_notes VALUES ('{{<m2@test>,<gone@test>}}', 'Già pagata, chiamare Anna');"
     ))
     .await?;
 
@@ -166,6 +169,11 @@ async fn run(pool: &sqlx::PgPool) -> Result<(), String> {
         ("subject:citta", &[m3]),
         ("label:work", &[m2]),
         ("trust:suspicious", &[m2]),
+        ("has:note", &[m2]),
+        ("-has:note", &[m1, m3]),
+        ("note:gia", &[m2]),
+        ("note:\"chiamare anna\"", &[m2]),
+        ("note:fattura", &[]),
         // Not worked out yet counts as normal.
         ("trust:normal", &[m1, m3]),
         ("label:inbox", &[m1]),

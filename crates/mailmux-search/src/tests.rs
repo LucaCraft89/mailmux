@@ -219,6 +219,9 @@ fn all_simple_operators() {
     assert_eq!(p("trust:Suspicious"), t(Term::Trust("suspicious".into())));
     assert_eq!(p("trust:maybe"), t(Term::Text("trust:maybe".into())));
     assert_eq!(p("has:attachments"), t(Term::HasAttachment));
+    assert_eq!(p("has:note"), t(Term::HasNote));
+    assert!(crate::asks_notes(&p("bill (from:a OR -note:b)")) && !crate::asks_notes(&p("note")));
+    assert_eq!(p("note:\"call back\""), t(Term::Note("call back".into())));
     for (s, m) in [
         ("inbox", Mailbox::Inbox),
         ("sent", Mailbox::Sent),

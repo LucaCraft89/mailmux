@@ -148,6 +148,8 @@ pub struct ThreadMessage {
     #[serde(flatten)]
     row: messages::MessageRow,
     thread_muted: bool,
+    /// The user's note on the conversation; empty without one.
+    thread_note: String,
 }
 
 pub async fn get_thread(
@@ -158,11 +160,39 @@ pub async fn get_thread(
     let mut tx = st.store.user_tx(user.id).await?;
     let msgs = messages::thread_messages(&mut tx, ThreadId(id)).await?;
     let thread_muted = messages::thread_muted(&mut tx, ThreadId(id)).await?;
+    let note = mailmux_store::notes::get(&mut tx, ThreadId(id)).await?;
     tx.commit().await?;
     if msgs.is_empty() {
         return Err(ApiError::NotFound);
     }
-    Ok(Json(msgs.into_iter().map(|row| ThreadMessage { row, thread_muted }).collect()))
+    Ok(Json(msgs.into_iter().map(|row| ThreadMessage { row, thread_muted, thread_note: note.clone() }).collect()))
+}
+
+/// In characters.
+const MAX_NOTE: usize = 10_000;
+
+#[derive(Deserialize)]
+pub struct NoteRequest {
+    note: String,
+}
+
+/// Write a note on a conversation, for the user only; an empty one removes it.
+pub async fn set_note(
+    State(st): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+    Json(req): Json<NoteRequest>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let note = req.note.replace("\r\n", "\n").replace('\0', "");
+    let note = note.trim();
+    if note.chars().count() > MAX_NOTE {
+        return Err(ApiError::BadRequest(format!("note: at most {MAX_NOTE} characters")));
+    }
+    let mut tx = st.store.user_tx(user.id).await?;
+    mailmux_store::notes::set(&mut tx, user.id, ThreadId(id), note).await?;
+    tx.commit().await?;
+    st.notify(user.id, crate::state::Event::Changed { seq_hint: None });
+    Ok(Json(serde_json::json!({ "note": note })))
 }
 
 pub(crate) async fn load_raw(st: &AppState, user: mailmux_core::UserId, id: MessageId) -> ApiResult<(messages::MessageRow, Vec<u8>)> {

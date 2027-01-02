@@ -244,7 +244,7 @@ const DUE: &str = "rule_later l JOIN rules r ON r.id = l.rule_id JOIN messages m
 
 /// Takes up to `limit` messages whose time has come off the list. With each,
 /// what to do; None: it stays, as the user starred the conversation, wrote in
-/// it, or filed the message in a folder or under a label that no rule uses.
+/// it or a note on it, or filed the message in a folder or under a label that no rule uses.
 pub async fn take_later(tx: &mut Tx, limit: i64) -> Result<Vec<(Uuid, Option<Then>)>> {
     let rows: Vec<(Uuid, String, bool)> = sqlx::query_as(&format!(
         "WITH due AS (SELECT l.rule_id, l.message_id, l.from_at, m.thread_id, a->>'then' AS what, l.places, {PLACES} AS now_in FROM {DUE} ORDER BY l.from_at LIMIT $1),
@@ -253,6 +253,8 @@ pub async fn take_later(tx: &mut Tx, limit: i64) -> Result<Vec<(Uuid, Option<The
              -- By the user and by others; mail only from the user is no answer.
              SELECT bool_or(o.is_flagged) OR count(DISTINCT lower(o.from_addr) IN (SELECT email FROM own_addresses)) = 2
              FROM messages o WHERE o.thread_id = d.thread_id OR o.id = d.message_id)
+             OR EXISTS (SELECT 1 FROM messages o JOIN thread_notes tn ON mm_msg_key(o.message_id_hdr, o.blob_hash) = ANY(tn.msg_keys)
+                        WHERE o.thread_id = d.thread_id)
              OR NOT d.now_in <@ (d.places || ARRAY(
                  SELECT coalesce(x->>'mailbox_id', x->>'label_id')::uuid FROM rules r CROSS JOIN LATERAL jsonb_array_elements(r.actions) x
                  WHERE x->>'type' IN ('label', 'add_label')))
@@ -365,6 +367,10 @@ mod tests {
             }
             assert_eq!(take_later(&mut tx, 10).await.unwrap(), [(id, want)], "{case}");
         }
+        // With a note on the conversation it stays too.
+        mark_later(&mut tx, u, r.id, &[id], false).await.unwrap();
+        crate::notes::set(&mut tx, u, threads[3], "Ask them").await.unwrap();
+        assert_eq!(take_later(&mut tx, 10).await.unwrap(), [(id, None)]);
         // A rule that changed lets go of what it no longer means.
         mark_later(&mut tx, u, r.id, &[ids[0], id], false).await.unwrap();
         keep_waiting(&mut tx, r.id, &[id]).await.unwrap();

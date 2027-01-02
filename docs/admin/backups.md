@@ -9,7 +9,7 @@ The server backs itself up every 24 hours into `/var/lib/mailmux/backups`
 (the `data` volume) and keeps the newest 14. It also takes one before a new
 version changes the database. A backup holds only what cannot be downloaded
 again from your mail providers: users and their passwords, account sign-ins,
-server settings, rules, contacts, labels, account groups, app settings,
+server settings, rules, contacts, labels, notes, account groups, app settings,
 drafts, scheduled sends and the attachments those still need. Mail itself is
 not in it: after a restore every account syncs again from the provider.
 

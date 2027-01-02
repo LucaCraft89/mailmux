@@ -60,10 +60,16 @@ impl BlobStore for FsBlobStore {
         }
         ensure_parent(&path).await?;
         let tmp = path.with_extension(format!("tmp-{}", uuid::Uuid::new_v4()));
-        tokio::fs::write(&tmp, &ciphertext).await?;
-        let f = tokio::fs::File::open(&tmp).await?;
-        f.sync_all().await?;
-        tokio::fs::rename(&tmp, &path).await?;
+        let written = async {
+            tokio::fs::write(&tmp, &ciphertext).await?;
+            tokio::fs::File::open(&tmp).await?.sync_all().await?;
+            tokio::fs::rename(&tmp, &path).await
+        };
+        if let Err(e) = written.await {
+            // On a full disk every new try would leave another half file.
+            let _ = tokio::fs::remove_file(&tmp).await;
+            return Err(e.into());
+        }
         Ok(())
     }
 

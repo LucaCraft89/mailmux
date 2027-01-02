@@ -21,6 +21,7 @@ pub const TABLES: &[(&str, &str)] = &[
     ("account_groups", "TRUE"),
     ("labels", "TRUE"),
     ("label_members", "TRUE"),
+    ("thread_notes", "TRUE"),
     ("inbox_tabs", "TRUE"),
     ("tab_senders", "TRUE"),
     ("tab_moves", "TRUE"),

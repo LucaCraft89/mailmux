@@ -145,10 +145,14 @@ class ComposerWindowsState extends State<ComposerWindows> {
           widget.child,
           if (full != null)
             Positioned.fill(
-              child: GestureDetector(
-                key: const Key('composer.scrim'),
-                onTap: () => _setMode(full, ComposerMode.normal),
-                child: const ColoredBox(color: Colors.black38),
+              // What is behind cannot be used now, by a screen reader either.
+              child: BlockSemantics(
+                child: GestureDetector(
+                  key: const Key('composer.scrim'),
+                  excludeFromSemantics: true,
+                  onTap: () => _setMode(full, ComposerMode.normal),
+                  child: const ColoredBox(color: Colors.black38),
+                ),
               ),
             ),
           for (final w in _windows)

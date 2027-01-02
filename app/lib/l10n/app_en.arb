@@ -57,6 +57,7 @@
   "emailInvalid": "Enter a valid email address",
   "emailLabel": "Email",
   "errorForbidden": "You are not allowed to do this.",
+  "errorDiskFull": "The server's disk is full. Nothing was saved; an admin has to make room.",
   "errorNetwork": "Cannot reach the server. Check the address and your connection.",
   "errorNotFound": "Not found.",
   "errorRateLimited": "Too many attempts. Try again in a few minutes.",
@@ -3850,7 +3851,7 @@
   "ruleLaterArchiveAfter": "Archive after",
   "ruleLaterTrashAfter": "Delete after",
   "ruleLaterDays": "Days",
-  "ruleLaterHint": "Starred conversations, those you wrote in and mail you filed in a folder or under a label stay. Deleted mail goes to the Trash.",
+  "ruleLaterHint": "Starred conversations, those you wrote in or have a note on, and mail you filed in a folder or under a label stay. Deleted mail goes to the Trash.",
   "ruleLaterArchive": "{days, plural, =1{Archive after 1 day} other{Archive after {days} days}}",
   "@ruleLaterArchive": {
     "placeholders": {
@@ -4255,5 +4256,10 @@
         "type": "int"
       }
     }
-  }
+  },
+  "noteTitle": "Note",
+  "noteAdd": "Add a note",
+  "noteEdit": "Edit note",
+  "noteHint": "Only you see it. It is never sent.",
+  "searchNoted": "With a note"
 }
