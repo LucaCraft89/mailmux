@@ -153,13 +153,51 @@ class _AccountCard extends ConsumerWidget {
 
   Future<void> _delete(BuildContext context, WidgetRef ref) async {
     final l = context.l10n;
+    var waiting = 0;
+    try {
+      final letters = await ref.read(apiProvider).outbox();
+      waiting = letters.where((m) => m.accountId == account.id).length;
+    } on ApiException {
+      // Not known: no reason not to remove the account.
+    }
+    if (!context.mounted) return;
+    final pop3 = account.provider == 'pop3';
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        scrollable: true,
         icon: const Icon(Icons.delete_outline),
         title: Text(l.deleteAccountTitle),
-        content: Text(l.deleteAccountBody(account.email)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              pop3
+                  ? l.deleteAccountPop3(account.email)
+                  : l.deleteAccountBody(account.email),
+            ),
+            if (waiting > 0)
+              Padding(
+                padding: const EdgeInsets.only(top: 16),
+                child: Text(
+                  l.deleteAccountWaiting(waiting),
+                  key: const Key('account.delete.waiting'),
+                  style: TextStyle(color: Theme.of(ctx).colorScheme.error),
+                ),
+              ),
+          ],
+        ),
         actions: [
+          if (pop3)
+            TextButton(
+              key: const Key('account.delete.export'),
+              onPressed: () {
+                Navigator.pop(ctx, false);
+                exportMail(context, account);
+              },
+              child: Text(l.exportMail),
+            ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
             child: Text(l.cancel),
