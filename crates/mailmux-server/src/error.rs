@@ -39,6 +39,8 @@ impl From<sqlx::Error> for ApiError {
         // A NUL character, which Postgres cannot keep, came from the client.
         match e.as_database_error().and_then(|d| d.code()).as_deref() {
             Some("22021" | "22P05") => ApiError::BadRequest("invalid character".into()),
+            // Only searches have a limit.
+            Some("57014") => ApiError::BadRequest("this search takes too long".into()),
             _ => ApiError::Internal(e.into()),
         }
     }

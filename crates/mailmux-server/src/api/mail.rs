@@ -123,7 +123,7 @@ pub async fn list_ids(State(st): State<AppState>, user: AuthUser, Query(p): Quer
 /// The same for a search (by words, not by meaning).
 pub async fn search_ids(State(st): State<AppState>, user: AuthUser, Query(p): Query<SearchParams>) -> ApiResult<Json<Selected>> {
     let node = mailmux_search::parse(&p.q).map_err(|e| ApiError::BadRequest(e.to_string()))?;
-    let mut tx = st.store.user_tx(user.id).await?;
+    let mut tx = st.store.search_tx(user.id).await?;
     let within = within(&mut tx, p.account, p.address.as_deref(), p.group).await?;
     let mut ids = Vec::new();
     // The same as the list shows.
@@ -843,12 +843,11 @@ pub async fn get_attachment(
     Query(p): Query<AttachmentParams>,
 ) -> ApiResult<impl IntoResponse> {
     let (att, bytes) = file_of(&st, &user, &at, part, p.infected).await?;
-    let filename = att.filename.unwrap_or_else(|| "attachment".into()).replace(|c: char| c.is_control() || matches!(c, '"' | '\\'), "_");
     Ok((
         [
             // Always download, never render inline: attachment HTML/SVG must not run in our origin.
             (header::CONTENT_TYPE, "application/octet-stream".to_string()),
-            (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{filename}\"")),
+            (header::CONTENT_DISPOSITION, super::download_as(att.filename.as_deref().unwrap_or("attachment"))),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
         ],
         bytes,
@@ -1124,7 +1123,7 @@ pub struct ByMeaning {
 
 pub async fn search(State(st): State<AppState>, user: AuthUser, Query(p): Query<SearchParams>) -> ApiResult<Json<SearchResponse>> {
     let node = mailmux_search::parse(&p.q).map_err(|e| ApiError::BadRequest(e.to_string()))?;
-    let mut tx = st.store.user_tx(user.id).await?;
+    let mut tx = st.store.search_tx(user.id).await?;
     let within = within(&mut tx, p.account, p.address.as_deref(), p.group).await?;
     let limit = p.limit.unwrap_or(50).clamp(1, 200);
     if p.meaning {
@@ -1134,7 +1133,7 @@ pub async fn search(State(st): State<AppState>, user: AuthUser, Query(p): Query<
         if !words.is_empty() {
             tx.commit().await?;
             let to = e.search_vector(&words).await?;
-            let mut tx = st.store.user_tx(user.id).await?;
+            let mut tx = st.store.search_tx(user.id).await?;
             let filter = mailmux_search::build_where(&rest, 1);
             let where_sql = scoped(&filter.sql, &node, within.as_deref());
             let next = 1 + filter.params.len();

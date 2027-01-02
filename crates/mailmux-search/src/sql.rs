@@ -190,8 +190,15 @@ impl Builder {
                 self.or_parts(whole, s)
             }
             Term::Begins(s) => {
-                let words = s.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty());
+                let mut words: Vec<&str> = Vec::new();
+                for w in s.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()) {
+                    // Each costs the database a look at all that begins so.
+                    if words.len() < 40 && !words.contains(&w) {
+                        words.push(w);
+                    }
+                }
                 let all: Vec<String> = words
+                    .into_iter()
                     .map(|w| {
                         let p = self.text(w);
                         format!("m.search_tsv @@ to_tsquery('simple', quote_literal(unaccent({p})) || ':*')")

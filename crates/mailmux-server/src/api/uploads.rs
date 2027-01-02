@@ -234,11 +234,10 @@ pub async fn get(State(st): State<AppState>, user: AuthUser, Path(id): Path<Uuid
     let row = uploads::get(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
     tx.commit().await?;
     let data = read(&st, user.id, &row).await?;
-    let filename = row.filename.replace(['"', '\r', '\n', '\\'], "_");
     Ok((
         [
             (header::CONTENT_TYPE, "application/octet-stream".to_string()),
-            (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{filename}\"")),
+            (header::CONTENT_DISPOSITION, super::download_as(&row.filename)),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
         ],
         data,
