@@ -18,6 +18,7 @@ Errors: non-2xx with body `{"error": "<message>"}`. Notable cases:
   `smtp.pinned_fingerprint` (SMTP) set. A certificate that changes later puts the account in
   `needs_reauth` with the fingerprint in `status_detail`.
 - `429` too many login attempts; `502` provider rejected (wrong IMAP password etc.)
+- `507` the server's disk, or the database's, is full
 
 Times are RFC 3339 UTC strings. Ids are UUID strings.
 

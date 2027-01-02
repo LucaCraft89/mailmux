@@ -7,6 +7,7 @@
   have one, and `has:note` or `note:invoice` finds them. Rules that clean up leave them alone
 - Screen readers: with more than one notice on the screen, the whole window was announced as one button
   without a name. What lies behind a composer in full size is no longer read out
+- Attaching a file or saving something while the server's disk is full says so, instead of "internal error"
 - On a full disk or quota, every try to store a message left half a file behind in the data folder
 
 ## 0.1.0-beta.9

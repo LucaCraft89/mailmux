@@ -50,6 +50,7 @@
   "emailInvalid": "Inserisci un indirizzo email valido",
   "emailLabel": "Email",
   "errorForbidden": "Non hai i permessi per questa operazione.",
+  "errorDiskFull": "Il disco del server è pieno. Non è stato salvato nulla; un amministratore deve liberare spazio.",
   "errorNetwork": "Impossibile raggiungere il server. Controlla l'indirizzo e la connessione.",
   "errorNotFound": "Non trovato.",
   "errorRateLimited": "Troppi tentativi. Riprova tra qualche minuto.",

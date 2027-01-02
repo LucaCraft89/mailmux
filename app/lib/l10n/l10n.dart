@@ -47,6 +47,7 @@ String describeError(AppLocalizations l, Object error) {
           (message.isEmpty ? l.errorUnexpected : message),
     ConflictException(:final message) => message,
     TooLargeException() => l.errorTooLarge,
+    ServerException(statusCode: 507) => l.errorDiskFull,
     ServerException() => l.errorServer,
   };
 }

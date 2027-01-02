@@ -57,6 +57,7 @@
   "emailInvalid": "Enter a valid email address",
   "emailLabel": "Email",
   "errorForbidden": "You are not allowed to do this.",
+  "errorDiskFull": "The server's disk is full. Nothing was saved; an admin has to make room.",
   "errorNetwork": "Cannot reach the server. Check the address and your connection.",
   "errorNotFound": "Not found.",
   "errorRateLimited": "Too many attempts. Try again in a few minutes.",

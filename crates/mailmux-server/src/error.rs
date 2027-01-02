@@ -55,6 +55,15 @@ fn database_away(e: &anyhow::Error) -> bool {
     })
 }
 
+/// The server's disk, or the database's, has no room left.
+fn disk_full(e: &anyhow::Error) -> bool {
+    use std::io::ErrorKind::{QuotaExceeded, StorageFull};
+    e.chain().any(|c| {
+        c.downcast_ref::<std::io::Error>().is_some_and(|e| matches!(e.kind(), StorageFull | QuotaExceeded))
+            || c.downcast_ref::<sqlx::Error>().and_then(|e| e.as_database_error()).and_then(|d| d.code()).is_some_and(|c| c == "53100")
+    })
+}
+
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         if let ApiError::Internal(e) = &self {
@@ -63,6 +72,12 @@ impl IntoResponse for ApiError {
                 // Not as JSON: the apps then take the server as away, as they
                 // do for a proxy's 503. They show what they have and try again.
                 return (StatusCode::SERVICE_UNAVAILABLE, [(RETRY_AFTER, "5")], "the database does not answer").into_response();
+            }
+        }
+        if let ApiError::Internal(e) = &self {
+            if disk_full(e) {
+                tracing::error!(error = ?e, "the disk is full");
+                return (StatusCode::INSUFFICIENT_STORAGE, Json(json!({ "error": "the server's disk is full" }))).into_response();
             }
         }
         let status = match &self {
@@ -99,5 +114,13 @@ mod tests {
         assert_eq!(status(ApiError::Internal(wrapped)), StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(status(ApiError::Internal(sqlx::Error::RowNotFound.into())), StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(status(ApiError::Internal(anyhow::Error::from(std::io::Error::other("disk")))), StatusCode::INTERNAL_SERVER_ERROR);
+    }
+
+    #[test]
+    fn a_full_disk_says_so() {
+        for kind in [std::io::ErrorKind::StorageFull, std::io::ErrorKind::QuotaExceeded] {
+            let e: ApiError = mailmux_store::StoreError::Io(kind.into()).into();
+            assert_eq!(e.into_response().status(), StatusCode::INSUFFICIENT_STORAGE);
+        }
     }
 }
