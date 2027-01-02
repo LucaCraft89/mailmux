@@ -7,6 +7,7 @@ import '../../core/toast/toast.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import '../live/live_events.dart';
+import 'after_action.dart';
 import 'mail_controllers.dart';
 import 'mail_view.dart';
 import '../theme/theme_settings.dart';
@@ -169,9 +170,7 @@ Future<void> removeViewLabel(
   final list = container.read(threadListProvider(view).notifier);
   final ids = threadIds.toSet();
   container.read(threadSelectionProvider.notifier).clear();
-  if (ids.contains(container.read(selectedThreadProvider))) {
-    container.read(selectedThreadProvider.notifier).select(null);
-  }
+  leaveThreads(container, ids);
   list.removeLocally(ids);
   try {
     await container.read(apiProvider).applyLabel(threadIds, label, add: false);

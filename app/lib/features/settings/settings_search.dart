@@ -169,6 +169,14 @@ List<SettingsEntry> settingsEntries(AppLocalizations l, WidgetRef ref) {
       targets: const ['layout.readingPane'],
     ),
     SettingsEntry(
+      l.afterAction,
+      within: l.settingsReading,
+      page: SettingsPage.reading,
+      hint: l.afterActionHint,
+      words: '${l.afterNext} ${l.afterPrevious}',
+      targets: const ['settings.afterAction'],
+    ),
+    SettingsEntry(
       l.darkMail,
       within: l.settingsReading,
       page: SettingsPage.reading,

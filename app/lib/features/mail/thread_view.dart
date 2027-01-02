@@ -38,6 +38,7 @@ import 'sender_notices.dart';
 import 'senders.dart';
 import 'source_screen.dart';
 import '../settings/contacts_screen.dart' show editContact;
+import 'after_action.dart';
 import 'arrange.dart';
 import 'mute.dart';
 import 'snooze.dart';
@@ -56,50 +57,90 @@ import 'invite_card.dart';
 import 'unsubscribe.dart';
 import '../../core/speech/speaker.dart';
 import '../../core/toast/toast.dart';
+import '../../core/toast/toast_host.dart';
 import '../shell/layout_prefs.dart';
 import '../theme/theme_settings.dart';
 import '../../core/widgets/loading.dart';
 
 /// Phone layout: the thread as its own route.
-class ThreadScreen extends ConsumerWidget {
+class ThreadScreen extends ConsumerStatefulWidget {
   const ThreadScreen({super.key, required this.threadId, this.subject});
   final String threadId;
   final String? subject;
 
+  /// The route of a conversation.
+  static Route<void> route(ThreadSummary t) => MaterialPageRoute<void>(
+    builder: (_) => ThreadScreen(threadId: t.id, subject: t.subject),
+  );
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ThreadScreen> createState() => _ThreadScreenState();
+}
+
+class _ThreadScreenState extends ConsumerState<ThreadScreen> {
+  /// What comes after this conversation, as of when the list still had it.
+  ThreadSummary? _after;
+
+  void _done() {
+    final nav = Navigator.of(context);
+    switch (_after) {
+      case final t?:
+        nav.pushReplacement(ThreadScreen.route(t));
+      case null:
+        nav.maybePop();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final threadId = widget.threadId;
+    final subject = widget.subject;
+    final items = ref.watch(
+      threadListProvider(ref.watch(selectedViewProvider))
+          .select((s) => s.items),
+    );
+    final after = ref.watch(afterActionProvider);
+    if (items.any((t) => t.id == threadId)) {
+      _after = neighbourOf(items, {threadId}, after);
+    }
     final msgs = ref.watch(threadMessagesProvider(threadId)).value;
     final starred = msgs?.any((m) => m.isFlagged) ?? false;
-    return Scaffold(
-      appBar: AppBar(
-        actions: [
-          if (msgs != null && msgs.isNotEmpty)
-            ThreadToolbar(
-              threadId: threadId,
-              latest: newestMessage(msgs),
-              accountIds: {for (final m in msgs) m.accountId},
-              starred: starred,
-              onStar: () async {
-                Haptics.tick(ref);
-                try {
-                  await setThreadStar(
-                    ref.read(apiProvider),
-                    threadId,
-                    !starred,
-                  );
-                  ref.invalidate(threadMessagesProvider(threadId));
-                } on ApiException catch (e) {
-                  if (context.mounted) {
-                    context.toasts.error(describeError(context.l10n, e));
+    return KeepBarFree(
+      child: Scaffold(
+        appBar: AppBar(
+          actions: [
+            if (msgs != null && msgs.isNotEmpty)
+              ThreadToolbar(
+                threadId: threadId,
+                latest: newestMessage(msgs),
+                accountIds: {for (final m in msgs) m.accountId},
+                starred: starred,
+                onStar: () async {
+                  Haptics.tick(ref);
+                  try {
+                    await setThreadStar(
+                      ref.read(apiProvider),
+                      threadId,
+                      !starred,
+                    );
+                    ref.invalidate(threadMessagesProvider(threadId));
+                  } on ApiException catch (e) {
+                    if (context.mounted) {
+                      context.toasts.error(describeError(context.l10n, e));
+                    }
                   }
-                }
-              },
-              onMarkedUnread: () => Navigator.of(context).maybePop(),
-              onDone: () => Navigator.of(context).maybePop(),
-            ),
-        ],
+                },
+                onMarkedUnread: () => Navigator.of(context).maybePop(),
+                onDone: _done,
+              ),
+          ],
+        ),
+        body: ThreadView(
+          threadId: threadId,
+          showHeader: false,
+          subject: subject,
+        ),
       ),
-      body: ThreadView(threadId: threadId, showHeader: false, subject: subject),
     );
   }
 }
@@ -664,6 +705,7 @@ class ThreadToolbar extends ConsumerWidget {
         case MailAction.move:
           final target = await pickMoveTarget(context, accountIds: accountIds);
           if (target == null || !context.mounted) return;
+          onDone?.call();
           await runThreadAction(
             context,
             ref,
@@ -671,12 +713,11 @@ class ThreadToolbar extends ConsumerWidget {
             op: ThreadOp.move,
             target: target,
           );
-          onDone?.call();
         default:
           final op = opFor(a, view);
           if (op == null) return;
-          await runThreadAction(context, ref, threadIds: [threadId], op: op);
           onDone?.call();
+          await runThreadAction(context, ref, threadIds: [threadId], op: op);
       }
     }
 

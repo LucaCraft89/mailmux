@@ -8,6 +8,7 @@ import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
 import '../live/live_events.dart';
 import 'inbox_tabs.dart';
+import 'after_action.dart';
 import 'mail_controllers.dart';
 
 /// Own tabs and senders with a fixed tab. Null on servers without them.
@@ -81,9 +82,7 @@ Future<bool> moveToTab(
   final leaves = pick.tab != from;
   container.read(threadSelectionProvider.notifier).clear();
   if (leaves) {
-    if (ids.contains(container.read(selectedThreadProvider))) {
-      container.read(selectedThreadProvider.notifier).select(null);
-    }
+    leaveThreads(container, ids);
     list.removeLocally(ids);
   }
   const key = Key('thread.action');

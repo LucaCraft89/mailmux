@@ -51,6 +51,36 @@ const _peek = 10.0;
   };
 }
 
+/// How many [KeepBarFree] are on screen.
+final _barsInUse = ValueNotifier(0);
+
+/// Around a page whose top bar people go on using while messages show:
+/// they then come below it.
+class KeepBarFree extends StatefulWidget {
+  const KeepBarFree({super.key, required this.child});
+  final Widget child;
+
+  @override
+  State<KeepBarFree> createState() => _KeepBarFreeState();
+}
+
+class _KeepBarFreeState extends State<KeepBarFree> {
+  @override
+  void initState() {
+    super.initState();
+    scheduleMicrotask(() => _barsInUse.value++);
+  }
+
+  @override
+  void dispose() {
+    scheduleMicrotask(() => _barsInUse.value--);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
 /// Lays the toasts over [child], at the top centre of the window. More than
 /// one fold into a stack (newest in front); hovering or tapping the stack
 /// spreads it out. Swipe a toast sideways or up to dismiss it.
@@ -183,8 +213,21 @@ class _ToastHostState extends ConsumerState<ToastHost> {
             bottom: false,
             child: Align(
               alignment: Alignment.topCenter,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+              child: ValueListenableBuilder(
+                valueListenable: _barsInUse,
+                builder: (context, bars, child) => AnimatedPadding(
+                  duration: reduceMotion(context)
+                      ? Duration.zero
+                      : Durations.medium2,
+                  curve: Easing.emphasizedDecelerate,
+                  padding: EdgeInsets.fromLTRB(
+                    12,
+                    bars > 0 ? kToolbarHeight + 4 : 8,
+                    12,
+                    0,
+                  ),
+                  child: child,
+                ),
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 560),
                   child: MouseRegion(

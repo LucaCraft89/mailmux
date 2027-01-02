@@ -28,6 +28,9 @@ coloured dot on the sender's picture shows the account.
 
 Every action shows **Undo** for a moment. It puts each message back where it was.
 
+To go through mail one by one, choose in **Settings, Reading** that archiving or deleting opens
+the next conversation instead of the list.
+
 The button with three lines above a list leaves only **unread** conversations. The one beside it
 marks everything in the list as read.
 

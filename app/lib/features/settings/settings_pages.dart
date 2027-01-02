@@ -19,6 +19,7 @@ import '../auth/session_controller.dart';
 import '../compose/format_default.dart';
 import '../compose/saved_texts.dart';
 import '../lock/app_lock.dart';
+import '../mail/after_action.dart';
 import '../mail/inbox_tabs.dart';
 import '../mail/labels.dart';
 import '../mail/newsletters.dart';
@@ -272,6 +273,42 @@ List<Widget> _reading(BuildContext context, AppLocalizations l, WidgetRef ref) {
           subtitle: Text(l.filePillsHint),
           value: ref.watch(filePillsProvider),
           onChanged: ref.read(filePillsProvider.notifier).set,
+        ),
+        SettingsBox(
+          title: l.afterAction,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SegmentedButton<AfterAction>(
+                key: const Key('settings.afterAction'),
+                showSelectedIcon: false,
+                segments: [
+                  ButtonSegment(
+                    value: AfterAction.list,
+                    label: _oneLine(l.afterList),
+                  ),
+                  ButtonSegment(
+                    value: AfterAction.next,
+                    label: _oneLine(l.afterNext),
+                  ),
+                  ButtonSegment(
+                    value: AfterAction.previous,
+                    label: _oneLine(l.afterPrevious),
+                  ),
+                ],
+                selected: {ref.watch(afterActionProvider)},
+                onSelectionChanged: (v) =>
+                    ref.read(afterActionProvider.notifier).set(v.first),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                l.afterActionHint,
+                style: t.textTheme.bodySmall?.copyWith(
+                  color: t.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
         ),
         SettingsBox(
           title: l.readingPane,

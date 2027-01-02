@@ -20,6 +20,9 @@
   now marked in formatted mail too
 - **Contacts as a file**: the address book, or only the saved contacts, can be saved as a vCard file
 - Removing a contact can be undone
+- **Send and archive**, when you answer or forward: the conversation leaves the inbox as you send
+- **After archiving or deleting**, the next or the previous conversation can open instead of the list:
+  Settings, Reading
 - **Search helps along**: recent searches, people, and filters such as *Unread* to tap
 - **Saved texts** can bring a subject, and blanks such as `{order number}` that are asked for when
   you insert them
