@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:mailmux/core/prefs/ui_prefs.dart';
 import 'package:mailmux/app.dart';
 import 'package:mailmux/core/desktop/desktop_app.dart';
 import 'package:mailmux/core/api/api_client.dart';
@@ -130,6 +131,7 @@ Future<void> pumpApp(
         // As in the browser; tests run on a computer.
         desktopAppProvider.overrideWithValue(desktop),
         offlineStoreProvider.overrideWithValue(offline),
+        deviceZoneProvider.overrideWithValue(() async => null),
         htmlRenderingEnabledProvider.overrideWithValue(false),
         ...overrides,
       ],

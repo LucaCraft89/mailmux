@@ -7,6 +7,8 @@
   have one, and `has:note` or `note:invoice` finds them. Rules that clean up leave them alone
 - **Forward several conversations at once**: tick them and choose *Forward as attachment* in the bar's menu.
   Every message goes along whole, as an `.eml` file
+- `after:` and `before:` in rules and in what assistants look for count days by your clock, no longer by the
+  server's, which put mail around midnight on the wrong day
 - A mail forwarded as an attachment was encoded in a way the mail standards forbid, so some programs
   showed its text as garbage
 - Screen readers: with more than one notice on the screen, the whole window was announced as one button

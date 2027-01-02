@@ -8,7 +8,11 @@ final _day = RegExp(r'\b(before|after|older|newer):', caseSensitive: false);
 /// begin: its name, or the offset now where the device does not tell. Null
 /// for a search without days.
 Future<String?> timeZoneFor(String q) async {
-  if (!_day.hasMatch(q)) return null;
+  return _day.hasMatch(q) ? timeZoneHere() : null;
+}
+
+/// The name of this device's time zone, or else its offset now.
+Future<String> timeZoneHere() async {
   final name = await impl.timeZoneName();
   return name != null && _name.hasMatch(name)
       ? name

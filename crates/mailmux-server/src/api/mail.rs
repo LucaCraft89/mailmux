@@ -1279,6 +1279,14 @@ pub(super) fn day_text(day: NaiveDate, tz: Option<&str>) -> String {
     }
 }
 
+/// The user's time zone for a search that no app is asking, if it has days.
+pub(super) async fn zone_for(tx: &mut mailmux_store::Tx, user: mailmux_core::UserId, params: &[mailmux_search::SqlParam]) -> ApiResult<Option<String>> {
+    if !params.iter().any(|p| matches!(p, mailmux_search::SqlParam::Date(_))) {
+        return Ok(None);
+    }
+    Ok(mailmux_store::ui_prefs::time_zone(tx, user).await?)
+}
+
 pub(super) fn bind<'q>(mut q: PgQuery<'q>, params: Vec<mailmux_search::SqlParam>, tz: Option<&str>) -> PgQuery<'q> {
     for p in params {
         q = match p {
@@ -1430,6 +1438,36 @@ mod tests {
                 let all = found(&mut tx, &node, None, tz, (None, None), 1).await;
                 assert!(all.is_ok_and(|t| t.is_empty()), "{day} {tz:?}");
             }
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "needs MAILMUX_TEST_DATABASE_URL"]
+    async fn without_an_app_the_users_days_still_count() {
+        use mailmux_store::{ui_prefs, users};
+        let url = std::env::var("MAILMUX_TEST_DATABASE_URL").unwrap_or_else(|_| "postgres://mailmux:mailmux@localhost/mailmux".into());
+        let store = mailmux_store::Store::connect(&url, 2).await.unwrap();
+        store.migrate().await.unwrap();
+        let mut made = Vec::new();
+        for zone in ["Europe/Rome", "+05:30"] {
+            let id = mailmux_core::UserId::new();
+            let email = format!("zone-{}@x.example", id.0);
+            store.create_user(users::NewUser { id, email: &email, display_name: "Z", password_hash: None, role: users::Role::User, wrapped_dek: b"k" }).await.unwrap();
+            let mut tx = store.user_tx(id).await.unwrap();
+            ui_prefs::patch(&mut tx, id, &serde_json::json!({"time_zone": zone})).await.unwrap();
+            tx.commit().await.unwrap();
+            made.push((id, zone));
+        }
+        let params = |q: &str| mailmux_search::build_where(&mailmux_search::parse(q).unwrap(), 1).params;
+        // Each their own, also where the transaction sees everybody's.
+        let mut sys = store.system_tx().await.unwrap();
+        for (u, zone) in &made {
+            assert_eq!(zone_for(&mut sys, *u, &params("after:2027/01/02")).await.unwrap().as_deref(), Some(*zone));
+            assert_eq!(zone_for(&mut sys, *u, &params("from:anna")).await.unwrap(), None);
+        }
+        sys.rollback().await.unwrap();
+        for (u, _) in made {
+            store.delete_user(u).await.unwrap();
         }
     }
 }
