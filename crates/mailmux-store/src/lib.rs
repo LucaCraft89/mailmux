@@ -98,12 +98,20 @@ impl Store {
         }
         // Postgres guesses too high what the row-level security checks cost and
         // compiles the query: a second for what runs in 20 ms.
-        let pool = PgPoolOptions::new()
+        let options = PgPoolOptions::new()
             .max_connections(max_connections)
-            .after_connect(move |c, _| Box::pin(async move { sqlx::query("SET jit = off").execute(c).await.map(drop) }))
-            .connect_with(opts)
-            .await?;
-        Ok(Self { pool })
+            // People wait for it when the database is away.
+            .acquire_timeout(std::time::Duration::from_secs(10))
+            .after_connect(move |c, _| Box::pin(async move { sqlx::query("SET jit = off").execute(c).await.map(drop) }));
+        // At the start of a machine the database may take a little longer.
+        let mut tries = 1;
+        loop {
+            match options.clone().connect_with(opts.clone()).await {
+                Ok(pool) => return Ok(Self { pool }),
+                Err(sqlx::Error::PoolTimedOut) if tries < 3 => tries += 1,
+                Err(e) => return Err(e.into()),
+            }
+        }
     }
 
     pub fn from_pool(pool: PgPool) -> Self {

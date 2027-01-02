@@ -1,4 +1,4 @@
-use axum::http::StatusCode;
+use axum::http::{header::RETRY_AFTER, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::json;
@@ -46,8 +46,25 @@ impl From<sqlx::Error> for ApiError {
     }
 }
 
+/// The database is away or has no room for another connection.
+fn database_away(e: &anyhow::Error) -> bool {
+    e.chain().filter_map(|c| c.downcast_ref::<sqlx::Error>()).any(|e| match e {
+        sqlx::Error::PoolTimedOut | sqlx::Error::PoolClosed | sqlx::Error::Io(_) => true,
+        sqlx::Error::Database(d) => d.code().is_some_and(|c| c.starts_with("57P") || c.starts_with("08") || c == "53300"),
+        _ => false,
+    })
+}
+
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
+        if let ApiError::Internal(e) = &self {
+            if database_away(e) {
+                tracing::error!(error = ?e, "the database does not answer");
+                // Not as JSON: the apps then take the server as away, as they
+                // do for a proxy's 503. They show what they have and try again.
+                return (StatusCode::SERVICE_UNAVAILABLE, [(RETRY_AFTER, "5")], "the database does not answer").into_response();
+            }
+        }
         let status = match &self {
             ApiError::Unauthorized => StatusCode::UNAUTHORIZED,
             ApiError::Forbidden => StatusCode::FORBIDDEN,
@@ -66,3 +83,21 @@ impl IntoResponse for ApiError {
 }
 
 pub type ApiResult<T> = Result<T, ApiError>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_database_that_is_away_is_no_fault_in_here() {
+        let status = |e: ApiError| e.into_response().status();
+        for e in [sqlx::Error::PoolTimedOut, sqlx::Error::Io(std::io::ErrorKind::ConnectionReset.into())] {
+            let e: ApiError = mailmux_store::StoreError::Db(e).into();
+            assert_eq!(status(e), StatusCode::SERVICE_UNAVAILABLE);
+        }
+        let wrapped = anyhow::Error::from(mailmux_store::StoreError::Db(sqlx::Error::PoolTimedOut)).context("reading");
+        assert_eq!(status(ApiError::Internal(wrapped)), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(status(ApiError::Internal(sqlx::Error::RowNotFound.into())), StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(status(ApiError::Internal(anyhow::Error::from(std::io::Error::other("disk")))), StatusCode::INTERNAL_SERVER_ERROR);
+    }
+}
