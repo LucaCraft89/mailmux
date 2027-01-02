@@ -50,6 +50,8 @@ pub struct ImapProvider {
     cfg: ImapConfig,
     conn: Mutex<Option<ImapSession>>,
     idle_conn: Mutex<Option<ImapSession>>,
+    /// See [`ImapProvider::free`].
+    extra_conn: Mutex<Option<ImapSession>>,
     caps: std::sync::Mutex<Option<Caps>>,
     live_interval: Duration,
 }
@@ -62,6 +64,9 @@ impl std::fmt::Debug for ImapProvider {
             .finish()
     }
 }
+
+/// Minutes between attempts to put the copy of a sent message into Sent.
+const COPY_AGAIN: [u64; 6] = [1, 5, 15, 60, 180, 720];
 
 /// Drop the cached connection when an error leaves it in an unknown state.
 fn settle<T>(slot: &mut Option<ImapSession>, r: Result<T, ImapError>) -> Result<T, ProviderError> {
@@ -79,6 +84,7 @@ impl ImapProvider {
             cfg,
             conn: Mutex::new(None),
             idle_conn: Mutex::new(None),
+            extra_conn: Mutex::new(None),
             caps: std::sync::Mutex::new(None),
             live_interval: mailmux_core::LIVE_INTERVAL,
         }
@@ -106,7 +112,29 @@ impl ImapProvider {
         &self,
         slot: &'a Mutex<Option<ImapSession>>,
     ) -> Result<MutexGuard<'a, Option<ImapSession>>, ProviderError> {
-        let mut g = slot.lock().await;
+        self.fresh(slot.lock().await).await
+    }
+
+    /// For changes: a sync can hold its connection for hours, when it imports.
+    /// The end of an ordinary one is waited for, so that it does not report a
+    /// message where it just was.
+    async fn free(&self) -> Result<MutexGuard<'_, Option<ImapSession>>, ProviderError> {
+        let wait = match self.extra_conn.try_lock().is_ok_and(|g| g.is_none()) {
+            true => self.live_interval.min(Duration::from_secs(5)),
+            false => Duration::ZERO,
+        };
+        match tokio::time::timeout(wait, self.conn.lock()).await {
+            Ok(g) => {
+                if let Ok(mut extra) = self.extra_conn.try_lock() {
+                    *extra = None;
+                }
+                self.fresh(g).await
+            }
+            Err(_) => self.ready(&self.extra_conn).await,
+        }
+    }
+
+    async fn fresh<'a>(&self, mut g: MutexGuard<'a, Option<ImapSession>>) -> Result<MutexGuard<'a, Option<ImapSession>>, ProviderError> {
         if let Some(s) = g.as_mut() {
             if s.last_used.elapsed() > STALE_AFTER && s.command("NOOP").await.is_err() {
                 *g = None;
@@ -125,6 +153,22 @@ impl ImapProvider {
         s.list().await?;
         s.logout().await;
         smtp::check(&(&self.cfg).into()).await
+    }
+
+    async fn keep_sent(&self, raw: &[u8]) -> Result<(), ProviderError> {
+        let mut g = self.ready(&self.conn).await?;
+        let conn = g.as_mut().expect("connected");
+        let r = async {
+            match Self::find_role(conn, MailboxRole::Sent).await? {
+                Some(sent) => conn.append(&sent, Some("(\\Seen)"), raw).await,
+                None => {
+                    tracing::warn!(host = %self.cfg.host, "no Sent folder found; sent copy not stored");
+                    Ok(())
+                }
+            }
+        }
+        .await;
+        settle(&mut g, r)
     }
 
     async fn find_role(
@@ -272,7 +316,7 @@ impl MailProvider for ImapProvider {
     }
 
     async fn list_mailboxes(&self) -> Result<Vec<RemoteMailbox>, ProviderError> {
-        let mut g = self.ready(&self.conn).await?;
+        let mut g = self.free().await?;
         let conn = g.as_mut().expect("connected");
         let r = conn.list().await.map(|l| to_remote_mailboxes(&l));
         settle(&mut g, r)
@@ -357,20 +401,20 @@ impl MailProvider for ImapProvider {
     }
 
     async fn apply_batch(&self, actions: &[RemoteAction]) -> Result<(), ProviderError> {
-        let mut g = self.ready(&self.conn).await?;
+        let mut g = self.free().await?;
         let conn = g.as_mut().expect("connected");
         let r = Self::apply_inner(conn, actions).await;
         settle(&mut g, r)
     }
 
     async fn quota(&self) -> Result<Option<mailmux_core::Quota>, ProviderError> {
-        let mut g = self.ready(&self.conn).await?;
+        let mut g = self.free().await?;
         let r = g.as_mut().expect("connected").quota().await;
         settle(&mut g, r)
     }
 
     async fn change_folder(&self, change: &FolderChange) -> Result<Option<String>, ProviderError> {
-        let mut g = self.ready(&self.conn).await?;
+        let mut g = self.free().await?;
         let conn = g.as_mut().expect("connected");
         let r = folders::change(conn, change).await;
         settle(&mut g, r)
@@ -398,21 +442,21 @@ impl MailProvider for ImapProvider {
         if self.cfg.smtp_saves_sent {
             return Ok(());
         }
-        let mut g = self.ready(&self.conn).await?;
-        let conn = g.as_mut().expect("connected");
-        let r = async {
-            match Self::find_role(conn, MailboxRole::Sent).await? {
-                Some(sent) => conn.append(&sent, Some("(\\Seen)"), envelope.sent_copy.as_deref().unwrap_or(raw)).await,
-                None => {
-                    tracing::warn!(host = %self.cfg.host, "no Sent folder found; sent copy not stored");
-                    Ok(())
+        // The message is submitted: whatever happens to the copy, it must not
+        // be sent again.
+        let copy = envelope.sent_copy.as_deref().unwrap_or(raw);
+        if let Err(e) = self.keep_sent(copy).await {
+            tracing::warn!(error = %e, "message sent, but not its copy in Sent yet");
+            let (later, copy) = (ImapProvider::new(self.cfg.clone()), copy.to_vec());
+            tokio::spawn(async move {
+                for minutes in COPY_AGAIN {
+                    tokio::time::sleep(Duration::from_secs(minutes * 60)).await;
+                    match later.keep_sent(&copy).await {
+                        Ok(()) => return tracing::info!("the copy in Sent is there now"),
+                        Err(e) => tracing::warn!(error = %e, "still no copy in Sent"),
+                    }
                 }
-            }
-        }
-        .await;
-        // The message is already submitted; a failed APPEND must not trigger a resend.
-        if let Err(e) = settle(&mut g, r) {
-            tracing::warn!(error = %e, "message sent but saving the Sent copy failed");
+            });
         }
         Ok(())
     }

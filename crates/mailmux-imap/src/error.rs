@@ -50,8 +50,11 @@ pub enum ImapError {
     Unsupported(&'static str),
     #[error("smtp: {0}")]
     Smtp(String),
-    #[error("smtp rejected: {0}")]
+    #[error("{0}")]
     SmtpPermanent(String),
+    /// The server has the message, but never said what became of it.
+    #[error("smtp, after the message: {0}")]
+    SmtpUnsure(String),
     #[error("rate limited: {0}")]
     RateLimited(String),
     /// An error raised by the caller's sink, passed through unchanged.
@@ -111,6 +114,7 @@ impl From<ImapError> for ProviderError {
             | ImapError::Smtp(_) => ProviderError::Transient(e.to_string()),
             ImapError::Unsupported(what) => ProviderError::Unsupported(what),
             ImapError::Sink(p) => p,
+            ImapError::SmtpUnsure(m) => ProviderError::Unsure(m),
             ImapError::UntrustedCertificate { .. }
             | ImapError::No(_)
             | ImapError::Bad(_)

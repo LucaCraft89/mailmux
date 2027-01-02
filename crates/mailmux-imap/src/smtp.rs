@@ -6,10 +6,10 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use lettre::address::Envelope as LettreEnvelope;
 use lettre::transport::smtp::authentication::{Credentials, Mechanism};
 use lettre::transport::smtp::client::{AsyncSmtpConnection, AsyncTokioStream};
-use lettre::transport::smtp::extension::ClientId;
+use lettre::transport::smtp::commands::{Data, Mail, Rcpt};
+use lettre::transport::smtp::extension::{ClientId, Extension, MailBodyParameter, MailParameter};
 use lettre::Address;
 use mailmux_core::Envelope;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
@@ -222,6 +222,22 @@ pub(crate) async fn check(cfg: &SmtpParams<'_>) -> Result<(), ImapError> {
     Ok(())
 }
 
+/// How long a server may take over a message it has got.
+const FINAL_ANSWER: Duration = Duration::from_secs(10 * 60);
+
+/// One command, with an answer that is not a refusal.
+async fn say<C: std::fmt::Display>(cfg: &SmtpParams<'_>, conn: &mut AsyncSmtpConnection, what: &str, c: C) -> Result<(), ImapError> {
+    match timeout(cfg.io, conn.command(c)).await {
+        Ok(r) => r.map(|_| ()).map_err(|e| map_err(e, false)),
+        Err(_) => Err(ImapError::Timeout(format!("SMTP {what}"))),
+    }
+}
+
+/// The server's own words, without lettre's "permanent error (550): ".
+fn plain(e: &str) -> &str {
+    e.split_once("): ").map_or(e, |(_, words)| words)
+}
+
 pub(crate) async fn send(
     cfg: &SmtpParams<'_>,
     envelope: &Envelope,
@@ -236,14 +252,51 @@ pub(crate) async fn send(
         .iter()
         .map(|a| parse(a))
         .collect::<Result<Vec<_>, _>>()?;
-    let env = LettreEnvelope::new(Some(parse(&envelope.from)?), to)
-        .map_err(|e| ImapError::Invalid(format!("bad envelope: {e}")))?;
+    let from = parse(&envelope.from)?;
+    if to.is_empty() {
+        return Err(ImapError::Invalid("no recipient".into()));
+    }
     let mut conn = connect(cfg).await?;
-    let budget = cfg.io + Duration::from_secs((raw.len() / 50_000) as u64);
-    timeout(budget, conn.send(&env, raw))
-        .await
-        .map_err(|_| ImapError::Timeout("SMTP DATA".into()))?
-        .map_err(|e| map_err(e, false))?;
+    let has = |x| conn.server_info().supports_feature(x);
+    let mut options = Vec::new();
+    if to.iter().chain([&from]).any(|a| !a.to_string().is_ascii()) {
+        if !has(Extension::SmtpUtfEight) {
+            return Err(ImapError::SmtpPermanent("the server does not take addresses with special letters".into()));
+        }
+        options.push(MailParameter::SmtpUtfEight);
+    }
+    if !raw.is_ascii() {
+        if !has(Extension::EightBitMime) {
+            return Err(ImapError::SmtpPermanent("the server takes only plain ASCII text".into()));
+        }
+        options.push(MailParameter::Body(MailBodyParameter::EightBitMime));
+    }
+    say(cfg, &mut conn, "MAIL", Mail::new(Some(from), options)).await?;
+    // All are asked for, so that the user hears of every wrong one at once.
+    let (mut refused, mut later) = (Vec::new(), None);
+    for a in to {
+        match say(cfg, &mut conn, "RCPT", Rcpt::new(a.clone(), vec![])).await {
+            Ok(()) => {}
+            Err(ImapError::SmtpPermanent(e)) => refused.push(format!("{a}: {}", plain(&e))),
+            Err(ImapError::Smtp(e)) if !conn.has_broken() => later = Some(ImapError::Smtp(format!("{a}: {}", plain(&e)))),
+            Err(e) => return Err(e),
+        }
+    }
+    let refused = (!refused.is_empty()).then(|| ImapError::SmtpPermanent(refused.join("; ")));
+    if let Some(e) = refused.or(later) {
+        let _ = timeout(cfg.io, conn.quit()).await;
+        return Err(e);
+    }
+    say(cfg, &mut conn, "DATA", Data).await?;
+    // Scanning it may take the server minutes. Giving up and sending it again
+    // would make it arrive twice (RFC 5321, 4.5.3.2.6).
+    let budget = cfg.io.max(FINAL_ANSWER) + Duration::from_secs((raw.len() / 50_000) as u64);
+    match timeout(budget, conn.message(raw)).await {
+        Ok(Ok(_)) => {}
+        Ok(Err(e)) if e.status().is_some() => return Err(map_err(e, false)),
+        Ok(Err(e)) => return Err(ImapError::SmtpUnsure(e.to_string())),
+        Err(_) => return Err(ImapError::SmtpUnsure("timed out".into())),
+    }
     let _ = timeout(cfg.io, conn.quit()).await;
     Ok(())
 }
@@ -276,5 +329,61 @@ mod tests {
         .unwrap();
         assert!(conn.server_info().supports_auth_mechanism(Mechanism::Plain));
         assert!(server.await.unwrap().starts_with("EHLO"));
+    }
+
+    /// Sends to `to` at a server that hangs up after the text if `hangs_up`;
+    /// also gives the texts it got.
+    async fn sent(to: &[&str], hangs_up: bool) -> (Result<(), ImapError>, usize) {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = l.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            let mut s = BufReader::new(l.accept().await.unwrap().0);
+            s.write_all(b"220 x\r\n").await.unwrap();
+            let (mut texts, mut line) = (0, String::new());
+            loop {
+                line.clear();
+                if s.read_line(&mut line).await.unwrap_or(0) == 0 {
+                    return texts;
+                }
+                let answer = match line.split(' ').next().unwrap().trim() {
+                    "EHLO" => "250 x",
+                    "RCPT" if line.contains("no") => "550 5.1.1 No such user",
+                    "RCPT" if line.contains("later") => "450 Greylisted",
+                    "DATA" => {
+                        s.write_all(b"354 go\r\n").await.unwrap();
+                        while line != ".\r\n" {
+                            line.clear();
+                            s.read_line(&mut line).await.unwrap();
+                        }
+                        texts += 1;
+                        if hangs_up {
+                            return texts;
+                        }
+                        "250 queued"
+                    }
+                    _ => "250 ok",
+                };
+                s.write_all(format!("{answer}\r\n").as_bytes()).await.unwrap();
+            }
+        });
+        let smtp = SmtpConfig { host: "127.0.0.1".into(), port, security: Security::Plain, username: None, pinned_fingerprint: None };
+        let (auth, t) = (ImapAuth::Password { password: "p".into() }, Duration::from_secs(5));
+        let cfg = SmtpParams { smtp: &smtp, username: "u", auth: &auth, io: t, connect: t, allow_insecure_plaintext: false };
+        let e = Envelope { from: "me@x.example".into(), to: to.iter().map(|a| a.to_string()).collect(), sent_copy: None };
+        let r = send(&cfg, &e, b"Subject: a\r\n\r\nb\r\n").await;
+        (r, server.await.unwrap())
+    }
+
+    #[tokio::test]
+    async fn refused_recipients_and_lost_answers() {
+        assert!(matches!(sent(&["a@x.example", "b@x.example"], false).await, (Ok(()), 1)));
+        // Nobody gets it, and every wrong address is named.
+        let (r, texts) = sent(&["no1@x.example", "a@x.example", "no2@x.example", "later@x.example"], false).await;
+        let Err(ImapError::SmtpPermanent(m)) = r else { panic!("{r:?}") };
+        assert_eq!((m.as_str(), texts), ("no1@x.example: 5.1.1 No such user; no2@x.example: 5.1.1 No such user", 0));
+        let (r, texts) = sent(&["a@x.example", "later@x.example"], false).await;
+        assert!(matches!(&r, Err(ImapError::Smtp(m)) if m == "later@x.example: Greylisted") && texts == 0, "{r:?}");
+        // It may have gone out: not to be sent again by itself.
+        assert!(matches!(sent(&["a@x.example"], true).await, (Err(ImapError::SmtpUnsure(_)), 1)));
     }
 }

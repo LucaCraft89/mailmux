@@ -398,7 +398,8 @@ pub(crate) fn escape(s: &str) -> String {
 
 fn multistatus(xml: &str) -> Result<Vec<Response>, DavError> {
     // roxmltree refuses DTDs, so no entity tricks.
-    let doc = roxmltree::Document::parse(xml.trim_start_matches('\u{feff}')).map_err(|_| DavError::Server)?;
+    let xml = mailmux_core::xml::readable_xml(xml.trim_start_matches('\u{feff}'));
+    let doc = roxmltree::Document::parse(&xml).map_err(|_| DavError::Server)?;
     let root = doc.root_element();
     if !root.has_tag_name((DAV, "multistatus")) {
         return Err(DavError::Server);
@@ -615,6 +616,12 @@ mod tests {
     use axum::body::Body;
     use axum::http::Request;
     use axum::response::{IntoResponse, Response as Res};
+
+    #[test]
+    fn a_control_character_in_a_card() {
+        let x = format!("<d:multistatus xmlns:d=\"DAV:\" xmlns:c=\"{CARD}\"><d:response><d:href>/a</d:href><d:propstat><d:prop><c:address-data>NOTE:a&#x0B;b\u{1}</c:address-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>");
+        assert_eq!(multistatus(&x).unwrap()[0].card.as_deref(), Some("NOTE:ab"));
+    }
 
     #[test]
     fn addresses_and_where_the_password_may_go() {

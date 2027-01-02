@@ -196,6 +196,10 @@ pub enum ProviderError {
     Permanent(String),
     #[error("not supported by this provider: {0}")]
     Unsupported(&'static str),
+    /// A message was handed over, but the answer never came: it may have been
+    /// sent. Do not retry on its own.
+    #[error("no answer after the message was handed over: {0}")]
+    Unsure(String),
 }
 
 impl ProviderError {

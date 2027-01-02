@@ -63,7 +63,7 @@ async fn server(mood: Arc<Mutex<Mood>>) -> u16 {
                             }
                         }
                         "STATUS" => out += &format!("* STATUS {} (MESSAGES 12 UIDNEXT 13 UIDVALIDITY 1)\r\n", words[1]),
-                        "EXAMINE" => {
+                        "EXAMINE" | "SELECT" => {
                             folder = words[1].trim_matches('"').to_string();
                             out += "* 12 EXISTS\r\n* OK [UIDVALIDITY 1] ok\r\n* OK [UIDNEXT 13] ok\r\n";
                         }
@@ -248,4 +248,32 @@ async fn one_bad_message_does_not_stop_pop3() {
         assert_eq!(got.0, ["b"]);
         assert!(c.0["pop3"].get("missed").is_none());
     }
+}
+
+/// Makes a change in the middle of a sync, and waits for it.
+struct Meddler<'a>(&'a ImapProvider, u32);
+
+#[async_trait]
+impl SyncSink for Meddler<'_> {
+    async fn event(&mut self, event: SyncEvent) -> Result<(), ProviderError> {
+        if let SyncEvent::Upsert { message, .. } = event {
+            let flags = mailmux_core::Flags { seen: true, ..Default::default() };
+            self.0.apply(&mailmux_core::RemoteAction::SetFlags { remote_id: message.remote_id, flags }).await?;
+            self.1 += 1;
+        }
+        Ok(())
+    }
+    async fn checkpoint(&mut self, _: &SyncCursor) -> Result<(), ProviderError> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn changes_do_not_wait_for_an_import() {
+    let mood = Arc::new(Mutex::new(Mood::default()));
+    let p = provider(server(mood.clone()).await).with_live_interval(std::time::Duration::from_millis(300));
+    let mut sink = Meddler(&p, 0);
+    tokio::time::timeout(std::time::Duration::from_secs(10), p.sync(None, &mut sink)).await.expect("waited for the sync").unwrap();
+    assert_eq!(sink.1, 36);
+    assert_eq!(mood.lock().unwrap().connections, 2);
 }

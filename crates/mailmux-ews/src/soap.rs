@@ -109,6 +109,11 @@ impl Api {
     pub async fn once(&self, body: &str) -> Result<String, EwsError> {
         let (status, headers, raw) = self.http.post(self.envelope(body)).await?;
         let xml = String::from_utf8(raw).map_err(|_| EwsError::Permanent("the server's answer is not text".into()))?;
+        // Exchange writes control characters in names as they are.
+        let xml = match mailmux_core::xml::readable_xml(&xml) {
+            std::borrow::Cow::Owned(x) => x,
+            std::borrow::Cow::Borrowed(_) => xml,
+        };
         match (status, fault(&xml)) {
             (StatusCode::OK, None) => Ok(xml),
             (_, Some(e)) => Err(e),
