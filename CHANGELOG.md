@@ -68,6 +68,7 @@
 - **No message goes out twice** because the connection broke or the mail server took long to confirm it, or because the copy for *Sent*
   could not be stored. If nobody can tell whether it was sent, Mailmux asks you. The copy is stored later
 - **Refused recipients are named at once**, all of them. Mailmux tried again for 40 minutes before it said so
+- The outbox shows the whole reason why a message was not sent on phones too, and banner buttons can be read on red
 - IMAP: archiving, deleting and the like reach the server during a first import too. They waited for its end
 - A control character in a contact, an event or a folder's name no longer makes a whole CardDAV or CalDAV
   address book, calendar or Exchange account unreadable

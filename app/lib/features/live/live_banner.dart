@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/widgets/banner_colors.dart';
 import '../../core/api/models.dart';
 import '../../core/offline/offline_cache.dart';
 import '../../l10n/l10n.dart';
@@ -81,7 +82,7 @@ class LiveBanner extends ConsumerWidget {
     final l = context.l10n;
     final s = ref.watch(liveEventsProvider);
     final cs = Theme.of(context).colorScheme;
-    Widget? banner;
+    MaterialBanner? banner;
     if (s.unreachable) {
       banner = MaterialBanner(
         key: const Key('banner.unreachable'),
@@ -185,7 +186,9 @@ class LiveBanner extends ConsumerWidget {
     }
     return AnimatedSize(
       duration: const Duration(milliseconds: 250),
-      child: banner ?? const SizedBox(width: double.infinity),
+      child: banner == null
+          ? const SizedBox(width: double.infinity)
+          : BannerColors(banner: banner),
     );
   }
 }

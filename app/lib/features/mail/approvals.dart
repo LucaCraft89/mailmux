@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/widgets/banner_colors.dart';
 import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
 import '../../core/toast/toast.dart';
@@ -71,7 +72,7 @@ class ApprovalBanner extends ConsumerWidget {
           in ref.watch(trashRequestsProvider).value ?? const <TrashRequest>[])
         if (!putOff.contains(r.id)) r,
     ];
-    Widget? banner;
+    MaterialBanner? banner;
     if (waiting.isNotEmpty || trash.isNotEmpty) {
       final send = waiting.lastOrNull; // the oldest
       banner = MaterialBanner(
@@ -115,7 +116,9 @@ class ApprovalBanner extends ConsumerWidget {
     }
     return AnimatedSize(
       duration: const Duration(milliseconds: 250),
-      child: banner ?? const SizedBox(width: double.infinity),
+      child: banner == null
+          ? const SizedBox(width: double.infinity)
+          : BannerColors(banner: banner),
     );
   }
 }

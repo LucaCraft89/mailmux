@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/widgets/banner_colors.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
@@ -14,6 +15,8 @@ import '../../l10n/l10n.dart';
 import '../accounts/accounts_controller.dart';
 import '../auth/session_controller.dart';
 import '../live/live_events.dart';
+import '../mail/mail_controllers.dart';
+import '../mail/mail_view.dart';
 import 'compose_draft.dart';
 import 'compose_screen.dart';
 import 'send_toasts.dart';
@@ -180,7 +183,7 @@ class UnsentBanner extends ConsumerWidget {
       for (final i in ref.watch(outboxProvider).value ?? const <OutboxItem>[])
         if (i.status == OutboxStatus.failed && !putOff.contains(i.id)) i,
     ];
-    Widget? banner;
+    MaterialBanner? banner;
     if (failed.isNotEmpty) {
       final subject = failed.first.subject;
       banner = MaterialBanner(
@@ -213,7 +216,9 @@ class UnsentBanner extends ConsumerWidget {
     }
     return AnimatedSize(
       duration: const Duration(milliseconds: 250),
-      child: banner ?? const SizedBox(width: double.infinity),
+      child: banner == null
+          ? const SizedBox(width: double.infinity)
+          : BannerColors(banner: banner),
     );
   }
 }
@@ -271,9 +276,9 @@ class _OutboxTile extends ConsumerWidget {
     final theme = Theme.of(context);
     final status = switch (item.status) {
       OutboxStatus.sending => l.outboxSending,
-      OutboxStatus.failed => l.outboxFailed(sendError(l, item.lastError)),
+      OutboxStatus.failed => notSent(l, item.lastError),
       OutboxStatus.pending when item.lastError != null => l.outboxRetrying(
-        item.lastError!,
+        sendError(l, item.lastError),
       ),
       OutboxStatus.pending => l.scheduledFor(
         formatFullDate(item.sendAt, locale: locale),
@@ -297,82 +302,120 @@ class _OutboxTile extends ConsumerWidget {
       await ref.read(outboxProvider.notifier).refresh();
     }
 
-    return ListTile(
-      key: Key('outbox.${item.id}'),
-      leading: Icon(
-        problem ? Icons.error_outline : Icons.schedule_send_outlined,
-        color: problem ? theme.colorScheme.error : account?.let(Color.new),
-      ),
-      title: Text(
-        item.subject.isEmpty ? l.noSubject : item.subject,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
-      subtitle: Text(
-        '${item.to.join(', ')}\n$status',
-        maxLines: 3,
-        overflow: TextOverflow.ellipsis,
-        style: problem ? TextStyle(color: theme.colorScheme.error) : null,
-      ),
-      isThreeLine: true,
-      trailing: busy
-          ? const SizedBox.square(
-              dimension: 20,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-          : Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                MotionIconButton(
-                  key: Key('outbox.${item.id}.send'),
-                  tooltip: l.sendNow,
-                  icon: Icons.send_outlined,
-                  onPressed: () => act((api) => api.sendOutboxNow(item.id)),
-                ),
-                MotionIconButton(
-                  key: Key('outbox.${item.id}.edit'),
-                  tooltip: l.edit,
-                  icon: Icons.edit_outlined,
-                  onPressed: () =>
-                      takeBackAndEdit(
-                        ref.read(apiProvider),
-                        item.id,
-                        reopen: composeOpener(context),
-                        toasts: context.toasts,
-                        l: l,
-                      ).whenComplete(
-                        () => ref.read(outboxProvider.notifier).refresh(),
-                      ),
-                ),
-                MotionIconButton(
-                  key: Key('outbox.${item.id}.delete'),
-                  tooltip: l.delete,
-                  icon: Icons.delete_outline,
-                  onPressed: () async {
-                    final ok = await showDialog<bool>(
-                      context: context,
-                      builder: (c) => AlertDialog(
-                        content: Text(l.deleteQueuedConfirm),
-                        actions: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(c, false),
-                            child: Text(l.cancel),
-                          ),
-                          FilledButton(
-                            key: const Key('outbox.confirmDelete'),
-                            onPressed: () => Navigator.pop(c, true),
-                            child: Text(l.delete),
-                          ),
-                        ],
-                      ),
-                    );
-                    if (ok != true) return;
-                    ref.read(outboxProvider.notifier).removeLocally(item.id);
-                    await act((api) async => api.takeFromOutbox(item.id));
+    final buttons = busy
+        ? const SizedBox.square(
+            dimension: 20,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          )
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (mayBeSent(item.lastError))
+                TextButton(
+                  key: Key('outbox.${item.id}.look'),
+                  onPressed: () {
+                    ref.read(selectedThreadProvider.notifier).select(null);
+                    ref
+                        .read(selectedViewProvider.notifier)
+                        .selectFolder(Folder.sent);
+                    Navigator.of(context).popUntil((r) => r.isFirst);
                   },
+                  child: Text(l.openSent),
                 ),
-              ],
-            ),
+              MotionIconButton(
+                key: Key('outbox.${item.id}.send'),
+                tooltip: l.sendNow,
+                icon: Icons.send_outlined,
+                onPressed: () => act((api) => api.sendOutboxNow(item.id)),
+              ),
+              MotionIconButton(
+                key: Key('outbox.${item.id}.edit'),
+                tooltip: l.edit,
+                icon: Icons.edit_outlined,
+                onPressed: () =>
+                    takeBackAndEdit(
+                      ref.read(apiProvider),
+                      item.id,
+                      reopen: composeOpener(context),
+                      toasts: context.toasts,
+                      l: l,
+                    ).whenComplete(
+                      () => ref.read(outboxProvider.notifier).refresh(),
+                    ),
+              ),
+              MotionIconButton(
+                key: Key('outbox.${item.id}.delete'),
+                tooltip: l.delete,
+                icon: Icons.delete_outline,
+                onPressed: () async {
+                  final ok = await showDialog<bool>(
+                    context: context,
+                    builder: (c) => AlertDialog(
+                      content: Text(l.deleteQueuedConfirm),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(c, false),
+                          child: Text(l.cancel),
+                        ),
+                        FilledButton(
+                          key: const Key('outbox.confirmDelete'),
+                          onPressed: () => Navigator.pop(c, true),
+                          child: Text(l.delete),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (ok != true) return;
+                  ref.read(outboxProvider.notifier).removeLocally(item.id);
+                  await act((api) async => api.takeFromOutbox(item.id));
+                },
+              ),
+            ],
+          );
+    final note = problem ? TextStyle(color: theme.colorScheme.error) : null;
+    return LayoutBuilder(
+      key: Key('outbox.${item.id}'),
+      builder: (context, box) {
+        // On a phone the buttons would leave no room for what went wrong.
+        final narrow = box.maxWidth < 600;
+        return ListTile(
+          titleAlignment: ListTileTitleAlignment.top,
+          leading: Icon(
+            problem ? Icons.error_outline : Icons.schedule_send_outlined,
+            color: problem ? theme.colorScheme.error : account?.let(Color.new),
+          ),
+          title: Text(
+            item.subject.isEmpty ? l.noSubject : item.subject,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          subtitle: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                item.to.join(', '),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              Text(
+                status,
+                maxLines: 8,
+                overflow: TextOverflow.ellipsis,
+                style: note,
+              ),
+              if (narrow)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: buttons,
+                  ),
+                ),
+            ],
+          ),
+          trailing: narrow ? null : buttons,
+        );
+      },
     );
   }
 }
