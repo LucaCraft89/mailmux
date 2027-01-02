@@ -159,16 +159,15 @@ impl Builder {
     }
 
     fn age(&mut self, op: &str, age: crate::ast::RelativeAge) -> String {
-        let unit = match age.unit {
-            AgeUnit::Day => "days",
-            AgeUnit::Week => "weeks",
-            AgeUnit::Month => "months",
-            AgeUnit::Year => "years",
+        // Some 4000 years at most: Postgres has no dates much before that, and
+        // the whole query would fail.
+        let (unit, most) = match age.unit {
+            AgeUnit::Day => ("days", 1_460_000),
+            AgeUnit::Week => ("weeks", 208_000),
+            AgeUnit::Month => ("months", 48_000),
+            AgeUnit::Year => ("years", 4_000),
         };
-        // amount is validated to fit i32 by the parser; clamp defensively anyway.
-        let p = self.push(SqlParam::Int4(
-            i32::try_from(age.amount).unwrap_or(i32::MAX),
-        ));
+        let p = self.push(SqlParam::Int4(i32::try_from(age.amount).map_or(most, |n| n.min(most))));
         format!("m.date {op} now() - make_interval({unit} => {p})")
     }
 

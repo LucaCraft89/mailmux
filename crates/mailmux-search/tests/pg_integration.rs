@@ -185,6 +185,10 @@ async fn run(pool: &sqlx::PgPool) -> Result<(), String> {
         ("before:2021-01-01", &[m3]),
         ("after:01/02/2026", &[m1, m2]),
         ("older_than:1y", &[m3]),
+        // Further back than Postgres has dates.
+        ("older_than:9000y", &[]),
+        ("older_than:2147483647y", &[]),
+        ("older_than:2000000000d older_than:900000m older_than:999999999w", &[]),
         ("newer_than:5y", &[m1, m2]),
         ("smaller:1500", &[m2]),
         ("account:home.it", &[m3]),

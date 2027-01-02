@@ -21,6 +21,8 @@
 - **Contacts as a file**: the address book, or only the saved contacts, can be saved as a vCard file
 - Renaming a label, folder or group renames it in your rules and saved searches too. They stopped
   finding anything. One that a rule looks for can only be deleted once the rule is changed
+- A rule or search with a very large age, such as `older_than:9000y`, failed. As a rule it also kept
+  the other rules, blocked senders and the spam filter from working on new mail
 - Removing a contact can be undone
 - **Send and archive**, when you answer or forward: the conversation leaves the inbox as you send
 - **After archiving or deleting**, the next or the previous conversation can open instead of the list:
