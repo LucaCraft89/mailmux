@@ -4221,5 +4221,12 @@
       }
     }
   },
-  "findNone": "Nothing found"
+  "findNone": "Nothing found",
+  "sendArchive": "Send and archive",
+  "sendMore": "More ways to send",
+  "afterAction": "After archiving or deleting",
+  "afterActionHint": "What opens when the open conversation is archived, deleted, snoozed or moved. With the keyboard, the next one opens in any case.",
+  "afterList": "The list",
+  "afterNext": "The next",
+  "afterPrevious": "The previous"
 }

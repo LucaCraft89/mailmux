@@ -9,6 +9,7 @@ import '../../l10n/l10n.dart';
 import '../accounts/accounts_controller.dart';
 import '../accounts/folders.dart';
 import '../auth/session_controller.dart';
+import 'after_action.dart';
 import 'mail_controllers.dart';
 import 'mail_view.dart';
 import 'destroy.dart';
@@ -357,6 +358,8 @@ Widget unlabelButton(
 /// closes the reading pane if it showed one of them, and reports the result
 /// in a toast (with Undo where that is possible).
 ///
+/// With [quiet] it only speaks up when something went wrong.
+///
 /// Safe to call from a widget that goes away because of the action: it reads
 /// providers through the container, not the widget's `ref`.
 Future<void> runThreadAction(
@@ -365,6 +368,7 @@ Future<void> runThreadAction(
   required List<String> threadIds,
   required ThreadOp op,
   Mailbox? target,
+  bool quiet = false,
 }) async {
   if (threadIds.isEmpty) return;
   final l = context.l10n;
@@ -385,9 +389,7 @@ Future<void> runThreadAction(
   final ids = threadIds.toSet();
 
   container.read(threadSelectionProvider.notifier).clear();
-  if (ids.contains(container.read(selectedThreadProvider))) {
-    container.read(selectedThreadProvider.notifier).select(null);
-  }
+  leaveThreads(container, ids);
   // Adding an Outlook category leaves the conversation where it is.
   final labels =
       op == ThreadOp.move &&
@@ -442,6 +444,7 @@ Future<void> runThreadAction(
     // Partly or wholly skipped: what stayed is back in the list.
     await list.refresh();
   }
+  if (quiet && notes.isEmpty) return;
   final head = result.changed == 0 ? l.actionNothingChanged : done;
   final undoable =
       result.changed > 0 &&

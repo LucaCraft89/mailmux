@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/api/models.dart';
 import '../../l10n/l10n.dart';
 import '../compose/compose_screen.dart';
+import '../mail/after_action.dart';
 import '../mail/look_for_mail.dart';
 import '../mail/mail_controllers.dart';
 import '../mail/mute.dart';
@@ -147,17 +148,18 @@ class _MailShortcutsState extends ConsumerState<MailShortcuts> {
     if (!opsForView(view).contains(op)) return false;
     final ids = _targets();
     if (ids.isEmpty) return false;
-    // Keep reading: open the next conversation after the last one acted on.
-    final items = _items;
-    final last = items.lastIndexWhere((t) => ids.contains(t.id));
-    final after = [
-      for (final t in items.skip(last + 1))
-        if (!ids.contains(t.id)) t,
-    ];
+    // Keep reading: open the one after the last one acted on, or before.
+    final after = neighbourOf(
+      _items,
+      ids.toSet(),
+      ref.read(afterActionProvider) == AfterAction.previous
+          ? AfterAction.previous
+          : AfterAction.next,
+    );
     final hadPane = ref.read(selectedThreadProvider) != null;
     runThreadAction(context, ref, threadIds: ids, op: op);
-    if (widget.twoPane && hadPane && after.isNotEmpty) {
-      ref.read(selectedThreadProvider.notifier).select(after.first.id);
+    if (widget.twoPane && hadPane && after != null) {
+      ref.read(selectedThreadProvider.notifier).select(after.id);
     }
     return true;
   }

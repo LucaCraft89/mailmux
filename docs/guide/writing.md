@@ -21,6 +21,8 @@ After **Send** there are ten seconds to undo it; Settings changes the time. The 
 next to it offers:
 
 - **Schedule send**: the server sends it, so your devices may be off.
+- **Send and archive**, when you answer or forward: the conversation leaves the inbox as you send.
+  On a phone it is behind the three dots next to **Send**.
 - **If no answer in 3 days**: brings the conversation back when nobody replied.
 
 **Ask for a read receipt**, below the text, asks the recipients to confirm that they

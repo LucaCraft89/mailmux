@@ -24,6 +24,7 @@ class ComposeDraft {
     this.subject = '',
     this.body = '',
     this.inReplyToMessage,
+    this.thread,
     this.draftId,
     this.revision,
     this.format,
@@ -132,6 +133,7 @@ class ComposeDraft {
     written: writtenText(text, format ?? BodyFormat.markdown),
     body: body,
     inReplyToMessage: inReplyToMessage,
+    thread: thread,
     format: format,
     quoted: quoted,
     replaces: [clientId],
@@ -172,6 +174,9 @@ class ComposeDraft {
   final String subject;
   final String body;
   final String? inReplyToMessage;
+
+  /// The conversation this was started from.
+  final String? thread;
 
   /// Set when editing a saved Mailmux draft, with the revision it was at.
   final String? draftId;
@@ -271,6 +276,7 @@ class ComposeDraft {
       },
       format: format,
       inReplyToMessage: msg.id,
+      thread: msg.threadId,
       quoted: true,
     );
   }
@@ -328,6 +334,7 @@ class ComposeDraft {
       body: body,
       format: format,
       inReplyToMessage: msg.id,
+      thread: msg.threadId,
       attachments: attachments,
       quoted: !asAttachment,
     );

@@ -18,6 +18,10 @@ import '../accounts/account_scope.dart';
 import '../../core/prefs/ui_prefs.dart';
 import '../accounts/accounts_controller.dart';
 import '../auth/session_controller.dart';
+import '../mail/after_action.dart';
+import '../mail/mail_controllers.dart';
+import '../mail/thread_actions.dart';
+import '../mail/thread_view.dart';
 import 'body_editor.dart';
 import 'compose_draft.dart';
 import 'forgotten_file.dart';
@@ -786,7 +790,57 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
     return _noFileMeant = send ?? false;
   }
 
-  Future<void> _send({DateTime? at}) async {
+  /// Whether the conversation this answers can go to the archive with it.
+  bool get _archivable =>
+      widget.draft.thread != null &&
+      opsForView(ref.watch(selectedViewProvider)).contains(ThreadOp.archive);
+
+  /// Closes the composer; with [archive], the conversation it was opened
+  /// from goes to the archive. What it returns opens the message again, and
+  /// then brings the conversation back.
+  ComposeOpener _closeFor({required bool archive}) {
+    final reopen = composeOpener(context);
+    if (!archive) {
+      _close();
+      return reopen;
+    }
+    final id = widget.draft.thread!;
+    final container = ProviderScope.containerOf(context);
+    final api = _api;
+    final after = neighbourIn(container, {id});
+    final archived = runThreadAction(
+      context,
+      ref,
+      threadIds: [id],
+      op: ThreadOp.archive,
+      quiet: true,
+    );
+    if (widget.onClose case final close?) {
+      close();
+    } else {
+      // On phones the conversation is the page below.
+      final nav = Navigator.of(context)..popUntil((r) => r.isFirst);
+      if (after != null) nav.push(ThreadScreen.route(after));
+    }
+    Future<void> bringBack() async {
+      await archived;
+      try {
+        await api.threadActions([id], ThreadOp.inbox);
+        final view = container.read(selectedViewProvider);
+        await container.read(threadListProvider(view).notifier).refresh();
+      } on ApiException {
+        // It is in the archive.
+      }
+    }
+
+    return (draft) {
+      unawaited(bringBack());
+      return reopen(draft);
+    };
+  }
+
+  /// With [archive], what it answers is archived as soon as it is accepted.
+  Future<void> _send({DateTime? at, bool archive = false}) async {
     for (final c in [_to, _cc, _bcc]) {
       c.commitPending();
     }
@@ -824,7 +878,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
         _timer?.cancel();
         await _chain;
         if (_conflict) return;
-        return _sendLater(content, at);
+        return _sendLater(content, at, archive);
       }
       _timer?.cancel();
       await _chain; // let a save in flight finish (it may create the draft)
@@ -878,10 +932,9 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
       _offline.letters.remove(_letterId);
       if (!mounted) return;
       if (result.outboxId != null) ref.invalidate(outboxProvider);
-      final reopen = composeOpener(context);
       final locale = Localizations.localeOf(context).toLanguageTag();
       final sends = ref.read(sendToastsProvider);
-      _close();
+      final reopen = _closeFor(archive: archive);
       sends.start(
         result: result,
         reopen: reopen,
@@ -896,7 +949,9 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
       _replaces = const [];
       setState(() => _error = l.earlierVersionSent);
     } on NetworkException catch (e) {
-      if (_offline.active && mounted) return _sendLater(content, at);
+      if (_offline.active && mounted) {
+        return _sendLater(content, at, archive);
+      }
       if (mounted) setState(() => _error = describeError(l, e));
     } on ApiException catch (e) {
       setState(() => _error = describeError(l, e));
@@ -906,14 +961,13 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
   }
 
   /// The server is away: the message waits on this device.
-  void _sendLater(DraftSave content, DateTime? at) {
+  void _sendLater(DraftSave content, DateTime? at, bool archive) {
     if (!mounted) return;
     _finished = true;
     _keep(content, send: true, at: at);
-    final reopen = composeOpener(context);
     final l = context.l10n;
     final sends = ref.read(sendToastsProvider);
-    _close();
+    final reopen = _closeFor(archive: archive);
     sends.waiting(_letterId, reopen: reopen, l: l);
   }
 
@@ -1136,6 +1190,47 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
       onPressed: _sending || !_valid ? null : _schedule,
       icon: Icons.schedule_send_outlined,
     );
+    final archivable = _archivable;
+    final ready = !_sending && _valid;
+    // A phone's bar has room for one button besides "Send".
+    final more = !archivable
+        ? [schedule]
+        : widget.embedded || MediaQuery.sizeOf(context).width >= 480
+        ? [
+            MotionIconButton(
+              key: const Key('compose.sendArchive'),
+              tooltip: l.sendArchive,
+              onPressed: ready ? () => _send(archive: true) : null,
+              icon: Icons.archive_outlined,
+            ),
+            schedule,
+          ]
+        : [
+            PopupMenuButton<VoidCallback>(
+              key: const Key('compose.more'),
+              tooltip: l.sendMore,
+              enabled: ready,
+              onSelected: (f) => f(),
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  key: const Key('compose.sendArchive'),
+                  value: () => _send(archive: true),
+                  child: ListTile(
+                    leading: const Icon(Icons.archive_outlined),
+                    title: Text(l.sendArchive),
+                  ),
+                ),
+                PopupMenuItem(
+                  key: const Key('compose.schedule'),
+                  value: _schedule,
+                  child: ListTile(
+                    leading: const Icon(Icons.schedule_send_outlined),
+                    title: Text(l.scheduleSend),
+                  ),
+                ),
+              ],
+            ),
+          ];
     final send = HoverSpring(
       enabled: !_sending && _valid,
       builder: (context, t) => FilledButton.icon(
@@ -1171,7 +1266,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
                 actions: [
                   ?status,
                   discard,
-                  schedule,
+                  ...more,
                   Padding(
                     padding: const EdgeInsets.only(right: 12),
                     child: send,
@@ -1180,9 +1275,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
               ),
         body: _withBottomBar(
           bottom: widget.embedded
-              ? Row(
-                  children: [send, schedule, const Spacer(), ?status, discard],
-                )
+              ? Row(children: [send, ...more, const Spacer(), ?status, discard])
               : null,
           child: PageColumn(
             maxWidth: 900,

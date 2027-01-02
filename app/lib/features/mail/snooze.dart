@@ -7,6 +7,7 @@ import '../../core/motion/motion.dart';
 import '../../core/toast/toast.dart';
 import '../../l10n/l10n.dart';
 import '../auth/session_controller.dart';
+import 'after_action.dart';
 import 'mail_controllers.dart';
 import 'mail_view.dart';
 
@@ -183,9 +184,7 @@ Future<void> runSnooze(
   };
 
   container.read(threadSelectionProvider.notifier).clear();
-  if (ids.contains(container.read(selectedThreadProvider))) {
-    container.read(selectedThreadProvider.notifier).select(null);
-  }
+  leaveThreads(container, ids);
   final hides =
       (until != null && view.folder == Folder.inbox) ||
       (until == null && view.folder == Folder.snoozed);
