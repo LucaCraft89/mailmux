@@ -37,7 +37,7 @@ roxmltree = "0.20"
 flate2 = "1"
 uuid.workspace = true
 chrono.workspace = true
-chrono-tz = "0.10"
+jiff = { version = "1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
 thiserror.workspace = true
 anyhow.workspace = true
 async-trait.workspace = true

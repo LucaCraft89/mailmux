@@ -8,7 +8,7 @@ use axum::http::header;
 use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use chrono::{DateTime, FixedOffset, NaiveDate, TimeZone, Utc};
+use chrono::{DateTime, Datelike, FixedOffset, NaiveDate, NaiveTime, TimeZone, Utc};
 use futures::Stream;
 use mailmux_core::{AccountId, Flags, MailboxId, MessageId, RemoteAction, ThreadId};
 use mailmux_store::messages::{self, ThreadQuery, ThreadSummary};
@@ -1227,15 +1227,16 @@ type PgQuery<'q> = sqlx::query::Query<'q, sqlx::Postgres, sqlx::postgres::PgArgu
 /// offset (`+02:00`) where that is all the app knows. None: by the database's
 /// clock.
 fn start_of(day: NaiveDate, tz: Option<&str>) -> Option<DateTime<Utc>> {
-    fn at<Z: TimeZone>(z: &Z, day: NaiveDate) -> Option<DateTime<Utc>> {
-        // Where the clocks change at midnight, the day begins an hour later.
-        (0..=3).find_map(|h| z.from_local_datetime(&day.and_hms_opt(h, 0, 0)?).earliest()).map(|t| t.to_utc())
-    }
     let tz = tz?;
-    match tz.parse::<chrono_tz::Tz>() {
-        Ok(z) => at(&z, day),
-        Err(_) => at(&tz.parse::<FixedOffset>().ok()?, day),
+    if let Ok(offset) = tz.parse::<FixedOffset>() {
+        return Some(offset.from_local_datetime(&day.and_time(NaiveTime::MIN)).earliest()?.to_utc());
     }
+    let zone = jiff::tz::TimeZone::get(tz).ok()?;
+    let part = |n: u32| i8::try_from(n).ok();
+    let day = jiff::civil::Date::new(i16::try_from(day.year()).ok()?, part(day.month())?, part(day.day())?).ok()?;
+    // Where the clocks change at midnight, the day begins at one.
+    let start = zone.to_timestamp(day.at(0, 0, 0, 0)).ok()?;
+    DateTime::from_timestamp(start.as_second(), 0)
 }
 
 pub(super) fn bind<'q>(mut q: PgQuery<'q>, params: Vec<mailmux_search::SqlParam>, tz: Option<&str>) -> PgQuery<'q> {
