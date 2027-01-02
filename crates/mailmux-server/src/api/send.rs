@@ -242,6 +242,38 @@ fn build_with(
     b.write_to_vec().unwrap_or_default()
 }
 
+/// A file as a part. A whole message must go as it is, never in base64 (RFC
+/// 2046, 5.2.1): many programs would show the base64 as its text. One that
+/// cannot pass as it is goes as any file; its name still ends in `.eml`.
+fn attached_file(f: &OutFile) -> MimePart<'_> {
+    let kind = f.content_type.as_str();
+    let part = match kind.split('/').next().unwrap_or_default().to_ascii_lowercase().as_str() {
+        "message" | "multipart" => match kind.eq_ignore_ascii_case("message/rfc822").then(|| seven_bit(&f.data)).flatten() {
+            Some(text) => MimePart::new("message/rfc822", text).transfer_encoding("7bit"),
+            None => MimePart::new("application/octet-stream", f.data.as_slice()),
+        },
+        _ => MimePart::new(kind, f.data.as_slice()),
+    };
+    part.attachment(f.filename.as_str())
+}
+
+/// `data` with CRLF line ends, if it can go through any server unencoded.
+fn seven_bit(data: &[u8]) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(data.len() + data.len() / 40);
+    for line in data.split_inclusive(|b| *b == b'\n') {
+        let (text, end) = match line.strip_suffix(b"\n") {
+            Some(l) => (l.strip_suffix(b"\r").unwrap_or(l), &b"\r\n"[..]),
+            None => (line, &b""[..]),
+        };
+        if text.len() > 998 || text.iter().any(|b| !b.is_ascii() || matches!(b, 0 | b'\r')) {
+            return None;
+        }
+        out.extend_from_slice(text);
+        out.extend_from_slice(end);
+    }
+    Some(out)
+}
+
 /// mixed[ alternative[ text, related[ html, inline images ] ], attachments ],
 /// leaving out each layer that would hold a single part.
 fn mime_body<'x>(text: &'x str, html: Option<&'x str>, files: &'x [OutFile]) -> MimePart<'x> {
@@ -276,10 +308,7 @@ fn mime_body<'x>(text: &'x str, html: Option<&'x str>, files: &'x [OutFile]) -> 
     if !rest.is_empty() {
         let mut parts = vec![core];
         for f in rest {
-            parts.push(
-                MimePart::new(f.content_type.as_str(), f.data.as_slice())
-                    .attachment(f.filename.as_str()),
-            );
+            parts.push(attached_file(f));
         }
         core = MimePart::new("multipart/mixed", parts);
     }
@@ -826,6 +855,33 @@ mod tests {
         );
         let s = String::from_utf8_lossy(&raw).to_lowercase();
         assert!(s.contains("multipart/mixed") && !s.contains("multipart/related"));
+    }
+
+    #[test]
+    fn a_whole_message_goes_unencoded() {
+        let eml = |body: &str| format!("From: a@x.example\r\nSubject: Inner\r\n\r\n{body}");
+        let sent = |data: String| {
+            let f = OutFile { filename: "Inner.eml".into(), content_type: "message/rfc822".into(), data: data.into_bytes(), cid: None };
+            build_message("1@x.example", "", "me@x.example", &["a@b.it".into()], &[], &[], "s", "text", None, None, std::slice::from_ref(&f))
+        };
+        for (body, ends) in [("Hello\r\n", "Hello\r\n"), ("Hello\nthere", "Hello\r\nthere")] {
+            let raw = sent(eml(body));
+            let s = String::from_utf8_lossy(&raw);
+            assert!(s.contains("Content-Type: message/rfc822") && s.contains("Content-Transfer-Encoding: 7bit"), "{s}");
+            let p = mailmux_mime::parse(&raw);
+            let a = &p.attachments[0];
+            assert_eq!((p.attachments.len(), a.filename.as_deref(), a.content_type.as_str()), (1, Some("Inner.eml"), "message/rfc822"));
+            assert_eq!(String::from_utf8(mailmux_mime::extract_part(&raw, a.part_index).unwrap()).unwrap().trim_end(), eml(ends).trim_end());
+        }
+        // Not fit for every server: a file like any other, to the byte.
+        for body in ["Perché".to_string(), "x".repeat(999), "a\rb".into(), "a\0b".into()] {
+            let raw = sent(eml(&body));
+            let s = String::from_utf8_lossy(&raw);
+            assert!(!s.contains("message/rfc822") && s.contains("application/octet-stream"), "{s}");
+            let p = mailmux_mime::parse(&raw);
+            assert_eq!(p.attachments[0].filename.as_deref(), Some("Inner.eml"));
+            assert_eq!(mailmux_mime::extract_part(&raw, p.attachments[0].part_index).unwrap(), eml(&body).into_bytes());
+        }
     }
 
     #[test]

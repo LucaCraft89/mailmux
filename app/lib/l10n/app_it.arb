@@ -398,6 +398,8 @@
   "dragToReorder": "Trascina per riordinare",
   "forward": "Inoltra",
   "forwardAsAttachment": "Inoltra come allegato",
+  "forwardPreparing": "Recupero i messaggi…",
+  "forwardTooMany": "Sono più di {count} messaggi. Scegline meno.",
   "forwardedMessage": "---------- Messaggio inoltrato ---------",
   "forwardFrom": "Da: {value}",
   "forwardDate": "Data: {value}",

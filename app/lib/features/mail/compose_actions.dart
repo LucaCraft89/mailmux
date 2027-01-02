@@ -194,3 +194,101 @@ Future<void> forwardMessage(
   );
   await openComposer(context, draft);
 }
+
+/// As much as a message can carry, see the server's `MAX_UPLOAD_BYTES`.
+const _maxForwardBytes = 25 * 1024 * 1024;
+
+/// So many messages at most go along with one.
+const maxForwardMessages = 50;
+
+/// The messages of [threads] that a forward of them all carries, oldest
+/// first in each: every one once, no drafts, and what was thrown away or is
+/// spam only where a conversation has nothing else.
+List<MessageRow> messagesToForward(List<List<MessageRow>> threads) {
+  bool gone(MessageRow m) =>
+      m.mailboxes.isNotEmpty &&
+      m.mailboxes.every((b) => b.startsWith('trash:') || b.startsWith('spam:'));
+  final seen = <String>{};
+  return [
+    for (final t in threads)
+      for (final m
+          in t.every((m) => m.isDraft || gone(m))
+              ? t
+              : t.where((m) => !gone(m)))
+        if (!m.isDraft && seen.add(m.messageIdHdr ?? m.id)) m,
+  ];
+}
+
+/// Opens the composer with every message of [threadIds] as an `.eml`.
+Future<void> forwardConversations(
+  BuildContext context,
+  WidgetRef ref,
+  List<String> threadIds,
+) async {
+  final l = context.l10n;
+  final toasts = context.toasts;
+  final api = ref.read(apiProvider);
+  const key = Key('forward.many');
+  final busy = toasts.show(
+    l.forwardPreparing,
+    key: key,
+    tone: ToastTone.progress,
+    sticky: true,
+  );
+  final List<MessageRow> msgs;
+  final files = <Attachment>[];
+  final skipped = <String>[], infected = <String>[];
+  try {
+    final threads = <List<MessageRow>>[];
+    for (var i = 0; i < threadIds.length; i += 6) {
+      threads.addAll(
+        await Future.wait(threadIds.skip(i).take(6).map(api.thread)),
+      );
+    }
+    msgs = messagesToForward(threads);
+    if (msgs.length > maxForwardMessages) {
+      toasts.error(l.forwardTooMany(maxForwardMessages), key: key);
+      return;
+    }
+    var size = 0;
+    for (final m in msgs) {
+      final f = await api.forwardFiles(m.id, asAttachment: true);
+      skipped.addAll(f.skipped);
+      infected.addAll(f.infected);
+      for (final a in f.attachments) {
+        if (size + a.size > _maxForwardBytes) {
+          skipped.add(a.filename);
+        } else {
+          size += a.size;
+          files.add(a);
+        }
+      }
+    }
+  } on ApiException catch (e) {
+    toasts.error(describeError(l, e), key: key);
+    return;
+  }
+  toasts.dismiss(busy);
+  if (skipped.isNotEmpty) toasts.show(l.forwardSkipped(skipped.join(', ')));
+  if (infected.isNotEmpty) {
+    toasts.error(l.forwardInfected(infected.join(', ')));
+  }
+  if (files.isEmpty || !context.mounted) return;
+  ref.read(threadSelectionProvider.notifier).clear();
+  // From the account they are all in, else from the usual one.
+  final accounts = {for (final m in msgs) m.accountId};
+  final from = {for (final m in msgs) writtenTo(_accountOf(ref, m), m)};
+  await openComposer(
+    context,
+    ComposeDraft(
+      accountId: accounts.length == 1 ? accounts.single : null,
+      from: accounts.length == 1 && from.length == 1 ? from.single : null,
+      // Of several subjects none is the right one.
+      subject: threadIds.length == 1 && msgs.isNotEmpty
+          ? ComposeDraft.forwardSubject(msgs.first.subject)
+          : '',
+      attachments: files,
+      format: ref.read(defaultBodyFormatProvider),
+    ),
+  );
+}
