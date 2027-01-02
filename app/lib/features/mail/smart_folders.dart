@@ -103,6 +103,7 @@ class _SmartFolderDialogState extends State<_SmartFolderDialog> {
     final l = context.l10n;
     final t = Theme.of(context);
     return AlertDialog(
+      scrollable: true,
       title: Text(
         widget.folder == null ? l.smartFolderSave : l.smartFolderEdit,
       ),

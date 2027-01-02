@@ -184,7 +184,12 @@ class HomeShell extends ConsumerWidget {
       );
     }
 
-    final mode = ref.watch(readingPaneProvider);
+    final chosen = ref.watch(readingPaneProvider);
+    // A phone held sideways has no height to share.
+    final mode =
+        chosen == ReadingPane.below && MediaQuery.sizeOf(context).height < 500
+        ? ReadingPane.right
+        : chosen;
     final sizes = ref.watch(paneSizesProvider);
     final cs = Theme.of(context).colorScheme;
     final expanded = width >= kExpandedWidth;
@@ -859,6 +864,8 @@ class _Rail extends ConsumerWidget {
     final idx = i < 0 ? null : i;
     return NavigationRail(
       backgroundColor: Colors.transparent,
+      // A phone held sideways is not high enough for all folders.
+      scrollable: true,
       labelType: NavigationRailLabelType.all,
       selectedIndex: idx,
       leading: Column(

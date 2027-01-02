@@ -368,6 +368,7 @@ class _BodyEditorState extends State<BodyEditor> implements FileIntakeTarget {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
+        scrollable: true,
         title: Text(l.insertLink),
         content: Column(
           mainAxisSize: MainAxisSize.min,

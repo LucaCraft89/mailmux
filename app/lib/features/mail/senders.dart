@@ -82,6 +82,7 @@ class _BlockDialogState extends State<_BlockDialog> {
     final l = context.l10n;
     final domain = widget.domain;
     return AlertDialog(
+      scrollable: true,
       title: Text(l.blockTitle),
       content: Column(
         mainAxisSize: MainAxisSize.min,
@@ -270,6 +271,7 @@ class _AddSenderDialogState extends State<_AddSenderDialog> {
   Widget build(BuildContext context) {
     final l = context.l10n;
     return AlertDialog(
+      scrollable: true,
       title: Text(l.senderAdd),
       content: Form(
         key: _form,

@@ -437,6 +437,7 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
     return showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        scrollable: true,
         key: const Key('cert.dialog'),
         icon: const Icon(Icons.gpp_maybe_outlined),
         title: Text(l.certUntrustedTitle),

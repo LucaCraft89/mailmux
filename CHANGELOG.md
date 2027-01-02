@@ -42,7 +42,11 @@
 - **Days in a search** (`after:2027/01/02`) begin at your midnight. They went by the server's clock, so
   mail from the first hours of a day was missing
 - Around the change to or from summer time, a snooze until next Monday could read like today, and the
-  last day suggested for an out-of-office reply was a day early
+  last day suggested for an out-of-office reply was a day early. *Schedule send* for tomorrow at 8:00
+  was an hour off
+- **Phones held sideways, low windows and large text**: the folders beside the list scroll (Drafts,
+  Archive, Spam and Trash were cut off), *Send* stays on the screen, and small windows with something to
+  fill in scroll too
 - **Undo** puts mail back where it was. It put everything in the inbox, also what had been deleted
   from Archive or Sent. *Move to…* can be undone too
 - Gmail: *Move to…* takes mail out of Trash and Spam. It got the label but stayed there

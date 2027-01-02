@@ -193,6 +193,7 @@ class _CreateUserDialogState extends ConsumerState<_CreateUserDialog> {
   Widget build(BuildContext context) {
     final l = context.l10n;
     return AlertDialog(
+      scrollable: true,
       title: Text(l.createUser),
       content: Form(
         key: _formKey,
@@ -318,6 +319,7 @@ class _DeleteUserDialogState extends ConsumerState<_DeleteUserDialog> {
     final l = context.l10n;
     final cs = Theme.of(context).colorScheme;
     return AlertDialog(
+      scrollable: true,
       title: Text(l.adminDeleteUserTitle(widget.user.email)),
       content: SizedBox(
         width: 360,
@@ -438,6 +440,7 @@ class _SetPasswordDialogState extends ConsumerState<_SetPasswordDialog> {
   Widget build(BuildContext context) {
     final l = context.l10n;
     return AlertDialog(
+      scrollable: true,
       title: Text(l.adminSetPassword),
       content: SizedBox(
         width: 360,

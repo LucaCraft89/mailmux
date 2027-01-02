@@ -665,6 +665,7 @@ class _CodeDialogState extends State<_CodeDialog> {
     final l = context.l10n;
     final ok = const ThemeSettings().withCode(_code.text) != null;
     return AlertDialog(
+      scrollable: true,
       title: Text(l.themePaste),
       content: SizedBox(
         width: 360,

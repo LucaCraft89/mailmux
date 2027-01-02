@@ -268,6 +268,7 @@ class _EnclosedKey extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = context.l10n;
     return AlertDialog(
+      scrollable: true,
       title: Text(l.enclosedKeyTitle),
       content: Column(
         mainAxisSize: MainAxisSize.min,

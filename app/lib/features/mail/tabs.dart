@@ -211,6 +211,7 @@ class _NameDialogState extends State<_NameDialog> {
   Widget build(BuildContext context) {
     final l = context.l10n;
     return AlertDialog(
+      scrollable: true,
       title: Text(widget.name.isEmpty ? l.tabNew : l.tabRename),
       content: TextField(
         key: const Key('tab.name'),

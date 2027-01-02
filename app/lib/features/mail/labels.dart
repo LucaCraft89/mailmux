@@ -482,6 +482,7 @@ class _LabelEditorState extends ConsumerState<_LabelEditor> {
     }
 
     return AlertDialog(
+      scrollable: true,
       title: Text(widget.label == null ? l.labelNew : l.labelEdit),
       content: SizedBox(
         width: 360,

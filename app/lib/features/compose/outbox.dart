@@ -307,8 +307,9 @@ class _OutboxTile extends ConsumerWidget {
             dimension: 20,
             child: CircularProgressIndicator(strokeWidth: 2),
           )
-        : Row(
-            mainAxisSize: MainAxisSize.min,
+        : Wrap(
+            alignment: WrapAlignment.end,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               if (mayBeSent(item.lastError))
                 TextButton(
@@ -428,15 +429,15 @@ extension on Account {
 
 /// Preset send times: tomorrow 8:00 and 13:00, next Monday 8:00.
 List<DateTime> schedulePresets(DateTime now) {
-  final tomorrow = DateTime(now.year, now.month, now.day + 1);
   var monday = DateTime(now.year, now.month, now.day + 1);
   while (monday.weekday != DateTime.monday) {
     monday = DateTime(monday.year, monday.month, monday.day + 1);
   }
+  // By the clock, also when it changes that night.
   return [
-    tomorrow.add(const Duration(hours: 8)),
-    tomorrow.add(const Duration(hours: 13)),
-    monday.add(const Duration(hours: 8)),
+    DateTime(now.year, now.month, now.day + 1, 8),
+    DateTime(now.year, now.month, now.day + 1, 13),
+    DateTime(monday.year, monday.month, monday.day, 8),
   ];
 }
 
