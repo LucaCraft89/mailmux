@@ -47,6 +47,8 @@
 - **Phones held sideways, low windows and large text**: the folders beside the list scroll (Drafts,
   Archive, Spam and Trash were cut off), *Send* stays on the screen, and small windows with something to
   fill in scroll too
+- Screen readers say the name of the address fields, of the switches under *Customize* and *Rules*, and
+  of the boxes to tick in *Storage*. They only said "text field" or "switch"
 - **Undo** puts mail back where it was. It put everything in the inbox, also what had been deleted
   from Archive or Sent. *Move to…* can be undone too
 - Gmail: *Move to…* takes mail out of Trash and Spam. It got the label but stayed there

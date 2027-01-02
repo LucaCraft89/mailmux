@@ -52,7 +52,7 @@ fn bind<'q>(
             SqlParam::Text(s) => q.bind(s.as_str()),
             SqlParam::Int4(n) => q.bind(*n),
             SqlParam::Int8(n) => q.bind(*n),
-            SqlParam::Date(d) => q.bind(*d),
+            SqlParam::Date(d) => q.bind(d.to_string()),
         };
     }
     q

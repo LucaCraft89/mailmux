@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/api/models.dart';
 import '../../core/util/emails.dart';
+import '../../core/widgets/named_control.dart';
 import '../../l10n/l10n.dart';
 
 /// Holds the committed recipient chips plus the text being typed.
@@ -264,16 +265,19 @@ class _RecipientFieldState extends State<RecipientField> {
           ConstrainedBox(
             constraints: const BoxConstraints(minWidth: 160),
             child: IntrinsicWidth(
-              child: TextField(
-                controller: c.text,
-                focusNode: _focus,
-                autofocus: widget.autofocus,
-                keyboardType: TextInputType.emailAddress,
-                decoration: const InputDecoration.collapsed(hintText: ''),
-                onSubmitted: (_) {
-                  c.commitPending();
-                  _focus.requestFocus();
-                },
+              child: NamedControl(
+                name: widget.label,
+                child: TextField(
+                  controller: c.text,
+                  focusNode: _focus,
+                  autofocus: widget.autofocus,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: const InputDecoration.collapsed(hintText: ''),
+                  onSubmitted: (_) {
+                    c.commitPending();
+                    _focus.requestFocus();
+                  },
+                ),
               ),
             ),
           ),

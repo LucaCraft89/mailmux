@@ -126,6 +126,9 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
                   return ListTile(
                     key: Key('storage.thread.${x.id}'),
                     leading: Checkbox(
+                      semanticLabel: x.subject.isEmpty
+                          ? l.noSubject
+                          : x.subject,
                       value: _picked.contains(x.id),
                       onChanged: _busy
                           ? null

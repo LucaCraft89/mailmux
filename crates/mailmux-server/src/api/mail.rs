@@ -1239,16 +1239,23 @@ fn start_of(day: NaiveDate, tz: Option<&str>) -> Option<DateTime<Utc>> {
     DateTime::from_timestamp(start.as_second(), 0)
 }
 
+/// The start of a day for Postgres. Always as text: a statement is prepared
+/// once for a connection, so its parameters must not change their type.
+pub(super) fn day_text(day: NaiveDate, tz: Option<&str>) -> String {
+    match start_of(day, tz) {
+        Some(t) if (1..=9999).contains(&t.year()) => t.to_rfc3339(),
+        _ if day.year() < 1 => "0001-01-01".into(),
+        _ => day.to_string(),
+    }
+}
+
 pub(super) fn bind<'q>(mut q: PgQuery<'q>, params: Vec<mailmux_search::SqlParam>, tz: Option<&str>) -> PgQuery<'q> {
     for p in params {
         q = match p {
             mailmux_search::SqlParam::Text(s) => q.bind(s),
             mailmux_search::SqlParam::Int4(i) => q.bind(i),
             mailmux_search::SqlParam::Int8(i) => q.bind(i),
-            mailmux_search::SqlParam::Date(d) => match start_of(d, tz) {
-                Some(t) => q.bind(t),
-                None => q.bind(d),
-            },
+            mailmux_search::SqlParam::Date(d) => q.bind(day_text(d, tz)),
         };
     }
     q
@@ -1371,6 +1378,28 @@ mod tests {
         assert_eq!(at(2023, 4, 28, Some("Africa/Cairo")).as_deref(), Some("04-27 22:00"));
         for unknown in [None, Some(""), Some("CET+1"), Some("'; DROP"), Some("+99:00")] {
             assert_eq!(at(2027, 1, 2, unknown), None, "{unknown:?}");
+        }
+        let text = |y, tz| day_text(NaiveDate::from_ymd_opt(y, 1, 1).unwrap(), tz);
+        assert_eq!(text(2027, Some("+01:00")), "2026-12-31T23:00:00+00:00");
+        assert_eq!(text(2027, None), "2027-01-01");
+        assert_eq!(text(1, Some("+01:00")), "0001-01-01");
+        assert_eq!(text(0, None), "0001-01-01");
+    }
+
+    /// On one connection, as the app and a rule may ask in turn.
+    #[tokio::test]
+    #[ignore = "needs MAILMUX_TEST_DATABASE_URL"]
+    async fn days_with_and_without_a_time_zone() {
+        let url = std::env::var("MAILMUX_TEST_DATABASE_URL").unwrap_or_else(|_| "postgres://mailmux:mailmux@localhost/mailmux".into());
+        let store = mailmux_store::Store::connect(&url, 1).await.unwrap();
+        store.migrate().await.unwrap();
+        let mut tx = store.user_tx(mailmux_core::UserId::new()).await.unwrap();
+        for day in ["2027/01/02", "0001/01/01", "9999/12/31"] {
+            let node = mailmux_search::parse(&format!("after:{day} before:{day}")).unwrap();
+            for tz in [None, Some("Europe/Rome"), None, Some("-11:00")] {
+                let all = found(&mut tx, &node, None, tz, (None, None), 1).await;
+                assert!(all.is_ok_and(|t| t.is_empty()), "{day} {tz:?}");
+            }
         }
     }
 }

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/haptics.dart';
 import '../../core/api/models.dart';
+import '../../core/widgets/named_control.dart';
 import '../../l10n/l10n.dart';
 import '../accounts/address_marks.dart';
 import '../accounts/accounts_controller.dart';
@@ -518,10 +519,13 @@ class _ReorderList<T> extends ConsumerWidget {
               ),
             ],
           ),
-          trailing: Switch(
-            key: Key('$keyPrefix.${id(item)}.switch'),
-            value: on,
-            onChanged: (v) => onToggle(item, v),
+          trailing: NamedControl(
+            name: label(item),
+            child: Switch(
+              key: Key('$keyPrefix.${id(item)}.switch'),
+              value: on,
+              onChanged: (v) => onToggle(item, v),
+            ),
           ),
         );
       },

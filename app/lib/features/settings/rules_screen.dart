@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/api/api_error.dart';
 import '../../core/api/models.dart';
 import '../../core/toast/toast.dart';
+import '../../core/widgets/named_control.dart';
 import '../../l10n/l10n.dart';
 import '../accounts/accounts_controller.dart';
 import '../accounts/address_marks.dart';
@@ -153,10 +154,13 @@ class RulesScreen extends ConsumerWidget {
                         )
                       else
                         const SizedBox(width: 12),
-                      Switch(
-                        key: Key('rule.${r.id}.enabled'),
-                        value: r.enabled,
-                        onChanged: (v) => _toggle(context, ref, r, v),
+                      NamedControl(
+                        name: r.name,
+                        child: Switch(
+                          key: Key('rule.${r.id}.enabled'),
+                          value: r.enabled,
+                          onChanged: (v) => _toggle(context, ref, r, v),
+                        ),
                       ),
                     ],
                   ),
