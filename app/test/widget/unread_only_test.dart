@@ -31,8 +31,9 @@ void main() {
       case '/prefs':
         return jsonResponse({'revision': 0, 'doc': <String, Object>{}});
       case '/threads':
+        final turned = r.url.queryParameters['oldest'] == 'true';
         return jsonResponse([
-          for (final id in shown)
+          for (final id in turned ? shown.reversed : shown)
             threadJson(id, 'Subject $id', unread: unread[id]!),
         ]);
       case '/threads/ids':
@@ -76,6 +77,25 @@ void main() {
     await tester.tap(filter);
     await settle(tester);
     expect(find.text('Subject t2'), findsOneWidget);
+  });
+
+  testWidgets('oldest first, and back', (tester) async {
+    await start(tester);
+    double y(String id) => tester.getTopLeft(find.text('Subject $id')).dy;
+    final arrows = find.byKey(const Key('list.oldest'));
+    expect(y('t1'), lessThan(y('t3')));
+    await tester.tap(arrows);
+    await settle(tester);
+    expect(y('t1'), greaterThan(y('t3')));
+    // Together with the other filter.
+    await tester.tap(filter);
+    await settle(tester);
+    expect(find.text('Subject t2'), findsNothing);
+    expect(y('t1'), greaterThan(y('t3')));
+    await tester.tap(arrows);
+    await settle(tester);
+    expect(find.text('Subject t2'), findsNothing);
+    expect(y('t1'), lessThan(y('t3')));
   });
 
   testWidgets('marks all read, also those not loaded', (tester) async {

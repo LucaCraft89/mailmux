@@ -257,6 +257,7 @@ class ThreadListController extends Notifier<ThreadListState> {
           mailboxId: view.mailboxId,
           label: view.labelId,
           unread: view.unread,
+          oldest: view.oldest,
           category: _category,
           limit: limit,
         );
@@ -287,7 +288,11 @@ class ThreadListController extends Notifier<ThreadListState> {
       final at = t.lastDate;
       final i = at == null
           ? -1
-          : all.indexWhere((x) => x.lastDate?.isBefore(at) ?? true);
+          : all.indexWhere(
+              (x) => view.oldest
+                  ? x.lastDate?.isAfter(at) ?? true
+                  : x.lastDate?.isBefore(at) ?? true,
+            );
       all.insert(i < 0 ? all.length : i, t);
     }
     return all;
@@ -344,6 +349,7 @@ class ThreadListController extends Notifier<ThreadListState> {
             mailboxId: view.mailboxId,
             label: view.labelId,
             unread: view.unread,
+            oldest: view.oldest,
             category: _category,
             before: before,
             beforeId: last.id,

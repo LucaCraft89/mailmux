@@ -31,8 +31,8 @@ Every action shows **Undo** for a moment. It puts each message back where it was
 To go through mail one by one, choose in **Settings, Reading** that archiving or deleting opens
 the next conversation instead of the list.
 
-The button with three lines above a list leaves only **unread** conversations. The one beside it
-marks everything in the list as read.
+The button with three lines above a list leaves only **unread** conversations. The two arrows
+beside it put the **oldest** first, and the double tick marks everything in the list as read.
 
 To clean up a lot at once, open a folder or search, such as `from:shop older_than:1y`, tick
 one row, and choose **Select all** in the three dots of the bar. **Select everything** then

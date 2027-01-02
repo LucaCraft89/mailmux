@@ -78,6 +78,7 @@ class MailView {
     this.groupId,
     this.category,
     this.unread = false,
+    this.oldest = false,
   }) : query = null,
        byMeaning = false,
        mailboxId = null,
@@ -92,6 +93,7 @@ class MailView {
     this.byMeaning = false,
   }) : folder = null,
        unread = false,
+       oldest = false,
        mailboxId = null,
        mailboxName = null,
        labelId = null,
@@ -106,6 +108,7 @@ class MailView {
     this.address,
     this.groupId,
     this.unread = false,
+    this.oldest = false,
   }) : folder = null,
        query = null,
        byMeaning = false,
@@ -119,6 +122,7 @@ class MailView {
     String this.mailboxName, {
     required String this.accountId,
     this.unread = false,
+    this.oldest = false,
   }) : folder = null,
        address = null,
        groupId = null,
@@ -148,6 +152,7 @@ class MailView {
         address: scope.address,
         groupId: scope.groupId,
         unread: unread,
+        oldest: oldest,
       );
     }
     return MailView.folder(
@@ -157,6 +162,7 @@ class MailView {
       groupId: scope.groupId,
       category: category,
       unread: unread,
+      oldest: oldest,
     );
   }
 
@@ -168,11 +174,17 @@ class MailView {
     groupId: groupId,
     category: category,
     unread: unread,
+    oldest: oldest,
   );
 
   /// The same place with only what is [unread], or with everything. A search
   /// has `is:unread` for it.
-  MailView withUnread(bool unread) => isSearch || unread == this.unread
+  MailView withUnread(bool unread) => _with(unread, oldest);
+
+  /// The same place with the oldest first. A search is always newest first.
+  MailView withOldest(bool oldest) => _with(unread, oldest);
+
+  MailView _with(bool unread, bool oldest) => isSearch
       ? this
       : isLabel
       ? MailView.label(
@@ -182,6 +194,7 @@ class MailView {
           address: address,
           groupId: groupId,
           unread: unread,
+          oldest: oldest,
         )
       : isMailbox
       ? MailView.mailbox(
@@ -189,6 +202,7 @@ class MailView {
           mailboxName ?? '',
           accountId: accountId!,
           unread: unread,
+          oldest: oldest,
         )
       : MailView.folder(
           folder,
@@ -197,6 +211,7 @@ class MailView {
           groupId: groupId,
           category: category,
           unread: unread,
+          oldest: oldest,
         );
 
   /// A search not limited to any account.
@@ -232,6 +247,9 @@ class MailView {
   /// Only conversations with something unread.
   final bool unread;
 
+  /// Oldest first, to go through what has been waiting longest.
+  final bool oldest;
+
   bool get isSearch => query != null;
   bool get isMailbox => mailboxId != null;
   bool get isLabel => labelId != null;
@@ -248,7 +266,8 @@ class MailView {
       other.mailboxId == mailboxId &&
       other.labelId == labelId &&
       other.category == category &&
-      other.unread == unread;
+      other.unread == unread &&
+      other.oldest == oldest;
 
   @override
   int get hashCode => Object.hash(
@@ -262,9 +281,10 @@ class MailView {
     labelId,
     category,
     unread,
+    oldest,
   );
 
   @override
   String toString() =>
-      'MailView($folder, $accountId, $address, $groupId, $query, $mailboxId, $labelId, $category, $unread)';
+      'MailView($folder, $accountId, $address, $groupId, $query, $mailboxId, $labelId, $category, $unread, $oldest)';
 }
