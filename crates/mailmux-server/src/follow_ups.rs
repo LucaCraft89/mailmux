@@ -83,7 +83,10 @@ async fn one(st: &AppState, user: UserId, id: Uuid) -> anyhow::Result<bool> {
 /// A person wrote one of them: an out-of-office reply is no answer.
 async fn answered(st: &AppState, user: UserId, blobs: Vec<String>) -> anyhow::Result<bool> {
     for hash in blobs {
-        let raw = crate::trust::read(st, user, &BlobHash(hash)).await.map_err(|e| anyhow::anyhow!("{e}"))?;
+        let raw = crate::refetch::stored(st, user, &BlobHash(hash)).await.map_err(|e| anyhow::anyhow!("{e}"))?;
+        // Its file is lost. Most answers are by people, and waiting for the
+        // file would be forever.
+        let Some(raw) = raw else { return Ok(true) };
         let person = tokio::task::spawn_blocking(move || !mailmux_mime::is_automatic(&mailmux_mime::parse(&raw), &raw)).await?;
         if person {
             return Ok(true);

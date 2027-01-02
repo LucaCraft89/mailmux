@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/toast/toast.dart';
 import '../../l10n/l10n.dart';
+import 'html_document.dart' show MarkArea;
 
 const _channel = MethodChannel('mailmux/mail_view');
 
@@ -17,11 +18,12 @@ typedef _Link = ({Rect area, Uri url});
 
 /// A message as `linux/runner/mail_view.cc` drew it.
 class _Picture {
-  _Picture(this.strips, this.stripHeight, this.size, this.links);
+  _Picture(this.strips, this.stripHeight, this.size, this.links, this.marks);
   final List<ui.Image> strips;
   final double stripHeight;
   final Size size;
   final List<_Link> links;
+  final List<MarkArea> marks;
 
   void dispose() {
     for (final i in strips) {
@@ -58,11 +60,23 @@ Future<_Picture> _draw(String document, double width, double scale) {
     }
     final page = jsonDecode(m['links']! as String) as Map<String, Object?>;
     double d(Object? v) => (v! as num).toDouble();
-    return _Picture(strips, strip / used, Size(w / used, h / used), [
-      for (final l in (page['links']! as List).cast<List<Object?>>())
-        if (Uri.tryParse(l[4]! as String) case final url?)
-          (area: Rect.fromLTWH(d(l[0]), d(l[1]), d(l[2]), d(l[3])), url: url),
-    ]);
+    return _Picture(
+      strips,
+      strip / used,
+      Size(w / used, h / used),
+      [
+        for (final l in (page['links']! as List).cast<List<Object?>>())
+          if (Uri.tryParse(l[4]! as String) case final url?)
+            (area: Rect.fromLTWH(d(l[0]), d(l[1]), d(l[2]), d(l[3])), url: url),
+      ],
+      [
+        for (final m in (page['marks']! as List).cast<List<Object?>>())
+          (
+            n: m[0]! as int,
+            area: Rect.fromLTWH(d(m[1]), d(m[2]), d(m[3]), d(m[4])),
+          ),
+      ],
+    );
   });
   _last = job.then((_) {}, onError: (_) {});
   return job;
@@ -77,12 +91,14 @@ class LinuxHtmlView extends StatefulWidget {
     required this.background,
     required this.onHeight,
     required this.onFailed,
+    this.onMarks,
     this.zoom,
   });
   final String document;
   final Color background;
   final void Function(double height) onHeight;
   final void Function({required bool noWebKit}) onFailed;
+  final void Function(List<MarkArea> marks)? onMarks;
 
   /// How much bigger it shows than it is laid out, null while that changes.
   final double? zoom;
@@ -121,6 +137,7 @@ class _LinuxHtmlViewState extends State<LinuxHtmlView> {
           setState(() => _picture = p);
           old?.dispose();
           widget.onHeight(p.size.height);
+          widget.onMarks?.call(p.marks);
         } on PlatformException catch (e) {
           debugPrint('message not drawn: $e');
           if (mounted && _asked == want && _picture == null) {

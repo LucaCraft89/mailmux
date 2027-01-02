@@ -88,5 +88,6 @@ Mailmux only uses voices that are on your device, so the text goes nowhere:
 | `c` | Write |
 | `u` | Look for new mail |
 | `/` | Search |
+| `Ctrl F` | Find in the open conversation |
 | `?` | All of them |
 | `Esc` | Back |

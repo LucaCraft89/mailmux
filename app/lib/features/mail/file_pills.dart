@@ -28,7 +28,7 @@ void openAttachedFile(
   AttachmentInfo info,
 ) {
   if (previewKind(info) == null) {
-    unawaited(downloadAttachment(context, ref, messageId, info));
+    unawaited(downloadAttachment(context, messageId, info));
     return;
   }
   Navigator.of(context).push(
@@ -39,7 +39,7 @@ void openAttachedFile(
         files: [info],
         start: 0,
         onDownload: (context, file) =>
-            downloadAttachment(context, ref, messageId, file),
+            downloadAttachment(context, messageId, file),
       ),
     ),
   );

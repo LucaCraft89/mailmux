@@ -41,6 +41,11 @@ fits. The last searches stay on the device, and signing out removes them.
 
 A search is also what makes a [rule](./organise#rules).
 
+## In one conversation
+
+Ctrl+F, or **Find in conversation** in the menu of the open conversation, looks through all its
+messages and opens those that are folded. Enter goes to the next place, Shift+Enter back.
+
 ## By meaning
 
 If [the admin set it up](../admin/ai#search-by-meaning), the switch **By meaning** also

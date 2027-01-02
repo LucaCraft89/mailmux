@@ -108,7 +108,12 @@ const char kMeasure[] = R"js((() => {
       if (links.length > 4000) break;
     }
   }
-  return JSON.stringify({height: h, links});
+  const marks = [];
+  for (const e of document.querySelectorAll('mark[data-f]')) {
+    const r = e.getBoundingClientRect();
+    marks.push([parseInt(e.dataset.f) || 0, r.x + scrollX, r.y + scrollY, r.width, r.height]);
+  }
+  return JSON.stringify({height: h, links, marks});
 })())js";
 
 void end_job(FlMethodResponse* response) {

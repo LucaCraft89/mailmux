@@ -8,6 +8,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:web/web.dart' as web;
 
+import 'html_document.dart' show MarkArea;
 import 'mail_zoom.dart';
 
 bool htmlViewSupported() => true;
@@ -54,6 +55,7 @@ Widget buildHtmlView(
   required void Function({required bool noWebKit}) onFailed,
   double? zoom,
   ZoomHandle? pinch,
+  void Function(List<MarkArea> marks)? onMarks,
 }) {
   return HtmlElementView.fromTagName(
     key: ValueKey(document.hashCode),
@@ -71,7 +73,7 @@ Widget buildHtmlView(
       f.style.width = '100%';
       f.style.height = '100%';
       f.style.backgroundColor = background;
-      final frame = _Frame(f, onHeight, scroll, aside, pinch);
+      final frame = _Frame(f, onHeight, scroll, aside, pinch, onMarks);
       f.addEventListener('load', ((web.Event _) => frame.loaded()).toJS);
       f.srcdoc = document.toJS;
       (el as web.HTMLElement).append(f);
@@ -80,7 +82,14 @@ Widget buildHtmlView(
 }
 
 class _Frame {
-  _Frame(this.frame, this.onHeight, this.scroll, this.aside, this.pinch);
+  _Frame(
+    this.frame,
+    this.onHeight,
+    this.scroll,
+    this.aside,
+    this.pinch,
+    this.onMarks,
+  );
   final web.HTMLIFrameElement frame;
   final void Function(double height) onHeight;
   final ScrollPosition? Function() scroll;
@@ -88,6 +97,7 @@ class _Frame {
   /// Moves a view that is wider than the page sideways.
   final ScrollPosition? Function()? aside;
   final ZoomHandle? pinch;
+  final void Function(List<MarkArea> marks)? onMarks;
 
   /// Where the fingers are on the screen, and how far apart two of them were.
   final _fingers = <int, Offset>{};
@@ -153,6 +163,36 @@ class _Frame {
       over ? 'pan-x' : 'none',
     );
     onHeight(height);
+    _marks(body, zoom);
+  }
+
+  void _marks(web.HTMLElement body, double zoom) {
+    final tell = onMarks;
+    if (tell == null) return;
+    final marks = body.querySelectorAll('mark[data-f]');
+    if (marks.length == 0) return tell(const []);
+    // Older browsers give places within a smaller page as if it were not.
+    final by = body.getBoundingClientRect().width * zoom > _width * 0.98
+        ? zoom
+        : 1.0;
+    tell([
+      for (var i = 0; i < marks.length; i++)
+        if (marks.item(i) case final web.Element e)
+          if ((
+                int.tryParse(e.getAttribute('data-f')!),
+                e.getBoundingClientRect(),
+              )
+              case (final n?, final r))
+            (
+              n: n,
+              area: Rect.fromLTWH(
+                r.x * by,
+                r.y * by,
+                r.width * by,
+                r.height * by,
+              ),
+            ),
+    ]);
   }
 
   /// How much bigger than laid out the frame shows.
@@ -262,7 +302,19 @@ class _Frame {
     for (final type in const ['keydown', 'keyup']) {
       on(type, (o) {
         final e = o as web.KeyboardEvent;
-        if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+        // Theirs cannot look into the app.
+        final find =
+            (e.ctrlKey || e.metaKey) &&
+            !e.altKey &&
+            !e.shiftKey &&
+            e.key.toLowerCase() == 'f';
+        if (find) e.preventDefault();
+        // The app has to know that it is held.
+        final held = e.key == 'Control' || e.key == 'Meta';
+        if (!find && !held && (e.ctrlKey || e.metaKey || e.altKey) ||
+            e.isComposing) {
+          return;
+        }
         web.window.dispatchEvent(
           web.KeyboardEvent(
             type,
@@ -272,6 +324,8 @@ class _Frame {
               location: e.location,
               repeat: e.repeat,
               shiftKey: e.shiftKey,
+              ctrlKey: e.ctrlKey,
+              metaKey: e.metaKey,
               bubbles: true,
               cancelable: true,
             ),
