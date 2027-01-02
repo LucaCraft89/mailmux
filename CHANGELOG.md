@@ -63,6 +63,10 @@
 - **One damaged message or locked folder on the mail server no longer stops the whole account.** Many IMAP
   servers hang up when they cannot read a message, and nothing after it ever came. Mailmux now leaves it
   out, gets everything else, and asks for it again later. The same for POP3, Gmail, Outlook, Exchange and JMAP
+- **What you do while the mail server is down is kept** until it is back, and then done within five minutes.
+  Archiving or deleting was taken back after an hour and a half
+- A control character in a contact, an event or a folder's name no longer makes a whole CardDAV or CalDAV
+  address book, calendar or Exchange account unreadable
 - `filename:`, `to:` and `cc:` find names whatever their accents, as the other words of a search do
 - **Files with an accent or other special letter in their name open and download.** The server answered with
   an error, for `perché.pdf` as for `übersicht.docx`

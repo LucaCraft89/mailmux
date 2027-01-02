@@ -711,7 +711,9 @@ impl Drop for AbortOnDrop {
 /// several hours): the provider never took it, and the next sync shows that.
 /// Days mail stays in the Trash of a POP3 account, as at the big providers.
 const TRASH_DAYS: i32 = 30;
-const MAX_ACTION_ATTEMPTS: i32 = 12;
+const MAX_ACTION_ATTEMPTS: i32 = 16;
+/// Longest wait before the next one, unless the server asks for time.
+const ACTION_WAIT: Duration = Duration::from_secs(5 * 60);
 /// Most actions in one request (an IMAP command line stays under 8 KB).
 const ACTION_BATCH: i64 = 200;
 
@@ -776,6 +778,14 @@ async fn action_loop(
                     continue;
                 }
             }
+            // Nor does a server that is away or overloaded: what was done
+            // during an outage waits for its end, however long.
+            let away = match &outcome {
+                _ if signed_out => true,
+                Err(ProviderError::RateLimited { .. }) => true,
+                Err(e) if e.is_retryable() && p.attempts + 1 >= MAX_ACTION_ATTEMPTS => provider.list_mailboxes().await.is_err(),
+                _ => false,
+            };
             let res = async {
                 let mut tx = st.store.user_tx(acc.user_id).await?;
                 let retry = match &outcome {
@@ -791,7 +801,7 @@ async fn action_loop(
                     }
                     Err(e) if e.is_retryable() || signed_out => {
                         let n = actions::failed(&mut tx, p.id, &e.to_string()).await?;
-                        if n >= MAX_ACTION_ATTEMPTS {
+                        if n >= MAX_ACTION_ATTEMPTS && !away {
                             actions::done(&mut tx, p.id).await?;
                             take_back(&mut tx, acc, &p.action).await?;
                             Some(Err(e))
@@ -816,7 +826,12 @@ async fn action_loop(
                 Ok(None) => {}
                 Ok(Some(Ok(n))) => {
                     let wait = backoff(n as u32);
-                    tokio::time::sleep(if signed_out { wait.max(SIGN_IN_AGAIN[1]) } else { wait }).await;
+                    tokio::time::sleep(match &outcome {
+                        _ if signed_out => wait.max(SIGN_IN_AGAIN[1]),
+                        Err(ProviderError::RateLimited { .. }) => wait,
+                        _ => wait.min(ACTION_WAIT),
+                    })
+                    .await;
                 }
                 Ok(Some(Err(e))) => {
                     tracing::warn!(error = %e, action = ?p.action, "provider action failed");
