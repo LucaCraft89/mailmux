@@ -154,9 +154,12 @@ class _AccountCard extends ConsumerWidget {
   Future<void> _delete(BuildContext context, WidgetRef ref) async {
     final l = context.l10n;
     var waiting = 0;
+    var rules = 0;
     try {
       final letters = await ref.read(apiProvider).outbox();
       waiting = letters.where((m) => m.accountId == account.id).length;
+      final all = await ref.read(apiProvider).rules();
+      rules = all.where((r) => r.accountId == account.id).length;
     } on ApiException {
       // Not known: no reason not to remove the account.
     }
@@ -184,6 +187,14 @@ class _AccountCard extends ConsumerWidget {
                   l.deleteAccountWaiting(waiting),
                   key: const Key('account.delete.waiting'),
                   style: TextStyle(color: Theme.of(ctx).colorScheme.error),
+                ),
+              ),
+            if (rules > 0)
+              Padding(
+                padding: const EdgeInsets.only(top: 16),
+                child: Text(
+                  l.deleteAccountRules(rules),
+                  key: const Key('account.delete.rules'),
                 ),
               ),
           ],
