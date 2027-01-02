@@ -1552,3 +1552,31 @@ async fn exchange_code_without_refresh_token_fails() {
     .unwrap_err();
     assert!(matches!(e, ProviderError::Permanent(m) if m.contains("offline_access")));
 }
+
+#[tokio::test]
+async fn a_message_the_server_trips_over_goes_on_without_its_text() {
+    let server = MockServer::start().await;
+    mount_token(&server).await;
+    mount_inbox_only(&server).await;
+    mount_initial_delta(
+        &server,
+        "F-IN",
+        json!({
+            "value": [msg("m1", "F-IN", false, true), msg("m2", "F-IN", true, false)],
+            "@odata.deltaLink": link(&server, "delta/F-IN/d1"),
+        }),
+        1,
+    )
+    .await;
+    mount_mime(&server, "m2", 1).await;
+    Mock::given(method("GET"))
+        .and(path(format!("{B}/messages/m1/$value")))
+        .respond_with(ResponseTemplate::new(500))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let mut rec = Rec::default();
+    provider(&server).sync(None, &mut rec).await.unwrap();
+    let seen = summary(&rec.events);
+    assert!(seen.contains(&"upsert:m1@F-IN:noraw".to_string()) && seen.contains(&"upsert:m2@F-IN:raw".to_string()), "{seen:?}");
+}

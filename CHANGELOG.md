@@ -60,6 +60,9 @@
   inside but Outlook's formatting no longer shows at all
 - **Android**: a long press on the app's icon offers *New message*, *Search* and *Starred*
 - IMAP: **folders with a quotation mark or backslash in their name** sync, and can be renamed and deleted
+- **One damaged message or locked folder on the mail server no longer stops the whole account.** Many IMAP
+  servers hang up when they cannot read a message, and nothing after it ever came. Mailmux now leaves it
+  out, gets everything else, and asks for it again later. The same for POP3, Gmail, Outlook, Exchange and JMAP
 - `filename:`, `to:` and `cc:` find names whatever their accents, as the other words of a search do
 - **Files with an accent or other special letter in their name open and download.** The server answered with
   an error, for `perché.pdf` as for `übersicht.docx`

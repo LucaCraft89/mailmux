@@ -200,6 +200,45 @@ impl Api {
     }
 }
 
+/// One message the server cannot give must not stop the rest.
+fn without_refused(r: Result<Vec<Item>, EwsError>) -> Result<Vec<Item>, EwsError> {
+    match r {
+        Err(EwsError::Permanent(error)) => {
+            tracing::warn!(%error, "Exchange could not give a message");
+            Ok(Vec::new())
+        }
+        r => r,
+    }
+}
+
+impl Api {
+    /// Items with their source; without it where the server has an error of
+    /// its own with one: the engine asks for that one again.
+    async fn sources(&self, ids: &[String]) -> Result<Vec<Item>, EwsError> {
+        match self.items(ids, true).await {
+            Err(EwsError::Transient(_)) => {}
+            r if ids.len() == 1 => return without_refused(r),
+            r => return r,
+        }
+        let mut out = Vec::new();
+        for id in ids {
+            let id = std::slice::from_ref(id);
+            out.extend(match self.items(id, true).await {
+                Err(EwsError::Transient(_)) => self.states(id).await?,
+                r => without_refused(r)?,
+            });
+        }
+        Ok(out)
+    }
+
+    async fn states(&self, ids: &[String]) -> Result<Vec<Item>, EwsError> {
+        match ids.len() {
+            1 => without_refused(self.items(ids, false).await),
+            _ => self.items(ids, false).await,
+        }
+    }
+}
+
 async fn emit(sink: &mut dyn SyncSink, e: SyncEvent) -> Result<(), EwsError> {
     sink.event(e).await.map_err(EwsError::Sink)
 }
@@ -284,13 +323,13 @@ impl EwsProvider {
                 Err(e) => return Err(e),
             };
             for ids in batches(&p.created) {
-                for i in self.api.items(&ids, true).await? {
+                for i in self.api.sources(&ids).await? {
                     let message = i.to_ref(&f.id);
                     emit(sink, SyncEvent::Upsert { message, raw: i.raw }).await?;
                 }
             }
             // Without the source: known ones are updated, others fetched.
-            for i in self.api.items(&p.changed, false).await? {
+            for i in self.api.states(&p.changed).await? {
                 emit(sink, SyncEvent::Upsert { message: i.to_ref(&f.id), raw: None }).await?;
             }
             for i in &p.gone {

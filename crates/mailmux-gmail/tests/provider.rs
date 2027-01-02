@@ -1027,3 +1027,30 @@ async fn label_changes_of_many_messages_go_in_one_request() {
     // Trash takes one message at a time.
     assert_eq!(p.batch_key(&RemoteAction::Delete { remote_id: "a".into() }), None);
 }
+
+#[tokio::test]
+async fn a_message_google_trips_over_goes_on_without_its_text() {
+    let server = MockServer::start().await;
+    mount_token(&server).await;
+    mount_labels(&server, labels_body(&[])).await;
+    Mock::given(method("GET"))
+        .and(path(format!("{B}/history")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "history": [{"id": "201", "messagesAdded": [{"message": {"id": "a", "threadId": "t"}}, {"message": {"id": "b", "threadId": "t"}}]}],
+            "historyId": "210"
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(format!("{B}/messages/a")))
+        .and(query_param("format", "raw"))
+        .respond_with(ResponseTemplate::new(500))
+        .mount(&server)
+        .await;
+    mount_minimal(&server, "a", &["INBOX"]).await;
+    mount_raw(&server, "b", &["INBOX"], 1).await;
+    let mut sink = Rec::default();
+    provider(&server).await.sync(Some(SyncCursor(json!({"history_id": "200"}))), &mut sink).await.unwrap();
+    let seen = summary(&sink.events);
+    assert!(seen.contains(&"upsert:a:noraw".to_string()) && seen.contains(&"upsert:b:raw".to_string()), "{seen:?}");
+}

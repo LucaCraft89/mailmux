@@ -19,7 +19,7 @@
 mod client;
 pub mod config;
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -52,6 +52,9 @@ struct Pop3Cursor {
     /// Unique id → day (days since the Unix epoch) it was first downloaded.
     #[serde(default)]
     seen: BTreeMap<String, i64>,
+    /// Those the server could not hand over, and the day we last asked.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    missed: BTreeMap<String, i64>,
     #[serde(default)]
     import_done: bool,
 }
@@ -159,18 +162,45 @@ impl Pop3Provider {
             cur.seen.remove(&uid);
         }
 
+        cur.missed.retain(|u, _| present.contains(u.as_str()));
+
         // Newest (highest number) first, so a first import fills the inbox top down.
         let mut new: Vec<&client::Listed> = listed
             .iter()
-            .filter(|l| !cur.seen.contains_key(&l.uid))
+            .filter(|l| !cur.seen.contains_key(&l.uid) && cur.missed.get(&l.uid) != Some(&today()))
             .collect();
         new.sort_by_key(|m| std::cmp::Reverse(m.number));
         let total = new.len() as u64;
+        // They can change with a new connection.
+        let mut numbers: HashMap<String, u32> = listed.iter().map(|l| (l.uid.clone(), l.number)).collect();
         let importing = !cur.import_done;
         let mut done = 0u64;
         for batch in new.chunks(BATCH) {
             for l in batch {
-                let raw = s.retr(l.number).await?;
+                let mut tries = 0;
+                let raw = loop {
+                    let Some(n) = numbers.get(&l.uid) else { break None };
+                    tries += 1;
+                    match s.retr(*n).await {
+                        Ok(raw) => break Some(raw),
+                        // A message that the server cannot read must not keep
+                        // the others from coming. Some say so, others hang up.
+                        Err(
+                            e @ (ImapError::No(_) | ImapError::ConnectionLost | ImapError::Io(_) | ImapError::Protocol(_)),
+                        ) => {
+                            s = Pop3Session::connect(&self.cfg).await?;
+                            numbers = s.uidl().await?.into_iter().map(|l| (l.uid, l.number)).collect();
+                            if tries == 2 {
+                                tracing::warn!(uid = %l.uid, error = %e, "the server cannot hand over this message; left out for now");
+                                cur.missed.insert(l.uid.clone(), today());
+                                break None;
+                            }
+                        }
+                        Err(e) => return Err(e),
+                    }
+                };
+                done += 1;
+                let Some(raw) = raw else { continue };
                 let message = RemoteMessageRef {
                     remote_id: l.uid.clone(),
                     mailboxes: vec![POP3_INBOX.to_string()],
@@ -183,8 +213,8 @@ impl Pop3Provider {
                 })
                 .await
                 .map_err(sink_err)?;
+                cur.missed.remove(&l.uid);
                 cur.seen.insert(l.uid.clone(), today());
-                done += 1;
             }
             if importing {
                 sink.event(SyncEvent::Progress {
@@ -204,8 +234,8 @@ impl Pop3Provider {
                 .iter()
                 .filter(|l| cur.seen.get(&l.uid).is_some_and(|d| *d <= cutoff))
                 .collect();
-            for l in &old {
-                s.dele(l.number).await?;
+            for n in old.iter().filter_map(|l| numbers.get(&l.uid)) {
+                s.dele(*n).await?;
             }
             if !old.is_empty() {
                 // Deletions happen at QUIT; only then are the ids forgotten,
