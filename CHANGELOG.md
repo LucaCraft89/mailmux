@@ -65,7 +65,7 @@
   out, gets everything else, and asks for it again later. The same for POP3, Gmail, Outlook, Exchange and JMAP
 - **What you do while the mail server is down is kept** until it is back, and then done within five minutes.
   Archiving or deleting was taken back after an hour and a half
-- **No message goes out twice** because the mail server took long to confirm it, or because the copy for *Sent*
+- **No message goes out twice** because the connection broke or the mail server took long to confirm it, or because the copy for *Sent*
   could not be stored. If nobody can tell whether it was sent, Mailmux asks you. The copy is stored later
 - **Refused recipients are named at once**, all of them. Mailmux tried again for 40 minutes before it said so
 - IMAP: archiving, deleting and the like reach the server during a first import too. They waited for its end

@@ -532,7 +532,8 @@ pub(crate) async fn send_mail(
         }
     }
     let copy = (!provider.capabilities().saves_sent_copy).then(|| sealed.unwrap_or_else(|| build(&files, req.html.as_deref())));
-    sent_now(st, user_id, acc.id, copy, rcpts.len()).await
+    sent_now(st, user_id, acc.id, copy, rcpts.len()).await;
+    Ok(())
 }
 
 async fn bin_draft(st: &AppState, user: mailmux_core::UserId, id: MessageId) -> ApiResult<()> {
@@ -570,7 +571,8 @@ pub(crate) async fn send_invite_reply(
     let envelope = Envelope { from: acc.email.clone(), to: to.to_vec(), sent_copy: None };
     provider.send(&envelope, &raw).await.map_err(|e| ApiError::Upstream(e.to_string()))?;
     let copy = (!provider.capabilities().saves_sent_copy).then_some(raw);
-    sent_now(st, user_id, acc.id, copy, 1).await
+    sent_now(st, user_id, acc.id, copy, 1).await;
+    Ok(())
 }
 
 /// Confirms that the user read a message (RFC 8098).
@@ -588,7 +590,8 @@ pub(crate) async fn send_receipt(
     let envelope = Envelope { from: acc.email.clone(), to: vec![to.to_string()], sent_copy: None };
     provider.send(&envelope, &raw).await.map_err(|e| ApiError::Upstream(e.to_string()))?;
     // Not worth a copy in Sent where the provider makes none.
-    sent_now(st, user_id, acc.id, None, 1).await
+    sent_now(st, user_id, acc.id, None, 1).await;
+    Ok(())
 }
 
 fn receipt(from_name: &str, from: &str, to: &str, subject: &str, text: &str, message_id: &str) -> Vec<u8> {
@@ -634,11 +637,13 @@ async fn sent_now(
     account: AccountId,
     copy: Option<Vec<u8>>,
     recipients: usize,
-) -> ApiResult<()> {
+) {
     if let Some(raw) = copy {
         st.sync.store_sent(account, bytes::Bytes::from(raw));
     }
-    st.store
+    // It is sent: a failure here must not make it look unsent.
+    let noted = st
+        .store
         .audit(
             Some(user_id),
             "user",
@@ -646,9 +651,11 @@ async fn sent_now(
             json!({ "account": account, "recipients": recipients }),
             None,
         )
-        .await?;
+        .await;
+    if let Err(e) = noted {
+        tracing::warn!(error = ?e, "a sent message was not logged");
+    }
     st.sync.sync_now(account);
-    Ok(())
 }
 
 #[cfg(test)]

@@ -190,7 +190,7 @@ impl Api {
                     }
                 }
                 Err(EwsError::NotFound(_)) => {}
-                Err(e @ (EwsError::RateLimited(_) | EwsError::Transient(_))) => return Err(e),
+                Err(e @ (EwsError::RateLimited(_) | EwsError::Transient(_) | EwsError::Lost(_))) => return Err(e),
                 // One message the server cannot give must not stop the rest.
                 Err(e) if ids.len() > 1 => tracing::warn!(error = %e, "Exchange could not give a message"),
                 Err(e) => return Err(e),
@@ -216,7 +216,7 @@ impl Api {
     /// its own with one: the engine asks for that one again.
     async fn sources(&self, ids: &[String]) -> Result<Vec<Item>, EwsError> {
         match self.items(ids, true).await {
-            Err(EwsError::Transient(_)) => {}
+            Err(EwsError::Transient(_) | EwsError::Lost(_)) => {}
             r if ids.len() == 1 => return without_refused(r),
             r => return r,
         }
@@ -224,7 +224,7 @@ impl Api {
         for id in ids {
             let id = std::slice::from_ref(id);
             out.extend(match self.items(id, true).await {
-                Err(EwsError::Transient(_)) => self.states(id).await?,
+                Err(EwsError::Transient(_) | EwsError::Lost(_)) => self.states(id).await?,
                 r => without_refused(r)?,
             });
         }

@@ -15,6 +15,9 @@ pub enum JmapError {
     RateLimited(Option<Duration>),
     #[error("{0}")]
     Transient(String),
+    /// The request went out, but no answer came: it may have been done.
+    #[error("{0}")]
+    Lost(String),
     #[error("{0}")]
     Permanent(String),
     /// The message, or the place in the list, is gone.
@@ -33,11 +36,31 @@ impl From<JmapError> for ProviderError {
         match e {
             JmapError::Auth(m) => ProviderError::Auth(m),
             JmapError::RateLimited(retry_after) => ProviderError::RateLimited { retry_after },
-            JmapError::Transient(m) => ProviderError::Transient(m),
+            JmapError::Transient(m) | JmapError::Lost(m) => ProviderError::Transient(m),
             JmapError::Permanent(m) => ProviderError::Permanent(m),
             JmapError::NotFound(m) => ProviderError::Permanent(format!("not found: {m}")),
             e @ JmapError::StateLost => ProviderError::Transient(e.to_string()),
             JmapError::Sink(p) => p,
+        }
+    }
+}
+
+impl JmapError {
+    /// What broke off an API request.
+    pub(crate) fn broken_off(e: reqwest::Error) -> Self {
+        let sent = !e.is_connect() && !e.is_builder();
+        match Self::from(e) {
+            Self::Transient(m) if sent => Self::Lost(m),
+            e => e,
+        }
+    }
+
+    /// Of the request that sends a message: trying it again could make it
+    /// arrive twice.
+    pub(crate) fn of_sending(self) -> ProviderError {
+        match self {
+            Self::Lost(m) => ProviderError::Unsure(m),
+            e => e.into(),
         }
     }
 }
@@ -82,6 +105,7 @@ pub(crate) fn http(status: StatusCode, headers: &HeaderMap, body: &str) -> JmapE
         400 if kind.ends_with(":limit") && problem["limit"].as_str().is_some_and(|l| l.starts_with("maxConcurrent")) => {
             JmapError::RateLimited(wait())
         }
+        504 => JmapError::Lost(text),
         408 | 500..=599 => JmapError::Transient(text),
         _ => JmapError::Permanent(text),
     }

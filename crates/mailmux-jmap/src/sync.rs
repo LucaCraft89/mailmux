@@ -133,7 +133,7 @@ impl JmapProvider {
                 match self.api.download(&blob).await {
                     Ok(b) => Ok(Some(Some(b))),
                     Err(JmapError::NotFound(_)) => Ok(None),
-                    Err(JmapError::Transient(_)) => Ok(Some(None)),
+                    Err(JmapError::Transient(_) | JmapError::Lost(_)) => Ok(Some(None)),
                     Err(e) => Err(e),
                 }
             })

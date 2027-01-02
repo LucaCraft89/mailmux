@@ -299,7 +299,7 @@ impl GraphProvider {
                 match self.api.mime(&id).await {
                     Ok(b) => Ok(Some(Some(b))),
                     Err(GraphError::NotFound(_)) => Ok(None),
-                    Err(GraphError::Transient(_)) => Ok(Some(None)),
+                    Err(GraphError::Transient(_) | GraphError::Lost(_)) => Ok(Some(None)),
                     Err(e) => Err(e),
                 }
             })

@@ -328,10 +328,10 @@ impl Api {
                     .header(reqwest::header::CONTENT_TYPE, "text/plain")
                     .body(t.clone()),
             };
-            let resp = rb.send().await?;
+            let resp = rb.send().await.map_err(GraphError::broken_off)?;
             let status = resp.status();
             if status.is_success() {
-                let bytes = resp.bytes().await?;
+                let bytes = resp.bytes().await.map_err(GraphError::broken_off)?;
                 drop(permit);
                 self.adjust_rate(false);
                 return Ok(bytes);
@@ -348,7 +348,9 @@ impl Api {
             let err = classify_api(status, &headers, &text);
             let inline = match &err {
                 GraphError::RateLimited(after) => Some((*after, true)),
-                GraphError::Transient(_) if matches!(status.as_u16(), 502..=504) => {
+                // Sending is not asked for twice.
+                GraphError::Lost(_) if url.ends_with("/sendMail") || url.ends_with("/send") => None,
+                GraphError::Transient(_) | GraphError::Lost(_) if matches!(status.as_u16(), 502..=504) => {
                     Some((retry_after(&headers), false))
                 }
                 _ => None,

@@ -236,7 +236,7 @@ impl Api {
         loop {
             self.pace(cost).await;
             let token = self.access_token().await?;
-            let resp = build(&self.http).bearer_auth(&token).send().await?;
+            let resp = build(&self.http).bearer_auth(&token).send().await.map_err(GmailError::broken_off)?;
             let status = resp.status();
             if status.is_success() {
                 self.adjust_rate(false);
@@ -294,7 +294,7 @@ impl Api {
                 rb
             })
             .await?;
-        let text = resp.text().await?;
+        let text = resp.text().await.map_err(GmailError::broken_off)?;
         if text.trim().is_empty() {
             return serde_json::from_str("{}")
                 .map_err(|e| GmailError::Permanent(format!("empty response: {e}")));

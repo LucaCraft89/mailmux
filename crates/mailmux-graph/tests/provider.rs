@@ -1211,6 +1211,25 @@ async fn move_of_missing_message_is_permanent() {
     assert!(matches!(e, ProviderError::Permanent(_)), "{e:?}");
 }
 
+/// Trying it again could make it arrive twice.
+#[tokio::test]
+async fn a_send_without_an_answer_is_not_repeated() {
+    let env = Envelope { from: "me@contoso.com".into(), to: vec!["you@example.com".into()], sent_copy: None };
+    let server = MockServer::start().await;
+    mount_token(&server).await;
+    let gone = || ResponseTemplate::new(504);
+    Mock::given(method("POST")).and(path(format!("{B}/sendMail"))).respond_with(gone()).expect(1).mount(&server).await;
+    let e = provider(&server).send(&env, b"Subject: hi\r\n\r\n").await.unwrap_err();
+    assert!(matches!(e, ProviderError::Unsure(_)), "{e:?}");
+    // By way of a draft, which may be the copy in Sent by now.
+    let draft = ResponseTemplate::new(201).set_body_json(json!({ "id": "d1" }));
+    Mock::given(method("POST")).and(path(format!("{B}/messages"))).respond_with(draft).expect(1).mount(&server).await;
+    Mock::given(method("POST")).and(path(format!("{B}/messages/d1/send"))).respond_with(gone()).expect(1).mount(&server).await;
+    Mock::given(method("DELETE")).respond_with(ResponseTemplate::new(204)).expect(0).mount(&server).await;
+    let e = provider(&server).send_with_files(&env, b"Subject: hi\r\n\r\n", &[]).await.unwrap_err();
+    assert!(matches!(e, ProviderError::Unsure(_)), "{e:?}");
+}
+
 #[tokio::test]
 async fn send_posts_base64_mime_as_text_plain() {
     let server = MockServer::start().await;

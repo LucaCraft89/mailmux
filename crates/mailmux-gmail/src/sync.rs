@@ -259,7 +259,7 @@ impl GmailProvider {
                     Err(GmailError::NotFound(_)) => Ok((id, None)),
                     // An error of its own with this one: without the text,
                     // for which the engine asks again.
-                    Err(GmailError::Transient(_)) if format == "raw" => {
+                    Err(GmailError::Transient(_) | GmailError::Lost(_)) if format == "raw" => {
                         let m = self.api.message(&crate::enc(&id), "minimal").await?;
                         Ok((id, Some(m)))
                     }

@@ -19,6 +19,9 @@ pub enum GmailError {
     RateLimited(Option<Duration>),
     #[error("{0}")]
     Transient(String),
+    /// The request went out, but no answer came: it may have been done.
+    #[error("{0}")]
+    Lost(String),
     #[error("{0}")]
     Permanent(String),
     /// HTTP 404: message gone, or history id too old.
@@ -34,10 +37,30 @@ impl From<GmailError> for ProviderError {
         match e {
             GmailError::Auth(m) => ProviderError::Auth(m),
             GmailError::RateLimited(retry_after) => ProviderError::RateLimited { retry_after },
-            GmailError::Transient(m) => ProviderError::Transient(m),
+            GmailError::Transient(m) | GmailError::Lost(m) => ProviderError::Transient(m),
             GmailError::Permanent(m) => ProviderError::Permanent(m),
             GmailError::NotFound(m) => ProviderError::Permanent(format!("not found: {m}")),
             GmailError::Sink(p) => p,
+        }
+    }
+}
+
+impl GmailError {
+    /// What broke off an API request.
+    pub(crate) fn broken_off(e: reqwest::Error) -> Self {
+        let sent = !e.is_connect() && !e.is_builder();
+        match Self::from(e) {
+            Self::Transient(m) if sent => Self::Lost(m),
+            e => e,
+        }
+    }
+
+    /// Of the request that sends a message: trying it again could make it
+    /// arrive twice.
+    pub(crate) fn of_sending(self) -> ProviderError {
+        match self {
+            Self::Lost(m) => ProviderError::Unsure(m),
+            e => e.into(),
         }
     }
 }
@@ -117,6 +140,7 @@ pub(crate) fn classify_api(status: StatusCode, headers: &HeaderMap, body: &str) 
         401 => GmailError::Auth(format!("{text}. {TESTING_APP_HINT}")),
         404 => GmailError::NotFound(text),
         408 => GmailError::Transient(text),
+        504 => GmailError::Lost(text),
         500..=599 => GmailError::Transient(text),
         _ => GmailError::Permanent(text),
     }
