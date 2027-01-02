@@ -678,6 +678,9 @@ pub struct ThreadSummary {
     pub category: String,
     /// Mailmux labels on any of its messages.
     pub labels: Vec<Uuid>,
+    /// The start of the user's note on it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
     /// Worst trust badge among messages from others when they arrived
     /// (`suspicious`, `caution`, `normal`, `trusted`).
     pub trust: String,
@@ -840,7 +843,9 @@ const AVATAR_ADDR: &str = concat!(
     "CASE min(mm_trust_rank(m.trust)) FILTER (WHERE ", not_self!(), ") ",
     "WHEN 0 THEN 'suspicious' WHEN 1 THEN 'caution' WHEN 3 THEN 'trusted' ELSE 'normal' END AS trust, ",
     "coalesce((SELECT array_agg(DISTINCT lm.label_id) FROM label_members lm ",
-    "WHERE lm.msg_key = ANY(array_agg(mm_msg_key(m.message_id_hdr, m.blob_hash)))), '{}') AS labels",
+    "WHERE lm.msg_key = ANY(array_agg(mm_msg_key(m.message_id_hdr, m.blob_hash)))), '{}') AS labels, ",
+    "(SELECT left(string_agg(tn.body, E'\\n\\n' ORDER BY tn.updated_at, tn.id), 300) FROM thread_notes tn ",
+    "WHERE tn.msg_keys && array_agg(mm_msg_key(m.message_id_hdr, m.blob_hash))) AS note",
 );
 
 /// A listed thread's columns, from `threads t` and its `messages m` grouped
@@ -1034,6 +1039,7 @@ fn row_to_summary(r: &sqlx::postgres::PgRow) -> ThreadSummary {
         snoozed_until: r.try_get("snoozed_until").ok().flatten(),
         category: r.try_get("category").unwrap_or_else(|_| "primary".into()),
         labels: r.try_get("labels").unwrap_or_default(),
+        note: r.try_get("note").ok().flatten(),
         trust: r.try_get("trust").unwrap_or_else(|_| "normal".into()),
         code: r.try_get("code").ok().flatten(),
         files,

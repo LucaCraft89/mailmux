@@ -137,6 +137,7 @@ pub fn router(state: AppState) -> Router {
         .route("/threads/ids", get(mail::list_ids))
         .route("/threads/flags", post(mail::update_many_flags))
         .route("/threads/{id}", get(mail::get_thread))
+        .route("/threads/{id}/note", put(mail::set_note))
         .route("/threads/{id}/flags", post(mail::update_thread_flags))
         .route("/messages/{id}", get(mail::get_message))
         .route("/messages/{id}/unsubscribe", post(mail::unsubscribe))

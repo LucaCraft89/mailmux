@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Notes on a conversation**: *Add a note* in its menu, for what you want to remember about it. Only
+  you see it: it is never sent, and assistants cannot read it. The list shows which conversations
+  have one, and `has:note` or `note:invoice` finds them
+
 ## 0.1.0-beta.9
 
 - **Encrypted mail opens in Mailmux**: add your OpenPGP (PGP, GPG) private key, or make a new one,

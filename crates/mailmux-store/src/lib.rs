@@ -27,6 +27,7 @@ pub mod left_out;
 pub mod senders;
 pub mod storage;
 pub mod messages;
+pub mod notes;
 pub mod notices;
 pub mod outbox;
 pub mod push;

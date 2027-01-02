@@ -4255,5 +4255,10 @@
         "type": "int"
       }
     }
-  }
+  },
+  "noteTitle": "Note",
+  "noteAdd": "Add a note",
+  "noteEdit": "Edit note",
+  "noteHint": "Only you see it. It is never sent.",
+  "searchNoted": "With a note"
 }

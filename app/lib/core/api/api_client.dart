@@ -2280,6 +2280,13 @@ class MailmuxApi {
     return archived;
   }
 
+  /// Writes the user's note on a conversation; an empty one removes it.
+  Future<void> setNote(String threadId, String note) => _json(
+    'PUT',
+    '/threads/${Uri.encodeComponent(threadId)}/note',
+    body: {'note': note},
+  );
+
   /// Joins conversations into one. Returns its id and what [arrangeThreads]
   /// takes to undo it.
   Future<Arranged> mergeThreads(List<String> threadIds) async =>

@@ -235,6 +235,7 @@ class _SearchSuggestionsState extends ConsumerState<SearchSuggestions> {
                   ('is:starred', l.folderStarred),
                   ('newer_than:7d', l.digestWeek),
                   ('larger:5M', l.searchLarge),
+                  ('has:note', l.searchNoted),
                 ])
                   FilterChip(
                     key: Key('search.filter.$filter'),

@@ -11,6 +11,13 @@ Mailmux labels work on every account, also where the provider has none. A conver
 can have several, each with a colour. Gmail labels and Outlook categories are shown as
 well and stay with their provider.
 
+## Notes
+
+**Add a note**, in the menu of an open conversation, keeps what you want to remember about it:
+"called them, they send a new invoice". It stands above the messages and its icon in the list. Only
+you see it. It is never sent, and assistants you connect cannot read it. `has:note` finds all of
+them, `note:invoice` those with a word.
+
 ## Rules
 
 Settings, **Rules**: *when new mail is like this, then do that*. Fill in the conditions

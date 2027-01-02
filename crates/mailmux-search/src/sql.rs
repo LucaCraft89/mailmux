@@ -74,6 +74,14 @@ fn value_pattern(s: &str) -> String {
     }
 }
 
+/// In a conversation with a note for which `which` holds.
+fn noted(which: &str) -> String {
+    format!(
+        "m.thread_id IN (SELECT nm.thread_id FROM messages nm WHERE mm_msg_key(nm.message_id_hdr, nm.blob_hash) \
+         IN (SELECT unnest(tn.msg_keys) FROM thread_notes tn WHERE {which}))"
+    )
+}
+
 fn contains_pattern(s: &str) -> String {
     format!("%{}%", escape_like(s))
 }
@@ -245,6 +253,11 @@ impl Builder {
                 format!("coalesce(m.trust, 'normal') = {p}")
             }
             Term::HasAttachment => "m.has_attachments".to_string(),
+            Term::HasNote => noted("TRUE"),
+            Term::Note(s) => {
+                let p = self.text(contains_pattern(s));
+                noted(&format!("unaccent(tn.body) ILIKE unaccent({p})"))
+            }
             Term::In(mb) => match mb {
                 Mailbox::Anywhere => "TRUE".to_string(),
                 other => {

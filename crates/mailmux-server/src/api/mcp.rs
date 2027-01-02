@@ -457,6 +457,9 @@ fn parse_cursor(s: &str) -> Option<(DateTime<Utc>, Uuid)> {
 
 pub(super) async fn search_mail(st: &AppState, agent: &Agent, args: &Value) -> ApiResult<String> {
     let mut node = mailmux_search::parse(args["query"].as_str().unwrap_or_default()).map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    if mailmux_search::asks_notes(&node) {
+        return Err(bad("the user's notes are their own"));
+    }
     let mut meant = None;
     if args["by_meaning"].as_bool() == Some(true) {
         let e = st.embedder.as_ref().ok_or_else(|| bad("by_meaning: not set up on this server"))?;

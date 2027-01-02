@@ -46,6 +46,7 @@ pub(crate) const KNOWN_FIELDS: &[&str] = &[
     "group",
     "category",
     "trust",
+    "note",
 ];
 
 fn is_quote(c: char) -> bool {

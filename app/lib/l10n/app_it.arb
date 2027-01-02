@@ -1776,5 +1776,10 @@
   "deleteAccountWaiting": "{n, plural, =1{Un messaggio di questo account è in attesa di invio. Non verrà inviato e verrà eliminato anch'esso.} other{{n} messaggi di questo account sono in attesa di invio. Non verranno inviati e verranno eliminati anch'essi.}}",
   "sendErrorFrom": "l'indirizzo da cui è scritto non è più tra quelli dell'account. Modificalo per sceglierne un altro",
   "usedInRule": "Una regola lo cerca per nome. Modifica prima la regola, in Impostazioni, Regole.",
-  "deleteAccountRules": "{n, plural, =1{Viene eliminata anche una regola valida solo per questo account.} other{Vengono eliminate anche {n} regole valide solo per questo account.}}"
+  "deleteAccountRules": "{n, plural, =1{Viene eliminata anche una regola valida solo per questo account.} other{Vengono eliminate anche {n} regole valide solo per questo account.}}",
+  "noteTitle": "Nota",
+  "noteAdd": "Aggiungi una nota",
+  "noteEdit": "Modifica nota",
+  "noteHint": "La vedi solo tu. Non viene mai inviata.",
+  "searchNoted": "Con una nota"
 }

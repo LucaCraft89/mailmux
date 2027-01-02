@@ -23,6 +23,7 @@ Type words, and combine them with operators as in Gmail:
 | `in:inbox`, `in:sent`, `in:archive`, `in:trash`, `in:spam`, `in:anywhere` | in a folder. The name of your own folder works too |
 | `is:unread`, `is:read`, `is:starred`, `is:important`, `is:muted`, `is:snoozed` | in this state |
 | `label:work` | with a label |
+| `has:note`, `note:invoice` | with a note of yours, or words in it |
 | `account:`, `group:work` | of an account or a group of accounts |
 | `category:promotions` | in a tab |
 | `trust:suspicious` | with this [badge](./safety#the-badge) |

@@ -85,6 +85,10 @@ pub enum Term {
     /// `trusted`), lowercased.
     Trust(String),
     HasAttachment,
+    /// `has:note`: in a conversation the user wrote a note on.
+    HasNote,
+    /// `note:` words of that note.
+    Note(String),
     In(Mailbox),
     Is(Flag),
     /// `before:` — strictly before the start of this day.
@@ -202,6 +206,15 @@ pub fn has_location_filter(node: &Node) -> bool {
         Node::And(v) | Node::Or(v) => v.iter().any(has_location_filter),
         Node::Not(c) => has_location_filter(c),
         Node::Term(t) => matches!(t, Term::In(_)),
+    }
+}
+
+/// Whether the query asks about the user's notes.
+pub fn asks_notes(node: &Node) -> bool {
+    match node {
+        Node::And(v) | Node::Or(v) => v.iter().any(asks_notes),
+        Node::Not(c) => asks_notes(c),
+        Node::Term(t) => matches!(t, Term::HasNote | Term::Note(_)),
     }
 }
 

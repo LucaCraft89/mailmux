@@ -41,6 +41,7 @@ import '../settings/contacts_screen.dart' show editContact;
 import 'after_action.dart';
 import 'arrange.dart';
 import 'mute.dart';
+import 'notes.dart';
 import 'snooze.dart';
 import 'thread_actions.dart';
 import 'thread_list.dart' show copyLoginCode;
@@ -513,7 +514,19 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
                                 padding: EdgeInsets.symmetric(
                                   horizontal: phone ? 12 : 0,
                                 ),
-                                child: summary,
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    if (msgs.firstOrNull?.threadNote
+                                        case final note? when note.isNotEmpty)
+                                      NoteCard(
+                                        threadId: widget.threadId,
+                                        note: note,
+                                      ),
+                                    summary,
+                                  ],
+                                ),
                               ),
                             ],
                           );
@@ -787,6 +800,13 @@ class ThreadToolbar extends ConsumerWidget {
                 run(v);
               } else if (v == #find) {
                 ref.read(findOpenProvider(threadId).notifier).set(true);
+              } else if (v == #note) {
+                editNote(
+                  context,
+                  ref,
+                  threadId: threadId,
+                  note: latest?.threadNote ?? '',
+                );
               } else if (v == #senderNotice) {
                 chooseSenderNotice(context, ref, latest!.fromAddr);
               } else if (latest case final m?) {
@@ -808,6 +828,16 @@ class ThreadToolbar extends ConsumerWidget {
                     contentPadding: EdgeInsets.zero,
                     leading: Icon(icon(a)),
                     title: Text(label(a)),
+                  ),
+                ),
+              if (latest?.threadNote case final note?)
+                PopupMenuItem(
+                  key: const Key('menu.note'),
+                  value: #note,
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.sticky_note_2_outlined),
+                    title: Text(note.isEmpty ? l.noteAdd : l.noteEdit),
                   ),
                 ),
               if (latest != null)
