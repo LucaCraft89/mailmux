@@ -39,6 +39,10 @@
   until you leave the list. The button beside it marks everything in the list as read, with undo
 - Ticked conversations can be marked as read or unread, and starred. On a phone the actions that do
   not fit are in the menu, in words
+- **Days in a search** (`after:2027/01/02`) begin at your midnight. They went by the server's clock, so
+  mail from the first hours of a day was missing
+- Around the change to or from summer time, a snooze until next Monday could read like today, and the
+  last day suggested for an out-of-office reply was a day early
 - **Undo** puts mail back where it was. It put everything in the inbox, also what had been deleted
   from Archive or Sent. *Move to…* can be undone too
 - Gmail: *Move to…* takes mail out of Trash and Spam. It got the label but stayed there

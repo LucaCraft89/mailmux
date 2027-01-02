@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import '../activity.dart';
 import '../offline/letters.dart';
 import '../offline/offline_cache.dart';
+import '../time_zone/time_zone.dart';
 import 'api_error.dart';
 import 'http_date.dart';
 import 'json.dart';
@@ -1273,7 +1274,13 @@ class MailmuxApi {
     await _obj(
       'GET',
       '/search/ids',
-      query: {'q': q, 'account': account, 'address': address, 'group': group},
+      query: {
+        'q': q,
+        'account': account,
+        'address': address,
+        'group': group,
+        'tz': await timeZoneFor(q),
+      },
     ),
   );
 
@@ -2319,6 +2326,7 @@ class MailmuxApi {
         'address': ?address,
         'group': ?group,
         if (meaning) 'meaning': 'true',
+        'tz': ?await timeZoneFor(q),
       },
     ),
   );
@@ -2338,6 +2346,7 @@ class MailmuxApi {
       query: {
         'limit': '$limit',
         if (q.isNotEmpty) 'q': q,
+        'tz': ?await timeZoneFor(q),
         'kind': ?kind,
         'account': ?account,
         'address': ?address,
