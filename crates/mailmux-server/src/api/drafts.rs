@@ -326,6 +326,7 @@ pub async fn send(
         text: c.text,
         html: c.html,
         in_reply_to_message: c.in_reply_to_message,
+        answers: None,
         attachments: c.attachments,
         format: c.format,
         source: c.source,

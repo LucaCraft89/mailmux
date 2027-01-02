@@ -52,6 +52,8 @@
   fill in scroll too
 - Screen readers say the name of the address fields, of the switches under *Customize* and *Rules*, and
   of the boxes to tick in *Storage*. They only said "text field" or "switch"
+- **An answer whose message was deleted for good is sent.** When it was scheduled or kept as a draft, it
+  failed with "not found". A scheduled one also stays in its conversation
 - **Undo** puts mail back where it was. It put everything in the inbox, also what had been deleted
   from Archive or Sent. *Move to…* can be undone too
 - Gmail: *Move to…* takes mail out of Trash and Spam. It got the label but stayed there

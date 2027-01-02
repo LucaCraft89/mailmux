@@ -1293,6 +1293,15 @@ pub async fn thread_messages(tx: &mut Tx, thread: ThreadId) -> Result<Vec<Messag
     Ok(rows.iter().map(row_to_message).collect())
 }
 
+/// The Message-ID of a message and the ones it refers to, for an answer.
+pub async fn headers_to_answer(tx: &mut Tx, id: MessageId) -> Result<Option<(String, Vec<String>)>> {
+    let row: Option<(Option<String>, Vec<String>)> = sqlx::query_as("SELECT message_id_hdr, references_hdr FROM messages WHERE id = $1")
+        .bind(id.0)
+        .fetch_optional(&mut **tx)
+        .await?;
+    Ok(row.and_then(|(id, refs)| Some((id?, refs))))
+}
+
 pub async fn get_message(tx: &mut Tx, id: MessageId) -> Result<MessageRow> {
     let row = sqlx::query(&format!("SELECT {MESSAGE_COLS} FROM messages m WHERE m.id = $1"))
         .bind(id.0)
@@ -1998,6 +2007,26 @@ pub(crate) mod tests {
         assert_eq!(index_parts(&mut tx, 10).await.unwrap(), 1);
         assert_eq!(index_parts(&mut tx, 10).await.unwrap(), 0);
         assert_eq!(finds(&mut tx).await, all);
+        tx.rollback().await.unwrap();
+        store.delete_user(u.id).await.unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore = "needs postgres"]
+    async fn an_answer_can_outlive_its_message() {
+        let store = testutil::store().await;
+        let email = format!("o{}@example.com", Uuid::new_v4());
+        let u = store
+            .create_user(NewUser { id: UserId::new(), email: &email, display_name: "O", password_hash: None, role: Role::User, wrapped_dek: b"k" })
+            .await
+            .unwrap();
+        let mut tx = store.user_tx(u.id).await.unwrap();
+        let acc = accounts::create_account(&mut tx, u.id, ProviderKind::Imap, "me@x.example", "", b"c").await.unwrap();
+        let m = NewMessage { references: vec!["first@x".into()], ..sample("second@x", "o1") };
+        let id = ingest(&mut tx, u.id, acc.id, "1", &[], &Flags::default(), &m).await.unwrap().message_id;
+        let known = headers_to_answer(&mut tx, id).await.unwrap();
+        assert_eq!(known, Some(("second@x".into(), vec!["first@x".into()])));
+        assert_eq!(headers_to_answer(&mut tx, MessageId(Uuid::new_v4())).await.unwrap(), None);
         tx.rollback().await.unwrap();
         store.delete_user(u.id).await.unwrap();
     }
