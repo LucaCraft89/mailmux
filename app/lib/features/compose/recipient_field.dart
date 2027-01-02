@@ -284,7 +284,8 @@ class _RecipientFieldState extends State<RecipientField> {
         ],
       ),
     );
-    if (_suggestions.isEmpty) return field;
+    // The field keeps its place whether there are suggestions or not: moved in
+    // the tree it would be made anew, without the keyboard.
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -292,56 +293,57 @@ class _RecipientFieldState extends State<RecipientField> {
         field,
         // Taps on a suggestion count as inside the field: no unfocus, so
         // the half-typed text is not turned into a chip first.
-        TextFieldTapRegion(
-          child: Card(
-            key: const Key('recipient.suggestions'),
-            margin: const EdgeInsets.only(top: 4),
-            clipBehavior: Clip.antiAlias,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final (i, s) in _suggestions.indexed)
-                  ListTile(
-                    key: Key('suggest.${s.email}'),
-                    dense: true,
-                    selected: i == _highlight,
-                    selectedTileColor: cs.secondaryContainer,
-                    leading: CircleAvatar(
-                      radius: 14,
-                      child: s.isGroup
-                          ? const Icon(Icons.group_outlined, size: 16)
-                          : Text(
-                              (s.name.isNotEmpty ? s.name : s.email)
-                                  .characters
-                                  .first
-                                  .toUpperCase(),
+        if (_suggestions.isNotEmpty)
+          TextFieldTapRegion(
+            child: Card(
+              key: const Key('recipient.suggestions'),
+              margin: const EdgeInsets.only(top: 4),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final (i, s) in _suggestions.indexed)
+                    ListTile(
+                      key: Key('suggest.${s.email}'),
+                      dense: true,
+                      selected: i == _highlight,
+                      selectedTileColor: cs.secondaryContainer,
+                      leading: CircleAvatar(
+                        radius: 14,
+                        child: s.isGroup
+                            ? const Icon(Icons.group_outlined, size: 16)
+                            : Text(
+                                (s.name.isNotEmpty ? s.name : s.email)
+                                    .characters
+                                    .first
+                                    .toUpperCase(),
+                              ),
+                      ),
+                      title: Text(
+                        s.name.isNotEmpty ? s.name : s.email,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: s.isGroup
+                          ? Text(
+                              l.cgroupMembers(s.members!.length),
+                              overflow: TextOverflow.ellipsis,
+                            )
+                          : s.name.isNotEmpty
+                          ? Text(s.email, overflow: TextOverflow.ellipsis)
+                          : null,
+                      trailing: widget.onHide == null || s.isGroup
+                          ? null
+                          : IconButton(
+                              tooltip: l.dontSuggest,
+                              icon: const Icon(Icons.close, size: 18),
+                              onPressed: () => _hide(s),
                             ),
+                      onTap: () => _pick(s),
                     ),
-                    title: Text(
-                      s.name.isNotEmpty ? s.name : s.email,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    subtitle: s.isGroup
-                        ? Text(
-                            l.cgroupMembers(s.members!.length),
-                            overflow: TextOverflow.ellipsis,
-                          )
-                        : s.name.isNotEmpty
-                        ? Text(s.email, overflow: TextOverflow.ellipsis)
-                        : null,
-                    trailing: widget.onHide == null || s.isGroup
-                        ? null
-                        : IconButton(
-                            tooltip: l.dontSuggest,
-                            icon: const Icon(Icons.close, size: 18),
-                            onPressed: () => _hide(s),
-                          ),
-                    onTap: () => _pick(s),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
-        ),
       ],
     );
   }

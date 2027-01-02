@@ -253,50 +253,56 @@ class _MailHtmlViewState extends ConsumerState<MailHtmlView> {
               final height =
                   _height ?? estimateHtmlHeight(widget.html, _text, width);
               final fits = width * zoom <= room + 0.5;
-              return SingleChildScrollView(
-                key: const Key('mail.aside'),
-                controller: _aside,
-                scrollDirection: Axis.horizontal,
-                physics: fits ? const NeverScrollableScrollPhysics() : null,
-                child: SizedBox(
-                  width: width * zoom,
-                  height: height * zoom,
-                  child: ClipRRect(
-                    // Without a sheet of its own it would lose the corner of
-                    // its first letter.
-                    borderRadius: widget.bleed || _background != '#ffffff'
-                        ? BorderRadius.zero
-                        : Corners.of(context, 12),
-                    child: FittedBox(
-                      fit: BoxFit.fill,
-                      child: SizedBox(
-                        width: width,
-                        height: height,
-                        key: _page,
-                        child: _under(
-                          impl.buildHtmlView(
-                            _document,
-                            background: _background,
-                            width: width,
-                            zoom: busy ? null : zoom,
-                            pinch: handle,
-                            onHeight: (h) => _measured(document, h),
-                            onFailed: ({required noWebKit}) {
-                              if (!mounted) return;
-                              setState(() {
-                                _failed = true;
-                                _noWebKit = noWebKit;
-                              });
-                            },
-                            aside: () =>
-                                _aside.hasClients &&
-                                    _aside.position.maxScrollExtent > 0
-                                ? _aside.position
-                                : null,
-                            scroll: () => mounted
-                                ? Scrollable.maybeOf(context)?.position
-                                : null,
-                            onMarks: (m) => _marked(document, m),
+              // In a box that must be higher than the mail, the mail keeps its
+              // own height: FittedBox would stretch it.
+              return Align(
+                alignment: Alignment.topLeft,
+                heightFactor: 1,
+                child: SingleChildScrollView(
+                  key: const Key('mail.aside'),
+                  controller: _aside,
+                  scrollDirection: Axis.horizontal,
+                  physics: fits ? const NeverScrollableScrollPhysics() : null,
+                  child: SizedBox(
+                    width: width * zoom,
+                    height: height * zoom,
+                    child: ClipRRect(
+                      // Without a sheet of its own it would lose the corner of
+                      // its first letter.
+                      borderRadius: widget.bleed || _background != '#ffffff'
+                          ? BorderRadius.zero
+                          : Corners.of(context, 12),
+                      child: FittedBox(
+                        fit: BoxFit.fill,
+                        child: SizedBox(
+                          width: width,
+                          height: height,
+                          key: _page,
+                          child: _under(
+                            impl.buildHtmlView(
+                              _document,
+                              background: _background,
+                              width: width,
+                              zoom: busy ? null : zoom,
+                              pinch: handle,
+                              onHeight: (h) => _measured(document, h),
+                              onFailed: ({required noWebKit}) {
+                                if (!mounted) return;
+                                setState(() {
+                                  _failed = true;
+                                  _noWebKit = noWebKit;
+                                });
+                              },
+                              aside: () =>
+                                  _aside.hasClients &&
+                                      _aside.position.maxScrollExtent > 0
+                                  ? _aside.position
+                                  : null,
+                              scroll: () => mounted
+                                  ? Scrollable.maybeOf(context)?.position
+                                  : null,
+                              onMarks: (m) => _marked(document, m),
+                            ),
                           ),
                         ),
                       ),

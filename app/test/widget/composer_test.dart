@@ -9,6 +9,7 @@ import 'package:mailmux/core/providers.dart';
 import 'package:mailmux/core/storage/credential_store.dart';
 import 'package:mailmux/features/compose/compose_draft.dart';
 import 'package:mailmux/features/compose/compose_screen.dart';
+import 'package:mailmux/features/compose/recipient_field.dart';
 import 'package:mailmux/features/theme/theme_controller.dart';
 import 'package:mailmux/l10n/l10n.dart';
 import 'package:material_ui/material_ui.dart';
@@ -93,6 +94,36 @@ void main() {
     of: find.byKey(Key(key)),
     matching: find.byType(TextField),
   );
+
+  testWidgets('suggestions come and go around the same field', (tester) async {
+    await pumpComposer(tester);
+    final field = find.descendant(
+      of: find.byType(RecipientField).first,
+      matching: find.byType(EditableText),
+    );
+    await tester.tap(field);
+    await settle(tester);
+    final state = tester.state<EditableTextState>(field);
+    void kept() {
+      expect(tester.state(field), same(state));
+      expect(state.widget.focusNode.hasFocus, isTrue);
+      expect(tester.testTextInput.hasAnyClients, isTrue);
+    }
+
+    final list = find.byKey(const Key('recipient.suggestions'));
+    for (final text in ['m', '', 'ma']) {
+      // As the keyboard does it: what it is connected to must still be there.
+      tester.testTextInput.enterText(text);
+      await settle(tester);
+      expect(list, text.isEmpty ? findsNothing : findsOneWidget);
+      kept();
+    }
+    // A picked one leaves the cursor in the field too.
+    await tester.tap(find.byKey(const Key('suggest.mario@example.org')));
+    await settle(tester);
+    expect(list, findsNothing);
+    kept();
+  });
 
   testWidgets('send is disabled until there is a valid recipient', (
     tester,

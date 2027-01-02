@@ -7,6 +7,9 @@
   have one, and `has:note` or `note:invoice` finds them. Rules that clean up leave them alone
 - **Forward several conversations at once**: tick them and choose *Forward as attachment* in the bar's menu.
   Every message goes along whole, as an `.eml` file
+- Typing an address: the field lost the keyboard whenever the suggestions came up or went away
+- The preview while writing stretched a short message to the height of its box. It now has the colours
+  that mail has when you open it
 - `after:` and `before:` in rules and in what assistants look for count days by your clock, no longer by the
   server's, which put mail around midnight on the wrong day
 - A mail forwarded as an attachment was encoded in a way the mail standards forbid, so some programs
