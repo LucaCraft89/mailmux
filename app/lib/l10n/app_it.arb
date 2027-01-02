@@ -1771,5 +1771,8 @@
   "afterList": "L'elenco",
   "afterNext": "La successiva",
   "afterPrevious": "La precedente",
-  "oldestFirst": "Prima i più vecchi"
+  "oldestFirst": "Prima i più vecchi",
+  "deleteAccountPop3": "Rimuovere {email} e tutta la sua posta da questo server? Con POP3 la posta inviata, e quella che il provider non conserva più, si trova solo qui e andrebbe persa. Se ti serve, esportala prima.",
+  "deleteAccountWaiting": "{n, plural, =1{Un messaggio di questo account è in attesa di invio. Non verrà inviato e verrà eliminato anch'esso.} other{{n} messaggi di questo account sono in attesa di invio. Non verranno inviati e verranno eliminati anch'essi.}}",
+  "sendErrorFrom": "l'indirizzo da cui è scritto non è più tra quelli dell'account. Modificalo per sceglierne un altro"
 }

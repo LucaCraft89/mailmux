@@ -4229,5 +4229,22 @@
   "afterList": "The list",
   "afterNext": "The next",
   "afterPrevious": "The previous",
-  "oldestFirst": "Oldest first"
+  "oldestFirst": "Oldest first",
+  "deleteAccountPop3": "Remove {email} and all its mail from this server? With POP3, mail you sent, and mail the provider no longer keeps, is only here and would be lost. Export it first if you need it.",
+  "@deleteAccountPop3": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
+  },
+  "deleteAccountWaiting": "{n, plural, =1{A message from this account waits to be sent. It will not be sent, and is deleted too.} other{{n} messages from this account wait to be sent. They will not be sent, and are deleted too.}}",
+  "@deleteAccountWaiting": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "sendErrorFrom": "the address it was written from is no longer one of this account. Edit it to choose another"
 }

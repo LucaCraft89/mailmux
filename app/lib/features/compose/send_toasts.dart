@@ -44,6 +44,8 @@ String notSent(AppLocalizations l, String? error) => mayBeSent(error)
 String sendError(AppLocalizations l, String? error) => switch (error) {
   'the server was not running when it was due' => l.sendErrorLate,
   _ when mayBeSent(error) => l.sendErrorInterrupted,
+  final e? when e.endsWith('from is not an address of this account') =>
+    l.sendErrorFrom,
   final e? when encryptError(l, e) != null => encryptError(l, e)!,
   _ => shortError(error),
 };

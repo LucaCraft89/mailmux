@@ -45,6 +45,18 @@ void main() {
         'selectable': true,
       },
     ]),
+    '/api/v1/outbox' => jsonResponse([
+      for (final a in [accountId, accountId, 'other'])
+        {
+          'id': 'o$a',
+          'account_id': a,
+          'to': ['bea@friends.example'],
+          'subject': 'Hi',
+          'send_at': '2030-01-01T09:00:00Z',
+          'status': 'queued',
+          'attempts': 0,
+        },
+    ]),
     '/api/v1/threads' => jsonResponse([]),
     '/api/v1/spam-filter' => jsonResponse(status()),
     '/api/v1/accounts/$accountId/export' => () {
@@ -124,6 +136,35 @@ void main() {
     await show(tester);
     expect(textContaining('2 messages are missing here'), findsWidgets);
     expect(textContaining('missing here: Old, 2019, Shared'), findsWidgets);
+  });
+
+  testWidgets('removing an account says what goes with it', (tester) async {
+    Future<void> ask() async {
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const Key('account.$accountId')),
+          matching: find.byIcon(Icons.more_vert),
+        ),
+      );
+      await settle(tester);
+      await tester.tap(find.text('Delete').last);
+      await settle(tester);
+    }
+
+    await open(tester);
+    await ask();
+    expect(textContaining('Mail stays at the provider'), findsWidgets);
+    expect(textContaining('2 messages from this account wait'), findsWidgets);
+    expect(find.byKey(const Key('account.delete.export')), findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+    provider = 'pop3';
+    await open(tester);
+    await ask();
+    expect(textContaining('Mail stays at the provider'), findsNothing);
+    await tester.tap(find.byKey(const Key('account.delete.export')));
+    await settle(tester);
+    expect(textContaining('You get one mbox file'), findsWidgets);
   });
 
   testWidgets('no switch without a Spam folder', (tester) async {
