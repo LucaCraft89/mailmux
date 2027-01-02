@@ -168,11 +168,11 @@ fn convert(resp: &Response<'_>) -> Untagged {
                     _ => String::new(),
                 })
                 .collect();
-            let mut name = l.name.to_string();
+            let mut name = unquoted(&l.name);
             if name.eq_ignore_ascii_case("INBOX") {
                 name = "INBOX".into();
             }
-            Untagged::List(ListItem { name, delimiter: l.delimiter.as_ref().map(|d| d.to_string()), attrs })
+            Untagged::List(ListItem { name, delimiter: l.delimiter.as_ref().map(|d| unquoted(d)), attrs })
         }
         Response::MailboxData(MailboxDatum::Status { status, .. }) => {
             let mut info = StatusInfo::default();
@@ -210,6 +210,23 @@ fn cap_string(c: &async_imap::imap_proto::Capability<'_>) -> String {
         C::Auth(a) => format!("AUTH={a}"),
         C::Atom(a) => a.to_string(),
     }
+}
+
+/// A name as it is: the parser leaves the backslashes in that a quoted string
+/// has before `"` and `\`.
+fn unquoted(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut it = s.chars().peekable();
+    while let Some(c) = it.next() {
+        match it.peek() {
+            Some(&n @ ('"' | '\\')) if c == '\\' => {
+                out.push(n);
+                it.next();
+            }
+            _ => out.push(c),
+        }
+    }
+    out
 }
 
 /// Quote a mailbox name or other string as an IMAP quoted string.
@@ -686,6 +703,12 @@ mod tests {
 
     #[test]
     fn quoting() {
+        for name in ["a\"b\\c", "INBOX\\Sub", "\\\\", "x\\"] {
+            let q = quote(name).unwrap();
+            assert_eq!(unquoted(&q[1..q.len() - 1]), name);
+        }
+        // Sent without quotes.
+        assert_eq!(unquoted("INBOX\\Sub"), "INBOX\\Sub");
         assert_eq!(quote("a\"b\\c").unwrap(), r#""a\"b\\c""#);
         assert!(quote("caf\u{e9}").is_err());
         assert!(quote("a\r\nb").is_err());

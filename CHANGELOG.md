@@ -59,6 +59,8 @@
 - **`winmail.dat` is unpacked**: the files that Outlook wraps in it show as what they are. One with nothing
   inside but Outlook's formatting no longer shows at all
 - **Android**: a long press on the app's icon offers *New message*, *Search* and *Starred*
+- IMAP: **folders with a quotation mark or backslash in their name** sync, and can be renamed and deleted
+- `filename:`, `to:` and `cc:` find names whatever their accents, as the other words of a search do
 - **Files with an accent or other special letter in their name open and download.** The server answered with
   an error, for `perché.pdf` as for `übersicht.docx`
 - **Join a video call from its invitation**: a button for Meet, Teams, Zoom, Webex and a few others

@@ -155,7 +155,7 @@ impl Builder {
 
     fn array_ilike(&mut self, column: &str, value: &str) -> String {
         let p = self.text(value_pattern(value));
-        format!("EXISTS (SELECT 1 FROM unnest({column}) AS x(v) WHERE x.v ILIKE {p})")
+        format!("EXISTS (SELECT 1 FROM unnest({column}) AS x(v) WHERE unaccent(x.v) ILIKE unaccent({p}))")
     }
 
     fn age(&mut self, op: &str, age: crate::ast::RelativeAge) -> String {

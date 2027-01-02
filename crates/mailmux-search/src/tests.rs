@@ -586,7 +586,7 @@ fn sql_address_operators_escape_like() {
     let f = sql(r"to:100%_off\x cc:c bcc:d filename:.pdf", 1);
     assert_eq!(
         f.sql,
-        "EXISTS (SELECT 1 FROM unnest(m.to_addrs) AS x(v) WHERE x.v ILIKE $1) AND EXISTS (SELECT 1 FROM unnest(m.cc_addrs) AS x(v) WHERE x.v ILIKE $2) AND EXISTS (SELECT 1 FROM unnest(m.bcc_addrs) AS x(v) WHERE x.v ILIKE $3) AND EXISTS (SELECT 1 FROM unnest(m.attachment_names) AS x(v) WHERE x.v ILIKE $4)"
+        "EXISTS (SELECT 1 FROM unnest(m.to_addrs) AS x(v) WHERE unaccent(x.v) ILIKE unaccent($1)) AND EXISTS (SELECT 1 FROM unnest(m.cc_addrs) AS x(v) WHERE unaccent(x.v) ILIKE unaccent($2)) AND EXISTS (SELECT 1 FROM unnest(m.bcc_addrs) AS x(v) WHERE unaccent(x.v) ILIKE unaccent($3)) AND EXISTS (SELECT 1 FROM unnest(m.attachment_names) AS x(v) WHERE unaccent(x.v) ILIKE unaccent($4))"
     );
     assert_eq!(
         f.params,
