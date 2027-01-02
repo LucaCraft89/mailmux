@@ -35,6 +35,7 @@ import '../mail/approvals.dart';
 import '../mail/follow_ups.dart';
 import '../mail/mail_actions.dart';
 import '../mail/mail_controllers.dart';
+import '../mail/mail_drag.dart';
 import '../mail/mail_view.dart';
 import '../mail/offline_download.dart';
 import '../mail/smart_folders.dart';
@@ -862,47 +863,53 @@ class _Rail extends ConsumerWidget {
     ];
     final i = view.folder != null ? railFolders.indexOf(view.folder!) : -1;
     final idx = i < 0 ? null : i;
-    return NavigationRail(
-      backgroundColor: Colors.transparent,
-      // A phone held sideways is not high enough for all folders.
-      scrollable: true,
-      labelType: NavigationRailLabelType.all,
-      selectedIndex: idx,
-      leading: Column(
-        children: [
-          Builder(
-            builder: (ctx) => IconButton(
-              key: const Key('rail.menu'),
-              tooltip: l.openNavigation,
-              icon: const Icon(Icons.menu),
-              onPressed: canExpand
-                  ? () => ref.read(paneSizesProvider.notifier).toggleDrawer()
-                  : () => Scaffold.of(ctx).openDrawer(),
+    return RailDropArea(
+      folders: railFolders,
+      builder: (icon) => NavigationRail(
+        backgroundColor: Colors.transparent,
+        // A phone held sideways is not high enough for all folders.
+        scrollable: true,
+        labelType: NavigationRailLabelType.all,
+        selectedIndex: idx,
+        leading: Column(
+          children: [
+            Builder(
+              builder: (ctx) => IconButton(
+                key: const Key('rail.menu'),
+                tooltip: l.openNavigation,
+                icon: const Icon(Icons.menu),
+                onPressed: canExpand
+                    ? () => ref.read(paneSizesProvider.notifier).toggleDrawer()
+                    : () => Scaffold.of(ctx).openDrawer(),
+              ),
             ),
-          ),
-          const SizedBox(height: 8),
-          HoverSpring(
-            builder: (context, t) => FloatingActionButton(
-              key: const Key('rail.compose'),
-              elevation: 0,
-              tooltip: l.compose,
-              onPressed: () => openComposer(context),
-              child: MotionIcon(Icons.edit_outlined, t: t),
+            const SizedBox(height: 8),
+            HoverSpring(
+              builder: (context, t) => FloatingActionButton(
+                key: const Key('rail.compose'),
+                elevation: 0,
+                tooltip: l.compose,
+                onPressed: () => openComposer(context),
+                child: MotionIcon(Icons.edit_outlined, t: t),
+              ),
             ),
-          ),
-          const SizedBox(height: 8),
+            const SizedBox(height: 8),
+          ],
+        ),
+        destinations: [
+          for (final f in railFolders)
+            NavigationRailDestination(
+              icon: icon(f, Icon(folderIcon(f))),
+              selectedIcon: icon(f, Icon(folderIcon(f, selected: true))),
+              label: Text(
+                f == Folder.inbox ? l.folderInbox : folderLabel(l, f),
+              ),
+            ),
         ],
+        onDestinationSelected: (i) => ref
+            .read(selectedViewProvider.notifier)
+            .selectFolder(railFolders[i]),
       ),
-      destinations: [
-        for (final f in railFolders)
-          NavigationRailDestination(
-            icon: Icon(folderIcon(f)),
-            selectedIcon: Icon(folderIcon(f, selected: true)),
-            label: Text(f == Folder.inbox ? l.folderInbox : folderLabel(l, f)),
-          ),
-      ],
-      onDestinationSelected: (i) =>
-          ref.read(selectedViewProvider.notifier).selectFolder(railFolders[i]),
     );
   }
 }
@@ -1015,34 +1022,33 @@ class MailDrawer extends ConsumerWidget {
     final extraBase = views.length;
     final outboxCount = ref.watch(outboxProvider).value?.length ?? 0;
 
-    NavigationDrawerDestination folderDest(Folder f) =>
-        NavigationDrawerDestination(
-          key: Key('drawer.folder.${f.name}'),
-          icon: Icon(folderIcon(f)),
-          selectedIcon: Icon(folderIcon(f, selected: true)),
-          label: Text(
-            f == Folder.inbox && !scope.isAll
-                ? l.folderInbox
-                : folderLabel(l, f),
-          ),
-        );
-    NavigationDrawerDestination labelDest(Mailbox m) =>
-        NavigationDrawerDestination(
-          key: Key('drawer.mailbox.${m.id}'),
-          icon: Icon(
-            Icons.label_outline,
-            color: accounts.length > 1 && (inScope?.length ?? 2) > 1
-                ? ref.watch(addressColorsProvider).of(byAccount[m.accountId]!)
-                : null,
-          ),
-          selectedIcon: const Icon(Icons.label),
-          label: Flexible(child: Text(m.name, overflow: TextOverflow.ellipsis)),
-        );
+    NavigationDrawerDestination folderDest(Folder f) => DropDestination(
+      on: FolderDrop(f),
+      key: Key('drawer.folder.${f.name}'),
+      icon: Icon(folderIcon(f)),
+      selectedIcon: Icon(folderIcon(f, selected: true)),
+      label: Text(
+        f == Folder.inbox && !scope.isAll ? l.folderInbox : folderLabel(l, f),
+      ),
+    );
+    NavigationDrawerDestination labelDest(Mailbox m) => DropDestination(
+      on: MailboxDrop(m),
+      key: Key('drawer.mailbox.${m.id}'),
+      icon: Icon(
+        Icons.label_outline,
+        color: accounts.length > 1 && (inScope?.length ?? 2) > 1
+            ? ref.watch(addressColorsProvider).of(byAccount[m.accountId]!)
+            : null,
+      ),
+      selectedIcon: const Icon(Icons.label),
+      label: Flexible(child: Text(m.name, overflow: TextOverflow.ellipsis)),
+    );
 
     NavigationDrawerDestination ownLabelDest(MailLabel x) {
       final n = labelUnread[x.id] ?? 0;
       final c = labelColor(Theme.of(context).colorScheme, x.color);
-      return NavigationDrawerDestination(
+      return DropDestination(
+        on: LabelDrop(x),
         key: Key('drawer.label.${x.id}'),
         icon: Icon(Icons.label_outline, color: c),
         selectedIcon: Icon(Icons.label, color: c),

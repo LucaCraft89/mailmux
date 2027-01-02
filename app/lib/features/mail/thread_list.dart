@@ -6,6 +6,7 @@ import '../../core/haptics.dart';
 import '../../core/motion/motion.dart';
 import '../../core/widgets/sender_avatar.dart';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -23,6 +24,7 @@ import '../../core/offline/letters.dart';
 import '../../core/offline/offline_cache.dart';
 import 'drafts_section.dart';
 import 'mail_controllers.dart';
+import 'mail_drag.dart';
 import 'mail_actions.dart';
 import 'labels.dart';
 import 'look_for_mail.dart';
@@ -58,6 +60,13 @@ class ThreadList extends ConsumerStatefulWidget {
 
 class _ThreadListState extends ConsumerState<ThreadList> {
   final _scroll = ScrollController();
+
+  /// A mouse drags a row to a folder; it does not swipe it.
+  var _mouse = false;
+  void _pointer(PointerEvent e) {
+    final mouse = e.kind == PointerDeviceKind.mouse;
+    if (mouse != _mouse) setState(() => _mouse = mouse);
+  }
 
   // Row motion: rows that left the list since the last build collapse in
   // place, rows that arrived above the end grow in. Swiped rows already
@@ -362,22 +371,39 @@ class _ThreadListState extends ConsumerState<ThreadList> {
                   );
                 }
                 final sel = ref.read(threadSelectionProvider.notifier);
-                final tile = ThreadTile(
-                  key: ValueKey(t.id),
-                  thread: t,
-                  highlight: s.highlight,
-                  selected: t.id == widget.selectedId,
-                  selecting: selecting,
-                  checked: selection.contains(t.id),
-                  onTap: selecting
-                      ? () => sel.toggle(t.id)
-                      : () => widget.onOpen(t),
-                  onToggleSelect: () => sel.toggle(t.id),
-                  onStar: () => _toggleStar(t),
-                  showAccount: mixesAccounts,
-                  view: v,
-                  hoverActions: hover,
-                  onAction: (a) => runRowAction(context, ref, a, t, v),
+                final tile = MailDraggable(
+                  mail: () {
+                    final ticked = ref.read(threadSelectionProvider);
+                    final ids = ticked.contains(t.id)
+                        ? sel.among(s.items)
+                        : [t.id];
+                    final known = {for (final x in s.items) x.id: x};
+                    return DraggedMail(
+                      ids: ids,
+                      accountIds: ids.every(known.containsKey)
+                          ? {for (final id in ids) ...known[id]!.accountIds}
+                          : const {},
+                      view: v,
+                    );
+                  },
+                  title: l.subjectOf(t.subject, t.snippet),
+                  child: ThreadTile(
+                    key: ValueKey(t.id),
+                    thread: t,
+                    highlight: s.highlight,
+                    selected: t.id == widget.selectedId,
+                    selecting: selecting,
+                    checked: selection.contains(t.id),
+                    onTap: selecting
+                        ? () => sel.toggle(t.id)
+                        : () => widget.onOpen(t),
+                    onToggleSelect: () => sel.toggle(t.id),
+                    onStar: () => _toggleStar(t),
+                    showAccount: mixesAccounts,
+                    view: v,
+                    hoverActions: hover,
+                    onAction: (a) => runRowAction(context, ref, a, t, v),
+                  ),
                 );
                 final entering = _entering.remove(t.id);
                 Widget wrap(Widget w) => SizeFade(
@@ -394,7 +420,9 @@ class _ThreadListState extends ConsumerState<ThreadList> {
                 DateTime? snoozeAt;
                 return Dismissible(
                   key: ValueKey('swipe.${t.id}'),
-                  direction: startOk && endOk
+                  direction: _mouse
+                      ? DismissDirection.none
+                      : startOk && endOk
                       ? DismissDirection.horizontal
                       : startOk
                       ? DismissDirection.startToEnd
@@ -493,7 +521,11 @@ class _ThreadListState extends ConsumerState<ThreadList> {
           child: bar,
         ),
         Expanded(
-          child: TabSwipeArea(view: v, child: list),
+          child: Listener(
+            onPointerHover: _pointer,
+            onPointerDown: _pointer,
+            child: TabSwipeArea(view: v, child: list),
+          ),
         ),
       ],
     );

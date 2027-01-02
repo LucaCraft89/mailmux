@@ -58,12 +58,13 @@ Future<MailTab?> newTab(BuildContext context, WidgetRef ref) async {
   return null;
 }
 
-/// Asks for a tab and shows [threadIds] there. Returns whether they left the
+/// Shows [threadIds] in the tab [to], or asks for one. Returns whether they left the
 /// tab in view.
 Future<bool> moveToTab(
   BuildContext context,
   WidgetRef ref, {
   required List<String> threadIds,
+  ({String tab, String name})? to,
 }) async {
   if (threadIds.isEmpty) return false;
   final container = ProviderScope.containerOf(context, listen: false);
@@ -71,10 +72,12 @@ Future<bool> moveToTab(
   final from = view.category ?? 'primary';
   final l = context.l10n;
   final toasts = context.toasts;
-  final pick = await showDialog<({String tab, String name, bool senders})>(
-    context: context,
-    builder: (_) => _TabPicker(current: from),
-  );
+  final pick = to != null
+      ? (tab: to.tab, name: to.name, senders: false)
+      : await showDialog<({String tab, String name, bool senders})>(
+          context: context,
+          builder: (_) => _TabPicker(current: from),
+        );
   if (pick == null) return false;
   final api = container.read(apiProvider);
   final list = container.read(threadListProvider(view).notifier);
