@@ -4225,7 +4225,7 @@
   "sendArchive": "Send and archive",
   "sendMore": "More ways to send",
   "afterAction": "After archiving or deleting",
-  "afterActionHint": "What opens when the open conversation is archived, deleted, snoozed or moved. With the keyboard, the next one opens in any case.",
+  "afterActionHint": "What opens when the open conversation is archived, deleted, snoozed or moved. From the keyboard, the next one opens instead of the list.",
   "afterList": "The list",
   "afterNext": "The next",
   "afterPrevious": "The previous"
