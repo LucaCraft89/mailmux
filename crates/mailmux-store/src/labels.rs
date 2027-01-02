@@ -63,6 +63,7 @@ pub async fn update(tx: &mut Tx, id: Uuid, name: Option<&str>, color: Option<Opt
             return Err(StoreError::Conflict("a label with this name exists".into()));
         }
     }
+    let before = sqlx::query("SELECT user_id, name FROM labels WHERE id = $1").bind(id).fetch_optional(&mut **tx).await?;
     let r = sqlx::query(
         "UPDATE labels SET name = coalesce($2, name),
                            color = CASE WHEN $3 THEN $4 ELSE color END
@@ -75,7 +76,12 @@ pub async fn update(tx: &mut Tx, id: Uuid, name: Option<&str>, color: Option<Opt
     .fetch_optional(&mut **tx)
     .await
     .map_err(conflict)?;
-    r.as_ref().map(row).ok_or(StoreError::NotFound)
+    let now = r.as_ref().map(row).ok_or(StoreError::NotFound)?;
+    if let Some(b) = before {
+        let names = [(b.get("name"), now.name.clone())];
+        crate::saved_queries::renamed(tx, UserId(b.get("user_id")), crate::saved_queries::Named::Label, &names).await?;
+    }
+    Ok(now)
 }
 
 pub async fn delete(tx: &mut Tx, id: Uuid) -> Result<()> {

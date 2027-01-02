@@ -1256,8 +1256,11 @@ impl StoreSink {
         match event {
             SyncEvent::Mailboxes(list) => {
                 let mut tx = self.st.store.user_tx(self.user).await?;
-                accounts::sync_mailboxes(&mut tx, self.user, self.account, &list).await?;
+                let prefs = accounts::sync_mailboxes(&mut tx, self.user, self.account, &list).await?;
                 tx.commit().await?;
+                if let Some(revision) = prefs {
+                    self.st.notify(self.user, Event::PrefsChanged { revision });
+                }
             }
             SyncEvent::Upsert { message, raw } => self.upsert(message, raw).await?,
             SyncEvent::Update(m) => {

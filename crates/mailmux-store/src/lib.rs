@@ -35,6 +35,7 @@ pub mod quiet;
 pub mod receipts;
 pub mod rules;
 pub mod passkeys;
+pub mod saved_queries;
 pub mod sessions;
 pub mod settings;
 pub mod signing_keys;

@@ -8,6 +8,7 @@ use axum::Json;
 use mailmux_core::ThreadId;
 use mailmux_store::ai_private;
 use mailmux_store::labels::{self, Label};
+use mailmux_store::{saved_queries, ui_prefs};
 use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
@@ -89,7 +90,10 @@ pub async fn update(
     };
     let mut tx = st.store.user_tx(user.id).await?;
     let l = labels::update(&mut tx, id, name.as_deref(), color.as_ref().map(|c| c.as_deref())).await?;
+    let revision = ui_prefs::get(&mut tx).await?.revision;
     tx.commit().await?;
+    // A saved search may name it.
+    st.notify(user.id, Event::PrefsChanged { revision });
     st.notify(user.id, Event::Changed { seq_hint: None });
     Ok(Json(l))
 }
@@ -99,6 +103,11 @@ pub async fn delete(State(st): State<AppState>, user: AuthUser, Path(id): Path<U
     if ai_private::get(&mut tx).await?.label_ids.contains(&id) {
         // Without it that mail would be open to them.
         return Err(ApiError::Conflict("label_keeps_mail_from_ai".into()));
+    }
+    if let Some(l) = labels::list(&mut tx).await?.into_iter().find(|l| l.id == id) {
+        if saved_queries::in_a_rule(&mut tx, user.id, saved_queries::Named::Label, &l.name).await? {
+            return Err(ApiError::Conflict("used_in_rule".into()));
+        }
     }
     labels::delete(&mut tx, id).await?;
     tx.commit().await?;

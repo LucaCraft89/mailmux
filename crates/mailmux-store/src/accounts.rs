@@ -316,7 +316,12 @@ pub struct Mailbox {
 }
 
 /// Replace the account's mailbox list with what the provider reports.
-pub async fn sync_mailboxes(tx: &mut Tx, user: UserId, account: AccountId, list: &[RemoteMailbox]) -> Result<()> {
+///
+/// Rules and saved searches follow a folder that has another name now: the
+/// result is that of `saved_queries::renamed`.
+pub async fn sync_mailboxes(tx: &mut Tx, user: UserId, account: AccountId, list: &[RemoteMailbox]) -> Result<Option<i64>> {
+    let before: Vec<(String, String)> =
+        sqlx::query_as("SELECT remote_id, name FROM mailboxes WHERE account_id = $1").bind(account.0).fetch_all(&mut **tx).await?;
     for mb in list {
         let role = match serde_json::to_value(mb.role) {
             Ok(serde_json::Value::String(s)) => s,
@@ -346,7 +351,14 @@ pub async fn sync_mailboxes(tx: &mut Tx, user: UserId, account: AccountId, list:
         .bind(&keep)
         .execute(&mut **tx)
         .await?;
-    Ok(())
+    let names: Vec<(String, String)> = before
+        .into_iter()
+        .filter_map(|(id, old)| {
+            let now = list.iter().find(|m| m.remote_id == id)?;
+            (now.name != old).then(|| (old, now.name.clone()))
+        })
+        .collect();
+    crate::saved_queries::renamed(tx, user, crate::saved_queries::Named::Folder, &names).await
 }
 
 /// A folder has another path at the provider now, and so have those inside

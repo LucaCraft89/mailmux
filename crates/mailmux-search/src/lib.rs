@@ -13,6 +13,7 @@
 mod ast;
 mod lexer;
 mod parser;
+mod rename;
 mod sql;
 
 pub use ast::{
@@ -23,6 +24,7 @@ pub use parser::{
     parse, parse_age, parse_date, parse_size, parse_with, DateOrder, ParseError, ParseOptions,
     MAX_DEPTH,
 };
+pub use rename::{rename_values, Renamed};
 pub use sql::{build_where, escape_like, SqlFilter, SqlParam};
 
 #[cfg(test)]
